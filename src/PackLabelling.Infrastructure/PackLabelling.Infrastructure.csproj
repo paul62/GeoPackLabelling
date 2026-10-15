@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="../PackLabelling.Core/PackLabelling.Core.csproj" />
     <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="1.5.378.182" />
+    <!-- Override the transitive version to include the October 2026 security fixes. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
     <PackageReference Include="FluentFTP" Version="55.0.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
