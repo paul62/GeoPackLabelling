@@ -1,0 +1,136 @@
+// Handshake example for adaptation in TIA Portal. Not compiled or tested on a PLC.
+// It does not control actuators. Configure retention and OPC UA access in TIA.
+
+TYPE "UDT_MarkingStatus"
+VERSION : 0.1
+   STRUCT
+      ReadRevision : UDInt;
+      RequestSequence : UDInt;
+      Request : Bool;
+      Ready : Bool;
+      LabelReady : Bool;
+      Fault : Bool;
+      UnitNumber : UDInt;
+      PrintedSequence : UDInt;
+      AppliedSequence : UDInt;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_MarkingCommand"
+VERSION : 0.1
+   STRUCT
+      CommandRevision : UDInt;
+      JobSequence : UDInt;
+      CommandCode : USInt;
+      RequestSequence : UDInt;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_MarkingOpcUa"
+VERSION : 0.1
+   STRUCT
+      Status : "UDT_MarkingStatus";
+      Command : "UDT_MarkingCommand";
+   END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "FB_MarkingOpcUa"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      Current : "UDT_MarkingStatus"; // ReadRevision input is ignored.
+   END_VAR
+   VAR_IN_OUT
+      Interface : "UDT_MarkingOpcUa";
+   END_VAR
+   VAR_OUTPUT
+      CommandPulse : Bool;
+      CommandRejected : Bool;
+      Code : USInt;
+      JobSequence : UDInt;
+      RequestSequence : UDInt;
+   END_VAR
+   VAR
+      LastRevision : UDInt; // Set RETAIN for these five variables in the instance DB.
+      LastJob : UDInt;
+      LastCode : USInt;
+      LastRequest : UDInt;
+      HasAccepted : Bool;
+   END_VAR
+   VAR_TEMP
+      Before : UDInt;
+      After : UDInt;
+      ReadBase : UDInt;
+      Preparing : UDInt;
+      Committed : UDInt;
+      IncomingJob : UDInt;
+      IncomingCode : USInt;
+      IncomingRequest : UDInt;
+      Changed : Bool;
+   END_VAR
+BEGIN
+   #CommandPulse := FALSE;
+   #CommandRejected := FALSE;
+   #Before := #Interface.Command.CommandRevision;
+   IF ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
+      #IncomingJob := #Interface.Command.JobSequence;
+      #IncomingCode := #Interface.Command.CommandCode;
+      #IncomingRequest := #Interface.Command.RequestSequence;
+      #After := #Interface.Command.CommandRevision;
+      IF #Before = #After THEN
+         #LastRevision := #After;
+         IF (#IncomingCode >= USINT#1) AND (#IncomingCode <= USINT#5) AND (#IncomingJob <> UDINT#0) THEN
+            IF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
+                    (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN
+               #Code := #IncomingCode;
+               #JobSequence := #IncomingJob;
+               #RequestSequence := #IncomingRequest;
+               #CommandPulse := TRUE;
+               #HasAccepted := TRUE;
+               #LastJob := #IncomingJob;
+               #LastCode := #IncomingCode;
+               #LastRequest := #IncomingRequest;
+            END_IF;
+         ELSE
+            #CommandRejected := TRUE;
+         END_IF;
+      END_IF;
+   END_IF;
+
+   // Publish only when something changes. Incrementing every PLC scan can starve a reader.
+   #Changed := (#Interface.Status.RequestSequence <> #Current.RequestSequence) OR
+      (#Interface.Status.Request <> #Current.Request) OR
+      (#Interface.Status.Ready <> #Current.Ready) OR
+      (#Interface.Status.LabelReady <> #Current.LabelReady) OR
+      (#Interface.Status.Fault <> #Current.Fault) OR
+      (#Interface.Status.UnitNumber <> #Current.UnitNumber) OR
+      (#Interface.Status.PrintedSequence <> #Current.PrintedSequence) OR
+      (#Interface.Status.AppliedSequence <> #Current.AppliedSequence) OR
+      ((#Interface.Status.ReadRevision MOD UDINT#2) <> UDINT#0);
+   IF #Changed THEN
+      #ReadBase := #Interface.Status.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN
+            #ReadBase := UDINT#0;
+         ELSE
+            #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #Preparing := #ReadBase + UDINT#1;
+      IF #Preparing = UDINT#4294967295 THEN
+         #Committed := UDINT#0;
+      ELSE
+         #Committed := #Preparing + UDINT#1;
+      END_IF;
+      #Interface.Status.ReadRevision := #Preparing;
+      #Interface.Status.RequestSequence := #Current.RequestSequence;
+      #Interface.Status.Request := #Current.Request;
+      #Interface.Status.Ready := #Current.Ready;
+      #Interface.Status.LabelReady := #Current.LabelReady;
+      #Interface.Status.Fault := #Current.Fault;
+      #Interface.Status.UnitNumber := #Current.UnitNumber;
+      #Interface.Status.PrintedSequence := #Current.PrintedSequence;
+      #Interface.Status.AppliedSequence := #Current.AppliedSequence;
+      #Interface.Status.ReadRevision := #Committed;
+   END_IF;
+END_FUNCTION_BLOCK

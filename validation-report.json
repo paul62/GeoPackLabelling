@@ -1,0 +1,16 @@
+{
+  "variant": "OPC UA + local PostgreSQL / remote MS SQL Server 2019",
+  "csharp_files": 34,
+  "csharp_syntax": "PASS (tree-sitter)",
+  "project_and_solution_references": "PASS",
+  "json_and_document_links": "PASS",
+  "safe_simulation_default": "PASS",
+  "UI_layout_and_preview_design": "Retained; database status and history synchronization indicators added",
+  "NuGet_API_signatures": "Checked against official OPC Foundation and Npgsql package XML / sources",
+  "local_build": "NOT RUN: CoreCLR startup fails with HRESULT 0x8007000E",
+  "local_runtime_checks": "NOT RUN: 16 core/OPC UA scenarios and 11 database integration scenarios included",
+  "CI": "Windows build + isolated PostgreSQL 16 / SQL Server 2019 integration jobs defined; result must be checked in GitHub Actions",
+  "Windows_UI": "NOT RUN",
+  "real_equipment_and_production_databases": "NOT RUN",
+  "SCL_TIA_compilation": "NOT RUN: template for adaptation"
+}

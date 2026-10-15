@@ -1,0 +1,156 @@
+using PackLabelling.Contracts;
+
+namespace PackLabelling.Core;
+
+public sealed class EquipmentOptions {
+    public bool Simulation { get; set; } = true;
+    public string PipeName { get; set; } = "PackLabelling.Equipment";
+    public string? OperatorGroup { get; set; }
+    public string ConnectionString { get; set; } = "";
+    public string PostgresConnectionString { get; set; } = "";
+    public string StationId { get; set; } = "REPLACE_WITH_UNIQUE_PC_ID";
+    public int SyncPollMs { get; set; } = 2000;
+    public int SyncBatchSize { get; set; } = 100;
+    public int RemoteOperationTimeoutMs { get; set; } = 10000;
+    public int CacheRefreshMs { get; set; } = 15000;
+    public int CacheMaxAgeHours { get; set; } = 48;
+    public int CacheUnitLimitPerProduct { get; set; } = 10000;
+    public List<string> OfflineProductCodes { get; set; } = [];
+    public string InitialProductCode { get; set; } = "100241";
+    public string TemplatesDirectory { get; set; } = "Templates";
+    public int PrintedTimeoutMs { get; set; } = 15000;
+    public int ApplyTimeoutMs { get; set; } = 15000;
+    public OpcUaClientOptions OpcUa { get; set; } = new();
+    public List<PlcOptions> Plcs { get; set; } = [];
+    public List<MarkerOptions> Markers { get; set; } = [];
+
+    public void Validate() {
+        if(Plcs.Count>16)throw new ArgumentException("At most 16 PLC connections supported.");
+        if(string.IsNullOrWhiteSpace(PipeName)||PipeName.Length>100||PipeName.Contains('\\'))throw new ArgumentException("Invalid pipe name.");
+        if (Plcs.Select(p => p.Id).Distinct().Count() != Plcs.Count) throw new ArgumentException("Duplicate PLC id.");
+        if (Markers.Count != 3 || Markers.Select(m => m.Id).Distinct().Count() != 3 || Markers.Any(m=>!Enum.IsDefined(m.Id))) throw new ArgumentException("Exactly three valid markers required.");
+        foreach (var m in Markers) {
+            var plc=Plcs.SingleOrDefault(p=>p.Id==m.ApplicatorPlcId)??throw new ArgumentException($"Unknown applicator PLC: {m.ApplicatorPlcId}");
+            var expected=m.Id==MarkerId.Roll?PlcRole.RollApplicator:m.Id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;
+            if(plc.Role!=expected)throw new ArgumentException($"Wrong PLC role for marker {m.Id}.");
+        }
+        if (Plcs.Count(p => p.Role == PlcRole.RollLine) != 1 || Plcs.Count(p => p.Role == PlcRole.PalletLine) != 1)
+            throw new ArgumentException("One roll line PLC and one pallet line PLC required.");
+        if (PrintedTimeoutMs < 100 || ApplyTimeoutMs < 100) throw new ArgumentException("Invalid handshake timeout.");
+        foreach (var p in Plcs) {
+            if(!Enum.IsDefined(p.Role)||string.IsNullOrWhiteSpace(p.Id))throw new ArgumentException("Invalid PLC id/role.");
+            if (p.PollMs < 50 || p.IoTimeoutMs < 100 || p.ConnectTimeoutMs < 1000 ||
+                p.SnapshotAttempts is < 1 or > 10 || string.IsNullOrWhiteSpace(p.SequenceEpoch))
+                throw new ArgumentException("Invalid PLC timing/epoch.");
+            if (!Simulation) p.ValidateOpcUa();
+        }
+        if (!Simulation && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("SQL connection string required.");
+        if (!Simulation && string.IsNullOrWhiteSpace(PostgresConnectionString)) throw new ArgumentException("Local PostgreSQL connection string required.");
+        if (!Simulation && (StationId.Length is < 1 or > 64 || StationId.Any(c=>!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' or '.'))))
+            throw new ArgumentException("StationId must be a permanent unique lowercase PC id (1..64 letters/digits/._-).");
+        if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||
+            CacheMaxAgeHours is < 1 or > 8760||CacheUnitLimitPerProduct is < 1 or > 100000||OfflineProductCodes.Count>32)
+            throw new ArgumentException("Invalid database synchronization/cache settings.");
+        if (!Simulation) OpcUa.Validate();
+        if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Authority,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
+            throw new ArgumentException("A physical OPC UA server must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
+        if(!Simulation && Markers.GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
+            throw new ArgumentException("A physical printer must have one serial queue.");
+        foreach (var m in Markers) {
+            if(m.Port<1||m.Port>65535||m.SendTimeoutMs<100)throw new ArgumentException("Invalid printer port/timeout.");
+            if (!Simulation && (string.IsNullOrWhiteSpace(m.Host) || m.Host.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.TemplateFile)))
+                throw new ArgumentException($"Configure printer and template for {m.Id}.");
+            if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
+                throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");
+            if (m.Transport is not ("Ftp" or "Tcp")) throw new ArgumentException("Transport must be Ftp or Tcp.");
+        }
+    }
+}
+public sealed class PlcOptions {
+    public string Id { get; set; } = "";
+    public PlcRole Role { get; set; }
+    public string EndpointUrl { get; set; } = "";
+    public string Authentication { get; set; } = "UserName";
+    public string? UserEnvironment { get; set; }
+    public string? PasswordEnvironment { get; set; }
+    public OpcUaNodes Nodes { get; set; } = new();
+    public int PollMs { get; set; } = 200;
+    public int IoTimeoutMs { get; set; } = 3000;
+    public int ConnectTimeoutMs { get; set; } = 15000;
+    public int SnapshotAttempts { get; set; } = 3;
+    public string SequenceEpoch { get; set; } = "commissioning-1";
+    public string NumberFormat { get; set; } = "D6";
+
+    public void ValidateOpcUa() {
+        if(!Uri.TryCreate(EndpointUrl,UriKind.Absolute,out var endpoint)||endpoint.Scheme!="opc.tcp"||
+            string.IsNullOrWhiteSpace(endpoint.Host)||endpoint.Port is < 1 or > 65535||
+            endpoint.UserInfo.Length!=0||endpoint.Query.Length!=0||endpoint.Fragment.Length!=0||
+            EndpointUrl.Contains("REPLACE",StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Configure opc.tcp endpoint with an explicit port for PLC {Id}.");
+        if(Authentication is not ("UserName" or "Anonymous"))throw new ArgumentException("OPC UA authentication must be UserName or Anonymous.");
+        if(Authentication=="UserName"&&(string.IsNullOrWhiteSpace(UserEnvironment)||string.IsNullOrWhiteSpace(PasswordEnvironment)))
+            throw new ArgumentException($"Configure credential environment names for PLC {Id}.");
+        var nodes=Nodes.All().ToArray();
+        foreach(var(name,node) in nodes) {
+            if(string.IsNullOrWhiteSpace(node.NamespaceUri)||string.IsNullOrWhiteSpace(node.Identifier)||
+                node.NamespaceUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||node.Identifier.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
+                !(node.Identifier.StartsWith("s=")||node.Identifier.StartsWith("i=")||node.Identifier.StartsWith("g=")||node.Identifier.StartsWith("b=")))
+                throw new ArgumentException($"Configure NamespaceUri and identifier (s=/i=/g=/b=) for {Id}/{name}.");
+        }
+        if(nodes.Select(n=>n.Node).Distinct().Count()!=nodes.Length)throw new ArgumentException($"OPC UA status/command nodes overlap: {Id}.");
+    }
+}
+
+public sealed class OpcUaClientOptions {
+    public string PkiDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PackLabelling","OpcUa","pki");
+    public string ApplicationUri { get; set; } = "";
+    public int SessionTimeoutMs { get; set; } = 60000;
+    public void Validate() {
+        if(string.IsNullOrWhiteSpace(PkiDirectory)||SessionTimeoutMs<10000)throw new ArgumentException("Invalid OPC UA PKI/session configuration.");
+        if(ApplicationUri.Length!=0&&(!Uri.TryCreate(ApplicationUri,UriKind.Absolute,out _)||ApplicationUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("Invalid OPC UA application URI.");
+    }
+}
+
+// Namespace indexes may change after a PLC download. Resolve the URI on each new session.
+public sealed record OpcUaNodeAddress {
+    public string NamespaceUri { get; init; } = "";
+    public string Identifier { get; init; } = "";
+}
+public sealed class OpcUaNodes {
+    public OpcUaNodeAddress ReadRevision { get; set; } = new();
+    public OpcUaNodeAddress RequestSequence { get; set; } = new();
+    public OpcUaNodeAddress Request { get; set; } = new();
+    public OpcUaNodeAddress Ready { get; set; } = new();
+    public OpcUaNodeAddress LabelReady { get; set; } = new();
+    public OpcUaNodeAddress Fault { get; set; } = new();
+    public OpcUaNodeAddress UnitNumber { get; set; } = new();
+    public OpcUaNodeAddress PrintedSequence { get; set; } = new();
+    public OpcUaNodeAddress AppliedSequence { get; set; } = new();
+    public OpcUaNodeAddress CommandRevision { get; set; } = new();
+    public OpcUaNodeAddress JobSequence { get; set; } = new();
+    public OpcUaNodeAddress CommandCode { get; set; } = new();
+    public OpcUaNodeAddress CommandRequestSequence { get; set; } = new();
+
+    public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
+        yield return(nameof(ReadRevision),ReadRevision);yield return(nameof(RequestSequence),RequestSequence);
+        yield return(nameof(Request),Request);yield return(nameof(Ready),Ready);yield return(nameof(LabelReady),LabelReady);
+        yield return(nameof(Fault),Fault);yield return(nameof(UnitNumber),UnitNumber);
+        yield return(nameof(PrintedSequence),PrintedSequence);yield return(nameof(AppliedSequence),AppliedSequence);
+        yield return(nameof(CommandRevision),CommandRevision);yield return(nameof(JobSequence),JobSequence);
+        yield return(nameof(CommandCode),CommandCode);yield return(nameof(CommandRequestSequence),CommandRequestSequence);
+    }
+}
+public sealed class MarkerOptions {
+    public MarkerId Id { get; set; }
+    public string ApplicatorPlcId { get; set; } = "";
+    public string Host { get; set; } = "";
+    public string Transport { get; set; } = "Ftp";
+    public int Port { get; set; } = 21;
+    public string? RemotePath { get; set; }
+    public string? UserEnvironment { get; set; }
+    public string? PasswordEnvironment { get; set; }
+    public string TemplateFile { get; set; } = "";
+    public string Encoding { get; set; } = "utf-8";
+    public int SendTimeoutMs { get; set; } = 8000;
+}

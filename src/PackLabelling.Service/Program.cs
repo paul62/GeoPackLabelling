@@ -1,0 +1,52 @@
+using System.Text.Json;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+using PackLabelling.Infrastructure;
+using PackLabelling.Service;
+
+using var instance=new Mutex(false,@"Global\PackLabelling.Equipment");
+if(!instance.WaitOne(0))throw new InvalidOperationException("Служба оборудования уже запущена.");
+try { RunServiceAsync(args).GetAwaiter().GetResult(); }
+finally { instance.ReleaseMutex(); }
+
+static async Task RunServiceAsync(string[] args) {
+string config="appsettings.json";
+for(int i=0;i<args.Length;i++)if(args[i]=="--config"&&i+1<args.Length)config=args[++i];
+string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirectory,config);
+var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
+options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
+options.PostgresConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_POSTGRES_CONNECTION")??options.PostgresConnectionString;
+if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
+    var certificateContext=await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
+    Console.WriteLine("OPC UA client certificate: "+certificateContext.PublicCertificatePath);
+    return;
+}
+options.Validate();
+{
+    var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
+    builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
+    var state=new RuntimeState(options);
+    await using var localRepository=options.Simulation?null:new PostgresRepository(options.PostgresConnectionString,options.StationId,options.CacheMaxAgeHours);
+    IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
+    IPrintRenderer renderer=options.Simulation?new SimulationRenderer():new RawTemplateRenderer(options,AppContext.BaseDirectory);
+    var opcUaContext=options.Simulation?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
+    var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
+        options.Simulation?()=>new SimulationPlc(p):()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
+    var bus=new PlcBus(plcWorkers,state);
+    var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter():
+        m.Transport=="Ftp"?new FtpPrinterTransport(m):new TcpPrinterTransport(m),repository)).ToArray();
+    var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
+    var commands=new OperatorCommands(state,repository,markers);
+    var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options)};
+    if(localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString),options,state));
+    hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
+    hosted.AddRange(options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
+    hosted.Add(new PipeServer(options,commands,state));
+    foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>()));
+    state.Log("Система",options.Simulation?"Запущена имитация оборудования.":"Служба оборудования запущена.","Пауза");
+    using var host=builder.Build();
+    await host.RunAsync();
+}
+}

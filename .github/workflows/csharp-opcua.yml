@@ -1,0 +1,73 @@
+name: CSharp OPC UA
+
+on:
+  push:
+    branches: [main]
+    paths: [src/**, tests/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+  pull_request:
+    branches: [main]
+    paths: [src/**, tests/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: .
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore PackLabelling.slnx
+      - name: Build
+        run: dotnet build PackLabelling.slnx -c Release --no-restore
+      - name: Run simulation and OPC UA fault checks
+        run: dotnet run --project tests/PackLabelling.Checks -c Release --no-build
+
+  databases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: CI_database_only_2026
+          POSTGRES_DB: packlabelling_tests
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2019-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: CI_database_only_2026!
+        ports: [1433:1433]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Run checks with isolated PostgreSQL and SQL Server 2019
+        run: dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integration
+        env:
+          PACKLABELLING_TEST_POSTGRES_CONNECTION: Host=localhost;Port=5432;Database=packlabelling_tests;Username=postgres;Password=CI_database_only_2026;SSL Mode=Disable
+          PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2

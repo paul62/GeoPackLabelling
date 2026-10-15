@@ -1,0 +1,182 @@
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Npgsql;
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+using PackLabelling.Infrastructure;
+
+internal static class DatabaseIntegrationChecks {
+    private static void Check(bool value,string message) { if(!value)throw new Exception(message); }
+    private static async Task Fails<T>(Func<Task> operation) where T:Exception {
+        bool failed=false;try{await operation();}catch(T){failed=true;}
+        Check(failed,"Expected "+typeof(T).Name+".");
+    }
+    public static async Task<int> RunAsync(string root) {
+        string pg=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_POSTGRES_CONNECTION")??throw new InvalidOperationException("Missing test PostgreSQL connection.");
+        string ms=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_MSSQL_CONNECTION")??throw new InvalidOperationException("Missing test MS SQL connection.");
+        if(new NpgsqlConnectionStringBuilder(pg).Database!="packlabelling_tests"||new SqlConnectionStringBuilder(ms).InitialCatalog!="packlabelling_tests")
+            throw new InvalidOperationException("Database integration checks require isolated databases named packlabelling_tests.");
+        await InitializeAsync(root,pg,ms);
+        await using var local=new PostgresRepository(pg,"ci-station",48);
+        var remote=new MsSqlRemoteStore(ms);
+        UnitData? roll=null;
+        int failed=0;
+        var cases=new (string,Func<Task>)[] {
+            ("Reference data is cached for offline use",async()=> {
+                await local.CacheAsync(await remote.ReadReferencesAsync(["100241"],100,new([],[]),default),default);
+                roll=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
+                Check(roll.Product.Code=="100241"&&roll.LengthMetres==850,"Cached unit differs from MS SQL.");
+                Check((await local.GetProductAsync("100241",default)).Code=="100241","Product cache missing.");
+            }),
+            ("Missing and expired data block printing",async()=> {
+                await Fails<ReferenceDataUnavailableException>(async()=>{await local.GetUnitAsync(UnitKind.Roll,"missing",default);});
+                var expired=new ProductData("expired","Test","batch",new(2026,1,1));
+                await local.CacheAsync(new([expired],[],DateTimeOffset.UtcNow.AddHours(-49)),default);
+                await Fails<ReferenceDataUnavailableException>(async()=>{await local.GetProductAsync("expired",default);});
+                Check(local.GetReferenceDemand().ProductCodes.Contains("expired"),"Missing data was not queued for refresh.");
+            }),
+            ("Local jobs and requests deduplicate concurrently",async()=> {
+                await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.AcceptRequestAsync("parallel",default)));
+                var starts=await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.TryStartRequestAsync("parallel",default)));
+                Check(starts.Count(v=>v)==1,"Local request started twice.");
+                var jobs=await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.GetOrCreateJobAsync("parallel",MarkerId.Roll,roll!,default)));
+                Check(jobs.Select(j=>j.Id).Distinct().Count()==1,"Local print job duplicated.");
+                var frozen=await local.GetOrCreateJobAsync("parallel",MarkerId.Roll,roll! with{LengthMetres=1},default);
+                Check(frozen.Unit.LengthMetres==850,"A frozen job changed with cached data.");
+            }),
+            ("Restart retains history and marks interrupted jobs",async()=> {
+                var ids=new List<Guid>();
+                await using(var first=new PostgresRepository(pg,"ci-station",48)) {
+                    foreach(var stage in new[]{JobStage.Sending,JobStage.Sent,JobStage.Printed,JobStage.Applied}) {
+                        var job=await first.GetOrCreateJobAsync("restart/"+stage,MarkerId.Roll,roll!,default);
+                        ids.Add(job.Id);await first.SetJobStageAsync(job.Id,stage,null,default);
+                    }
+                }
+                await using var restarted=new PostgresRepository(pg,"ci-station",48);
+                await restarted.RecoverAsync(default);
+                var rows=(await restarted.ReadHistoryAsync(default)).Where(r=>ids.Contains(r.Id)).ToArray();
+                Check(rows.Count(r=>r.Stage==JobStage.Uncertain)==3&&rows.Count(r=>r.Stage==JobStage.Applied)==1,"Restart recovery lost confirmed/uncertain stages.");
+            }),
+            ("Remote failure permits local work and later sync",async()=> {
+                var settings=new EquipmentOptions{Simulation=false,StationId="ci-station",SyncPollMs=500,CacheRefreshMs=1000,CacheUnitLimitPerProduct=100};
+                var state=new RuntimeState(settings);state.SetDatabase(true);
+                var link=new SwitchableRemote(remote);
+                using var worker=new DatabaseReplicationWorker(local,link,settings,state);
+                await worker.StartAsync(default);
+                try {
+                    var job=await local.GetOrCreateJobAsync("offline",MarkerId.Roll,roll!,default);
+                    await local.SetJobStageAsync(job.Id,JobStage.Printed,null,default);
+                    await Eventually(async()=>await local.PendingCountAsync(default)>0&&state.Snapshot().Databases?.PendingRecords>0);
+                    Check(state.Snapshot().DatabaseConnected,"Remote loss disabled the local repository.");
+                    link.Online=true;
+                    await Eventually(async()=>await local.PendingCountAsync(default)==0&&state.Snapshot().Databases?.RemoteConnected==true);
+                    var row=await ReadRemoteAsync(ms,job.Id);
+                    Check(row.Stage==(int)JobStage.Printed,"Offline result did not reach MS SQL.");
+                } finally { await worker.StopAsync(default); }
+            }),
+            ("Lost acknowledgement does not duplicate a remote row",async()=> {
+                var job=await local.GetOrCreateJobAsync("lost-ack",MarkerId.Roll,roll!,default);
+                var row=await PendingAsync(local,job.Id);
+                await remote.WriteJobsAsync([row],default); // Simulate a crash before local acknowledgement.
+                Check((await local.ReadPendingAsync(100,default)).Any(r=>r.Job.Id==job.Id),"An unacknowledged record disappeared.");
+                await remote.WriteJobsAsync([row],default);
+                await local.AcknowledgeAsync([row],default);
+                var stored=await ReadRemoteAsync(ms,job.Id);
+                Check(stored.Count==1&&stored.Version==row.Version,"Repeated delivery duplicated the result.");
+            }),
+            ("A new local version stays pending during delivery",async()=> {
+                var job=await local.GetOrCreateJobAsync("version-race",MarkerId.Roll,roll!,default);
+                var older=await PendingAsync(local,job.Id);
+                await local.SetJobStageAsync(job.Id,JobStage.Sent,null,default);
+                await remote.WriteJobsAsync([older],default);await local.AcknowledgeAsync([older],default);
+                var newer=await PendingAsync(local,job.Id);
+                Check(newer.Version>older.Version&&newer.Job.Stage==JobStage.Sent,"Acknowledgement swallowed a newer local state.");
+                await remote.WriteJobsAsync([newer],default);await local.AcknowledgeAsync([newer],default);
+            }),
+            ("Old versions never regress a remote result",async()=> {
+                var job=await local.GetOrCreateJobAsync("out-of-order",MarkerId.Roll,roll!,default);
+                var older=await PendingAsync(local,job.Id);
+                await local.SetJobStageAsync(job.Id,JobStage.Applied,null,default);
+                var newer=await PendingAsync(local,job.Id);
+                await remote.WriteJobsAsync([newer],default);await remote.WriteJobsAsync([older],default);
+                var stored=await ReadRemoteAsync(ms,job.Id);
+                Check(stored.Stage==(int)JobStage.Applied&&stored.Version==newer.Version,"An older state overwrote a completed result.");
+                await local.AcknowledgeAsync([newer],default);
+            }),
+            ("Frozen data conflicts stop synchronization",async()=> {
+                var job=await local.GetOrCreateJobAsync("conflict",MarkerId.Roll,roll!,default);
+                var row=await PendingAsync(local,job.Id);await remote.WriteJobsAsync([row],default);
+                var changed=row with{Job=row.Job with{Unit=row.Job.Unit with{LengthMetres=123}}};
+                await Fails<SqlException>(()=>remote.WriteJobsAsync([changed],default));
+                Check((await local.ReadPendingAsync(100,default)).Any(r=>r.Job.Id==job.Id),"A rejected record was acknowledged.");
+                await local.AcknowledgeAsync([row],default);
+            }),
+            ("Station identity cannot be silently reassigned",async()=> {
+                await using var other=new PostgresRepository(pg,"different-station",48);
+                await Fails<InvalidOperationException>(async()=>{await other.PingAsync(default);});
+                Check(await local.PingAsync(default),"Station identity was changed.");
+            }),
+            ("An uncached requested unit is fetched explicitly",async()=> {
+                await Fails<ReferenceDataUnavailableException>(async()=>{await local.GetUnitAsync(UnitKind.Roll,"999999",default);});
+                await using(var c=new SqlConnection(ms)) {
+                    await c.OpenAsync();using var q=new SqlCommand("INSERT marking.Units(Kind,UnitNumber,ProductCode,LengthMetres,RollCount) VALUES(0,N'999999',N'100241',400,0)",c);
+                    await q.ExecuteNonQueryAsync();
+                }
+                await local.CacheAsync(await remote.ReadReferencesAsync([],1,local.GetReferenceDemand(),default),default);
+                Check((await local.GetUnitAsync(UnitKind.Roll,"999999",default)).LengthMetres==400,"Requested unit remained outside the cache.");
+            })
+        };
+        foreach(var(name,run) in cases) {
+            try { await run();Console.WriteLine("PASS DB "+name); }
+            catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }
+        }
+        return failed;
+    }
+    private static async Task<ReplicatedPrintJob> PendingAsync(PostgresRepository local,Guid id)=>(await local.ReadPendingAsync(1000,default)).Single(r=>r.Job.Id==id);
+    private static async Task Eventually(Func<Task<bool>> test) {
+        using var deadline=new CancellationTokenSource(15000);
+        while(!await test())await Task.Delay(50,deadline.Token);
+    }
+    private static async Task<(int Count,int Stage,long Version)> ReadRemoteAsync(string connectionString,Guid id) {
+        await using var c=new SqlConnection(connectionString);await c.OpenAsync();
+        using var q=new SqlCommand("SELECT Stage,SourceRevision FROM marking.StationPrintJobs WHERE Id=@id",c);
+        q.Parameters.AddWithValue("@id",id);await using var r=await q.ExecuteReaderAsync();
+        int count=0,stage=-1;long version=0;
+        while(await r.ReadAsync()){count++;stage=r.GetInt32(0);version=r.GetInt64(1);}
+        return(count,stage,version);
+    }
+    private static async Task InitializeAsync(string root,string pg,string ms) {
+        var master=new SqlConnectionStringBuilder(ms){InitialCatalog="master",ConnectTimeout=2};
+        await WaitReadyAsync(async ct=>{await using var c=new SqlConnection(master.ConnectionString);await c.OpenAsync(ct);});
+        await using(var c=new SqlConnection(master.ConnectionString)) {
+            await c.OpenAsync();using var q=new SqlCommand("IF DB_ID(N'packlabelling_tests') IS NULL CREATE DATABASE [packlabelling_tests]",c);await q.ExecuteNonQueryAsync();
+        }
+        await WaitReadyAsync(async ct=>{await using var c=new NpgsqlConnection(pg);await c.OpenAsync(ct);});
+        await using(var c=new NpgsqlConnection(pg)) {
+            await c.OpenAsync();await using var q=new NpgsqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql/003-postgresql-local.sql")),c);await q.ExecuteNonQueryAsync();
+            await using var count=new NpgsqlCommand("SELECT COUNT(*) FROM marking.print_jobs",c);
+            Check(Convert.ToInt64(await count.ExecuteScalarAsync())==0,"Use a fresh test PostgreSQL database; existing print jobs are never deleted by the checks.");
+        }
+        await using(var c=new SqlConnection(ms)) {
+            await c.OpenAsync();
+            foreach(string file in new[]{"001-schema.sql","002-example-data.sql","004-mssql-station-replica.sql"}) {
+                using var q=new SqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql",file)),c);await q.ExecuteNonQueryAsync();
+            }
+            using var count=new SqlCommand("SELECT COUNT(*) FROM marking.StationPrintJobs",c);
+            Check(Convert.ToInt64(await count.ExecuteScalarAsync())==0,"Use a fresh MS SQL test database; existing results are never deleted by the checks.");
+        }
+    }
+    private static async Task WaitReadyAsync(Func<CancellationToken,Task> open) {
+        using var deadline=new CancellationTokenSource(180000);
+        while(true) {
+            try { await open(deadline.Token);return; }
+            catch(Exception) when(!deadline.IsCancellationRequested) { await Task.Delay(1000,deadline.Token); }
+        }
+    }
+    private sealed class SwitchableRemote(IRemoteProductionStore inner) : IRemoteProductionStore {
+        public volatile bool Online;
+        public Task<bool> PingAsync(CancellationToken ct)=>Online?inner.PingAsync(ct):throw new IOException("Injected remote disconnection.");
+        public Task WriteJobsAsync(IReadOnlyList<ReplicatedPrintJob> records,CancellationToken ct)=>Online?inner.WriteJobsAsync(records,ct):throw new IOException("Injected remote disconnection.");
+        public Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> codes,int limit,ReferenceDemand demand,CancellationToken ct)=>inner.ReadReferencesAsync(codes,limit,demand,ct);
+    }
+}
