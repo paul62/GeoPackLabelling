@@ -11,6 +11,7 @@ CREATE TABLE marking.Units(
     Kind int NOT NULL CHECK(Kind IN(0,1)), UnitNumber nvarchar(64) NOT NULL,
     ProductCode nvarchar(64) NOT NULL REFERENCES marking.Products(Code),
     LengthMetres decimal(18,3) NOT NULL DEFAULT(0), RollCount int NOT NULL DEFAULT(0),
+    LabelFieldsJson nvarchar(max) NULL CHECK(LabelFieldsJson IS NULL OR ISJSON(LabelFieldsJson)=1),
     CONSTRAINT PK_MarkingUnits PRIMARY KEY(Kind,UnitNumber));
 IF OBJECT_ID(N'marking.Requests',N'U') IS NULL
 CREATE TABLE marking.Requests(

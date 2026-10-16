@@ -1,0 +1,66 @@
+using System.Text.RegularExpressions;
+
+namespace PackLabelling.Labels;
+
+public sealed class LabelProfile {
+    public double WidthMm {get;set;}=100;
+    public double HeightMm {get;set;}=75;
+    public double MarginMm {get;set;}=2;
+    public int Dpi {get;set;}
+    public string Language {get;set;}="";
+    public int Rotation {get;set;}
+    public bool AllowFontSubstitution {get;set;}
+    public float MinimumFontPoints {get;set;}=5;
+    public Dictionary<string,string> JobBindings {get;set;}=[];
+    public Dictionary<string,BarcodeBinding> Barcodes {get;set;}=[];
+    public Dictionary<string,string> NamedTextFields {get;set;}=[];
+
+    public void Validate() {
+        if(!double.IsFinite(WidthMm) || !double.IsFinite(HeightMm) || !double.IsFinite(MarginMm) ||
+            WidthMm is < 10 or > 500 || HeightMm is < 10 or > 500 || MarginMm<1 || MarginMm*2>=Math.Min(WidthMm,HeightMm))
+            throw new InvalidDataException("Задайте размеры макета 10..500 мм и поля не меньше 1 мм.");
+        if(Dpi is not (203 or 300 or 406))throw new InvalidDataException("Укажите фактическое разрешение PM43: 203, 300 или 406 dpi.");
+        if(Language is not ("Fingerprint" or "ZSim"))throw new InvalidDataException("Выберите язык PM43: Fingerprint или ZSim.");
+        if(Rotation is not (0 or 90 or 180 or 270))throw new InvalidDataException("Поворот должен быть 0, 90, 180 или 270.");
+        double physicalWidth=Rotation is 90 or 270?HeightMm:WidthMm;
+        if(physicalWidth>104)throw new InvalidDataException("Ширина поперёк головки PM43 не должна превышать 104 мм. Для макета 150×100 задайте поворот 90°.");
+        if(!float.IsFinite(MinimumFontPoints) || MinimumFontPoints is < 4 or > 12)
+            throw new InvalidDataException("Минимальный кегль должен быть 4..12 pt.");
+        if((long)Math.Round(WidthMm*Dpi/25.4)*Math.Round(HeightMm*Dpi/25.4)>8000000)
+            throw new InvalidDataException("Растр превышает 8 миллионов точек.");
+        if(JobBindings.Count>64 || Barcodes.Count>32 || NamedTextFields.Count>32)
+            throw new InvalidDataException("Слишком много привязок макета.");
+        foreach(var b in Barcodes.Values)if(b.Symbology is not ("Qr" or "Ean13") || string.IsNullOrWhiteSpace(b.Field))
+            throw new InvalidDataException("Привязка кода должна содержать Qr / Ean13 и имя поля.");
+    }
+
+    public IReadOnlyList<string> RequiredFields(MxlDocument document) {
+        var fields=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var cell in document.Rows.SelectMany(r=>r.Cells)) {
+            if(NamedTextFields.Any(n=>document.NamedItems.Any(i=>i.Name==n.Key && i.Range?.Contains(cell.Row,cell.Column)==true)))continue;
+            switch(document.CellValue(cell,15)) {
+                case 1: if(!string.IsNullOrWhiteSpace(cell.Text))fields.Add(cell.Text);break;
+                case 2: foreach(Match m in Regex.Matches(cell.Text,@"\[([^\[\]]+)\]"))fields.Add(m.Groups[1].Value);break;
+            }
+        }
+        foreach(var b in Barcodes.Values)fields.Add(b.Field);
+        foreach(string field in NamedTextFields.Values)fields.Add(field);
+        return fields.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    public void ValidateNames(MxlDocument document) {
+        foreach(var item in document.NamedItems.Where(n=>n.DrawingId is not null))
+            if(!Barcodes.ContainsKey(item.Name))throw new InvalidDataException("Для именованного рисунка требуется явная привязка кода: "+item.Name);
+        foreach(string name in Barcodes.Keys) {
+            var item=document.NamedItems.SingleOrDefault(n=>n.Name==name && n.DrawingId is not null);
+            if(item is null || !document.Drawings.Any(d=>d.Id==item.DrawingId))throw new InvalidDataException("В MXL нет именованного рисунка: "+name);
+        }
+        foreach(string name in NamedTextFields.Keys)
+            if(!document.NamedItems.Any(n=>n.Name==name && n.Range is not null))throw new InvalidDataException("В MXL нет именованной области: "+name);
+    }
+}
+
+public sealed class BarcodeBinding {
+    public string Symbology {get;set;}="";
+    public string Field {get;set;}="";
+}

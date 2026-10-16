@@ -13,7 +13,11 @@ public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Com
 public enum PlcExecutionState { NoConnection, AwaitingHeartbeat, Running, Stopped, HeartbeatLost }
 
 public sealed record ProductData(string Code, string Name, string Batch, DateOnly BatchDate);
-public sealed record UnitData(UnitKind Kind, string Number, ProductData Product, decimal LengthMetres, int RollCount);
+public sealed record UnitData(UnitKind Kind, string Number, ProductData Product, decimal LengthMetres, int RollCount) {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(LabelFieldsConverter))]
+    public System.Collections.Immutable.ImmutableSortedDictionary<string,string>? LabelFields {get;init;}
+}
 public sealed record JournalEntry(long Id, DateTimeOffset Time, string Zone, string Message, string State);
 public sealed record PrintHistoryRow(Guid Id,DateTimeOffset Time,MarkerId Marker,string UnitNumber,JobStage Stage,bool? Synchronized=null);
 public sealed record DatabaseSyncView(bool RemoteConnected,long PendingRecords,DateTimeOffset? LastSynchronizedUtc,string? Error);

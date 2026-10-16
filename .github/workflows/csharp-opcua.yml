@@ -3,10 +3,10 @@ name: CSharp OPC UA
 on:
   push:
     branches: [main]
-    paths: [src/**, tests/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
   pull_request:
     branches: [main]
-    paths: [src/**, tests/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
 
 permissions:
   contents: read
@@ -32,6 +32,21 @@ jobs:
         run: dotnet build PackLabelling.slnx -c Release --no-restore
       - name: Run simulation and OPC UA fault checks
         run: dotnet run --project tests/PackLabelling.Checks -c Release --no-build
+        env:
+          PACKLABELLING_PREVIEW_DIRECTORY: artifacts/Labels
+      - name: Publish Windows label converter
+        run: |
+          dotnet publish src/PackLabelling.LabelConvert -c Release -r win-x64 --self-contained false -o artifacts/LabelConvert
+          if ($LASTEXITCODE -ne 0) { throw 'Label converter publish failed' }
+          Copy-Item samples/mxl artifacts/LabelConvert/Samples -Recurse
+          Copy-Item docs/mxl-pm43.md artifacts/LabelConvert/README.md
+      - name: Save converter and print previews
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: PM43-MXL-Windows
+          path: artifacts
+          if-no-files-found: error
+          retention-days: 30
 
   databases:
     runs-on: ubuntu-latest

@@ -2,6 +2,8 @@
   <Project Path="src/PackLabelling.Contracts/PackLabelling.Contracts.csproj" />
   <Project Path="src/PackLabelling.Core/PackLabelling.Core.csproj" />
   <Project Path="src/PackLabelling.Infrastructure/PackLabelling.Infrastructure.csproj" />
+  <Project Path="src/PackLabelling.Labels/PackLabelling.Labels.csproj" />
+  <Project Path="src/PackLabelling.LabelConvert/PackLabelling.LabelConvert.csproj" />
   <Project Path="src/PackLabelling.Service/PackLabelling.Service.csproj" />
   <Project Path="src/PackLabelling.WinForms/PackLabelling.WinForms.csproj" />
   <Project Path="tests/PackLabelling.Checks/PackLabelling.Checks.csproj" />

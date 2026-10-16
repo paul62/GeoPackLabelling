@@ -1,0 +1,192 @@
+using System.Text.RegularExpressions;
+using SkiaSharp;
+using ZXing;
+using ZXing.Common;
+using ZXing.QrCode.Internal;
+
+namespace PackLabelling.Labels;
+
+public sealed record LabelConversion(byte[] Prn,byte[] Png,MonochromeRaster Raster,IReadOnlyList<string> Warnings,double Scale);
+
+public sealed class MxlConverter {
+    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default) {
+        profile.Validate();profile.ValidateNames(document);ct.ThrowIfCancellationRequested();
+        string[] missing=profile.RequiredFields(document).Where(f=>!values.TryGetValue(f,out var v) || string.IsNullOrWhiteSpace(v)).ToArray();
+        if(missing.Length!=0)throw new InvalidDataException("Не заполнены поля макета: "+string.Join(", ",missing));
+        if(values.Count>128 || values.Any(v=>v.Value is null || v.Value.Length>2048) || values.Sum(v=>v.Value.Length)>65536)
+            throw new InvalidDataException("Данные макета превышают допустимый размер.");
+        int width=(int)Math.Round(profile.WidthMm*profile.Dpi/25.4),height=(int)Math.Round(profile.HeightMm*profile.Dpi/25.4);
+        float margin=(float)(profile.MarginMm*profile.Dpi/25.4);
+        float qpScale=(float)Math.Min((width-2*margin)/document.WidthQuarterPoints,(height-2*margin)/document.HeightQuarterPoints);
+        double physicalScale=qpScale*288/profile.Dpi;
+        float originX=(float)((width-document.WidthQuarterPoints*qpScale)/2),originY=(float)((height-document.HeightQuarterPoints*qpScale)/2);
+        var warnings=new HashSet<string>(StringComparer.Ordinal);
+        using var bitmap=new SKBitmap(width,height,SKColorType.Bgra8888,SKAlphaType.Opaque);
+        using(var canvas=new SKCanvas(bitmap)) {
+            canvas.Clear(SKColors.White);
+            SKRect Area(MxlRange range)=>new(originX+(float)document.ColumnPositions[range.Left]*qpScale,
+                originY+(float)document.RowPositions[range.Top]*qpScale,
+                originX+(float)document.ColumnPositions[range.Right+1]*qpScale,
+                originY+(float)document.RowPositions[range.Bottom+1]*qpScale);
+            foreach(var row in document.Rows) {
+                ct.ThrowIfCancellationRequested();
+                foreach(var cell in row.Cells) {
+                    var range=document.CellRange(cell);
+                    if(cell.Row!=range.Top || cell.Column!=range.Left)continue;
+                    var rect=Area(range);DrawBorders(canvas,rect,document,cell,qpScale);
+                    string text=CellText(document,profile,cell,values);
+                    if(text.Length==0)continue;
+                    var spec=document.Fonts[(int)document.CellValue(cell,0)];
+                    using var face=SKTypeface.FromFamilyName(spec.Family,spec.Bold?SKFontStyleWeight.Bold:SKFontStyleWeight.Normal,
+                        SKFontStyleWidth.Normal,spec.Italic?SKFontStyleSlant.Italic:SKFontStyleSlant.Upright);
+                    if(face is null)throw new InvalidDataException("Не найден шрифт: "+spec.Family);
+                    if(!face.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase)) {
+                        string warning=$"Шрифт {spec.Family} заменён на {face.FamilyName}.";
+                        if(!profile.AllowFontSubstitution)throw new InvalidDataException(warning+" Установите исходный шрифт или явно разрешите замену для проверки.");
+                        warnings.Add(warning);
+                    }
+                    float size=spec.Points*4*qpScale;
+                    DrawText(canvas,text,rect,face,size,profile.MinimumFontPoints*4*qpScale,
+                        document.CellValue(cell,8),document.CellValue(cell,9),document.CellValue(cell,14)==3,warnings);
+                }
+            }
+            foreach(var drawing in document.Drawings) {
+                ct.ThrowIfCancellationRequested();
+                var rect=new SKRect(originX+(float)(document.ColumnPositions[drawing.BeginColumn]+drawing.BeginColumnOffset)*qpScale,
+                    originY+(float)(document.RowPositions[drawing.BeginRow]+drawing.BeginRowOffset)*qpScale,
+                    originX+(float)(document.ColumnPositions[drawing.EndColumn]+drawing.EndColumnOffset)*qpScale,
+                    originY+(float)(document.RowPositions[drawing.EndRow]+drawing.EndRowOffset)*qpScale);
+                if(rect.Width<=0 || rect.Height<=0 || rect.Left<0 || rect.Top<0 || rect.Right>width || rect.Bottom>height)
+                    throw new InvalidDataException("Рисунок выходит за границы страницы: "+drawing.Id);
+                var name=document.NamedItems.SingleOrDefault(n=>n.DrawingId==drawing.Id)?.Name;
+                if(name is not null && profile.Barcodes.TryGetValue(name,out var binding))
+                    DrawBarcode(canvas,rect,binding,values[binding.Field]);
+                else {
+                    if(drawing.SizeMode==0)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
+                    DrawPicture(canvas,rect,document.Pictures[drawing.Picture-1],drawing.SizeMode);
+                }
+            }
+        }
+        var raster=Rotate(ToRaster(bitmap),profile.Rotation);ct.ThrowIfCancellationRequested();
+        return new(PrinterRaster.Encode(raster,profile.Language),ToPng(raster),raster,warnings.Order(StringComparer.Ordinal).ToArray(),physicalScale);
+    }
+
+    private static string CellText(MxlDocument document,LabelProfile profile,MxlCell cell,IReadOnlyDictionary<string,string> values) {
+        foreach(var binding in profile.NamedTextFields) {
+            var range=document.NamedItems.Single(n=>n.Name==binding.Key).Range!;
+            if(range.Top==cell.Row && range.Left==cell.Column)return values[binding.Value];
+        }
+        return document.CellValue(cell,15) switch {
+            1=>values[cell.Text],
+            2=>Regex.Replace(cell.Text,@"\[([^\[\]]+)\]",m=>values[m.Groups[1].Value]),
+            0=>cell.Text,
+            _=>throw new InvalidDataException("Неизвестный тип заполнения ячейки MXL.")
+        };
+    }
+    private static void DrawBorders(SKCanvas canvas,SKRect r,MxlDocument d,MxlCell c,float scale) {
+        for(int side=1;side<=4;side++) {
+            var line=d.Lines[(int)d.CellValue(c,side)];if(line.Style==0)continue;
+            if(line.Style!=1)throw new InvalidDataException("Неподдерживаемый тип линии MXL.");
+            using var paint=new SKPaint{Color=SKColors.Black,IsAntialias=false,Style=SKPaintStyle.Stroke,StrokeWidth=Math.Max(1,line.Width*scale)};
+            switch(side) {
+                case 1:canvas.DrawLine(r.Left,r.Top,r.Left,r.Bottom,paint);break;
+                case 2:canvas.DrawLine(r.Left,r.Top,r.Right,r.Top,paint);break;
+                case 3:canvas.DrawLine(r.Right,r.Top,r.Right,r.Bottom,paint);break;
+                case 4:canvas.DrawLine(r.Left,r.Bottom,r.Right,r.Bottom,paint);break;
+            }
+        }
+    }
+    private static void DrawText(SKCanvas canvas,string text,SKRect rect,SKTypeface face,float initialSize,float minimum,
+        long horizontal,long vertical,bool wrap,HashSet<string> warnings) {
+        float padding=Math.Max(1,initialSize/14);rect.Inflate(-padding,-padding);
+        if(rect.Width<=0 || rect.Height<=0)throw new InvalidDataException("Недостаточно места для текста: "+text);
+        using var font=new SKFont(face,initialSize){Edging=SKFontEdging.Alias,Subpixel=false};
+        using var paint=new SKPaint{Color=SKColors.Black,IsAntialias=false};
+        List<string> lines=[];float lineHeight=0;
+        float lower=Math.Min(initialSize,minimum);
+        while(true) {
+            lines=Wrap(text,font,rect.Width,wrap);var metrics=font.Metrics;lineHeight=metrics.Descent-metrics.Ascent+Math.Max(0,metrics.Leading);
+            if(lines.Count*lineHeight<=rect.Height && lines.All(l=>font.MeasureText(l)<=rect.Width))break;
+            if(font.Size<=lower+0.01f)throw new InvalidDataException("Текст не помещается в макет: "+text);
+            font.Size=Math.Max(lower,font.Size*0.95f);
+        }
+        if(font.Size<initialSize*0.8f)warnings.Add("Часть текста уменьшена более чем на 20%; проверьте предпросмотр.");
+        float top=vertical switch{24=>rect.MidY-lines.Count*lineHeight/2,8=>rect.Bottom-lines.Count*lineHeight,_=>rect.Top};
+        float y=top-font.Metrics.Ascent;
+        foreach(string line in lines) {
+            float w=font.MeasureText(line);float x=horizontal switch{6=>rect.MidX-w/2,2=>rect.Right-w,_=>rect.Left};
+            canvas.DrawText(line,x,y,SKTextAlign.Left,font,paint);y+=lineHeight;
+        }
+    }
+    private static List<string> Wrap(string text,SKFont font,float width,bool wrap) {
+        var result=new List<string>();
+        foreach(string paragraph in text.Replace("\r\n","\n").Split('\n')) {
+            if(!wrap){result.Add(paragraph);continue;}
+            string line="";
+            foreach(string word in paragraph.Split(' ',StringSplitOptions.RemoveEmptyEntries)) {
+                string candidate=line.Length==0?word:line+" "+word;
+                if(line.Length!=0 && font.MeasureText(candidate)>width){result.Add(line);line=word;}else line=candidate;
+            }
+            result.Add(line);
+        }
+        return result;
+    }
+    private static void DrawPicture(SKCanvas canvas,SKRect rect,byte[] bytes,int sizeMode) {
+        using var codec=SKCodec.Create(new SKMemoryStream(bytes))??throw new InvalidDataException("Неизвестный формат изображения MXL.");
+        if(codec.Info.Width<=0 || codec.Info.Height<=0 || (long)codec.Info.Width*codec.Info.Height>4000000)
+            throw new InvalidDataException("Встроенное изображение MXL слишком большое.");
+        using var image=SKBitmap.Decode(bytes)??throw new InvalidDataException("Повреждено изображение MXL.");
+        if(sizeMode is 0 or 2) {
+            float scale=Math.Min(rect.Width/image.Width,rect.Height/image.Height);
+            float w=image.Width*scale,h=image.Height*scale;rect=new(rect.MidX-w/2,rect.MidY-h/2,rect.MidX+w/2,rect.MidY+h/2);
+        }
+        using var paint=new SKPaint{IsAntialias=false};canvas.DrawBitmap(image,rect,paint);
+    }
+    private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value) {
+        if(binding.Symbology=="Ean13" && !ValidEan13(value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");
+        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?4:18}};
+        if(binding.Symbology=="Qr") {hints[EncodeHintType.CHARACTER_SET]="UTF-8";hints[EncodeHintType.ERROR_CORRECTION]=ErrorCorrectionLevel.M;}
+        BitMatrix matrix=new MultiFormatWriter().encode(value,binding.Symbology=="Qr"?BarcodeFormat.QR_CODE:BarcodeFormat.EAN_13,0,0,hints);
+        int scale=(int)Math.Floor(box.Width/matrix.Width);
+        if(binding.Symbology=="Qr")scale=Math.Min(scale,(int)Math.Floor(box.Height/matrix.Height));
+        if(scale<2)throw new InvalidDataException("Код слишком плотный для выбранных размеров и dpi: требуется не меньше 2 точек на модуль.");
+        int left=(int)Math.Round(box.MidX-matrix.Width*scale/2f);
+        int top=(int)Math.Round(box.Top),h=(int)Math.Floor(box.Height);
+        if(binding.Symbology=="Qr"){h=matrix.Height*scale;top=(int)Math.Round(box.MidY-h/2f);}
+        using var white=new SKPaint{Color=SKColors.White};canvas.DrawRect(box,white);
+        using var black=new SKPaint{Color=SKColors.Black,IsAntialias=false};
+        for(int y=0;y<matrix.Height;y++)for(int x=0;x<matrix.Width;x++)if(matrix[x,y]) {
+            if(binding.Symbology=="Qr")canvas.DrawRect(left+x*scale,top+y*scale,scale,scale,black);
+            else canvas.DrawRect(left+x*scale,top,scale,h,black);
+        }
+    }
+    public static bool ValidEan13(string s) {
+        if(s.Length!=13 || s.Any(c=>c is < '0' or > '9'))return false;
+        int sum=0;for(int i=0;i<12;i++)sum+=(s[i]-'0')*(i%2==0?1:3);
+        return (10-sum%10)%10==s[12]-'0';
+    }
+    private static MonochromeRaster ToRaster(SKBitmap bitmap) {
+        int stride=(bitmap.Width+7)/8;byte[] packed=new byte[stride*bitmap.Height];var pixels=bitmap.Pixels;
+        for(int y=0;y<bitmap.Height;y++)for(int x=0;x<bitmap.Width;x++) {
+            var c=pixels[y*bitmap.Width+x];
+            if((c.Red*299+c.Green*587+c.Blue*114)<128000)packed[y*stride+x/8]|=(byte)(0x80>>(x%8));
+        }
+        return new(bitmap.Width,bitmap.Height,packed);
+    }
+    private static MonochromeRaster Rotate(MonochromeRaster r,int angle) {
+        if(angle==0)return r;
+        int width=angle is 90 or 270?r.Height:r.Width,height=angle is 90 or 270?r.Width:r.Height;
+        int stride=(width+7)/8;var result=new MonochromeRaster(width,height,new byte[stride*height]);
+        for(int y=0;y<r.Height;y++)for(int x=0;x<r.Width;x++)if(r.Black(x,y)) {
+            var (xx,yy)=angle switch{90=>(r.Height-1-y,x),180=>(r.Width-1-x,r.Height-1-y),_=>(y,r.Width-1-x)};
+            result.Data[yy*stride+xx/8]|=(byte)(0x80>>(xx%8));
+        }
+        return result;
+    }
+    private static byte[] ToPng(MonochromeRaster r) {
+        using var bitmap=new SKBitmap(r.Width,r.Height,SKColorType.Bgra8888,SKAlphaType.Opaque);var pixels=new SKColor[r.Width*r.Height];
+        for(int y=0;y<r.Height;y++)for(int x=0;x<r.Width;x++)pixels[y*r.Width+x]=r.Black(x,y)?SKColors.Black:SKColors.White;
+        bitmap.Pixels=pixels;using var image=SKImage.FromBitmap(bitmap);using var data=image.Encode(SKEncodedImageFormat.Png,100);
+        return data.ToArray();
+    }
+}

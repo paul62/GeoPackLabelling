@@ -41,7 +41,7 @@ options.Validate();
     var state=new RuntimeState(options);
     await using var localRepository=options.Simulation?null:new PostgresRepository(options.PostgresConnectionString,options.StationId,options.CacheMaxAgeHours);
     IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
-    IPrintRenderer renderer=options.Simulation?new SimulationRenderer():new RawTemplateRenderer(options,AppContext.BaseDirectory);
+    IPrintRenderer renderer=options.Simulation?new SimulationRenderer():new MxlPrintRenderer(options,AppContext.BaseDirectory);
     var opcUaContext=options.Simulation?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
     var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
         options.Simulation?()=>new SimulationPlc(p):()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
@@ -51,7 +51,7 @@ options.Validate();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
     var commands=new OperatorCommands(state,repository,markers);
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options)};
-    if(localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString),options,state));
+    if(localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     hosted.Add(new PipeServer(options,commands,state));

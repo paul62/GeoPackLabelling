@@ -124,6 +124,31 @@ internal static class DatabaseIntegrationChecks {
                 }
                 await local.CacheAsync(await remote.ReadReferencesAsync([],1,local.GetReferenceDemand(),default),default);
                 Check((await local.GetUnitAsync(UnitKind.Roll,"999999",default)).LengthMetres==400,"Requested unit remained outside the cache.");
+            }),
+            ("MXL fields survive offline storage, cache refresh and replication",async()=> {
+                var values=LabelChecks.Values();foreach(string field in new[]{"Номенклатура","ДатаВыпускаБезВека","НомерПартии"})values.Remove(field);
+                await using var c=new SqlConnection(ms);await c.OpenAsync();
+                using(var q=new SqlCommand("UPDATE marking.Units SET LabelFieldsJson=@json WHERE Kind=0 AND UnitNumber=N'034827'",c)) {
+                    q.Parameters.AddWithValue("@json",JsonSerializer.Serialize(values));await q.ExecuteNonQueryAsync();
+                }
+                var extended=new MsSqlRemoteStore(ms,true);Check(await extended.PingAsync(default),"Label fields schema not detected.");
+                await local.CacheAsync(await extended.ReadReferencesAsync(["100241"],100,new([],[]),default),default);
+                var first=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
+                Check(first.LabelFields?["УникКод"]==values["УникКод"],"Label fields missing from PostgreSQL cache.");
+                var job=await local.GetOrCreateJobAsync("mxl/offline",MarkerId.Roll,first,default);
+                values["УникКод"]="CHANGED-AFTER-JOB-WAS-FROZEN";
+                using(var q=new SqlCommand("UPDATE marking.Units SET LabelFieldsJson=@json WHERE Kind=0 AND UnitNumber=N'034827'",c)) {
+                    q.Parameters.AddWithValue("@json",JsonSerializer.Serialize(values));await q.ExecuteNonQueryAsync();
+                }
+                await local.CacheAsync(await extended.ReadReferencesAsync(["100241"],100,new([],[]),default),default);
+                var second=await local.GetOrCreateJobAsync("mxl/offline",MarkerId.Roll,await local.GetUnitAsync(UnitKind.Roll,"034827",default),default);
+                Check(second.Unit.LabelFields!["УникКод"]==job.Unit.LabelFields!["УникКод"],"A cache refresh changed the frozen QR.");
+                var pending=await PendingAsync(local,job.Id);await extended.WriteJobsAsync([pending],default);await extended.WriteJobsAsync([pending],default);
+                using(var q=new SqlCommand("SELECT UnitJson FROM marking.StationPrintJobs WHERE Id=@id",c)) {
+                    q.Parameters.AddWithValue("@id",job.Id);string saved=(string)(await q.ExecuteScalarAsync())!;
+                    Check(JsonSerializer.Deserialize<UnitData>(saved,WireJson.Options)!.LabelFields!["УникКод"]==job.Unit.LabelFields["УникКод"],"Replicated label data changed.");
+                }
+                await local.AcknowledgeAsync([pending],default);
             })
         };
         foreach(var(name,run) in cases) {
@@ -159,7 +184,7 @@ internal static class DatabaseIntegrationChecks {
         }
         await using(var c=new SqlConnection(ms)) {
             await c.OpenAsync();
-            foreach(string file in new[]{"001-schema.sql","002-example-data.sql","004-mssql-station-replica.sql"}) {
+            foreach(string file in new[]{"001-schema.sql","002-example-data.sql","004-mssql-station-replica.sql","005-mssql-label-fields.sql"}) {
                 using var q=new SqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql",file)),c);await q.ExecuteNonQueryAsync();
             }
             using var count=new SqlCommand("SELECT COUNT(*) FROM marking.StationPrintJobs",c);

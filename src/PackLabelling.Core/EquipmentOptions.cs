@@ -18,6 +18,7 @@ public sealed class EquipmentOptions {
     public List<string> OfflineProductCodes { get; set; } = [];
     public string InitialProductCode { get; set; } = "100241";
     public string TemplatesDirectory { get; set; } = "Templates";
+    public bool ReadLabelFields { get; set; }
     public int PrintedTimeoutMs { get; set; } = 15000;
     public int ApplyTimeoutMs { get; set; } = 15000;
     public OpcUaClientOptions OpcUa { get; set; } = new();
@@ -61,6 +62,8 @@ public sealed class EquipmentOptions {
             if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
                 throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");
             if (m.Transport is not ("Ftp" or "Tcp")) throw new ArgumentException("Transport must be Ftp or Tcp.");
+            if(!Simulation && Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(m.MxlProfileFile))
+                throw new ArgumentException("Configure MxlProfileFile for "+m.Id+".");
         }
     }
 }
@@ -164,6 +167,7 @@ public sealed class MarkerOptions {
     public string? UserEnvironment { get; set; }
     public string? PasswordEnvironment { get; set; }
     public string TemplateFile { get; set; } = "";
+    public string MxlProfileFile { get; set; } = "";
     public string Encoding { get; set; } = "utf-8";
     public int SendTimeoutMs { get; set; } = 8000;
 }

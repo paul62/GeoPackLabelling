@@ -31,7 +31,16 @@ var cases=new (string,Func<Task>)[] {
     ("A command without a RUN epoch is never written",OpcUaChecks.MissingEpoch),
     ("Queued commands are discarded on PLC restart",HeartbeatChecks.QueuedCommand),
     ("Stopped and frozen PLC programs block writes",HeartbeatChecks.WorkerStopAndFreeze),
-    ("An idle printed job becomes uncertain on restart",IdlePrintRestart)
+    ("An idle printed job becomes uncertain on restart",IdlePrintRestart),
+    ("A synthetic MXL retains cells, merges and pictures",LabelChecks.SourceLayout),
+    ("Malformed and oversized MXL inputs are rejected",LabelChecks.InvalidInput),
+    ("Printer language, dpi and required data are explicit",LabelChecks.RequiredData),
+    ("QR and EAN decode from the final print raster",LabelChecks.BarcodeRoundTrip),
+    ("Fingerprint RLL and ZSim recover the same raster",LabelChecks.PrinterRoundTrip),
+    ("A rotated pallet layout fits the PM43 printhead",LabelChecks.Rotation),
+    ("Missing data and invalid EAN stop before printing",LabelChecks.InvalidFields),
+    ("Label fields remain canonical and old jobs stay compatible",LabelChecks.FieldSerialization),
+    ("The service renders frozen fields and confines paths",LabelChecks.ServiceRenderer)
 };
 int failed=0;
 foreach(var(name,run)in cases) {

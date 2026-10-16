@@ -12,4 +12,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Service publish failed' }
     & dotnet publish src/PackLabelling.WinForms -c Release -r win-x64 --self-contained false -o artifacts/WinForms
     if ($LASTEXITCODE -ne 0) { throw 'WinForms publish failed' }
+    & dotnet publish src/PackLabelling.LabelConvert -c Release -r win-x64 --self-contained false -o artifacts/LabelConvert
+    if ($LASTEXITCODE -ne 0) { throw 'Label converter publish failed' }
 } finally { Pop-Location }

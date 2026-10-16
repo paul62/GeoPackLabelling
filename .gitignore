@@ -1,6 +1,7 @@
 **/bin/
 **/obj/
 artifacts/
+samples/mxl/roll-qr.mxl
 *.user
 appsettings.Production.json
 pki/

@@ -7,7 +7,8 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 // Reads the existing MS SQL catalogue and accepts versioned replicas from each PC.
-public sealed class MsSqlRemoteStore(string connectionString) : IRemoteProductionStore {
+public sealed class MsSqlRemoteStore(string connectionString,bool readLabelFields=false) : IRemoteProductionStore {
+    private string LabelFieldColumn=>readLabelFields?"u.LabelFieldsJson":"CAST(NULL AS nvarchar(max))";
     private async Task<SqlConnection> OpenAsync(CancellationToken ct) {
         var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
         var c=new SqlConnection(settings.ConnectionString);
@@ -20,7 +21,8 @@ public sealed class MsSqlRemoteStore(string connectionString) : IRemoteProductio
     public async Task<bool> PingAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         using var q=Command(c,@"SELECT CASE WHEN OBJECT_ID(N'marking.StationPrintJobs',N'U') IS NOT NULL
-AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL THEN 1 ELSE 0 END");
+AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL"+
+            (readLabelFields?" AND COL_LENGTH(N'marking.Units',N'LabelFieldsJson') IS NOT NULL":"")+" THEN 1 ELSE 0 END");
         return Convert.ToInt32(await q.ExecuteScalarAsync(ct))==1;
     }
     public async Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> productCodes,int unitLimitPerProduct,ReferenceDemand demand,CancellationToken ct) {
@@ -34,13 +36,14 @@ AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Unit
                 await using var r=await q.ExecuteReaderAsync(ct);
                 if(await r.ReadAsync(ct))products.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),DateOnly.FromDateTime(r.GetDateTime(3))));
             }
-            using(var q=Command(c,@"SELECT TOP(@limit) u.Kind,u.UnitNumber,u.LengthMetres,u.RollCount,p.Code,p.Name,p.Batch,p.BatchDate
+            using(var q=Command(c,$@"SELECT TOP(@limit) u.Kind,u.UnitNumber,u.LengthMetres,u.RollCount,p.Code,p.Name,p.Batch,p.BatchDate,{LabelFieldColumn}
 FROM marking.Units u JOIN marking.Products p ON p.Code=u.ProductCode WHERE p.Code=@code
 ORDER BY u.UnitNumber DESC,u.Kind")) {
                 Text(q,"@code",code,64);q.Parameters.Add("@limit",SqlDbType.Int).Value=unitLimitPerProduct;
                 await using var r=await q.ExecuteReaderAsync(ct);
                 while(await r.ReadAsync(ct))units.Add(new((UnitKind)r.GetInt32(0),r.GetString(1),
-                    new(r.GetString(4),r.GetString(5),r.GetString(6),DateOnly.FromDateTime(r.GetDateTime(7))),r.GetDecimal(2),r.GetInt32(3)));
+                    new(r.GetString(4),r.GetString(5),r.GetString(6),DateOnly.FromDateTime(r.GetDateTime(7))),r.GetDecimal(2),r.GetInt32(3))
+                    {LabelFields=r.IsDBNull(8)?null:LabelFieldsConverter.Parse(r.GetString(8))});
             }
         }
         foreach(string code in demand.ProductCodes.Except(productCodes)) {
@@ -50,13 +53,14 @@ ORDER BY u.UnitNumber DESC,u.Kind")) {
             if(await r.ReadAsync(ct))products.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),DateOnly.FromDateTime(r.GetDateTime(3))));
         }
         foreach(var wanted in demand.Units) {
-            using var q=Command(c,@"SELECT u.Kind,u.UnitNumber,u.LengthMetres,u.RollCount,p.Code,p.Name,p.Batch,p.BatchDate
+            using var q=Command(c,$@"SELECT u.Kind,u.UnitNumber,u.LengthMetres,u.RollCount,p.Code,p.Name,p.Batch,p.BatchDate,{LabelFieldColumn}
 FROM marking.Units u JOIN marking.Products p ON p.Code=u.ProductCode WHERE u.Kind=@kind AND u.UnitNumber=@number");
             q.Parameters.Add("@kind",SqlDbType.Int).Value=(int)wanted.Kind;Text(q,"@number",wanted.Number,64);
             await using var r=await q.ExecuteReaderAsync(ct);
             if(await r.ReadAsync(ct)) {
                 var product=new ProductData(r.GetString(4),r.GetString(5),r.GetString(6),DateOnly.FromDateTime(r.GetDateTime(7)));
-                products.Add(product);units.Add(new((UnitKind)r.GetInt32(0),r.GetString(1),product,r.GetDecimal(2),r.GetInt32(3)));
+                products.Add(product);units.Add(new((UnitKind)r.GetInt32(0),r.GetString(1),product,r.GetDecimal(2),r.GetInt32(3))
+                    {LabelFields=r.IsDBNull(8)?null:LabelFieldsConverter.Parse(r.GetString(8))});
             }
         }
         return new(products.GroupBy(p=>p.Code,StringComparer.Ordinal).Select(g=>g.Last()).ToArray(),
