@@ -40,7 +40,8 @@ var cases=new (string,Func<Task>)[] {
     ("A rotated pallet layout fits the PM43 printhead",LabelChecks.Rotation),
     ("Missing data and invalid EAN stop before printing",LabelChecks.InvalidFields),
     ("Label fields remain canonical and old jobs stay compatible",LabelChecks.FieldSerialization),
-    ("The service renders frozen fields and confines paths",LabelChecks.ServiceRenderer)
+    ("The service renders frozen fields and confines paths",LabelChecks.ServiceRenderer),
+    ("Service PNG and PRN match at 203/300/406 dpi through IPC",LabelChecks.ExactServicePreview)
 };
 int failed=0;
 foreach(var(name,run)in cases) {
