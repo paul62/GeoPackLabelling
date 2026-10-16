@@ -14,7 +14,7 @@ permissions:
 jobs:
   build-and-check:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -34,17 +34,22 @@ jobs:
         run: dotnet run --project tests/PackLabelling.Checks -c Release --no-build
         env:
           PACKLABELLING_PREVIEW_DIRECTORY: artifacts/Labels
-      - name: Publish Windows label converter
-        run: |
-          dotnet publish src/PackLabelling.LabelConvert -c Release -r win-x64 --self-contained false -o artifacts/LabelConvert
-          if ($LASTEXITCODE -ne 0) { throw 'Label converter publish failed' }
-          Copy-Item samples/mxl artifacts/LabelConvert/Samples -Recurse
-          Copy-Item docs/mxl-pm43.md artifacts/LabelConvert/README.md
-      - name: Save converter and print previews
+      - name: Publish all self-contained Windows applications
+        run: ./scripts/publish-windows.ps1
+      - name: Check published EXEs with Windows PowerShell 5.1
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Save full Windows distribution
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: PM43-MXL-Windows
-          path: artifacts
+          name: PackLabelling-Windows-x64
+          path: artifacts/Windows-x64
+          if-no-files-found: error
+          retention-days: 30
+      - name: Save print previews
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: PM43-MXL-Previews
+          path: artifacts/Labels
           if-no-files-found: error
           retention-days: 30
 
@@ -86,3 +91,8 @@ jobs:
         env:
           PACKLABELLING_TEST_POSTGRES_CONNECTION: Host=localhost;Port=5432;Database=packlabelling_tests;Username=postgres;Password=CI_database_only_2026;SSL Mode=Disable
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
+      - name: Check PostgreSQL setup and repeat on a separate database
+        shell: pwsh
+        run: ./scripts/check-postgresql-setup.ps1
+        env:
+          PACKLABELLING_SETUP_TEST_ADMIN_PASSWORD: CI_database_only_2026

@@ -1,8 +1,13 @@
 param(
-    [string]$ExecutablePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Service/PackLabelling.Service.exe'),
+    [string]$ExecutablePath = '',
     [string]$ConfigName = 'appsettings.json'
 )
 $ErrorActionPreference = 'Stop'
+if (!$ExecutablePath) {
+    $root = Split-Path -Parent $PSScriptRoot
+    $ExecutablePath = Join-Path $root 'Service/PackLabelling.Service.exe'
+    if (!(Test-Path $ExecutablePath)) { $ExecutablePath = Join-Path $root 'artifacts/Windows-x64/Service/PackLabelling.Service.exe' }
+}
 $serviceName = 'PackLabelling.Equipment'
 if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { throw 'Service exists. This script will not replace it.' }
 $exe = (Resolve-Path $ExecutablePath).Path

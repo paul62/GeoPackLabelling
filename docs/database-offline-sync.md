@@ -37,6 +37,8 @@ OfflineProductCodes задаёт продукты, которые нужно п�
 
 ## Первичная установка
 
+Для стенда готов [скрипт настройки PostgreSQL](../scripts/setup-postgresql.ps1): создание роли, базы, таблиц и проверка прав без очистки истории. [Порядок запуска](windows-package.md#postgresql-на-стенде).
+
 1. Установите PostgreSQL на том же Windows-ПК как службу с автоматическим запуском. Создайте отдельную базу packlabelling и учётную запись приложения. Используйте постоянный каталог данных; fsync и full_page_writes должны оставаться включены. Приложение устанавливает synchronous_commit=on для своих подключений.
 2. Выполните sql/003-postgresql-local.sql в локальной базе. Это новая схема marking; скрипт не переносит старые рабочие данные автоматически.
 3. В MS SQL Server 2019 выполните sql/004-mssql-station-replica.sql. Он создаёт новую marking.StationPrintJobs и не меняет прежнюю marking.PrintJobs. Исходные таблицы Products/Units в sql/001-schema.sql — только пример для стенда; адаптируйте ReadReferencesAsync под рабочие таблицы.

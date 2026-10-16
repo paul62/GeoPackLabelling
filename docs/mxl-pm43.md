@@ -49,7 +49,7 @@ dotnet run --project src/PackLabelling.LabelConvert -- convert --input samples/m
 
 Обезличенный MXL находится в `LabelConvert/Samples` артефакта. Дополнительно создаётся искусственный `Labels/synthetic-roll.mxl` для проверки независимого примера.
 
-Windows-сборка доступна в артефакте `PM43-MXL-Windows` успешного GitHub Actions. Распакуйте ZIP целиком. В папке `LabelConvert` замените начало команды `dotnet run --project ... --` на `./PackLabelling.LabelConvert.exe`, пути входных файлов — на `Samples/...`. Требуется .NET Runtime 10 Windows x64.
+Windows-сборка доступна в артефакте `PackLabelling-Windows-x64` успешного GitHub Actions. Распакуйте ZIP целиком. В папке `LabelConvert` замените начало команды `dotnet run --project ... --` на `./PackLabelling.LabelConvert.exe`, пути входных файлов — на `Samples/...`. Пакет содержит .NET Runtime для Windows x64; отдельная установка среды не требуется.
 
 Шрифты предоставленного производственного макета — Arial и Arial Narrow. По умолчанию отсутствие шрифта запрещает преобразование. `--allow-font-substitution` разрешает замену с предупреждением для просмотра. Для производства установите исходные шрифты и проверьте результат без этого ключа.
 
