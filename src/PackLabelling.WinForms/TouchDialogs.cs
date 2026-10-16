@@ -45,15 +45,17 @@ internal static class TouchDialogs {
         }
         form.Controls.Add(grid);form.ShowDialog(owner);
     }
-    public static void Previews(Form owner,LabelPreviewData? roll,LabelPreviewData? pallet) {
+    public static void Previews(Form owner,LabelPreviewData? roll,LabelPreviewData? pallet,LabelPreviewData? palletSide2) {
         using var form=new Form{Text="Шаблоны",StartPosition=FormStartPosition.CenterParent,Size=new(1500,850)};
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Padding=new(20)};
-        layout.ColumnStyles.Add(new(SizeType.Percent,40));layout.ColumnStyles.Add(new(SizeType.Percent,60));
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,Padding=new(20)};
+        layout.ColumnStyles.Add(new(SizeType.Percent,33));layout.ColumnStyles.Add(new(SizeType.Percent,34));layout.ColumnStyles.Add(new(SizeType.Percent,33));
         var a=new LabelPreview(UnitKind.Roll){Dock=DockStyle.Fill};
         var b=new LabelPreview(UnitKind.Pallet){Dock=DockStyle.Fill};
         if(roll is not null)a.ShowPreview(roll);else a.Clear("Предпросмотр рулона недоступен");
         if(pallet is not null)b.ShowPreview(pallet);else b.Clear("Предпросмотр поддона недоступен");
-        layout.Controls.Add(a,0,0);layout.Controls.Add(b,1,0);
+        var c=new LabelPreview(UnitKind.Pallet){Dock=DockStyle.Fill};
+        if(palletSide2 is not null)c.ShowPreview(palletSide2);else c.Clear("Предпросмотр второй стороны недоступен");
+        layout.Controls.Add(a,0,0);layout.Controls.Add(b,1,0);layout.Controls.Add(c,2,0);
         form.Controls.Add(layout);form.ShowDialog(owner);
     }
 }
