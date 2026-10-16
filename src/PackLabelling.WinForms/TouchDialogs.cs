@@ -45,13 +45,15 @@ internal static class TouchDialogs {
         }
         form.Controls.Add(grid);form.ShowDialog(owner);
     }
-    public static void Previews(Form owner,UiSnapshot? snapshot) {
-        if(snapshot is null)return;
+    public static void Previews(Form owner,LabelPreviewData? roll,LabelPreviewData? pallet) {
         using var form=new Form{Text="Шаблоны",StartPosition=FormStartPosition.CenterParent,Size=new(1500,850)};
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Padding=new(20)};
         layout.ColumnStyles.Add(new(SizeType.Percent,40));layout.ColumnStyles.Add(new(SizeType.Percent,60));
-        layout.Controls.Add(new LabelPreview(UnitKind.Roll){Dock=DockStyle.Fill,Unit=snapshot.Roll},0,0);
-        layout.Controls.Add(new LabelPreview(UnitKind.Pallet){Dock=DockStyle.Fill,Unit=snapshot.Pallet},1,0);
+        var a=new LabelPreview(UnitKind.Roll){Dock=DockStyle.Fill};
+        var b=new LabelPreview(UnitKind.Pallet){Dock=DockStyle.Fill};
+        if(roll is not null)a.ShowPreview(roll);else a.Clear("Предпросмотр рулона недоступен");
+        if(pallet is not null)b.ShowPreview(pallet);else b.Clear("Предпросмотр поддона недоступен");
+        layout.Controls.Add(a,0,0);layout.Controls.Add(b,1,0);
         form.Controls.Add(layout);form.ShowDialog(owner);
     }
 }
