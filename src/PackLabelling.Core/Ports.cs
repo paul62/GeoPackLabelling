@@ -33,6 +33,9 @@ public interface IProductionRepository {
     Task<bool> PingAsync(CancellationToken ct);
     Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct);
 }
+public interface ILabelPreviewRenderer {
+    Task<LabelPreviewData> PreviewAsync(MarkerId marker,UnitData unit,CancellationToken ct);
+}
 public interface IPrintRenderer {
     Task<byte[]> RenderAsync(PrintJob job, CancellationToken ct);
 }
