@@ -7,6 +7,18 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
     public event Action<UiSnapshot>? SnapshotReceived;
     public event Action<bool>? ConnectionChanged;
     private bool _online;
+    public async Task<UiReply> SendPreviewAsync(MarkerId marker,CancellationToken ct) {
+        // Dedicated connection: the 250 ms snapshot poll must not wait for rendering.
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        await using var pipe=new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous);
+        await pipe.ConnectAsync(timeout.Token);
+        var request=new UiRequest(Guid.NewGuid(),CommandKind.Preview,marker);
+        await PipeWire.WriteAsync(pipe,request,timeout.Token);
+        var reply=await PipeWire.ReadAsync<UiReply>(pipe,timeout.Token);
+        if(reply.Id!=request.Id)throw new InvalidDataException("IPC correlation mismatch.");
+        return reply;
+    }
     public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(3000);
