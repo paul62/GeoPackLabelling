@@ -49,7 +49,7 @@ options.Validate();
     var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter():
         m.Transport=="Ftp"?new FtpPrinterTransport(m):new TcpPrinterTransport(m),repository)).ToArray();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
-    var commands=new OperatorCommands(state,repository,markers);
+    var commands=new OperatorCommands(state,repository,markers,renderer as ILabelPreviewRenderer);
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options)};
     if(localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
