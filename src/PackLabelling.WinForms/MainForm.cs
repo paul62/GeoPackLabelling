@@ -4,6 +4,9 @@ namespace PackLabelling.WinForms;
 internal sealed class MainForm : Form {
     private readonly EquipmentClient _client;
     private readonly CancellationTokenSource _stop=new();
+    private readonly Dictionary<MarkerId,CancellationTokenSource> _previewStops=new();
+    private readonly Dictionary<MarkerId,string> _previewKeys=new();
+    private LabelPreviewData? _rollImage,_palletImage;
     private Task? _pump;
     private UiSnapshot? _snapshot;
     private bool _online,_sending,_history;
@@ -53,7 +56,7 @@ internal sealed class MainForm : Form {
             string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
             if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);
         };
-        _templates.Click+=(_,_)=>TouchDialogs.Previews(this,_snapshot);
+        _templates.Click+=(_,_)=>TouchDialogs.Previews(this,_rollImage,_palletImage);
         _journalButton.Click+=(_,_)=>TouchDialogs.Journal(this,_snapshot,_history);
         _settings.Click+=(_,_)=>TouchDialogs.Settings(this,_snapshot);
         _events.Click+=(_,_)=>{_history=false;UpdateJournal(true);};
@@ -61,7 +64,7 @@ internal sealed class MainForm : Form {
         foreach(var m in new[]{_rollMarker,_pallet1,_pallet2})m.Command=async(id,kind)=>await SendAsync(kind,id);
         _client=new(pipeName);
         _client.SnapshotReceived+=snapshot=>OnUi(()=>{_snapshot=snapshot;Render();});
-        _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
+        _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;if(!online) {CancelPreviews();_rollImage=null;_palletImage=null;_rollPreview.Clear("Нет связи со службой");_palletPreview.Clear("Нет связи со службой");}Render();});
         Shown+=(_,_)=>{_pump=Task.Run(()=>_client.PollAsync(_stop.Token));Render();};
     }
     private void OnUi(Action action) {
@@ -128,7 +131,8 @@ internal sealed class MainForm : Form {
         _productName.Text=s.Product.Name;_productValues[0].Text=s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=s.Product.BatchDate.ToString("dd.MM.yyyy");
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null?"—":$"{s.Roll.LengthMetres:0.###} м";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null?"—":$"{s.Pallet.RollCount} рулона";
-        _rollPreview.Unit=s.Roll;_palletPreview.Unit=s.Pallet;
+        RefreshPreview(MarkerId.Roll,s.Roll,_rollPreview);
+        RefreshPreview(MarkerId.PalletSide1,s.Pallet,_palletPreview);
         RenderPlc(_rollPlc,"ПЛК рулонов",s.Plcs.Single(p=>p.Role==PlcRole.RollLine));
         RenderPlc(_palletPlc,"ПЛК поддонов",s.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
         var sync=s.Databases;
@@ -140,6 +144,46 @@ internal sealed class MainForm : Form {
         _pallet1.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide1),manual&&s.Plcs.Any(p=>p.Role==PlcRole.PalletSide1Applicator&&p.CanCommand),s.Pallet is not null);
         _pallet2.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide2),manual&&s.Plcs.Any(p=>p.Role==PlcRole.PalletSide2Applicator&&p.CanCommand),s.Pallet is not null);
         UpdateJournal(false);
+    }
+    private static string PreviewKey(UnitData unit) {
+        // JSON includes immutable LabelFields and all job-bound product fields.
+        return System.Text.Json.JsonSerializer.Serialize(unit,WireJson.Options);
+    }
+    private void CancelPreviews() {
+        foreach(var stop in _previewStops.Values){stop.Cancel();stop.Dispose();}
+        _previewStops.Clear();_previewKeys.Clear();
+    }
+    private void RefreshPreview(MarkerId marker,UnitData? unit,LabelPreview control) {
+        string key=unit is null?"":PreviewKey(unit);
+        if(_previewKeys.TryGetValue(marker,out var previous)&&previous==key)return;
+        _previewKeys[marker]=key;
+        if(marker==MarkerId.Roll)_rollImage=null;else _palletImage=null;
+        if(_previewStops.Remove(marker,out var old)){old.Cancel();old.Dispose();}
+        if(unit is null || !_online){control.Clear(unit is null?"Нет данных изделия":"Нет связи со службой");return;}
+        control.Clear("Формирование MXL...");
+        var stop=CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        _previewStops[marker]=stop;
+        _=LoadPreviewAsync(marker,key,control,stop.Token);
+    }
+    private async Task LoadPreviewAsync(MarkerId marker,string key,LabelPreview control,CancellationToken ct) {
+        try {
+            var reply=await _client.SendPreviewAsync(marker,ct);
+            if(ct.IsCancellationRequested)return;
+            OnUi(()=>{
+                if(ct.IsCancellationRequested||!_online||!_previewKeys.TryGetValue(marker,out var current)||current!=key)return;
+                if(!reply.Accepted||reply.Preview is null){control.Clear(reply.Message.Length==0?"Предпросмотр недоступен":reply.Message);return;}
+                try {
+                    if(reply.Preview.Marker!=marker || reply.Preview.UnitNumber!=(marker==MarkerId.Roll?_snapshot?.Roll?.Number:_snapshot?.Pallet?.Number))
+                        throw new InvalidDataException("Изменились данные предпросмотра.");
+                    control.ShowPreview(reply.Preview);
+                    if(marker==MarkerId.Roll)_rollImage=reply.Preview;else _palletImage=reply.Preview;
+                } catch(Exception ex){control.Clear("Ошибка PNG: "+ex.Message);}
+            });
+        } catch(OperationCanceledException) when(ct.IsCancellationRequested) { }
+        catch(Exception ex) {
+            OnUi(()=>{if(_online&&_previewKeys.TryGetValue(marker,out var current)&&current==key)
+                control.Clear("Предпросмотр недоступен: "+(ex is TimeoutException or IOException?"нет ответа службы":ex.Message));});
+        }
     }
     private void RenderPlc(Label label,string title,PlcView plc) {
         label.Text="● "+title+"\n"+(_online?DisplayNames.Execution(plc.Execution):"Нет связи со службой");
@@ -169,6 +213,6 @@ internal sealed class MainForm : Form {
         catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)TouchDialogs.Message(this,"Связь со службой прервана. Проверьте журнал перед повтором команды.","Нет связи");}
         finally{if(!IsDisposed){_sending=false;Render();}}
     }
-    protected override void OnFormClosed(FormClosedEventArgs e){_stop.Cancel();_client.Dispose();base.OnFormClosed(e);}
-    protected override void Dispose(bool disposing){if(disposing){_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
+    protected override void OnFormClosed(FormClosedEventArgs e){_stop.Cancel();CancelPreviews();_client.Dispose();base.OnFormClosed(e);}
+    protected override void Dispose(bool disposing){if(disposing){_stop.Cancel();CancelPreviews();_client.Dispose();}base.Dispose(disposing);}
 }
