@@ -43,7 +43,7 @@ dotnet run --project src/PackLabelling.LabelConvert -- inspect --input samples/m
 dotnet run --project src/PackLabelling.LabelConvert -- convert --input samples/mxl/roll-qr.mxl --profile samples/mxl/roll-qr.profile.json --data samples/mxl/roll-qr.demo-data.json --dpi 300 --language Fingerprint --allow-font-substitution --out artifacts/mxl-test-300
 ```
 
-Предпросмотр MXL в этой версии доступен через утилиту и PNG; прежний рисованный предпросмотр WinForms пока не читает MXL.
+WinForms запрашивает у службы PNG, полученный тем же `MxlConverter`, что и печатный PRN. В окне «Шаблоны» доступны рулон и две стороны поддона. Учитываются фактические dpi, поворот, QR, EAN-13 и данные `LabelFields`; запросы асинхронные и не блокируют опрос ПЛК. При ошибке конвертации изображение не подменяется условным штрихкодом. Если профиль содержит `JOB_ID` или `JOB_SEQUENCE`, предпросмотр запрещён: эти значения появятся только при создании печатного задания. В режиме имитации предпросмотр MXL недоступен, если служба не настроена с MXL-рендерером.
 
 Получатся `.png`, `.prn`, `.report.json`. Существующие файлы не перезаписываются: задайте другое имя после `--out`. PNG содержит конечные точки печати; отчёт — dpi, язык, размеры, масштаб, предупреждения и хеш исходника. Демонстрационные значения отмечены `TEST`; они не являются производственными идентификаторами.
 
