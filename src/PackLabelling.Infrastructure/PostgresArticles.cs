@@ -20,7 +20,7 @@ public sealed partial class PostgresRepository : IArticleStore {
             };
         }
         int count=ErpArticleColumns.All.Length;
-        return new(fields.ToImmutable(),LabelFieldsConverter.Parse(r.GetString(count+1)),Utc(r.GetDateTime(count)));
+        return new(fields.ToImmutable(),LabelFieldsConverter.Parse(r.GetString(count+1))??ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),Utc(r.GetDateTime(count)));
     }
     public async Task StoreArticleAsync(ArticleRecord article,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
