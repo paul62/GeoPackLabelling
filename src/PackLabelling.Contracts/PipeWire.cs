@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace PackLabelling.Contracts;
 
 public static class PipeWire {
-    public const int MaximumFrame = 512 * 1024;
+    public const int MaximumFrame = 4 * 1024 * 1024;
     public static async Task WriteAsync<T>(Stream stream, T value, CancellationToken ct) {
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(value, WireJson.Options);
         if (data.Length > MaximumFrame) throw new InvalidDataException("IPC frame too large.");
