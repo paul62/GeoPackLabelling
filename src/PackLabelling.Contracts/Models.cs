@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview }
 public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Complete = 4, Reject = 5 }
 public enum PlcExecutionState { NoConnection, AwaitingHeartbeat, Running, Stopped, HeartbeatLost }
 
@@ -31,7 +31,8 @@ public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bo
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
     DatabaseSyncView? Databases=null);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null);
-public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot);
+public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewData? Preview=null);
+public sealed record LabelPreviewData(MarkerId Marker, string UnitNumber, byte[] Png, int Width, int Height, int Dpi, int Rotation, string[] Warnings);
 
 public static class WireJson {
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
