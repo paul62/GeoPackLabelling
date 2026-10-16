@@ -3,10 +3,10 @@
 param(
     [string]$PsqlPath = '',
     [ValidateRange(1,65535)][int]$Port = 5432,
-    [ValidatePattern('^[a-z][a-z0-9_]{0,62}$')][string]$AdminUser = 'postgres',
-    [ValidatePattern('^[a-z][a-z0-9_]{0,62}$')][string]$Database = 'packlabelling_bench',
-    [ValidatePattern('^[a-z][a-z0-9_]{0,62}$')][string]$AppUser = 'packlabelling_bench',
-    [ValidatePattern('^[a-z0-9_.-]{1,64}$')][string]$StationId = 'bench-01',
+    [ValidatePattern('(?-i)^[a-z][a-z0-9_]{0,62}$')][string]$AdminUser = 'postgres',
+    [ValidatePattern('(?-i)^[a-z][a-z0-9_]{0,62}$')][string]$Database = 'packlabelling_bench',
+    [ValidatePattern('(?-i)^[a-z][a-z0-9_]{0,62}$')][string]$AppUser = 'packlabelling_bench',
+    [ValidatePattern('(?-i)^[a-z0-9_.-]{1,64}$')][string]$StationId = 'bench-01',
     [Security.SecureString]$AdminPassword,
     [Security.SecureString]$AppPassword
 )
@@ -21,7 +21,8 @@ if (!$PsqlPath) {
     if ($command) { $PsqlPath = $command.Source }
     elseif ($env:ProgramFiles) {
         $candidates = Get-ChildItem (Join-Path $env:ProgramFiles 'PostgreSQL/*/bin/psql.exe') -ErrorAction SilentlyContinue |
-            Sort-Object { [version]$_.Directory.Parent.Name } -Descending
+            Where-Object { $_.Directory.Parent.Name -match '^\d+$' } |
+            Sort-Object { [int]$_.Directory.Parent.Name } -Descending
         if ($candidates) { $PsqlPath = $candidates[0].FullName }
     }
 }
