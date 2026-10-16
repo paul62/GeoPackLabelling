@@ -40,7 +40,9 @@ var cases=new (string,Func<Task>)[] {
     ("A rotated pallet layout fits the PM43 printhead",LabelChecks.Rotation),
     ("Missing data and invalid EAN stop before printing",LabelChecks.InvalidFields),
     ("Label fields remain canonical and old jobs stay compatible",LabelChecks.FieldSerialization),
-    ("The service renders frozen fields and confines paths",LabelChecks.ServiceRenderer)
+    ("The service renders frozen fields and confines paths",LabelChecks.ServiceRenderer),
+    ("Frozen PNG and PRN survive source changes and IPC",PreviewChecks.FreezeAndIpc),
+    ("An archive failure stops before the printer",PreviewChecks.ArchiveFailureBlocksPrint)
 };
 int failed=0;
 foreach(var(name,run)in cases) {
@@ -189,7 +191,7 @@ sealed class Fixture : IAsyncDisposable {
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
-    public Fixture() {
+    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null) {
         var o=new EquipmentOptions{PrintedTimeoutMs=250,ApplyTimeoutMs=500};
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
@@ -199,7 +201,7 @@ sealed class Fixture : IAsyncDisposable {
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {
             var print=new PrintWorker(m,Printers[m.Id],Repository);_workers.Add(print);
-            var marker=new MarkerWorker(m,o,State,Repository,new SimulationRenderer(),print,bus);_workers.Add(marker);Markers[m.Id]=marker;
+            var marker=new MarkerWorker(m,o,State,Repository,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus);_workers.Add(marker);Markers[m.Id]=marker;
         }
     }
     public async Task Start(){foreach(var w in _workers)await w.StartAsync(default);await WaitReady();}

@@ -15,7 +15,7 @@ internal static class TouchDialogs {
         form.Controls.AddRange([input,ok,cancel]);form.AcceptButton=ok;form.CancelButton=cancel;
         return form.ShowDialog(owner)==DialogResult.OK?input.Text.Trim():null;
     }
-    public static void Journal(Form owner,UiSnapshot? snapshot,bool history=false) {
+    public static void Journal(Form owner,UiSnapshot? snapshot,bool history=false,EquipmentClient? client=null,CancellationToken ct=default) {
         if(snapshot is null)return;
         using var form=new Form{Text=history?"История печати":"Журнал",StartPosition=FormStartPosition.CenterParent,Size=new(1400,800)};
         var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(20),BackgroundColor=Color.White};
@@ -26,6 +26,11 @@ internal static class TouchDialogs {
             r.UnitNumber+(r.Synchronized is false?" · ожидает синхронизации":""),DisplayNames.Stage(r.Stage))).ToArray():snapshot.Journal;
         foreach(var r in rows)
             grid.Rows.Add(r.Time.ToLocalTime().ToString("HH:mm:ss"),r.Zone,r.Message,r.State);
+        if(history && client is not null)grid.CellDoubleClick+=async(_,e)=> {
+            if(e.RowIndex<0 || e.RowIndex>=snapshot.History.Length)return;
+            try{ShowImage(form,await client.GetPreviewAsync(snapshot.History[e.RowIndex].Id,ct));}
+            catch(Exception ex) when(!ct.IsCancellationRequested){Message(form,ex.Message,"Предпросмотр");}
+        };
         form.Controls.Add(grid);form.ShowDialog(owner);
     }
     public static void Settings(Form owner,UiSnapshot? snapshot) {
@@ -45,13 +50,29 @@ internal static class TouchDialogs {
         }
         form.Controls.Add(grid);form.ShowDialog(owner);
     }
-    public static void Previews(Form owner,UiSnapshot? snapshot) {
+    public static async Task PreviewsAsync(Form owner,UiSnapshot? snapshot,EquipmentClient client,CancellationToken ct) {
         if(snapshot is null)return;
-        using var form=new Form{Text="Шаблоны",StartPosition=FormStartPosition.CenterParent,Size=new(1500,850)};
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Padding=new(20)};
-        layout.ColumnStyles.Add(new(SizeType.Percent,40));layout.ColumnStyles.Add(new(SizeType.Percent,60));
-        layout.Controls.Add(new LabelPreview(UnitKind.Roll){Dock=DockStyle.Fill,Unit=snapshot.Roll},0,0);
-        layout.Controls.Add(new LabelPreview(UnitKind.Pallet){Dock=DockStyle.Fill,Unit=snapshot.Pallet},1,0);
+        using var form=new Form{Text="Подготовленные отпечатки",StartPosition=FormStartPosition.CenterParent,Size=new(1500,850)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,Padding=new(20)};
+        foreach(var marker in Enum.GetValues<MarkerId>()) {
+            layout.ColumnStyles.Add(new(SizeType.Percent,100f/3));
+            var control=new LabelPreview(marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet){Dock=DockStyle.Fill};
+            layout.Controls.Add(control);
+            control.Click+=(_,_)=>{if(control.Preview is {} image)ShowImage(form,image);};
+            var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
+            if(info is not null) {
+                try{control.ShowPreview(await client.GetPreviewAsync(info.JobId,ct));}
+                catch(Exception ex) when(!ct.IsCancellationRequested){control.ShowPreview(null,ex.Message);}
+            }
+        }
+        if(owner.IsDisposed || ct.IsCancellationRequested)return;
         form.Controls.Add(layout);form.ShowDialog(owner);
+    }
+    public static void ShowImage(Form owner,LabelPreviewImage image) {
+        using var form=new Form{Text=$"Отпечаток · {image.Info.JobId}",StartPosition=FormStartPosition.CenterParent,Size=new(1400,900)};
+        var control=new LabelPreview(image.Info.Marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet){Dock=DockStyle.Fill};
+        var notes=new TextBox{Dock=DockStyle.Bottom,Height=85,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(18),
+            Text=$"PRN SHA-256: {image.Info.PrnSha256}\r\n"+string.Join("\r\n",image.Info.Warnings)};
+        control.ShowPreview(image);form.Controls.Add(control);form.Controls.Add(notes);form.ShowDialog(owner);
     }
 }

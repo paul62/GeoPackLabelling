@@ -121,13 +121,14 @@ INSERT INTO marking.station_settings(id,station_id,schema_version) VALUES(1,'$St
 GRANT USAGE ON SCHEMA marking TO $AppUser;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA marking TO $AppUser;
 GRANT USAGE,SELECT ON SEQUENCE marking.job_sequence TO $AppUser;
+REVOKE UPDATE ON marking.print_artifacts FROM $AppUser;
 COMMIT;
 "@ | Out-Null
 $verified = Invoke-LocalPsql $AppUser $Database $AppPassword @"
 SELECT CASE WHEN (SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1)='$StationId'
  AND current_setting('fsync')='on' AND current_setting('full_page_writes')='on' AND current_setting('synchronous_commit')='on'
  AND NOT EXISTS(SELECT 1 FROM pg_tables CROSS JOIN (VALUES('SELECT'),('INSERT'),('UPDATE')) p(privilege)
-  WHERE schemaname='marking' AND NOT has_table_privilege(current_user,quote_ident(schemaname)||'.'||quote_ident(tablename),p.privilege))
+  WHERE schemaname='marking' AND NOT (tablename='print_artifacts' AND p.privilege='UPDATE') AND NOT has_table_privilege(current_user,quote_ident(schemaname)||'.'||quote_ident(tablename),p.privilege))
  AND has_sequence_privilege(current_user,'marking.job_sequence','USAGE')
  AND has_sequence_privilege(current_user,'marking.job_sequence','SELECT') THEN 'ready' ELSE 'failed' END;
 SELECT 'Stored jobs: '||count(*) FROM marking.print_jobs;

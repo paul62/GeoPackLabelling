@@ -136,7 +136,18 @@ internal static class LabelChecks {
                 {LabelFields=LabelFieldsConverter.Parse(JsonSerializer.Serialize(values))};
             var marker=new MarkerOptions{Id=MarkerId.Roll,TemplateFile="roll.mxl",MxlProfileFile="roll.json"};
             var renderer=new MxlPrintRenderer(new(){Markers=[marker]},root);var job=new PrintJob(Guid.NewGuid(),"test",MarkerId.Roll,unit,1,JobStage.Queued);
-            var bytes=await renderer.RenderAsync(job,default);Check(bytes.Length>1000 && Encoding.ASCII.GetString(bytes).StartsWith("CLL",StringComparison.Ordinal),"Service did not produce PRN.");
+            var prepared=await renderer.PrepareAsync(job,default);var bytes=prepared.Prn;Check(bytes.Length>1000 && Encoding.ASCII.GetString(bytes).StartsWith("CLL",StringComparison.Ordinal),"Service did not produce PRN.");
+            Check(prepared.Png is not null,"Service omitted its exact preview.");
+            int header=Encoding.ASCII.GetString(bytes).IndexOf("PRBUF ",StringComparison.Ordinal);
+            int begin=Array.IndexOf(bytes,(byte)10,header)+1;
+            var raster=DecodeRll(bytes.AsSpan(begin).ToArray());
+            using(var image=SkiaSharp.SKBitmap.Decode(prepared.Png!)) {
+                Check(image.Width==raster.Width&&image.Height==raster.Height,"PNG and PRN sizes differ.");
+                for(int y=0;y<image.Height;y++)for(int x=0;x<image.Width;x++) {
+                    bool bit=(raster.Data[y*((raster.Width+7)/8)+x/8]&(0x80>>(x%8)))!=0;
+                    Check((image.GetPixel(x,y).Red==0)==bit,"PNG differs from outgoing PRN dots.");
+                }
+            }
             marker.MxlProfileFile="../../outside.json";bool rejected=false;
             try{await renderer.RenderAsync(job,default);}catch(InvalidDataException){rejected=true;}Check(rejected,"Profile escaped its directory.");
         } finally {Directory.Delete(root,true);}

@@ -50,9 +50,44 @@ try {
         return ,$buffer
     }
     $length = [BitConverter]::ToInt32((Read-PipeBytes 4),0)
-    if ($length -lt 1 -or $length -gt 524288) { throw 'Invalid IPC frame.' }
+    if ($length -lt 1 -or $length -gt 8388608) { throw 'Invalid IPC frame.' }
     $reply = [Text.Encoding]::UTF8.GetString((Read-PipeBytes $length)) | ConvertFrom-Json
     if ($reply.id -ne $id -or !$reply.accepted -or !$reply.snapshot.simulation -or $reply.snapshot.markers.Count -ne 3) { throw 'Invalid service snapshot.' }
+    function Invoke-DemoRequest($Request) {
+        $Request.id = [guid]::NewGuid().ToString()
+        $data = [Text.Encoding]::UTF8.GetBytes(($Request | ConvertTo-Json -Compress))
+        $head = [BitConverter]::GetBytes([int]$data.Length)
+        $pipe.Write($head,0,4); $pipe.Write($data,0,$data.Length); $pipe.Flush()
+        $count = [BitConverter]::ToInt32((Read-PipeBytes 4),0)
+        if ($count -lt 1 -or $count -gt 8388608) { throw 'Invalid preview IPC frame.' }
+        $answer = [Text.Encoding]::UTF8.GetString((Read-PipeBytes $count)) | ConvertFrom-Json
+        if ($answer.id -ne $Request.id) { throw 'Preview correlation mismatch.' }
+        return $answer
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        $reply = Invoke-DemoRequest @{kind='Snapshot'}
+        if ($reply.snapshot.databaseConnected -and !($reply.snapshot.plcs | Where-Object { !$_.canCommand })) { break }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+    $print = Invoke-DemoRequest @{kind='Print';marker='Roll'}
+    if (!$print.accepted) { throw ('Demo print rejected: ' + $print.message) }
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        $reply = Invoke-DemoRequest @{kind='Snapshot'}
+        $preview = $reply.snapshot.previews | Where-Object { $_.marker -eq 'Roll' }
+        if ($preview) { break }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$preview) { throw 'Prepared MXL preview did not appear.' }
+    $frame = Invoke-DemoRequest @{kind='Preview';jobId=$preview.jobId}
+    if (!$frame.accepted -or !$frame.preview.png -or $frame.preview.info.jobId -ne $preview.jobId) { throw 'Saved preview unavailable over IPC.' }
+    $png = [Convert]::FromBase64String($frame.preview.png)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash($png)).Replace('-','') } finally { $sha.Dispose() }
+    if ($hash -ne $preview.pngSha256 -or $preview.width -ne 1181 -or $preview.height -ne 886) { throw 'Preview hash or dimensions differ.' }
+    New-Item -ItemType Directory -Force artifacts/Labels | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path (Get-Location) 'artifacts/Labels/service-prepared-roll.png'),$png)
     $ui = Start-Process (Join-Path $package 'WinForms/PackLabelling.WinForms.exe') -WorkingDirectory (Join-Path $package 'WinForms') -PassThru
     if (!$ui.WaitForInputIdle(30000)) { throw 'WinForms did not reach the message loop.' }
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
@@ -64,7 +99,7 @@ try {
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($ui.MainWindowHandle -eq [IntPtr]::Zero -or !$ui.Responding) { throw 'WinForms main window is not responding.' }
     if ($service.HasExited) { throw 'Equipment service exited during GUI startup.' }
-    Write-Host 'PASS: published self-contained converter, MXL render, service IPC snapshot, three markers and responsive WinForms window.'
+    Write-Host 'PASS: published converter, frozen MXL PNG fetched by job over IPC, matching SHA256, three markers and responsive WinForms window.'
 } finally {
     if ($pipe) { $pipe.Dispose() }
     if ($ui -and !$ui.HasExited) { [void]$ui.CloseMainWindow(); if (!$ui.WaitForExit(5000)) { $ui.Kill() } }

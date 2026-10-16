@@ -7,5 +7,5 @@
   </ItemGroup>
   <ItemGroup><None Update="appsettings*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><None Update="Templates/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Include="../../samples/mxl/roll-qr.mxl;../../samples/mxl/roll-qr.profile.json" Link="Templates/RollMxl/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><None Include="../../samples/mxl/roll-qr.mxl;../../samples/mxl/roll-qr.profile.json;../../samples/mxl/roll-qr.demo-data.json" Link="Templates/RollMxl/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
 </Project>

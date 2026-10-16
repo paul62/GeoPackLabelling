@@ -151,6 +151,18 @@ internal static class DatabaseIntegrationChecks {
                 await local.AcknowledgeAsync([pending],default);
             })
         };
+        cases=cases.Concat(new (string,Func<Task>)[]{("Prepared PNG/PRN survive restart and cannot be overwritten",async()=> {
+            var unit=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
+            var job=await local.GetOrCreateJobAsync("archive-preview",MarkerId.Roll,unit,default);
+            var artifact=PreviewChecks.Sample(job);
+            await local.SaveArtifactAsync(artifact,default);await local.SaveArtifactAsync(artifact,default);
+            await using var restarted=new PostgresRepository(pg,"ci-station",48);
+            var restored=await restarted.ReadArtifactAsync(job.Id,default);
+            Check(restored is not null&&restored.SameAs(artifact),"Restart changed the exact print archive.");
+            var changed=PrintArtifact.Create(job,new PreparedPrint([9,8,7]));
+            await Fails<InvalidDataException>(()=>local.SaveArtifactAsync(changed,default));
+            Check((await restarted.ReadArtifactAsync(job.Id,default))!.SameAs(artifact),"Conflicting save replaced the frozen PNG/PRN.");
+        })}).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
             catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }

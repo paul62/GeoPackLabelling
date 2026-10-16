@@ -8,7 +8,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 // PostgreSQL is authoritative for requests, sequence allocation, print jobs and their outbox.
-public sealed class PostgresRepository : IProductionRepository,ILocalReplicationStore,IAsyncDisposable {
+public sealed partial class PostgresRepository : IProductionRepository,ILocalReplicationStore,IPrintArtifactStore,IAsyncDisposable {
     private readonly NpgsqlDataSource _source;
     private readonly string _stationId;
     private readonly TimeSpan _maximumCacheAge;
@@ -149,6 +149,7 @@ UPDATE marking.requests SET stage=4,updated_utc=clock_timestamp() WHERE stage=1;
         await using var c=await OpenAsync(ct);
         await using var q=Command(c,@"SELECT to_regclass('marking.print_jobs') IS NOT NULL AND to_regclass('marking.requests') IS NOT NULL
 AND to_regclass('marking.product_cache') IS NOT NULL AND to_regclass('marking.unit_cache') IS NOT NULL
+AND to_regclass('marking.print_artifacts') IS NOT NULL
 AND current_setting('fsync')='on' AND current_setting('full_page_writes')='on' AND current_setting('synchronous_commit')='on'");
         return await q.ExecuteScalarAsync(ct) is true;
     }

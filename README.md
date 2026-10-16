@@ -1,3 +1,5 @@
+Добавлен точный MXL-предпросмотр подготовленных заданий: сохранённые PNG/PRN в PostgreSQL, загрузка по IPC и просмотр из истории. Для существующей базы примените `sql/006-postgresql-print-artifacts.sql` и настройте права, либо повторите скрипт настройки стенда.
+
 # PackLabelling — OPC UA
 
 Добавлен [преобразователь MXL → PRN для PM43](docs/mxl-pm43.md): профиль макета рулона, заполнение полей, настоящие QR / EAN-13, PNG и PRN из одного растра, режимы Fingerprint и ZSim. Для проверки без принтера используйте `PackLabelling.LabelConvert`; Полная сборка EXE с включённой средой .NET находится в артефакте `PackLabelling-Windows-x64`, изображения — в `PM43-MXL-Previews` успешного GitHub Actions. [Запуск пакета и настройка PostgreSQL на стенде](docs/windows-package.md). Фактические dpi и язык PM43 нужно задать явно. [Результаты проверки конвертера](docs/validation-mxl-pm43-2026-10-16.md).

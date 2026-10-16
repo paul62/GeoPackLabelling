@@ -41,7 +41,9 @@ options.Validate();
     var state=new RuntimeState(options);
     await using var localRepository=options.Simulation?null:new PostgresRepository(options.PostgresConnectionString,options.StationId,options.CacheMaxAgeHours);
     IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
-    IPrintRenderer renderer=options.Simulation?new SimulationRenderer():new MxlPrintRenderer(options,AppContext.BaseDirectory);
+    IPrintArtifactStore artifacts=localRepository is null?new MemoryPrintArtifactStore():localRepository;
+    IPreparedPrintRenderer preparing=options.Simulation?new DemoMxlRenderer(AppContext.BaseDirectory):new MxlPrintRenderer(options,AppContext.BaseDirectory);
+    IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
     var opcUaContext=options.Simulation?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
     var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
         options.Simulation?()=>new SimulationPlc(p):()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
@@ -49,7 +51,7 @@ options.Validate();
     var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter():
         m.Transport=="Ftp"?new FtpPrinterTransport(m):new TcpPrinterTransport(m),repository)).ToArray();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
-    var commands=new OperatorCommands(state,repository,markers);
+    var commands=new OperatorCommands(state,repository,markers,artifacts);
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options)};
     if(localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);

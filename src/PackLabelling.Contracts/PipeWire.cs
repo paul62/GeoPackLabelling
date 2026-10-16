@@ -4,7 +4,8 @@ using System.Text.Json;
 namespace PackLabelling.Contracts;
 
 public static class PipeWire {
-    public const int MaximumFrame = 512 * 1024;
+    // PNG is fetched on demand, never embedded in the 250 ms status poll.
+    public const int MaximumFrame = 8 * 1024 * 1024;
     public static async Task WriteAsync<T>(Stream stream, T value, CancellationToken ct) {
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(value, WireJson.Options);
         if (data.Length > MaximumFrame) throw new InvalidDataException("IPC frame too large.");

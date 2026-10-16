@@ -17,6 +17,9 @@ public sealed class RuntimeState {
     public TimeProvider Clock { get; }
     private readonly Queue<JournalEntry> _journal = new();
     private PrintHistoryRow[] _history=[];
+    private readonly Dictionary<MarkerId,LabelPreviewInfo> _previews=[];
+    public void ClearPreview(MarkerId marker){lock(_gate){_previews.Remove(marker);_revision++;}}
+    public void Preview(LabelPreviewInfo info){lock(_gate){_previews[info.Marker]=info;_revision++;}}
     private DatabaseSyncView _sync=new(false,0,null,"Синхронизация ещё не проверена");
     public void SetSynchronization(bool connected,long pending,DateTimeOffset? lastUtc,string? error) {
         lock(_gate) { _sync=new(connected,pending,lastUtc,Limit(error,500));_revision++; }
@@ -39,8 +42,11 @@ public sealed class RuntimeState {
         _running=value;_revision++;
     } }
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { _database=value; _revision++; } } }
-    public void SetProduct(ProductData product) { lock (_gate) { if(_product!=product){_roll=null;_pallet=null;} _product=product; _revision++; } }
-    public void SetUnit(UnitData unit) { lock (_gate) { if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++; } }
+    public void SetProduct(ProductData product) { lock (_gate) { if(_product!=product){_roll=null;_pallet=null;_previews.Clear();} _product=product; _revision++; } }
+    public void SetUnit(UnitData unit) { lock (_gate) {
+        foreach(var p in _previews.Values.Where(p=>(p.Marker==MarkerId.Roll)==(unit.Kind==UnitKind.Roll) && p.UnitSha256!=LabelIdentity.UnitHash(unit)).ToArray())_previews.Remove(p.Marker);
+        if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++;
+    } }
     public void Plc(string id, PlcFrame? frame, PlcLiveness? health=null,string? error=null) {
         lock (_gate) {
             ExpirePlcs();
@@ -110,7 +116,7 @@ public sealed class RuntimeState {
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync);}
+            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray());}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];

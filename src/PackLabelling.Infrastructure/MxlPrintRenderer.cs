@@ -6,11 +6,12 @@ using PackLabelling.Labels;
 namespace PackLabelling.Infrastructure;
 
 // Runs in the equipment service. UI/PLC workers never render a layout or wait on a font engine.
-public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPrintRenderer {
+public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPreparedPrintRenderer {
     private readonly RawTemplateRenderer _raw=new(options,root);
-    public async Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct) {
+    public async Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct)=>(await PrepareAsync(job,ct)).Prn;
+    public async Task<PreparedPrint> PrepareAsync(PrintJob job,CancellationToken ct) {
         var marker=options.Markers.Single(m=>m.Id==job.Marker);
-        if(!Path.GetExtension(marker.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return await _raw.RenderAsync(job,ct);
+        if(!Path.GetExtension(marker.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return new(await _raw.RenderAsync(job,ct));
         string template=Inside(marker.TemplateFile),profilePath=Inside(marker.MxlProfileFile);
         byte[] bytes=await ReadAsync(template,5*1024*1024,ct),profileBytes=await ReadAsync(profilePath,65536,ct);
         var profile=JsonSerializer.Deserialize<LabelProfile>(profileBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Empty MXL profile.");
@@ -30,7 +31,8 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
                 throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
             values[binding.Key]=value;
         }
-        return await Task.Run(()=>new MxlConverter().Convert(MxlDocument.Load(bytes),profile,values,ct,includePreview:false).Prn,ct);
+        var result=await Task.Run(()=>new MxlConverter().Convert(MxlDocument.Load(bytes),profile,values,ct),ct);
+        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray());
     }
     private string Inside(string file) {
         if(string.IsNullOrWhiteSpace(file))throw new InvalidDataException("MXL profile/template file is not configured.");

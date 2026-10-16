@@ -1,48 +1,54 @@
 using System.ComponentModel;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Drawing.Drawing2D;
 using PackLabelling.Contracts;
-using ZXing;
-using ZXing.Common;
 namespace PackLabelling.WinForms;
 internal sealed class LabelPreview : Control {
-    private readonly UnitKind _kind;
-    private UnitData? _unit;
-    private Bitmap? _barcode;
-    private int _barcodeWidth,_barcodeHeight;
-    public LabelPreview(UnitKind kind){_kind=kind;DoubleBuffered=true;BackColor=Color.White;}
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public UnitData? Unit {
-        get=>_unit;
-        set{if(_unit==value)return;_unit=value;_barcode?.Dispose();_barcode=null;Invalidate();}
+    private LabelPreviewImage? _preview;
+    private Bitmap? _image;
+    private string _message="Предпросмотр появится при подготовке задания";
+    private long _generation;
+    public LabelPreview(UnitKind kind){_ = kind;DoubleBuffered=true;BackColor=Color.White;}
+    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public LabelPreviewImage? Preview=>_preview;
+    public async void ShowPreview(LabelPreviewImage? preview,string? message=null) {
+        message??="Предпросмотр появится при подготовке задания";
+        if(_preview?.Info.JobId==preview?.Info.JobId && _preview?.Info.PngSha256==preview?.Info.PngSha256 && _message==message)return;
+        long generation=++_generation;_preview=preview;_message=message;
+        _image?.Dispose();_image=null;Invalidate();
+        if(preview?.Png is null){if(preview is not null)_message="Для этого задания нет MXL-изображения";return;}
+        try {
+            Bitmap image=await Task.Run(()=> {
+                byte[] bytes=preview.Png!;
+                if(bytes.Length<24 || bytes.Length>LabelIdentity.MaximumPngBytes || preview.Info.Width<1 || preview.Info.Height<1 || (long)preview.Info.Width*preview.Info.Height>8000000 ||
+                    System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16,4))!=preview.Info.Width ||
+                    System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20,4))!=preview.Info.Height || LabelIdentity.Hash(bytes)!=preview.Info.PngSha256)throw new InvalidDataException("Контрольная сумма PNG не совпадает.");
+                using var stream=new MemoryStream(bytes,false);
+                using var source=Image.FromStream(stream,true,true);
+                if(source.Width!=preview.Info.Width || source.Height!=preview.Info.Height || (long)source.Width*source.Height>8000000)
+                    throw new InvalidDataException("Размер изображения не совпадает с заданием.");
+                return new Bitmap(source);
+            });
+            if(IsDisposed || generation!=_generation){image.Dispose();return;}
+            _image=image;Invalidate();
+        } catch(Exception ex) when(ex is ArgumentException or IOException or ExternalException or OutOfMemoryException) {
+            if(!IsDisposed && generation==_generation){_message="Изображение недоступно: "+ex.Message;Invalidate();}
+        }
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;
-        double ratio=_kind==UnitKind.Roll?100d/75:150d/100;
-        int w=Math.Min(Width-2,(int)((Height-2)*ratio)),h=(int)(w/ratio);
-        if(w<40||h<30)return;
-        var paper=new Rectangle((Width-w)/2,(Height-h)/2,w,h);
+        using var font=Theme.Font(16);using var ink=new SolidBrush(Theme.Muted);
+        string caption=_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber} · задание {_preview.Info.Sequence}"+(_preview.Info.Dpi>0?$" · {_preview.Info.Dpi} dpi":"");
+        if(_preview?.Info.Warnings.Length>0)caption+=" · есть замечания";
+        g.DrawString(caption,font,ink,new RectangleF(8,4,Math.Max(1,Width-16),42));
+        var area=new Rectangle(8,48,Math.Max(1,Width-16),Math.Max(1,Height-56));
+        if(_image is null){g.DrawString(_message,font,ink,area);return;}
+        double scale=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
+        int w=Math.Max(1,(int)(_image.Width*scale)),h=Math.Max(1,(int)(_image.Height*scale));
+        var paper=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
+        g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
+        g.DrawImage(_image,paper,0,0,_image.Width,_image.Height,GraphicsUnit.Pixel);
         using var pen=new Pen(Theme.Edge);g.DrawRectangle(pen,paper);
-        if(_unit is null)return;
-        float zoom=w/(_kind==UnitKind.Roll?200f:300f),pad=12*zoom;
-        using var ink=new SolidBrush(Theme.Ink);
-        using var title=Theme.Font((int)((_kind==UnitKind.Roll?20:22)*zoom),true);
-        using var body=Theme.Font((int)((_kind==UnitKind.Roll?18:20)*zoom));
-        string detail=_kind==UnitKind.Roll?$"{_unit.Product.Code} · {_unit.LengthMetres:0.###} м":$"{_unit.Product.Code} · {_unit.RollCount} рулона";
-        g.DrawString((_kind==UnitKind.Roll?"Рулон ":"Поддон ")+_unit.Number,title,ink,paper.X+pad,paper.Y+16*zoom);
-        g.DrawString(detail,body,ink,paper.X+pad,paper.Y+50*zoom);
-        int bw=Math.Max(1,(int)(w-2*pad)),bh=Math.Max(1,(int)(44*zoom));
-        if(_barcode is null||bw!=_barcodeWidth||bh!=_barcodeHeight) {
-            _barcode?.Dispose();
-            var writer=new BarcodeWriterPixelData{Format=BarcodeFormat.CODE_128,Options=new EncodingOptions{Width=bw,Height=bh,Margin=0,PureBarcode=true}};
-            var data=writer.Write(_unit.Number);
-            _barcode=new Bitmap(data.Width,data.Height,PixelFormat.Format32bppRgb);
-            var bits=_barcode.LockBits(new Rectangle(0,0,data.Width,data.Height),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
-            try{Marshal.Copy(data.Pixels,0,bits.Scan0,data.Pixels.Length);}finally{_barcode.UnlockBits(bits);}
-            _barcodeWidth=bw;_barcodeHeight=bh;
-        }
-        g.DrawImage(_barcode,new Rectangle(paper.X+(int)pad,paper.Y+h-(int)(60*zoom),bw,bh));
     }
-    protected override void Dispose(bool disposing){if(disposing)_barcode?.Dispose();base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_generation++;_image?.Dispose();_image=null;}base.Dispose(disposing);}
 }

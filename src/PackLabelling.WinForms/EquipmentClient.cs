@@ -7,9 +7,24 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
     public event Action<UiSnapshot>? SnapshotReceived;
     public event Action<bool>? ConnectionChanged;
     private bool _online;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,LabelPreviewImage> _images=new();
+    private readonly Dictionary<Guid,DateTimeOffset> _retry=new();
+    public event Action? PreviewReceived;
+    public LabelPreviewImage? CachedPreview(Guid id)=>_images.GetValueOrDefault(id);
+    public async Task<LabelPreviewImage> GetPreviewAsync(Guid id,CancellationToken ct) {
+        if(_images.TryGetValue(id,out var cached))return cached;
+        var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Preview,JobId:id),ct);
+        if(!reply.Accepted || reply.Preview is null)throw new InvalidDataException(reply.Message);
+        var image=reply.Preview;
+        if(image.Info.JobId!=id || (image.Png is not null && (image.Png.Length>LabelIdentity.MaximumPngBytes || LabelIdentity.Hash(image.Png)!=image.Info.PngSha256)))
+            throw new InvalidDataException("Изображение не соответствует заданию.");
+        _images[id]=image;
+        if(_images.Count>16)foreach(var key in _images.Keys.Where(k=>k!=id).Take(_images.Count-16))_images.TryRemove(key,out _);
+        PreviewReceived?.Invoke();return image;
+    }
     public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(3000);
+        timeout.CancelAfter(request.Kind==CommandKind.Preview?8000:3000);
         await _gate.WaitAsync(timeout.Token);
         try {
             if(_pipe is null||!_pipe.IsConnected) {
@@ -32,7 +47,13 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
         int retry=500;
         while(!ct.IsCancellationRequested) {
             try {
-                await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
+                var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
+                foreach(var preview in reply.Snapshot.Previews??[]) {
+                    if(_images.ContainsKey(preview.JobId) || (_retry.TryGetValue(preview.JobId,out var at) && at>DateTimeOffset.UtcNow))continue;
+                    try{await GetPreviewAsync(preview.JobId,ct);_retry.Remove(preview.JobId);}
+                    catch(Exception) when(!ct.IsCancellationRequested){_retry[preview.JobId]=DateTimeOffset.UtcNow.AddSeconds(5);}
+                }
+                if(_retry.Count>32)_retry.Clear();
                 retry=500;await Task.Delay(250,ct);
             } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
               catch(Exception) {

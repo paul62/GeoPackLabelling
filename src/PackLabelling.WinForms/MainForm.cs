@@ -53,15 +53,17 @@ internal sealed class MainForm : Form {
             string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
             if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);
         };
-        _templates.Click+=(_,_)=>TouchDialogs.Previews(this,_snapshot);
-        _journalButton.Click+=(_,_)=>TouchDialogs.Journal(this,_snapshot,_history);
+        _templates.Click+=async(_,_)=>await TouchDialogs.PreviewsAsync(this,_snapshot,_client,_stop.Token);
+        _journalButton.Click+=(_,_)=>TouchDialogs.Journal(this,_snapshot,_history,_client,_stop.Token);
         _settings.Click+=(_,_)=>TouchDialogs.Settings(this,_snapshot);
         _events.Click+=(_,_)=>{_history=false;UpdateJournal(true);};
         _printHistory.Click+=(_,_)=>{_history=true;UpdateJournal(true);};
         foreach(var m in new[]{_rollMarker,_pallet1,_pallet2})m.Command=async(id,kind)=>await SendAsync(kind,id);
+        foreach(var preview in new[]{_rollPreview,_palletPreview})preview.Click+=(_,_)=>{if(preview.Preview is {} image)TouchDialogs.ShowImage(this,image);};
         _client=new(pipeName);
         _client.SnapshotReceived+=snapshot=>OnUi(()=>{_snapshot=snapshot;Render();});
         _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
+        _client.PreviewReceived+=()=>OnUi(Render);
         Shown+=(_,_)=>{_pump=Task.Run(()=>_client.PollAsync(_stop.Token));Render();};
     }
     private void OnUi(Action action) {
@@ -128,7 +130,9 @@ internal sealed class MainForm : Form {
         _productName.Text=s.Product.Name;_productValues[0].Text=s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=s.Product.BatchDate.ToString("dd.MM.yyyy");
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null?"—":$"{s.Roll.LengthMetres:0.###} м";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null?"—":$"{s.Pallet.RollCount} рулона";
-        _rollPreview.Unit=s.Roll;_palletPreview.Unit=s.Pallet;
+        RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
+        var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
+        RenderPreview(_palletPreview,s,side,s.Pallet);
         RenderPlc(_rollPlc,"ПЛК рулонов",s.Plcs.Single(p=>p.Role==PlcRole.RollLine));
         RenderPlc(_palletPlc,"ПЛК поддонов",s.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
         var sync=s.Databases;
@@ -140,6 +144,12 @@ internal sealed class MainForm : Form {
         _pallet1.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide1),manual&&s.Plcs.Any(p=>p.Role==PlcRole.PalletSide1Applicator&&p.CanCommand),s.Pallet is not null);
         _pallet2.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide2),manual&&s.Plcs.Any(p=>p.Role==PlcRole.PalletSide2Applicator&&p.CanCommand),s.Pallet is not null);
         UpdateJournal(false);
+    }
+    private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
+        var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
+        if(unit is null || info is null || info.UnitSha256!=LabelIdentity.UnitHash(unit)){control.ShowPreview(null);return;}
+        var image=_client.CachedPreview(info.JobId);
+        control.ShowPreview(image,image is null?"Загрузка сохранённого отпечатка…":null);
     }
     private void RenderPlc(Label label,string title,PlcView plc) {
         label.Text="● "+title+"\n"+(_online?DisplayNames.Execution(plc.Execution):"Нет связи со службой");

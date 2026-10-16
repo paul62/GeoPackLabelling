@@ -3,13 +3,22 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     public Task<UiReply> ExecuteAsync(UiRequest request,CancellationToken ct) {
         if(request.Kind==CommandKind.Snapshot)return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot()));
+        if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
         // Lazy prevents concurrent GetOrAdd factories from executing the same command twice.
         return ExecuteCachedAsync(request,ct);
+    }
+    private async Task<UiReply> ReadPreviewAsync(UiRequest request,CancellationToken ct) {
+        try {
+            if(artifacts is null || request.JobId is null)throw new InvalidOperationException("Архив отпечатков недоступен.");
+            var artifact=await artifacts.ReadArtifactAsync(request.JobId.Value,ct)??throw new InvalidOperationException("Для задания нет сохранённого изображения.");
+            artifact.Validate();
+            return new(request.Id,true,"",state.Snapshot(),new(artifact.Info,artifact.Png));
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private readonly ConcurrentDictionary<Guid,Lazy<Task<UiReply>>> _dedup=new();
     private Task<UiReply> ExecuteCachedAsync(UiRequest r,CancellationToken ct) {
