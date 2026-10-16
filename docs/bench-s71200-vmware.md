@@ -57,7 +57,7 @@ FB_MarkingBench не выдаёт запросов изделий и не ими
 
 ~~~powershell
 .\scripts\build.ps1
-Copy-Item .\src\PackLabelling.Service\appsettings.Probe.example.json .\artifacts\Service\appsettings.Probe.json
+Copy-Item .\src\PackLabelling.Service\appsettings.Probe.example.json .\artifacts\Windows-x64\Service\appsettings.Probe.json
 ~~~
 
 В appsettings.Probe.json заполните EndpointUrl и все реальные NamespaceUri / Identifier, полученные из UaExpert. Не копируйте примерные имена как готовые NodeId. Оставьте Simulation=false и Id=bench-1200. По умолчанию PollMs=200, IoTimeoutMs=1000, HeartbeatTimeoutMs=3000.
@@ -67,7 +67,7 @@ Copy-Item .\src\PackLabelling.Service\appsettings.Probe.example.json .\artifacts
 Создайте сертификат нашей программы:
 
 ~~~powershell
-.\artifacts\Service\PackLabelling.Service.exe --config appsettings.Probe.json --init-opcua
+.\artifacts\Windows-x64\Service\PackLabelling.Service.exe --config appsettings.Probe.json --init-opcua
 ~~~
 
 Настройте взаимное доверие по выведенному пути: сертификат программы импортируйте в доверенные клиенты CPU через TIA; проверенный сертификат CPU положите в trusted/certs PKI программы. UaExpert имеет собственный сертификат, его настройка не заменяет настройку PackLabelling.
@@ -77,7 +77,7 @@ Copy-Item .\src\PackLabelling.Service\appsettings.Probe.example.json .\artifacts
 Остановите другой экземпляр службы PackLabelling, если он запущен. Из корня проекта:
 
 ~~~powershell
-.\artifacts\Service\PackLabelling.Service.exe --config appsettings.Probe.json --probe-plc bench-1200 --probe-seconds 600 | Tee-Object -FilePath .\bench-heartbeat.log
+.\artifacts\Windows-x64\Service\PackLabelling.Service.exe --config appsettings.Probe.json --probe-plc bench-1200 --probe-seconds 600 | Tee-Object -FilePath .\bench-heartbeat.log
 ~~~
 
 Режим читает узлы и использует тот же PlcWorker / контроль выполнения, что и служба. Он не создаёт PrintWorker, SQL-репозиторий или IPC-сервер формы и не записывает Command. Нормальное начало: NoConnection → AwaitingHeartbeat → Running. Для Running нужны две смены счётчика после начального снимка.
@@ -102,9 +102,11 @@ Copy-Item .\src\PackLabelling.Service\appsettings.Probe.example.json .\artifacts
 
 Перед использованием полной службы дополнительно проверьте **запись**: на стенде без физических выходов запишите тестовую команду с устаревшим Command.RunEpoch — CommandPulse должен отсутствовать; на FirstScan находившаяся в Command команда поглощается без исполнения. Правильная новая команда должна давать один импульс. Режим --probe-plc эти записи сам не делает. Процедура фаз записи приведена в шаге 12 общего руководства.
 
+Для готового ZIP замените префикс `.\artifacts\Windows-x64\Service\` на `.\Service\`. Образец `appsettings.Probe.example.json` уже находится в этой папке; скопируйте его рядом как `appsettings.Probe.json`. Папка `plc` с SCL-примерами также включена в ZIP.
+
 ## 6. Создать PostgreSQL внутри той же ВМ
 
-Установите PostgreSQL 16 с обновлениями, оставьте постоянное хранилище на диске ВМ. В psql под администратором создайте отдельную стендовую роль и базу:
+Установите PostgreSQL 16 с обновлениями, оставьте постоянное хранилище на диске ВМ. Автоматическая настройка пустой стендовой базы и проверка прав доступны через `scripts/setup-postgresql.ps1`; см. [готовый пакет](windows-package.md#postgresql-на-стенде). Ниже приведён ручной вариант. В psql под администратором создайте отдельную стендовую роль и базу:
 
 ~~~sql
 CREATE ROLE packlabelling_bench LOGIN;
