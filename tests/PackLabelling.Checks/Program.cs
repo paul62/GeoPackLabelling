@@ -26,6 +26,7 @@ var cases=new (string,Func<Task>)[] {
     ("Late responses require a new qualification",HeartbeatChecks.LateResponse),
     ("A restart invalidates old permits and pauses reception",HeartbeatChecks.Restart),
     ("Blocked I/O cannot keep cached PLC state usable",HeartbeatChecks.IndependentExpiry),
+    ("A suspended virtual clock revokes cached permissions",HeartbeatChecks.SuspendedGuestClock),
     ("PLC health fields require exact UA types and quality",OpcUaChecks.HealthQualityAndTypes),
     ("A command without a RUN epoch is never written",OpcUaChecks.MissingEpoch),
     ("Queued commands are discarded on PLC restart",HeartbeatChecks.QueuedCommand),

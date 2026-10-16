@@ -86,6 +86,18 @@ internal static class HeartbeatChecks {
             Check(fake.Writes.Single().ExpectedRunEpoch==2,"New command was not bound to the new epoch.");
         } finally{fake.ReadGate?.TrySetResult();await worker.StopAsync(default);}
     }
+    public static Task SuspendedGuestClock() {
+        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Plcs=[options]},clock);
+        var monitor=new PlcLivenessMonitor(options,clock);
+        for(uint hb=1;hb<=3;hb++){var f=Frame(hb);state.Plc(options.Id,f,monitor.Observe(f));clock.Advance(500);}
+        state.SetRunning(true);
+        clock.JumpUtc(TimeSpan.FromSeconds(30)); // Guest's monotonic counter did not advance.
+        Check(state.Frame(options.Id) is null&&!state.Running,"A VM pause preserved an old permit.");
+        Check(monitor.Observe(Frame(60)).Execution==PlcExecutionState.HeartbeatLost,"Late response after suspension was trusted.");
+        clock.Advance(500);Check(monitor.Observe(Frame(61)).Execution==PlcExecutionState.AwaitingHeartbeat,"VM resumed after only one change.");
+        clock.Advance(500);Check(monitor.Observe(Frame(62)).Execution==PlcExecutionState.Running,"VM could not requalify.");
+        return Task.CompletedTask;
+    }
     public static async Task WorkerStopAndFreeze() {
         var options=Options(500);var state=new RuntimeState(new(){Plcs=[options]});var fake=new ControlledPlc();
         using var worker=new PlcWorker(options,()=>fake,state);await worker.StartAsync(default);

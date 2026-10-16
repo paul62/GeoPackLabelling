@@ -12,7 +12,7 @@ public sealed class RuntimeState {
     private readonly Dictionary<MarkerId, MarkerView> _markers;
     private readonly Dictionary<string, PlcView> _plcs;
     private readonly Dictionary<string, PlcFrame> _frames = [];
-    private readonly Dictionary<string,long> _heartbeatAt = [];
+    private readonly Dictionary<string,(long Timestamp,DateTimeOffset Utc)> _heartbeatAt = [];
     private readonly Dictionary<string,int> _heartbeatTimeouts;
     public TimeProvider Clock { get; }
     private readonly Queue<JournalEntry> _journal = new();
@@ -54,7 +54,7 @@ public sealed class RuntimeState {
             _plcs[id] = old with { Connected=frame is not null,LastSeen=frame is null?old.LastSeen:Clock.GetUtcNow(),
                 Error=reason,Execution=execution,Heartbeat=frame?.Heartbeat,RunEpoch=frame?.RunEpoch,
                 Generation=old.Generation+(interrupted?1:0) };
-            if(allowed){_frames[id]=frame!;_heartbeatAt[id]=health!.LastHeartbeatTimestamp;}
+            if(allowed){_frames[id]=frame!;_heartbeatAt[id]=(health!.LastHeartbeatTimestamp,health.LastHeartbeatUtc);}
             else {_frames.Remove(id);_heartbeatAt.Remove(id);}
             if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");
             foreach(var m in _options.Markers.Where(m => m.ApplicatorPlcId==id)) {
@@ -78,8 +78,10 @@ public sealed class RuntimeState {
     }
     private void ExpirePlcs() {
         long now=Clock.GetTimestamp();
+        var utc=Clock.GetUtcNow();
         foreach(var id in _heartbeatAt.Keys.ToArray()) {
-            if(Clock.GetElapsedTime(_heartbeatAt[id],now)<TimeSpan.FromMilliseconds(_heartbeatTimeouts[id]))continue;
+            var seen=_heartbeatAt[id];var timeout=TimeSpan.FromMilliseconds(_heartbeatTimeouts[id]);
+            if(Clock.GetElapsedTime(seen.Timestamp,now)<timeout&&utc-seen.Utc<timeout)continue;
             var view=_plcs[id];
             if(!view.CanCommand)continue;
             const string reason="Истёк срок подтверждения heartbeat ПЛК.";
