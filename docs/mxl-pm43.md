@@ -39,6 +39,8 @@ dotnet run --project src/PackLabelling.LabelConvert -- inspect --input samples/m
 dotnet run --project src/PackLabelling.LabelConvert -- convert --input samples/mxl/roll-qr.mxl --profile samples/mxl/roll-qr.profile.json --data samples/mxl/roll-qr.demo-data.json --dpi 300 --language Fingerprint --allow-font-substitution --out artifacts/mxl-test-300
 ```
 
+Предпросмотр MXL в этой версии доступен через утилиту и PNG; прежний рисованный предпросмотр WinForms пока не читает MXL.
+
 Получатся `.png`, `.prn`, `.report.json`. Существующие файлы не перезаписываются: задайте другое имя после `--out`. PNG содержит конечные точки печати; отчёт — dpi, язык, размеры, масштаб, предупреждения и хеш исходника. Демонстрационные значения отмечены `TEST`; они не являются производственными идентификаторами.
 
 Обезличенный MXL находится в `LabelConvert/Samples` артефакта. Дополнительно создаётся искусственный `Labels/synthetic-roll.mxl` для проверки независимого примера.

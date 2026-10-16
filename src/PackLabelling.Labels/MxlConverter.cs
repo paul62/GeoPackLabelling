@@ -9,7 +9,7 @@ namespace PackLabelling.Labels;
 public sealed record LabelConversion(byte[] Prn,byte[] Png,MonochromeRaster Raster,IReadOnlyList<string> Warnings,double Scale);
 
 public sealed class MxlConverter {
-    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default) {
+    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default,bool includePreview=true) {
         profile.Validate();profile.ValidateNames(document);ct.ThrowIfCancellationRequested();
         string[] missing=profile.RequiredFields(document).Where(f=>!values.TryGetValue(f,out var v) || string.IsNullOrWhiteSpace(v)).ToArray();
         if(missing.Length!=0)throw new InvalidDataException("Не заполнены поля макета: "+string.Join(", ",missing));
@@ -68,7 +68,7 @@ public sealed class MxlConverter {
             }
         }
         var raster=Rotate(ToRaster(bitmap),profile.Rotation);ct.ThrowIfCancellationRequested();
-        return new(PrinterRaster.Encode(raster,profile.Language),ToPng(raster),raster,warnings.Order(StringComparer.Ordinal).ToArray(),physicalScale);
+        return new(PrinterRaster.Encode(raster,profile.Language),includePreview?ToPng(raster):[],raster,warnings.Order(StringComparer.Ordinal).ToArray(),physicalScale);
     }
 
     private static string CellText(MxlDocument document,LabelProfile profile,MxlCell cell,IReadOnlyDictionary<string,string> values) {
@@ -76,6 +76,7 @@ public sealed class MxlConverter {
             var range=document.NamedItems.Single(n=>n.Name==binding.Key).Range!;
             if(range.Top==cell.Row && range.Left==cell.Column)return values[binding.Value];
         }
+        if(cell.Text.Length==0)return "";
         return document.CellValue(cell,15) switch {
             1=>values[cell.Text],
             2=>Regex.Replace(cell.Text,@"\[([^\[\]]+)\]",m=>values[m.Groups[1].Value]),
@@ -132,7 +133,8 @@ public sealed class MxlConverter {
         return result;
     }
     private static void DrawPicture(SKCanvas canvas,SKRect rect,byte[] bytes,int sizeMode) {
-        using var codec=SKCodec.Create(new SKMemoryStream(bytes))??throw new InvalidDataException("Неизвестный формат изображения MXL.");
+        using var stream=new SKMemoryStream(bytes);
+        using var codec=SKCodec.Create(stream)??throw new InvalidDataException("Неизвестный формат изображения MXL.");
         if(codec.Info.Width<=0 || codec.Info.Height<=0 || (long)codec.Info.Width*codec.Info.Height>4000000)
             throw new InvalidDataException("Встроенное изображение MXL слишком большое.");
         using var image=SKBitmap.Decode(bytes)??throw new InvalidDataException("Повреждено изображение MXL.");
@@ -144,12 +146,14 @@ public sealed class MxlConverter {
     }
     private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value) {
         if(binding.Symbology=="Ean13" && !ValidEan13(value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");
-        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?4:18}};
+        // ZXing.Net applies the 1D margin on EACH side. EAN-13 needs at least
+        // 11 modules on the left and 7 on the right; use 11 symmetrically.
+        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?4:11}};
         if(binding.Symbology=="Qr") {hints[EncodeHintType.CHARACTER_SET]="UTF-8";hints[EncodeHintType.ERROR_CORRECTION]=ErrorCorrectionLevel.M;}
         BitMatrix matrix=new MultiFormatWriter().encode(value,binding.Symbology=="Qr"?BarcodeFormat.QR_CODE:BarcodeFormat.EAN_13,0,0,hints);
         int scale=(int)Math.Floor(box.Width/matrix.Width);
         if(binding.Symbology=="Qr")scale=Math.Min(scale,(int)Math.Floor(box.Height/matrix.Height));
-        if(scale<2)throw new InvalidDataException("Код слишком плотный для выбранных размеров и dpi: требуется не меньше 2 точек на модуль.");
+        if(scale<2)throw new InvalidDataException($"Код {binding.Symbology} ({binding.Field}) слишком плотный для выбранных размеров и dpi: требуется не меньше 2 точек на модуль.");
         int left=(int)Math.Round(box.MidX-matrix.Width*scale/2f);
         int top=(int)Math.Round(box.Top),h=(int)Math.Floor(box.Height);
         if(binding.Symbology=="Qr"){h=matrix.Height*scale;top=(int)Math.Round(box.MidY-h/2f);}

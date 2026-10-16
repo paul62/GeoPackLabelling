@@ -23,6 +23,7 @@ public sealed class FtpPrinterTransport(MarkerOptions options) : IPrinterTranspo
         client.Config.ReadTimeout=options.SendTimeoutMs;
         client.Config.DataConnectionReadTimeout=options.SendTimeoutMs;
         client.Config.RetryAttempts=0;
+        client.Config.UploadDataType=FtpDataType.Binary;
         await client.Connect(ct);
         string remote=(options.RemotePath??throw new InvalidOperationException("FTP remote path required.")).Replace("{jobId}",jobId.ToString("N"),StringComparison.Ordinal);
         var result=await client.UploadBytes(bytes,remote,FtpRemoteExists.Overwrite,false,token:ct);

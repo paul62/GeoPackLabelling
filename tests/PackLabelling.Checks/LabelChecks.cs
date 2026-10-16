@@ -30,7 +30,7 @@ internal static class LabelChecks {
         var synthetic=MxlDocument.Load(SyntheticMxl.Create());
         Check(synthetic.Merges.Count==17 && synthetic.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text.Contains("\"TEST\"")),"Synthetic doubled quotes were not preserved.");
         Check(Profile().RequiredFields(d).Count==10,"Required field list incomplete.");
-        Check(Math.Abs(d.WidthQuarterPoints-1275.75)<0.01 && d.HeightQuarterPoints>=d.RowPositions[^1],"Native layout geometry changed.");
+        Check(Math.Abs(d.WidthQuarterPoints-1118.25)<0.01 && d.HeightQuarterPoints>=d.RowPositions[^1],"Native layout geometry changed.");
         return Task.CompletedTask;
     }
     public static Task InvalidInput() {

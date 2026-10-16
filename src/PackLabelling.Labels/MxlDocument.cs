@@ -186,6 +186,8 @@ public sealed class MxlDocument {
                     throw new InvalidDataException("Неподдерживаемый шрифт, поворот или рисунок в ячейке MXL.");
                 if(CellValue(c,10)!=0 || CellValue(c,11)!=0 || CellValue(c,12,255)!=255)
                     throw new InvalidDataException("Поддерживается чёрный текст на белом фоне без узоров.");
+                if(CellValue(c,8) is not (0 or 2 or 5 or 6) || CellValue(c,9) is not (0 or 8 or 24))
+                    throw new InvalidDataException("Неподдерживаемое выравнивание текста MXL.");
                 for(int bit=1;bit<=4;bit++)if(CellValue(c,bit)<0 || CellValue(c,bit)>=Lines.Count)
                     throw new InvalidDataException("Неверная рамка ячейки MXL.");
             }

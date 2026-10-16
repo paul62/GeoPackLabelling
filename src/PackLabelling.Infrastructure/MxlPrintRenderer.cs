@@ -30,7 +30,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
                 throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
             values[binding.Key]=value;
         }
-        return await Task.Run(()=>new MxlConverter().Convert(MxlDocument.Load(bytes),profile,values,ct).Prn,ct);
+        return await Task.Run(()=>new MxlConverter().Convert(MxlDocument.Load(bytes),profile,values,ct,includePreview:false).Prn,ct);
     }
     private string Inside(string file) {
         if(string.IsNullOrWhiteSpace(file))throw new InvalidDataException("MXL profile/template file is not configured.");
