@@ -19,7 +19,18 @@ var cases=new (string,Func<Task>)[] {
     ("An odd status revision is never published",OpcUaChecks.IncompleteSnapshot),
     ("Partial writes never commit a command",OpcUaChecks.PartialWrite),
     ("Asynchronous write acceptance never commits",OpcUaChecks.AsynchronousWrite),
-    ("Command revisions recover and wrap",OpcUaChecks.RevisionRecovery)
+    ("Command revisions recover and wrap",OpcUaChecks.RevisionRecovery),
+    ("RUN requires two heartbeat changes",HeartbeatChecks.Startup),
+    ("Good stale values cannot keep RUN alive",HeartbeatChecks.StaleGoodValues),
+    ("Heartbeat rollover and wall-clock changes are safe",HeartbeatChecks.RolloverAndClock),
+    ("Late responses require a new qualification",HeartbeatChecks.LateResponse),
+    ("A restart invalidates old permits and pauses reception",HeartbeatChecks.Restart),
+    ("Blocked I/O cannot keep cached PLC state usable",HeartbeatChecks.IndependentExpiry),
+    ("PLC health fields require exact UA types and quality",OpcUaChecks.HealthQualityAndTypes),
+    ("A command without a RUN epoch is never written",OpcUaChecks.MissingEpoch),
+    ("Queued commands are discarded on PLC restart",HeartbeatChecks.QueuedCommand),
+    ("Stopped and frozen PLC programs block writes",HeartbeatChecks.WorkerStopAndFreeze),
+    ("An idle printed job becomes uncertain on restart",IdlePrintRestart)
 };
 int failed=0;
 foreach(var(name,run)in cases) {
@@ -115,6 +126,19 @@ static async Task PalletIndependence() {
     Check(f.Repository.Jobs.Single(j=>j.Marker==MarkerId.PalletSide1).Stage==JobStage.Applied,"Healthy pallet side blocked.");
     Check(f.Repository.Jobs.Single(j=>j.Marker==MarkerId.PalletSide2).Stage==JobStage.Uncertain,"Side 2 failure lost.");
 }
+static async Task IdlePrintRestart() {
+    await using var f=new Fixture();await f.Start();
+    Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"idle-print",f.Roll,out var done),"Print was rejected.");
+    await done.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(f.Repository.Jobs.Single().Stage==JobStage.Printed,"Print was not confirmed.");
+    f.Plcs[MarkerId.Roll].Epoch=2;
+    await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
+    await Eventually(()=>f.State.Snapshot().Plcs.Single(p=>p.Id==MarkerId.Roll.ToString()).CanCommand);
+    Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply,"A stale printed job was offered for application.");
+    Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.ApplyLast,"old-apply",null,out var apply),"Apply request was not queued for validation.");
+    await ExpectFailure(apply.WaitAsync(TimeSpan.FromSeconds(3)));
+    Check(f.Plcs[MarkerId.Roll].Applications==0&&f.Printers[MarkerId.Roll].Calls==1,"Restart caused application or reprinting.");
+}
 
 sealed class CountingPrinter : IPrinterTransport {
     public int Calls;public bool Fail;
@@ -124,7 +148,8 @@ sealed class FakePlc : IPlcTransport {
     private int _active;
     public int MaximumConcurrent,Reads,Applications;
     public bool FailReads,ConfirmPrint=true;
-    private uint _printed,_applied;private bool _label;
+    private uint _printed,_applied,_heartbeat;private bool _label;
+    public uint Epoch=1;
     public Task ConnectAsync(CancellationToken ct)=>Task.CompletedTask;
     private async Task Operation(CancellationToken ct) {
         int active=Interlocked.Increment(ref _active);MaximumConcurrent=Math.Max(MaximumConcurrent,active);
@@ -132,10 +157,11 @@ sealed class FakePlc : IPlcTransport {
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await Operation(ct);Interlocked.Increment(ref Reads);if(FailReads)throw new IOException("Injected disconnect.");
-        return new(0,false,true,_label,false,0,_printed,_applied);
+        return new(0,false,true,_label,false,0,_printed,_applied,true,++_heartbeat,Epoch);
     }
     public async Task WriteAsync(PlcCommand c,CancellationToken ct) {
         await Operation(ct);
+        if(c.ExpectedRunEpoch!=Epoch)throw new IOException("Injected epoch mismatch.");
         if(c.Code==PlcCommandCode.AnnouncePrint&&ConfirmPrint){_printed=c.JobSequence;_label=true;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);_applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Reset)_label=false;
@@ -167,6 +193,6 @@ sealed class Fixture : IAsyncDisposable {
         }
     }
     public async Task Start(){foreach(var w in _workers)await w.StartAsync(default);await WaitReady();}
-    private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.Connected))await Task.Delay(20,ct.Token);}
+    private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}
     public async ValueTask DisposeAsync(){foreach(var w in _workers.AsEnumerable().Reverse()){await w.StopAsync(default);w.Dispose();}}
 }

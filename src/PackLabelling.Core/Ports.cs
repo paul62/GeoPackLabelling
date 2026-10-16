@@ -3,8 +3,10 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bool LabelReady,
-    bool Fault, uint UnitNumber, uint PrintedSequence, uint AppliedSequence);
-public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0);
+    bool Fault, uint UnitNumber, uint PrintedSequence, uint AppliedSequence,
+    bool ProgramRunning, uint Heartbeat, uint RunEpoch);
+public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0);
+public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
 public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default);
 public sealed record PrintPayload(PrintJob Job, byte[] Bytes);

@@ -119,7 +119,7 @@ internal sealed class MainForm : Form {
     private void Render() {
         var s=_snapshot;
         Text="PackLabelling — маркировка продукции"+(s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
-        _start.Enabled=_online&&!_sending&&s is {Running:false,DatabaseConnected:true}&&s.Plcs.All(p=>p.Connected)&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
+        _start.Enabled=_online&&!_sending&&s is {Running:false,DatabaseConnected:true}&&s.Plcs.All(p=>p.CanCommand)&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
         _pause.Enabled=_online&&!_sending&&s?.Running==true;
         _productButton.Enabled=_online&&!_sending&&s is {Running:false}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
         _start.BackColor=s?.Running==true?Theme.Blue:Color.White;_start.ForeColor=s?.Running==true?Color.White:Theme.Ink;
@@ -129,17 +129,22 @@ internal sealed class MainForm : Form {
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null?"—":$"{s.Roll.LengthMetres:0.###} м";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null?"—":$"{s.Pallet.RollCount} рулона";
         _rollPreview.Unit=s.Roll;_palletPreview.Unit=s.Pallet;
-        _rollPlc.ForeColor=_online&&s.Plcs.Any(p=>p.Role==PlcRole.RollLine&&p.Connected)?Theme.Green:Theme.Red;
-        _palletPlc.ForeColor=_online&&s.Plcs.Any(p=>p.Role==PlcRole.PalletLine&&p.Connected)?Theme.Green:Theme.Red;
+        RenderPlc(_rollPlc,"ПЛК рулонов",s.Plcs.Single(p=>p.Role==PlcRole.RollLine));
+        RenderPlc(_palletPlc,"ПЛК поддонов",s.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
         var sync=s.Databases;
         _database.Text=s.Simulation?"Базы: имитация":$"PostgreSQL: {(s.DatabaseConnected?"готова":"не готова")}\nMS SQL: {(sync?.RemoteConnected==true?"связь":"автономно")} · {sync?.PendingRecords??0}";
         _database.ForeColor=!_online||!s.DatabaseConnected?Theme.Red:sync?.RemoteConnected==true||s.Simulation?Theme.Green:Color.DarkOrange;
         foreach(var m in new[]{_rollMarker,_pallet1,_pallet2})m.Enabled=true;
         bool manual=_online&&!_sending&&!s.Running&&s.DatabaseConnected;
-        _rollMarker.SetView(s.Markers.Single(m=>m.Id==MarkerId.Roll),manual,s.Roll is not null);
-        _pallet1.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide1),manual,s.Pallet is not null);
-        _pallet2.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide2),manual,s.Pallet is not null);
+        _rollMarker.SetView(s.Markers.Single(m=>m.Id==MarkerId.Roll),manual&&s.Plcs.Any(p=>p.Role==PlcRole.RollApplicator&&p.CanCommand),s.Roll is not null);
+        _pallet1.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide1),manual&&s.Plcs.Any(p=>p.Role==PlcRole.PalletSide1Applicator&&p.CanCommand),s.Pallet is not null);
+        _pallet2.SetView(s.Markers.Single(m=>m.Id==MarkerId.PalletSide2),manual&&s.Plcs.Any(p=>p.Role==PlcRole.PalletSide2Applicator&&p.CanCommand),s.Pallet is not null);
         UpdateJournal(false);
+    }
+    private void RenderPlc(Label label,string title,PlcView plc) {
+        label.Text="● "+title+"\n"+(_online?DisplayNames.Execution(plc.Execution):"Нет связи со службой");
+        label.ForeColor=!_online||!plc.Connected?Theme.Red:plc.CanCommand?Theme.Green:
+            plc.Execution==PlcExecutionState.AwaitingHeartbeat?Color.DarkOrange:Theme.Red;
     }
     private void UpdateJournal(bool force) {
         if(_snapshot is null)return;

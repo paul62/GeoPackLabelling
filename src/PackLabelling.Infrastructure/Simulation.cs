@@ -10,20 +10,24 @@ public sealed class SimulationPlc(PlcOptions options) : IPlcTransport {
     private uint _printing,_applying;
     private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_printedAt,_appliedAt;
     private bool _offered,_label;
+    private uint _heartbeat;
+    private DateTimeOffset _heartbeatAt=DateTimeOffset.UtcNow;
     public Task ConnectAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();_closed=false;return Task.CompletedTask;}
     public Task<PlcFrame> ReadAsync(CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         if(_closed)throw new IOException("Simulated connection closed.");
         var now=DateTimeOffset.UtcNow;
+        if((now-_heartbeatAt).TotalMilliseconds>=500){_heartbeat=unchecked(_heartbeat+1);_heartbeatAt=now;}
         bool line=options.Role is PlcRole.RollLine or PlcRole.PalletLine;
         if(line&&!_offered&&now>=_next)_offered=true;
         if(_printing!=0&&now>=_printedAt){_print=_printing;_printing=0;_label=true;}
         if(_applying!=0&&now>=_appliedAt){_applied=_applying;_applying=0;_label=false;}
-        return Task.FromResult(new PlcFrame(line?_request:0,line&&_offered,_applying==0,_label,false,_unit,_print,_applied));
+        return Task.FromResult(new PlcFrame(line?_request:0,line&&_offered,_applying==0,_label,false,_unit,_print,_applied,true,_heartbeat,1));
     }
     public Task WriteAsync(PlcCommand command,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         if(_closed)throw new IOException("Simulated connection closed.");
+        if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");
         switch(command.Code) {
             case PlcCommandCode.AnnouncePrint: _printing=command.JobSequence;_printedAt=DateTimeOffset.UtcNow.AddMilliseconds(550);break;
             case PlcCommandCode.Apply: _applying=command.JobSequence;_appliedAt=DateTimeOffset.UtcNow.AddMilliseconds(800);break;

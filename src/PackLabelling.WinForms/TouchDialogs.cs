@@ -30,14 +30,18 @@ internal static class TouchDialogs {
     }
     public static void Settings(Form owner,UiSnapshot? snapshot) {
         if(snapshot is null)return;
-        using var form=new Form{Text=snapshot.Simulation?"Настройки · имитация":"Состояние оборудования",StartPosition=FormStartPosition.CenterParent,Size=new(1050,650)};
+        using var form=new Form{Text=snapshot.Simulation?"Настройки · имитация":"Состояние оборудования",StartPosition=FormStartPosition.CenterParent,Size=new(1400,700)};
         var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(20)};
-        grid.RowTemplate.Height=48;grid.Columns.Add("id","Устройство");grid.Columns.Add("role","Назначение");grid.Columns.Add("connected","Связь");grid.Columns.Add("error","Состояние");
-        foreach(var p in snapshot.Plcs)grid.Rows.Add(p.Id,DisplayNames.Role(p.Role),p.Connected?"На связи":"Нет связи",p.Error??"Готов");
-        grid.Rows.Add("PostgreSQL","Локальный учёт",snapshot.DatabaseConnected?"Готова":"Не готова","Задания и данные автономной работы");
+        grid.RowTemplate.Height=58;grid.ColumnHeadersHeight=56;
+        grid.Columns.Add("id","Устройство");grid.Columns.Add("role","Назначение");grid.Columns.Add("connected","Связь");
+        grid.Columns.Add("execution","Программа");grid.Columns.Add("heartbeat","Heartbeat / запуск");grid.Columns.Add("error","Состояние");
+        grid.Columns[5].FillWeight=180;
+        foreach(var p in snapshot.Plcs)grid.Rows.Add(p.Id,DisplayNames.Role(p.Role),p.Connected?"На связи":"Нет связи",
+            DisplayNames.Execution(p.Execution),$"{p.Heartbeat?.ToString()??"—"} / {p.RunEpoch?.ToString()??"—"}",p.Error??"Готов");
+        grid.Rows.Add("PostgreSQL","Локальный учёт",snapshot.DatabaseConnected?"Готова":"Не готова","","","Задания и данные автономной работы");
         if(snapshot.Databases is { } sync) {
-            grid.Rows.Add("MS SQL Server","Удалённая база",sync.RemoteConnected?"На связи":"Автономно",sync.Error??"Готов");
-            grid.Rows.Add("Синхронизация","Передача результатов",$"Ожидают: {sync.PendingRecords}",sync.LastSynchronizedUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")??"Передач ещё не было");
+            grid.Rows.Add("MS SQL Server","Удалённая база",sync.RemoteConnected?"На связи":"Автономно","","",sync.Error??"Готов");
+            grid.Rows.Add("Синхронизация","Передача результатов",$"Ожидают: {sync.PendingRecords}","","",sync.LastSynchronizedUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")??"Передач ещё не было");
         }
         form.Controls.Add(grid);form.ShowDialog(owner);
     }

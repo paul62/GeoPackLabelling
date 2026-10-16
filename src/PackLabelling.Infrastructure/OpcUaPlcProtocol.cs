@@ -20,12 +20,14 @@ public sealed class OpcUaPlcProtocol(PlcOptions options,IOpcUaNodeAccess access)
             uint before=await ReadUInt32Async(_nodes.ReadRevision,ct);
             if((before&1)==0) {
                 OpcUaNodeAddress[] fields=[_nodes.RequestSequence,_nodes.Request,_nodes.Ready,_nodes.LabelReady,
-                    _nodes.Fault,_nodes.UnitNumber,_nodes.PrintedSequence,_nodes.AppliedSequence];
+                    _nodes.Fault,_nodes.UnitNumber,_nodes.PrintedSequence,_nodes.AppliedSequence,
+                    _nodes.ProgramRunning,_nodes.Heartbeat,_nodes.RunEpoch];
                 var values=await access.ReadAsync(fields,ct);
                 if(values.Length!=fields.Length)throw new IOException("OPC UA status response length mismatch.");
                 var frame=new PlcFrame(Value<uint>(values[0],"RequestSequence"),Value<bool>(values[1],"Request"),
                     Value<bool>(values[2],"Ready"),Value<bool>(values[3],"LabelReady"),Value<bool>(values[4],"Fault"),
-                    Value<uint>(values[5],"UnitNumber"),Value<uint>(values[6],"PrintedSequence"),Value<uint>(values[7],"AppliedSequence"));
+                    Value<uint>(values[5],"UnitNumber"),Value<uint>(values[6],"PrintedSequence"),Value<uint>(values[7],"AppliedSequence"),
+                    Value<bool>(values[8],"ProgramRunning"),Value<uint>(values[9],"Heartbeat"),Value<uint>(values[10],"RunEpoch"));
                 uint after=await ReadUInt32Async(_nodes.ReadRevision,ct);
                 if(before==after&&(after&1)==0)return frame;
             }
@@ -36,13 +38,14 @@ public sealed class OpcUaPlcProtocol(PlcOptions options,IOpcUaNodeAccess access)
 
     public async Task WriteAsync(PlcCommand command,CancellationToken ct) {
         if(!Enum.IsDefined(command.Code))throw new ArgumentException("Unknown PLC command.");
+        if(command.ExpectedRunEpoch==0)throw new ArgumentException("A PLC command requires the confirmed nonzero RunEpoch.");
         uint previous=await ReadUInt32Async(_nodes.CommandRevision,ct);
         uint baseline=unchecked(previous+(previous&1));
         uint preparing=unchecked(baseline+1),committed=unchecked(baseline+2);
         // Each phase is a separate completed UA operation. Never commit after a bad/partial write.
         await WriteCheckedAsync([new(_nodes.CommandRevision,preparing)],ct);
         await WriteCheckedAsync([new(_nodes.JobSequence,command.JobSequence),new(_nodes.CommandCode,(byte)command.Code),
-            new(_nodes.CommandRequestSequence,command.RequestSequence)],ct);
+            new(_nodes.CommandRequestSequence,command.RequestSequence),new(_nodes.CommandRunEpoch,command.ExpectedRunEpoch)],ct);
         await WriteCheckedAsync([new(_nodes.CommandRevision,committed)],ct);
     }
 

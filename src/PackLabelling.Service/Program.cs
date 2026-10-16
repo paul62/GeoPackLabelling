@@ -18,6 +18,17 @@ string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirecto
 var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
 options.PostgresConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_POSTGRES_CONNECTION")??options.PostgresConnectionString;
+if(args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase)) {
+    int index=Array.FindIndex(args,a=>a.Equals("--probe-plc",StringComparison.OrdinalIgnoreCase));
+    if(index+1>=args.Length||args[index+1].StartsWith("--"))throw new ArgumentException("Укажите id после --probe-plc.");
+    if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase))throw new ArgumentException("Используйте --init-opcua и --probe-plc отдельно.");
+    int duration=300;
+    int durationIndex=Array.FindIndex(args,a=>a.Equals("--probe-seconds",StringComparison.OrdinalIgnoreCase));
+    if(durationIndex>=0&&(durationIndex+1>=args.Length||!int.TryParse(args[durationIndex+1],out duration)))
+        throw new ArgumentException("Укажите число секунд после --probe-seconds.");
+    await PlcProbe.RunAsync(options,args[index+1],duration);
+    return;
+}
 if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
     var certificateContext=await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
     Console.WriteLine("OPC UA client certificate: "+certificateContext.PublicCertificatePath);

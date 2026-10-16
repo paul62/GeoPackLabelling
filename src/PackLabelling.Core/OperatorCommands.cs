@@ -26,7 +26,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             if(r.Kind==CommandKind.Pause) {
                 state.SetRunning(false);state.Log("Система","Приём новых заданий приостановлен.","Пауза");
             } else if(r.Kind==CommandKind.Start) {
-                if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.Connected))throw new InvalidOperationException("Проверьте локальную PostgreSQL, данные продукта и связь с ПЛК.");
+                if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.CanCommand))throw new InvalidOperationException("Проверьте локальную PostgreSQL, данные продукта и подтверждение RUN/heartbeat всех ПЛК.");
                 if(snapshot.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null))throw new InvalidOperationException("Завершите текущие задания и проверьте ошибки.");
                 state.SetRunning(true);state.Log("Система","Приём заданий включён.","Пуск");
             } else if(r.Kind==CommandKind.SelectProduct) {
@@ -37,6 +37,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(snapshot.Running)throw new InvalidOperationException("Для ручных команд включите паузу.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная PostgreSQL или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
+                var role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;
+                state.RequirePlc(snapshot.Plcs.Single(p=>p.Role==role).Id);
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
                 if(unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
                 var action=r.Kind switch {

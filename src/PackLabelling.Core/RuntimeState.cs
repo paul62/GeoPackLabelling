@@ -12,6 +12,9 @@ public sealed class RuntimeState {
     private readonly Dictionary<MarkerId, MarkerView> _markers;
     private readonly Dictionary<string, PlcView> _plcs;
     private readonly Dictionary<string, PlcFrame> _frames = [];
+    private readonly Dictionary<string,long> _heartbeatAt = [];
+    private readonly Dictionary<string,int> _heartbeatTimeouts;
+    public TimeProvider Clock { get; }
     private readonly Queue<JournalEntry> _journal = new();
     private PrintHistoryRow[] _history=[];
     private DatabaseSyncView _sync=new(false,0,null,"Синхронизация ещё не проверена");
@@ -19,31 +22,82 @@ public sealed class RuntimeState {
         lock(_gate) { _sync=new(connected,pending,lastUtc,Limit(error,500));_revision++; }
     }
     public void History(PrintHistoryRow[] rows){lock(_gate){_history=rows;_revision++;}}
-    public RuntimeState(EquipmentOptions options) {
+    public RuntimeState(EquipmentOptions options,TimeProvider? clock=null) {
         _options = options;
+        Clock=clock??TimeProvider.System;
+        _heartbeatTimeouts=options.Plcs.ToDictionary(p=>p.Id,p=>p.HeartbeatTimeoutMs);
         _markers = Enum.GetValues<MarkerId>().ToDictionary(id => id, id => new MarkerView(id,
             id == MarkerId.Roll ? "Маркиратор" : id == MarkerId.PalletSide1 ? "Маркиратор 1" : "Маркиратор 2",
             id == MarkerId.Roll ? "" : id == MarkerId.PalletSide1 ? "Сторона 1" : "Сторона 2",
             "Ожидание", options.Simulation?"Готов":"Не проверен", "Нет связи", false, false, null));
         _plcs = options.Plcs.ToDictionary(p => p.Id, p => new PlcView(p.Id,p.Role,false,DateTimeOffset.MinValue,null));
     }
-    public bool Running { get { lock (_gate) return _running; } }
-    public void SetRunning(bool value) { lock (_gate) { _running=value; _revision++; } }
+    public bool Running { get { lock (_gate) {ExpirePlcs();return _running;} } }
+    public void SetRunning(bool value) { lock (_gate) {
+        ExpirePlcs();
+        if(value&&_plcs.Values.Any(p=>!p.CanCommand))throw new IOException("Не подтверждён RUN/heartbeat всех ПЛК.");
+        _running=value;_revision++;
+    } }
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { _database=value; _revision++; } } }
     public void SetProduct(ProductData product) { lock (_gate) { if(_product!=product){_roll=null;_pallet=null;} _product=product; _revision++; } }
     public void SetUnit(UnitData unit) { lock (_gate) { if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++; } }
-    public void Plc(string id, PlcFrame? frame, string? error = null) {
+    public void Plc(string id, PlcFrame? frame, PlcLiveness? health=null,string? error=null) {
         lock (_gate) {
-            _plcs[id] = _plcs[id] with { Connected=frame is not null, LastSeen=DateTimeOffset.UtcNow, Error=Limit(error,500) };
-            if (frame is not null) _frames[id]=frame; else _frames.Remove(id);
+            ExpirePlcs();
+            if(frame is not null && health is null)throw new ArgumentException("PLC frames require a liveness observation.");
+            var old=_plcs[id];
+            var execution=frame is null?PlcExecutionState.NoConnection:health!.Execution;
+            bool allowed=frame is not null&&execution==PlcExecutionState.Running;
+            if(allowed && (!frame!.ProgramRunning||frame.RunEpoch==0))throw new ArgumentException("Invalid RUN observation.");
+            bool interrupted=old.CanCommand&&(!allowed||old.RunEpoch!=frame!.RunEpoch);
+            string? reason=Limit(error??health?.Error,500);
+            _plcs[id] = old with { Connected=frame is not null,LastSeen=frame is null?old.LastSeen:Clock.GetUtcNow(),
+                Error=reason,Execution=execution,Heartbeat=frame?.Heartbeat,RunEpoch=frame?.RunEpoch,
+                Generation=old.Generation+(interrupted?1:0) };
+            if(allowed){_frames[id]=frame!;_heartbeatAt[id]=health!.LastHeartbeatTimestamp;}
+            else {_frames.Remove(id);_heartbeatAt.Remove(id);}
+            if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");
             foreach(var m in _options.Markers.Where(m => m.ApplicatorPlcId==id)) {
                 var v = _markers[m.Id];
-                _markers[m.Id]=v with { Applicator=frame is null ? "Нет связи" : frame.Fault ? "Ошибка" : frame.LabelReady ? "Отпечаток готов" : frame.Ready ? "Готов" : "Ожидание" };
+                _markers[m.Id]=v with { Applicator=!allowed?ExecutionText(execution):frame!.Fault?"Ошибка":frame.LabelReady?"Отпечаток готов":frame.Ready?"Готов":"Ожидание",
+                    CanApply=allowed&&v.CanApply };
             }
             _revision++;
         }
     }
-    public PlcFrame? Frame(string id) { lock(_gate) return _frames.GetValueOrDefault(id); }
+    public PlcFrame? Frame(string id) { lock(_gate){ExpirePlcs();return _frames.GetValueOrDefault(id);} }
+    public PlcPermit RequirePlc(string id,long? expectedGeneration=null,uint? expectedRunEpoch=null) {
+        lock(_gate) {
+            ExpirePlcs();var view=_plcs[id];
+            if(!view.CanCommand||!_frames.TryGetValue(id,out var frame))throw new IOException($"ПЛК {id}: {view.Error??ExecutionText(view.Execution)}");
+            if((expectedGeneration.HasValue&&view.Generation!=expectedGeneration.Value)||
+                (expectedRunEpoch.HasValue&&frame.RunEpoch!=expectedRunEpoch.Value))
+                throw new IOException($"ПЛК {id}: задание относится к прежнему соединению или запуску; требуется проверка результата.");
+            return new(frame,view.Generation);
+        }
+    }
+    private void ExpirePlcs() {
+        long now=Clock.GetTimestamp();
+        foreach(var id in _heartbeatAt.Keys.ToArray()) {
+            if(Clock.GetElapsedTime(_heartbeatAt[id],now)<TimeSpan.FromMilliseconds(_heartbeatTimeouts[id]))continue;
+            var view=_plcs[id];
+            if(!view.CanCommand)continue;
+            const string reason="Истёк срок подтверждения heartbeat ПЛК.";
+            _plcs[id]=view with {Execution=PlcExecutionState.HeartbeatLost,Error=reason,Generation=view.Generation+1};
+            _frames.Remove(id);_heartbeatAt.Remove(id);
+            foreach(var m in _options.Markers.Where(m=>m.ApplicatorPlcId==id))
+                _markers[m.Id]=_markers[m.Id] with {Applicator="Нет heartbeat",CanApply=false};
+            PauseForPlc(id,reason);_revision++;
+        }
+    }
+    private void PauseForPlc(string id,string reason) {
+        _running=false;
+        Log(id,reason+" Новые задания приостановлены; после проверки нажмите «Пуск».","Контроль ПЛК");
+    }
+    private static string ExecutionText(PlcExecutionState state)=>state switch {
+        PlcExecutionState.Running=>"RUN",PlcExecutionState.Stopped=>"Нет RUN",PlcExecutionState.HeartbeatLost=>"Нет heartbeat",
+        PlcExecutionState.AwaitingHeartbeat=>"Проверка RUN",_=>"Нет связи"
+    };
     public void Marker(MarkerId id, Func<MarkerView,MarkerView> update) { lock(_gate) { var v=update(_markers[id]);_markers[id]=v with{Error=Limit(v.Error,500)}; _revision++; } }
     public void Log(string zone, string message, string state="") {
         lock(_gate) {
@@ -53,8 +107,8 @@ public sealed class RuntimeState {
         }
     }
     public UiSnapshot Snapshot() {
-        lock(_gate) return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync);
+        lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
+            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync);}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];

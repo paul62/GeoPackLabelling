@@ -39,9 +39,7 @@ public sealed class EquipmentOptions {
         if (PrintedTimeoutMs < 100 || ApplyTimeoutMs < 100) throw new ArgumentException("Invalid handshake timeout.");
         foreach (var p in Plcs) {
             if(!Enum.IsDefined(p.Role)||string.IsNullOrWhiteSpace(p.Id))throw new ArgumentException("Invalid PLC id/role.");
-            if (p.PollMs < 50 || p.IoTimeoutMs < 100 || p.ConnectTimeoutMs < 1000 ||
-                p.SnapshotAttempts is < 1 or > 10 || string.IsNullOrWhiteSpace(p.SequenceEpoch))
-                throw new ArgumentException("Invalid PLC timing/epoch.");
+            p.ValidateTiming();
             if (!Simulation) p.ValidateOpcUa();
         }
         if (!Simulation && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("SQL connection string required.");
@@ -78,10 +76,19 @@ public sealed class PlcOptions {
     public int IoTimeoutMs { get; set; } = 3000;
     public int ConnectTimeoutMs { get; set; } = 15000;
     public int SnapshotAttempts { get; set; } = 3;
+    public int HeartbeatTimeoutMs { get; set; } = 3000;
     public string SequenceEpoch { get; set; } = "commissioning-1";
     public string NumberFormat { get; set; } = "D6";
 
+    public void ValidateTiming() {
+        if(PollMs<50 || IoTimeoutMs<100 || ConnectTimeoutMs<1000 || SnapshotAttempts is < 1 or > 10 ||
+            string.IsNullOrWhiteSpace(SequenceEpoch) || HeartbeatTimeoutMs is < 500 or > 60000 ||
+            PollMs>HeartbeatTimeoutMs/3 || IoTimeoutMs>HeartbeatTimeoutMs)
+            throw new ArgumentException("Invalid PLC timing/epoch: heartbeat timeout must allow three polls and cover the I/O timeout.");
+    }
+
     public void ValidateOpcUa() {
+        ValidateTiming();
         if(!Uri.TryCreate(EndpointUrl,UriKind.Absolute,out var endpoint)||endpoint.Scheme!="opc.tcp"||
             string.IsNullOrWhiteSpace(endpoint.Host)||endpoint.Port is < 1 or > 65535||
             endpoint.UserInfo.Length!=0||endpoint.Query.Length!=0||endpoint.Fragment.Length!=0||
@@ -118,6 +125,9 @@ public sealed record OpcUaNodeAddress {
     public string Identifier { get; init; } = "";
 }
 public sealed class OpcUaNodes {
+    public OpcUaNodeAddress ProgramRunning { get; set; } = new();
+    public OpcUaNodeAddress Heartbeat { get; set; } = new();
+    public OpcUaNodeAddress RunEpoch { get; set; } = new();
     public OpcUaNodeAddress ReadRevision { get; set; } = new();
     public OpcUaNodeAddress RequestSequence { get; set; } = new();
     public OpcUaNodeAddress Request { get; set; } = new();
@@ -131,14 +141,17 @@ public sealed class OpcUaNodes {
     public OpcUaNodeAddress JobSequence { get; set; } = new();
     public OpcUaNodeAddress CommandCode { get; set; } = new();
     public OpcUaNodeAddress CommandRequestSequence { get; set; } = new();
+    public OpcUaNodeAddress CommandRunEpoch { get; set; } = new();
 
     public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
+        yield return(nameof(ProgramRunning),ProgramRunning);yield return(nameof(Heartbeat),Heartbeat);yield return(nameof(RunEpoch),RunEpoch);
         yield return(nameof(ReadRevision),ReadRevision);yield return(nameof(RequestSequence),RequestSequence);
         yield return(nameof(Request),Request);yield return(nameof(Ready),Ready);yield return(nameof(LabelReady),LabelReady);
         yield return(nameof(Fault),Fault);yield return(nameof(UnitNumber),UnitNumber);
         yield return(nameof(PrintedSequence),PrintedSequence);yield return(nameof(AppliedSequence),AppliedSequence);
         yield return(nameof(CommandRevision),CommandRevision);yield return(nameof(JobSequence),JobSequence);
         yield return(nameof(CommandCode),CommandCode);yield return(nameof(CommandRequestSequence),CommandRequestSequence);
+        yield return(nameof(CommandRunEpoch),CommandRunEpoch);
     }
 }
 public sealed class MarkerOptions {

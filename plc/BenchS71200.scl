@@ -1,0 +1,30 @@
+// Bench-only example. Import MarkingOpcUa.scl first, then generate this FB and an instance DB.
+// Call cyclically from OB1, wire the configured CPU FirstScan and 2 Hz clock symbols.
+// No physical inputs/outputs, printer or actuator is accessed. No request is generated.
+FUNCTION_BLOCK "FB_MarkingBench"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      FirstScan : Bool;
+      HeartbeatClock : Bool;
+      ProgramEnabled : Bool;
+   END_VAR
+   VAR_IN_OUT
+      Interface : "UDT_MarkingOpcUa";
+   END_VAR
+   VAR
+      Contract : "FB_MarkingOpcUa";
+      Current : "UDT_MarkingStatus";
+   END_VAR
+BEGIN
+   #Current.Request := FALSE;
+   #Current.RequestSequence := UDINT#0;
+   #Current.Ready := TRUE;
+   #Current.LabelReady := FALSE;
+   #Current.Fault := FALSE;
+   #Current.UnitNumber := UDINT#0;
+   #Current.PrintedSequence := UDINT#0;
+   #Current.AppliedSequence := UDINT#0;
+   #Contract(Current := #Current, ProgramRunning := #ProgramEnabled,
+      HeartbeatClock := #HeartbeatClock, FirstScan := #FirstScan, Interface := #Interface);
+END_FUNCTION_BLOCK

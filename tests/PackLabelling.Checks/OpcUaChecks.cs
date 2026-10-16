@@ -11,7 +11,7 @@ internal static class OpcUaChecks {
         Check(failed,"Expected OPC UA operation to fail.");
     }
     private static DataValue V(object value,uint quality=StatusCodes.Good)=>new(new Variant(value),new StatusCode(quality));
-    private static DataValue[] Frame(uint sequence=12)=>[V(sequence),V(true),V(true),V(false),V(false),V(34827u),V(20u),V(19u)];
+    private static DataValue[] Frame(uint sequence=12)=>[V(sequence),V(true),V(true),V(false),V(false),V(34827u),V(20u),V(19u),V(true),V(5u),V(1u)];
     private static OpcUaNodeAddress Address(string name)=>new(){NamespaceUri="urn:packlabelling:test",Identifier="s="+name};
     private static PlcOptions Options()=>new() {
         Id="opc-test",SnapshotAttempts=3,
@@ -20,7 +20,8 @@ internal static class OpcUaChecks {
             Request=Address("Request"),Ready=Address("Ready"),LabelReady=Address("LabelReady"),Fault=Address("Fault"),
             UnitNumber=Address("UnitNumber"),PrintedSequence=Address("PrintedSequence"),AppliedSequence=Address("AppliedSequence"),
             CommandRevision=Address("CommandRevision"),JobSequence=Address("JobSequence"),
-            CommandCode=Address("CommandCode"),CommandRequestSequence=Address("CommandRequestSequence")
+            CommandCode=Address("CommandCode"),CommandRequestSequence=Address("CommandRequestSequence"),
+            ProgramRunning=Address("ProgramRunning"),Heartbeat=Address("Heartbeat"),RunEpoch=Address("RunEpoch"),CommandRunEpoch=Address("CommandRunEpoch")
         }
     };
     public static Task NamespaceRemapping() {
@@ -66,23 +67,42 @@ internal static class OpcUaChecks {
     public static async Task PartialWrite() {
         foreach(int phase in new[]{1,2}) {
             var fake=new Nodes{FailurePhase=phase,FailureStatus=StatusCodes.BadNotWritable};fake.Reads.Enqueue([V(6u)]);
-            await Fails(()=>new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42),default));
+            await Fails(()=>new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42,ExpectedRunEpoch:1),default));
             Check(fake.Writes.Count==phase,"A command was committed after a rejected write.");
             Check((uint)fake.Writes[0][0].Value==7u,"Preparation was not marked incomplete.");
         }
     }
     public static async Task AsynchronousWrite() {
         var fake=new Nodes{FailurePhase=2,FailureStatus=StatusCodes.GoodCompletesAsynchronously};fake.Reads.Enqueue([V(6u)]);
-        await Fails(()=>new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42),default));
+        await Fails(()=>new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42,ExpectedRunEpoch:1),default));
         Check(fake.Writes.Count==2,"An asynchronous payload was committed before completion.");
     }
     public static async Task RevisionRecovery() {
         foreach(var(old,preparing,committed) in new[]{(9u,11u,12u),(uint.MaxValue-1,uint.MaxValue,0u),(uint.MaxValue,1u,2u)}) {
             var fake=new Nodes();fake.Reads.Enqueue([V(old)]);
-            await new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42,15),default);
+            await new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42,15,7),default);
             Check(fake.Writes.Count==3&&(uint)fake.Writes[0][0].Value==preparing&&(uint)fake.Writes[2][0].Value==committed,"Revision recovery/wrap failed.");
             Check(fake.Writes[1][1].Value is byte code&&code==2&&fake.Writes[1][2].Value is uint request&&request==15,"Command types changed.");
+            Check(fake.Writes[1].Length==4&&fake.Writes[1][3].Value is uint epoch&&epoch==7,"The command lost its RUN epoch.");
         }
+    }
+    public static async Task HealthQualityAndTypes() {
+        foreach(int index in new[]{8,9,10}) {
+            foreach(uint quality in new[]{StatusCodes.BadNodeIdUnknown,StatusCodes.UncertainLastUsableValue}) {
+                var fake=new Nodes();var frame=Frame();frame[index].StatusCode=new StatusCode(quality);
+                fake.Reads.Enqueue([V(2u)]);fake.Reads.Enqueue(frame);
+                await Fails(async()=>{await new OpcUaPlcProtocol(Options(),fake).ReadAsync(default);});
+            }
+            var wrong=new Nodes();var invalid=Frame();invalid[index]=index==8?V(1u):V(1);
+            wrong.Reads.Enqueue([V(2u)]);wrong.Reads.Enqueue(invalid);
+            await Fails(async()=>{await new OpcUaPlcProtocol(Options(),wrong).ReadAsync(default);});
+        }
+    }
+    public static async Task MissingEpoch() {
+        var fake=new Nodes();bool failed=false;
+        try{await new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Reset,1),default);}
+        catch(ArgumentException){failed=true;}
+        Check(failed&&fake.ReadCount==0&&fake.Writes.Count==0,"A command without an epoch reached the PLC.");
     }
     private sealed class Nodes : IOpcUaNodeAccess {
         public readonly Queue<DataValue[]> Reads=new();

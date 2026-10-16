@@ -2,7 +2,7 @@
 // It does not control actuators. Configure retention and OPC UA access in TIA.
 
 TYPE "UDT_MarkingStatus"
-VERSION : 0.1
+VERSION : 0.2
    STRUCT
       ReadRevision : UDInt;
       RequestSequence : UDInt;
@@ -13,6 +13,9 @@ VERSION : 0.1
       UnitNumber : UDInt;
       PrintedSequence : UDInt;
       AppliedSequence : UDInt;
+      ProgramRunning : Bool;
+      Heartbeat : UDInt;
+      RunEpoch : UDInt;
    END_STRUCT;
 END_TYPE
 
@@ -23,6 +26,7 @@ VERSION : 0.1
       JobSequence : UDInt;
       CommandCode : USInt;
       RequestSequence : UDInt;
+      RunEpoch : UDInt;
    END_STRUCT;
 END_TYPE
 
@@ -38,7 +42,10 @@ FUNCTION_BLOCK "FB_MarkingOpcUa"
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 0.1
    VAR_INPUT
-      Current : "UDT_MarkingStatus"; // ReadRevision input is ignored.
+      Current : "UDT_MarkingStatus"; // ReadRevision and the three liveness fields are generated here.
+      ProgramRunning : Bool; // Application execution permit, not Ready/Request or a PC command.
+      HeartbeatClock : Bool; // CPU clock-memory 2 Hz bit; count one rising edge every 500 ms.
+      FirstScan : Bool; // CPU system-memory FirstScan bit, TRUE only on the first cyclic scan after STARTUP.
    END_VAR
    VAR_IN_OUT
       Interface : "UDT_MarkingOpcUa";
@@ -56,6 +63,9 @@ VERSION : 0.1
       LastCode : USInt;
       LastRequest : UDInt;
       HasAccepted : Bool;
+      EpochCounter : UDInt; // RETAIN, never reset/reuse during normal STOP/RUN or power cycling.
+      HeartbeatCounter : UDInt;
+      PreviousClock : Bool;
    END_VAR
    VAR_TEMP
       Before : UDInt;
@@ -66,20 +76,44 @@ VERSION : 0.1
       IncomingJob : UDInt;
       IncomingCode : USInt;
       IncomingRequest : UDInt;
+      IncomingEpoch : UDInt;
       Changed : Bool;
+      Executing : Bool;
    END_VAR
 BEGIN
    #CommandPulse := FALSE;
    #CommandRejected := FALSE;
+   IF #FirstScan THEN
+      IF #EpochCounter = UDINT#4294967295 THEN
+         #EpochCounter := UDINT#1;
+      ELSE
+         #EpochCounter := #EpochCounter + UDINT#1;
+      END_IF;
+      // Discard commands stored/written while STOP. They must never become a pulse in RUN.
+      #LastRevision := #Interface.Command.CommandRevision;
+      #HeartbeatCounter := UDINT#0;
+      #PreviousClock := #HeartbeatClock;
+   END_IF;
+   #Executing := #ProgramRunning AND NOT #FirstScan AND (#EpochCounter <> UDINT#0);
+   IF #Executing AND #HeartbeatClock AND NOT #PreviousClock THEN
+      IF #HeartbeatCounter = UDINT#4294967295 THEN
+         #HeartbeatCounter := UDINT#0;
+      ELSE
+         #HeartbeatCounter := #HeartbeatCounter + UDINT#1;
+      END_IF;
+   END_IF;
+   #PreviousClock := #HeartbeatClock;
    #Before := #Interface.Command.CommandRevision;
-   IF ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
+   IF NOT #FirstScan AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
       #IncomingJob := #Interface.Command.JobSequence;
       #IncomingCode := #Interface.Command.CommandCode;
       #IncomingRequest := #Interface.Command.RequestSequence;
+      #IncomingEpoch := #Interface.Command.RunEpoch;
       #After := #Interface.Command.CommandRevision;
       IF #Before = #After THEN
          #LastRevision := #After;
-         IF (#IncomingCode >= USINT#1) AND (#IncomingCode <= USINT#5) AND (#IncomingJob <> UDINT#0) THEN
+         IF #Executing AND (#IncomingEpoch = #EpochCounter) AND
+            (#IncomingCode >= USINT#1) AND (#IncomingCode <= USINT#5) AND (#IncomingJob <> UDINT#0) THEN
             IF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
                     (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN
                #Code := #IncomingCode;
@@ -106,6 +140,9 @@ BEGIN
       (#Interface.Status.UnitNumber <> #Current.UnitNumber) OR
       (#Interface.Status.PrintedSequence <> #Current.PrintedSequence) OR
       (#Interface.Status.AppliedSequence <> #Current.AppliedSequence) OR
+      (#Interface.Status.ProgramRunning <> #Executing) OR
+      (#Interface.Status.Heartbeat <> #HeartbeatCounter) OR
+      (#Interface.Status.RunEpoch <> #EpochCounter) OR
       ((#Interface.Status.ReadRevision MOD UDINT#2) <> UDINT#0);
    IF #Changed THEN
       #ReadBase := #Interface.Status.ReadRevision;
@@ -131,6 +168,9 @@ BEGIN
       #Interface.Status.UnitNumber := #Current.UnitNumber;
       #Interface.Status.PrintedSequence := #Current.PrintedSequence;
       #Interface.Status.AppliedSequence := #Current.AppliedSequence;
+      #Interface.Status.ProgramRunning := #Executing;
+      #Interface.Status.Heartbeat := #HeartbeatCounter;
+      #Interface.Status.RunEpoch := #EpochCounter;
       #Interface.Status.ReadRevision := #Committed;
    END_IF;
 END_FUNCTION_BLOCK

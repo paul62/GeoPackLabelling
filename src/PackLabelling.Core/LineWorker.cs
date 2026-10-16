@@ -31,9 +31,11 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         } catch(OperationCanceledException) when(ct.IsCancellationRequested){ }
     }
     private async Task ProcessAsync(string key,PlcFrame frame,CancellationToken ct) {
+        var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
+        if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
         var request=await repository.AcceptRequestAsync(key,ct);
         if(request.Stage==RequestStage.Completed) {
-            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct);
+            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
             return;
         }
         if(request.Stage!=RequestStage.Queued) {
@@ -49,6 +51,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         string number=frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture);
         var unit=await repository.GetUnitAsync(kind,number,ct);
         if(unit.Product.Code!=state.Snapshot().Product.Code)throw new ReferenceDataUnavailableException("Код продукта изделия отличается от выбранного.");
+        state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch);
         if(!await repository.TryStartRequestAsync(key,ct))return;
         bool completed=false;
         try {
@@ -62,12 +65,12 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             await Task.WhenAll(tasks);
             await repository.SetRequestStageAsync(key,RequestStage.Completed,ct);
             completed=true;
-            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct);
+            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
         } catch(Exception ex) {
             if(!completed) {
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try {await repository.SetRequestStageAsync(key,RequestStage.Uncertain,save.Token);}catch(Exception){state.SetDatabase(false);}
-                try {await bus.WriteAsync(options.Id,new(PlcCommandCode.Reject,frame.RequestSequence,frame.RequestSequence),save.Token);}catch(Exception){ }
+                try {await bus.WriteAsync(options.Id,new(PlcCommandCode.Reject,frame.RequestSequence,frame.RequestSequence),save.Token,permit);}catch(Exception){ }
             }
             if(_reported.Add(key))state.Log(options.Id,ex.Message,completed?"Ожидание подтверждения линии":"Проверить результат");
         }
