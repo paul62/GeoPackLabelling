@@ -36,9 +36,9 @@ internal sealed class LabelPreview : Control {
         var g=e.Graphics;
         if(_image is null) {
             using var brush=new SolidBrush(Theme.Muted);
-            using var font=Theme.Font(16);
+            using var messageFont=Theme.Font(16);
             var rect=ClientRectangle;rect.Inflate(-12,-12);
-            g.DrawString(_message,font,brush,rect);return;
+            g.DrawString(_message,messageFont,brush,rect);return;
         }
         const int footer=44;
         var area=new Rectangle(8,8,Math.Max(1,Width-16),Math.Max(1,Height-footer-16));
