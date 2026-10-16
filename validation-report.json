@@ -1,6 +1,6 @@
 {
   "variant": "OPC UA + local PostgreSQL / remote MS SQL Server 2019",
-  "csharp_files": 34,
+  "csharp_files": 37,
   "csharp_syntax": "PASS (tree-sitter)",
   "project_and_solution_references": "PASS",
   "json_and_document_links": "PASS",
@@ -8,25 +8,33 @@
   "UI_layout_and_preview_design": "Retained; database status and history synchronization indicators added",
   "NuGet_API_signatures": "Checked against official OPC Foundation and Npgsql package XML / sources",
   "local_build": "NOT RUN: CoreCLR startup fails with HRESULT 0x8007000E",
-  "local_runtime_checks": "NOT RUN: 16 core/OPC UA scenarios and 11 database integration scenarios included",
+  "local_runtime_checks": "NOT RUN locally: 28 core/OPC UA/liveness checks and 11 database integration checks passed on GitHub Actions",
   "CI": "PASS: Windows Release build and isolated PostgreSQL 16 / SQL Server 2019 integration jobs",
   "Windows_UI": "NOT RUN",
   "real_equipment_and_production_databases": "NOT RUN",
-  "SCL_TIA_compilation": "NOT RUN: template for adaptation",
-  "CI_run": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/38697606469",
-  "tested_commit": "66dcfdd435220e6a9be0c882f6dae0ae45154a9c",
+  "SCL_TIA_compilation": "NOT RUN: production handshake and bench example require TIA compilation and CPU acceptance tests",
+  "CI_run": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/38858890659",
+  "tested_commit": "166c104f6ab879033ba253729fb3926775da0e0f",
   "CI_windows_checks": {
-    "passed": 16,
+    "passed": 28,
     "failed": 0
   },
   "CI_database_checks": {
-    "passed": 27,
-    "core_opcua": 16,
+    "passed": 39,
+    "core_opcua_liveness": 28,
     "database_integration": 11,
     "failed": 0
   },
   "CI_compiler_and_NuGet_security_warnings": 0,
   "required_sdk": "10.0.402 or newer 10.0 SDK",
   "required_windows_desktop_runtime": "10.0.13 or newer 10.0 servicing release",
-  "System.Security.Cryptography.Pkcs": "9.0.21"
+  "System.Security.Cryptography.Pkcs": "9.0.21",
+  "PLC_contract": {
+    "version": 2,
+    "mandatory_nodes": 17,
+    "heartbeat_timeout_ms_default": 3000,
+    "qualification_changes": 2
+  },
+  "PLC_liveness_checks": "PASS in CI: startup qualification, stale Good data, counter rollover/regression, epoch changes, cached frame expiry, VM clock suspension, queued command rejection, idle printed job reconciliation",
+  "physical_PLC_and_VMware": "NOT RUN: bench guide and read-only probe supplied"
 }
