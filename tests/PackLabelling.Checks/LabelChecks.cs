@@ -47,7 +47,9 @@ internal static class LabelChecks {
     }
     public static Task BarcodeRoundTrip() {
         foreach(int dpi in new[]{203,300,406}) {
-            var r=new MxlConverter().Convert(MxlDocument.Load(Source()),Profile(dpi),Values());
+            LabelConversion r;
+            try {r=new MxlConverter().Convert(MxlDocument.Load(Source()),Profile(dpi),Values());}
+            catch(Exception ex){throw new Exception($"Conversion at {dpi} dpi: {ex.Message}",ex);}
             Check(Decode(r.Raster,BarcodeFormat.QR_CODE)==Values()["УникКод"],"QR raster did not decode at "+dpi+" dpi.");
             Check(Decode(r.Raster,BarcodeFormat.EAN_13)==Values()["EAN13"],"EAN raster did not decode at "+dpi+" dpi.");
             string? output=Environment.GetEnvironmentVariable("PACKLABELLING_PREVIEW_DIRECTORY");

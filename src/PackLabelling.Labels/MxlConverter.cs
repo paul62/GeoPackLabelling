@@ -103,17 +103,28 @@ public sealed class MxlConverter {
         if(rect.Width<=0 || rect.Height<=0)throw new InvalidDataException("Недостаточно места для текста: "+text);
         using var font=new SKFont(face,initialSize){Edging=SKFontEdging.Alias,Subpixel=false};
         using var paint=new SKPaint{Color=SKColors.Black,IsAntialias=false};
-        List<string> lines=[];float lineHeight=0;
+        List<string> lines=[];float lineHeight=0,inkTop=0,totalHeight=0;
         float lower=Math.Min(initialSize,minimum);
         while(true) {
-            lines=Wrap(text,font,rect.Width,wrap);var metrics=font.Metrics;lineHeight=metrics.Descent-metrics.Ascent+Math.Max(0,metrics.Leading);
-            if(lines.Count*lineHeight<=rect.Height && lines.All(l=>font.MeasureText(l)<=rect.Width))break;
+            lines=Wrap(text,font,rect.Width,wrap);inkTop=0;float inkBottom=0,maxWidth=0;
+            foreach(string line in lines) {
+                float advance=font.MeasureText(line,out var bounds);
+                inkTop=Math.Min(inkTop,bounds.Top);inkBottom=Math.Max(inkBottom,bounds.Bottom);
+                maxWidth=Math.Max(maxWidth,Math.Max(advance,bounds.Right)-Math.Min(0,bounds.Left));
+            }
+            float inkHeight=inkBottom-inkTop;
+            if(inkHeight==0){inkHeight=font.Size*0.7f;inkTop=-inkHeight;}
+            // Font-wide Windows ascent/descent reserves unused accents/descenders.
+            // Fit actual glyph ink, then leave explicit spacing between baselines.
+            lineHeight=Math.Max(font.Size,inkHeight+font.Size*0.12f);
+            totalHeight=inkHeight+(lines.Count-1)*lineHeight;
+            if(totalHeight<=rect.Height && maxWidth<=rect.Width)break;
             if(font.Size<=lower+0.01f)throw new InvalidDataException("Текст не помещается в макет: "+text);
             font.Size=Math.Max(lower,font.Size*0.95f);
         }
         if(font.Size<initialSize*0.8f)warnings.Add("Часть текста уменьшена более чем на 20%; проверьте предпросмотр.");
-        float top=vertical switch{24=>rect.MidY-lines.Count*lineHeight/2,8=>rect.Bottom-lines.Count*lineHeight,_=>rect.Top};
-        float y=top-font.Metrics.Ascent;
+        float top=vertical switch{24=>rect.MidY-totalHeight/2,8=>rect.Bottom-totalHeight,_=>rect.Top};
+        float y=top-inkTop;
         foreach(string line in lines) {
             float w=font.MeasureText(line);float x=horizontal switch{6=>rect.MidX-w/2,2=>rect.Right-w,_=>rect.Left};
             canvas.DrawText(line,x,y,SKTextAlign.Left,font,paint);y+=lineHeight;
