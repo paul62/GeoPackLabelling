@@ -7,7 +7,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 // Reads the existing MS SQL catalogue and accepts versioned replicas from each PC.
-public sealed class MsSqlRemoteStore(string connectionString,bool readLabelFields=false) : IRemoteProductionStore {
+public sealed class MsSqlRemoteStore(string connectionString,bool readLabelFields=false,bool erpArticles=false) : IRemoteProductionStore {
     private string LabelFieldColumn=>readLabelFields?"u.LabelFieldsJson":"CAST(NULL AS nvarchar(max))";
     private async Task<SqlConnection> OpenAsync(CancellationToken ct) {
         var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
@@ -21,11 +21,12 @@ public sealed class MsSqlRemoteStore(string connectionString,bool readLabelField
     public async Task<bool> PingAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         using var q=Command(c,@"SELECT CASE WHEN OBJECT_ID(N'marking.StationPrintJobs',N'U') IS NOT NULL
-AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL"+
-            (readLabelFields?" AND COL_LENGTH(N'marking.Units',N'LabelFieldsJson') IS NOT NULL":"")+" THEN 1 ELSE 0 END");
+"+(erpArticles?" AND OBJECT_ID(N'dbo.BF_LabelData',N'U') IS NOT NULL":" AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL")+
+            (!erpArticles&&readLabelFields?" AND COL_LENGTH(N'marking.Units',N'LabelFieldsJson') IS NOT NULL":"")+" THEN 1 ELSE 0 END");
         return Convert.ToInt32(await q.ExecuteScalarAsync(ct))==1;
     }
     public async Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> productCodes,int unitLimitPerProduct,ReferenceDemand demand,CancellationToken ct) {
+        if(erpArticles)return new([],[],DateTimeOffset.UtcNow);
         var products=new List<ProductData>();var units=new List<UnitData>();
         // Timestamp before the queries, so query duration never extends the offline validity window.
         var fetched=DateTimeOffset.UtcNow;

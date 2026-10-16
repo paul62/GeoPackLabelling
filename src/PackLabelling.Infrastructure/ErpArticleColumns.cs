@@ -1,0 +1,37 @@
+namespace PackLabelling.Infrastructure;
+internal static class ErpArticleColumns {
+    internal static readonly (string Name,string Type,int Length)[] All=[
+        ("LabelTemplate","char",100),
+        ("BatchNumber","int",0),
+        ("BatchDate","date",0),
+        ("QREnabled","int",0),
+        ("QRSiteAddress","char",15),
+        ("QRManufacturer","char",2),
+        ("EANCodeSingle","char",13),
+        ("EANCodeGroup","char",13),
+        ("SinglePackQuantity","int",0),
+        ("GroupPackQuantity","int",0),
+        ("ProductCode","char",8),
+        ("ProductEKN","char",6),
+        ("ProductCategory","char",100),
+        ("ProductMark","char",100),
+        ("ProductType","char",100),
+        ("Standart","char",100),
+        ("StandartNotify","char",100),
+        ("RollDimensions","char",20),
+        ("ProductMaterial","char",250),
+        ("Mass1sqm","char",5),
+        ("PalletNotify","char",250),
+        ("ProductCategoryEN","nchar",100),
+        ("ProductMarkEN","nchar",100),
+        ("ProductTypeEN","nchar",50),
+        ("StandartEN","nchar",100),
+        ("StandartNotifyEN","nchar",100),
+        ("ProductMaterialEN","nchar",250),
+        ("PalletNotifyEN","nchar",250),
+        ("ExpDate","nchar",15),
+        ("ExpDateEN","nchar",150)
+    ];
+    internal static string PgList=>string.Join(",",All.Select(c=>"\""+c.Name+"\""));
+    internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
+}

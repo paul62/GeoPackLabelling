@@ -11,8 +11,15 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
     public async Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct)=>(await PrepareAsync(job,ct)).Prn;
     public async Task<PreparedPrint> PrepareAsync(PrintJob job,CancellationToken ct) {
         var marker=options.Markers.Single(m=>m.Id==job.Marker);
-        if(!Path.GetExtension(marker.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return new(await _raw.RenderAsync(job,ct));
-        string template=Inside(marker.TemplateFile),profilePath=Inside(marker.MxlProfileFile);
+        string templateFile=marker.TemplateFile,profileFile=marker.MxlProfileFile;
+        if(options.ErpArticles.Enabled && job.Unit.LabelFields?.GetValueOrDefault("LabelTemplate") is {Length:>0} name) {
+            if(!options.ErpArticles.Templates.TryGetValue(name,out var mapped))throw new InvalidDataException("Нет привязки макета ERP LabelTemplate: "+name);
+            bool roll=job.Marker==PackLabelling.Contracts.MarkerId.Roll;
+            templateFile=roll?mapped.RollMxl:mapped.PalletMxl;profileFile=roll?mapped.RollProfile:mapped.PalletProfile;
+            if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Для привязки макета ERP требуется MXL и профиль.");
+        }
+        if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return new(await _raw.RenderAsync(job,ct));
+        string template=Inside(templateFile),profilePath=Inside(profileFile);
         byte[] bytes=await ReadAsync(template,5*1024*1024,ct),profileBytes=await ReadAsync(profilePath,65536,ct);
         var profile=JsonSerializer.Deserialize<LabelProfile>(profileBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Empty MXL profile.");
         var values=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -26,7 +33,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             ["JOB_SEQUENCE"]=job.Sequence.ToString(CultureInfo.InvariantCulture)
         };
         foreach(var binding in profile.JobBindings) {
-            if(!common.TryGetValue(binding.Value,out var value))throw new InvalidDataException("Unknown job binding: "+binding.Value);
+            if(!common.TryGetValue(binding.Value,out var value) && !(job.Unit.LabelFields?.TryGetValue(binding.Value,out value)??false))throw new InvalidDataException("Unknown job binding: "+binding.Value);
             if(values.TryGetValue(binding.Key,out var existing) && existing!=value)
                 throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
             values[binding.Key]=value;

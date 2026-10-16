@@ -24,7 +24,7 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
     }
     public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(request.Kind==CommandKind.Preview?8000:3000);
+        timeout.CancelAfter(request.Kind is CommandKind.Preview or CommandKind.SelectProduct?10000:3000);
         await _gate.WaitAsync(timeout.Token);
         try {
             if(_pipe is null||!_pipe.IsConnected) {

@@ -29,13 +29,14 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
 }
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
-    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null);
+    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null);
 public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null);
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,
     string[] Warnings,string PrnSha256,string? PngSha256);
+public sealed record ArticleSelectionView(string ProductCode,bool Offline,DateTimeOffset CachedUtc);
 public sealed record LabelPreviewImage(LabelPreviewInfo Info,byte[]? Png);
 public static class LabelIdentity {
     public static string Hash(byte[] bytes)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));

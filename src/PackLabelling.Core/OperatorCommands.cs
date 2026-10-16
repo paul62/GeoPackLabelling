@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     public Task<UiReply> ExecuteAsync(UiRequest request,CancellationToken ct) {
@@ -41,7 +41,17 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             } else if(r.Kind==CommandKind.SelectProduct) {
                 if(snapshot.Running||state.AnyBusy||snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Смена продукта доступна после завершения заданий в паузе.");
                 var product=await repository.GetProductAsync(r.ProductCode??"",ct);
-                state.SetProduct(product);state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
+                state.SetProduct(product);
+                if(repository is ArticleProductionRepository && options is not null) {
+                    foreach(var line in options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine)) {
+                        if(state.Frame(line.Id) is {UnitNumber:>0} frame) {
+                            try {state.SetUnit(await repository.GetUnitAsync(line.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet,
+                                frame.UnitNumber.ToString(line.NumberFormat,System.Globalization.CultureInfo.InvariantCulture),ct));}
+                            catch(Exception ex) when(ex is InvalidDataException or ReferenceDataUnavailableException){state.Log("Артикул",ex.Message,"Проверьте параметры");}
+                        }
+                    }
+                }
+                state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
                 if(snapshot.Running)throw new InvalidOperationException("Для ручных команд включите паузу.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная PostgreSQL или данные продукта не готовы.");

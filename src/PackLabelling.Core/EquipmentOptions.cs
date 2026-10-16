@@ -19,6 +19,7 @@ public sealed class EquipmentOptions {
     public string InitialProductCode { get; set; } = "100241";
     public string TemplatesDirectory { get; set; } = "Templates";
     public bool ReadLabelFields { get; set; }
+    public ErpArticleOptions ErpArticles {get;set;}=new();
     public int PrintedTimeoutMs { get; set; } = 15000;
     public int ApplyTimeoutMs { get; set; } = 15000;
     public OpcUaClientOptions OpcUa { get; set; } = new();
@@ -26,6 +27,8 @@ public sealed class EquipmentOptions {
     public List<MarkerOptions> Markers { get; set; } = [];
 
     public void Validate() {
+        if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
+            throw new ArgumentException("ERP article configuration is too large.");
         if(Plcs.Count>16)throw new ArgumentException("At most 16 PLC connections supported.");
         if(string.IsNullOrWhiteSpace(PipeName)||PipeName.Length>100||PipeName.Contains('\\'))throw new ArgumentException("Invalid pipe name.");
         if (Plcs.Select(p => p.Id).Distinct().Count() != Plcs.Count) throw new ArgumentException("Duplicate PLC id.");

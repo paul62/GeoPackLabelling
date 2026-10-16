@@ -42,7 +42,8 @@ var cases=new (string,Func<Task>)[] {
     ("Label fields remain canonical and old jobs stay compatible",LabelChecks.FieldSerialization),
     ("The service renders frozen fields and confines paths",LabelChecks.ServiceRenderer),
     ("Frozen PNG and PRN survive source changes and IPC",PreviewChecks.FreezeAndIpc),
-    ("An archive failure stops before the printer",PreviewChecks.ArchiveFailureBlocksPrint)
+    ("An archive failure stops before the printer",PreviewChecks.ArchiveFailureBlocksPrint),
+    ("ERP selections refresh local articles and work offline",ArticleChecks.RefreshAndOffline)
 };
 int failed=0;
 foreach(var(name,run)in cases) {

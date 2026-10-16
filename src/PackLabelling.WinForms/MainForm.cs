@@ -27,6 +27,7 @@ internal sealed class MainForm : Form {
     private readonly DataGridView _grid=new();
 
     public MainForm(string pipeName) {
+        _client=new(pipeName);
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;
         MinimumSize=new(1600,1018);StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;
@@ -60,7 +61,6 @@ internal sealed class MainForm : Form {
         _printHistory.Click+=(_,_)=>{_history=true;UpdateJournal(true);};
         foreach(var m in new[]{_rollMarker,_pallet1,_pallet2})m.Command=async(id,kind)=>await SendAsync(kind,id);
         foreach(var preview in new[]{_rollPreview,_palletPreview})preview.Click+=(_,_)=>{if(preview.Preview is {} image)TouchDialogs.ShowImage(this,image);};
-        _client=new(pipeName);
         _client.SnapshotReceived+=snapshot=>OnUi(()=>{_snapshot=snapshot;Render();});
         _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
@@ -127,9 +127,10 @@ internal sealed class MainForm : Form {
         _start.BackColor=s?.Running==true?Theme.Blue:Color.White;_start.ForeColor=s?.Running==true?Color.White:Theme.Ink;
         _templates.Enabled=s is not null;_settings.Enabled=s is not null;_journalButton.Enabled=s is not null;
         if(s is null){foreach(var m in new[]{_rollMarker,_pallet1,_pallet2})m.Enabled=false;return;}
+        _productCaption.Text=s.Article is {} article?$"Продукт · {(article.Offline?"локально":"ERP")} · {article.CachedUtc.ToLocalTime():dd.MM HH:mm}":"Продукт";
         _productName.Text=s.Product.Name;_productValues[0].Text=s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=s.Product.BatchDate.ToString("dd.MM.yyyy");
-        _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null?"—":$"{s.Roll.LengthMetres:0.###} м";
-        _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null?"—":$"{s.Pallet.RollCount} рулона";
+        _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null||s.Roll.LengthMetres<=0?"—":$"{s.Roll.LengthMetres:0.###} м";
+        _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":$"{s.Pallet.RollCount} рулона";
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
         RenderPreview(_palletPreview,s,side,s.Pallet);

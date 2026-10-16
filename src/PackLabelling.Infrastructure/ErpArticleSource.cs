@@ -1,0 +1,36 @@
+using System.Collections.Immutable;
+using System.Data;
+using System.Globalization;
+using Microsoft.Data.SqlClient;
+using PackLabelling.Core;
+
+namespace PackLabelling.Infrastructure;
+public sealed class ErpArticleSource(string connectionString) : IErpArticleSource {
+    public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(3000);
+        bool connected=false;
+        try {
+            var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
+            await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
+            using var q=new SqlCommand("SELECT TOP(2) "+ErpArticleColumns.SqlList+" FROM dbo.BF_LabelData WHERE ProductCode=@code",c){CommandTimeout=2};
+            q.Parameters.Add("@code",SqlDbType.Char,8).Value=code;
+            var fetched=DateTimeOffset.UtcNow;
+            await using var r=await q.ExecuteReaderAsync(deadline.Token);
+            if(!await r.ReadAsync(deadline.Token))return null;
+            var fields=ImmutableSortedDictionary.CreateBuilder<string,string?>(StringComparer.Ordinal);
+            for(int i=0;i<ErpArticleColumns.All.Length;i++) {
+                var column=ErpArticleColumns.All[i];
+                fields[column.Name]=r.IsDBNull(i)?null:column.Type switch {
+                    "date"=>r.GetDateTime(i).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+                    "int"=>r.GetInt32(i).ToString(CultureInfo.InvariantCulture),
+                    _=>r.GetString(i).TrimEnd(' ')
+                };
+            }
+            if(await r.ReadAsync(deadline.Token))throw new InvalidDataException("В ERP несколько строк с ProductCode="+code+". Нужен однозначный артикул.");
+            return new(fields.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),fetched);
+        } catch(OperationCanceledException ex) when(!ct.IsCancellationRequested){throw new ErpUnavailableException("ERP не ответила вовремя.",ex);}
+          catch(SqlException ex) when(ex.Errors.Cast<SqlError>().Any(e=>e.Number is -2 or 2 or 53 or 64 or 121 or 233 or 258 or 10053 or 10054 or 10060 or 11001 or 40197 or 40501 or 40613) || (!connected && ex.Number is 0 or -1)) {
+            throw new ErpUnavailableException("Нет связи с ERP.",ex);
+        }
+    }
+}

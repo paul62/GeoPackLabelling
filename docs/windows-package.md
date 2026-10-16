@@ -58,3 +58,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass
 `build-info.json` содержит коммит сборки; `SHA256SUMS.txt` — контрольные суммы исходного содержимого пакета. Проверка CI запускает опубликованные EXE, преобразует MXL, получает ответ службы по IPC и проверяет появление отзывчивого окна WinForms. Это не испытание реального ПЛК или принтера. Автоматическая установка PostgreSQL проверяется отдельно с PostgreSQL 16 в CI.
 
 Основа публикации: [Microsoft .NET deployment](https://learn.microsoft.com/en-us/dotnet/core/deploying/). Команды PostgreSQL: [psql](https://www.postgresql.org/docs/16/app-psql.html).
+
+## Артикулы ERP
+
+Для таблицы `dbo.BF_LabelData` предусмотрен отдельный режим `ErpArticles.Enabled`. При каждом выборе онлайн карточка обновляется в `marking.articles`; при отсутствии ERP используется последняя сохранённая карточка. Данные ранее созданных заданий остаются неизменными. Настройка полей, макетов и QR: `docs/erp-articles-offline.md` (в корне репозитория — `docs/erp-articles-offline.md`).

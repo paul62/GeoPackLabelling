@@ -1,0 +1,102 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using PackLabelling.Contracts;
+
+namespace PackLabelling.Core;
+
+public sealed record ArticleRecord(ImmutableSortedDictionary<string,string?> Fields,
+    ImmutableSortedDictionary<string,string> LocalFields,DateTimeOffset CachedUtc) {
+    public string Code=>Fields.GetValueOrDefault("ProductCode")??throw new InvalidDataException("В ERP не заполнен ProductCode.");
+    public string? Value(string name)=>Fields.GetValueOrDefault(name);
+    public ProductData Product() {
+        string name=string.Join(" ",new[]{Value("ProductCategory"),Value("ProductMark"),Value("ProductType")}.Where(v=>!string.IsNullOrWhiteSpace(v)));
+        if(string.IsNullOrWhiteSpace(name) || !int.TryParse(Value("BatchNumber"),NumberStyles.Integer,CultureInfo.InvariantCulture,out int batch) ||
+            !DateOnly.TryParseExact(Value("BatchDate"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))
+            throw new ReferenceDataUnavailableException("В артикуле ERP нужны наименование, BatchNumber и BatchDate.");
+        return new(Code,name,batch.ToString(CultureInfo.InvariantCulture),date);
+    }
+}
+public interface IArticleStore {
+    Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);
+    Task StoreArticleAsync(ArticleRecord article,CancellationToken ct);
+}
+public interface IErpArticleSource {Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);}
+public sealed class ErpUnavailableException(string message,Exception? inner=null) : IOException(message,inner);
+public sealed class ErpArticleOptions {
+    public bool Enabled {get;set;}
+    public string QrPattern {get;set;}="";
+    public Dictionary<string,string> UnitBindings {get;set;}=[];
+    public Dictionary<string,ArticleTemplate> Templates {get;set;}=[];
+}
+public sealed class ArticleTemplate {
+    public string RollMxl {get;set;}="";
+    public string RollProfile {get;set;}="";
+    public string PalletMxl {get;set;}="";
+    public string PalletProfile {get;set;}="";
+}
+
+// Every selection attempts an ERP read. Only an unavailable connection permits fallback.
+public sealed class ArticleProductionRepository(IProductionRepository jobs,IArticleStore local,IErpArticleSource remote,
+    EquipmentOptions options,RuntimeState state) : IProductionRepository {
+    private ArticleRecord? _selected;
+    public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
+        if(string.IsNullOrWhiteSpace(code) || code.Length>8 || code.Any(char.IsWhiteSpace))throw new ArgumentException("ProductCode должен содержать от 1 до 8 символов без пробелов.");
+        ArticleRecord article;bool offline=false;
+        try {
+            article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("Артикул не найден в ERP: "+code);
+            if(article.Code!=code)throw new InvalidDataException("ERP вернула другой ProductCode.");
+            // A successful selection is acknowledged only after the new row is durable locally.
+            await local.StoreArticleAsync(article,ct);
+            article=await local.ReadArticleAsync(code,ct)??throw new IOException("Артикул не сохранён в PostgreSQL.");
+        } catch(ErpUnavailableException) {
+            offline=true;
+            article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с ERP, а артикул ещё не сохранён локально: "+code);
+            RequireFresh(article);
+        }
+        var product=article.Product();_selected=article;
+        state.Article(new(code,offline,article.CachedUtc));
+        state.Log("Артикул",offline?code+" — выбран из локальной базы.":code+" — прочитан из ERP и обновлён локально.",offline?"Автономно":"ERP");
+        return product;
+    }
+    private void RequireFresh(ArticleRecord article) {
+        if(DateTimeOffset.UtcNow-article.CachedUtc>TimeSpan.FromHours(options.CacheMaxAgeHours))
+            throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из ERP: "+article.Code);
+    }
+    public Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();var article=_selected??throw new ReferenceDataUnavailableException("Сначала выберите артикул.");RequireFresh(article);
+        if(string.IsNullOrWhiteSpace(number)||number.Length>64)throw new ArgumentException("Не задан номер изделия.");
+        var fields=ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
+        foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+        foreach(var pair in article.LocalFields)if(!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
+        void Bind(string target,string source){if(article.Value(source) is {} value)fields[target]=value;}
+        Bind("НормативныйДокумент","Standart");Bind("РазмерРулона","RollDimensions");Bind("Масса1квм","Mass1sqm");
+        Bind("EAN13",kind==UnitKind.Roll?"EANCodeSingle":"EANCodeGroup");
+        fields.Remove("УникКод");fields["UnitNumber"]=number;fields["UnitKind"]=kind.ToString();
+        string pattern=options.ErpArticles.QrPattern;
+        if(article.Value("QREnabled")=="1" && pattern.Length>0) {
+            if(!pattern.Contains("{UnitNumber}",StringComparison.Ordinal))throw new InvalidDataException("Формат QR должен включать {UnitNumber}.");
+            fields["УникКод"]=Regex.Replace(pattern,@"\{([A-Za-z0-9_]+)\}",m=>m.Groups[1].Value switch {
+                "UnitNumber"=>number,"UnitKind"=>kind.ToString(),
+                var key=>article.Value(key)??throw new InvalidDataException("Не заполнено поле QR: "+key)
+            });
+        }
+        decimal length=0;int count=0;
+        foreach(var binding in options.ErpArticles.UnitBindings) {
+            if(!fields.TryGetValue(binding.Value,out var value))throw new InvalidDataException("Нет параметра изделия: "+binding.Value);
+            if(binding.Key=="LengthMetres" && decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var l) && l>0)length=l;
+            else if(binding.Key=="RollCount" && int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n>0)count=n;
+            else throw new InvalidDataException("Неверная привязка параметра изделия: "+binding.Key);
+        }
+        return Task.FromResult(new UnitData(kind,number,article.Product(),length,count){LabelFields=fields.ToImmutable()});
+    }
+    public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct)=>jobs.AcceptRequestAsync(key,ct);
+    public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>jobs.TryStartRequestAsync(key,ct);
+    public Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct)=>jobs.SetRequestStageAsync(key,stage,ct);
+    public Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct)=>jobs.GetOrCreateJobAsync(key,marker,unit,ct);
+    public Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct)=>jobs.SetJobStageAsync(id,stage,error,ct);
+    public Task<uint> NextSequenceAsync(CancellationToken ct)=>jobs.NextSequenceAsync(ct);
+    public Task RecoverAsync(CancellationToken ct)=>jobs.RecoverAsync(ct);
+    public Task<bool> PingAsync(CancellationToken ct)=>jobs.PingAsync(ct);
+    public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>jobs.ReadHistoryAsync(ct);
+}
