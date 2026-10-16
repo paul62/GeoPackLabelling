@@ -10,7 +10,7 @@ using ZXing.Common;
 
 internal static class LabelChecks {
     public static string Sample(string file)=>Path.Combine(AppContext.BaseDirectory,"Samples",file);
-    public static byte[] Source()=>SyntheticMxl.Create();
+    public static byte[] Source()=>File.ReadAllBytes(Sample("roll-qr.mxl"));
     public static LabelProfile Profile(int dpi=300,string language="Fingerprint") {
         var p=JsonSerializer.Deserialize<LabelProfile>(File.ReadAllText(Sample("roll-qr.profile.json")),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
         p.Dpi=dpi;p.Language=language;p.AllowFontSubstitution=true;return p;
@@ -24,10 +24,13 @@ internal static class LabelChecks {
         throw new Exception("Expected converter rejection.");
     }
     public static Task SourceLayout() {
-        var d=MxlDocument.Load(Source());Check(d.RowCount==12 && d.ColumnCount==10 && d.Pictures.Count==3 && d.Drawings.Count==3,"Layout elements lost.");
-        Check(d.Merges.Count==17 && d.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text.Contains("\"TEST\"")),"Merges or doubled quotes lost.");
+        var d=MxlDocument.Load(Source());Check(d.RowCount==14 && d.ColumnCount==9 && d.Pictures.Count==5 && d.Drawings.Count==5,"Layout elements lost.");
+        Check(d.Merges.Count==8 && d.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text=="Предприятие-изготовитель"),"Merges or manufacturer placeholder lost.");
+        Check(d.Pictures.All(p=>p.Length<100),"Original enterprise artwork was retained.");
+        var synthetic=MxlDocument.Load(SyntheticMxl.Create());
+        Check(synthetic.Merges.Count==17 && synthetic.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text.Contains("\"TEST\"")),"Synthetic doubled quotes were not preserved.");
         Check(Profile().RequiredFields(d).Count==10,"Required field list incomplete.");
-        Check(Math.Abs(d.WidthQuarterPoints-1260)<0.01 && d.HeightQuarterPoints>=d.RowPositions[^1],"Native layout geometry changed.");
+        Check(Math.Abs(d.WidthQuarterPoints-1275.75)<0.01 && d.HeightQuarterPoints>=d.RowPositions[^1],"Native layout geometry changed.");
         return Task.CompletedTask;
     }
     public static Task InvalidInput() {
@@ -50,7 +53,8 @@ internal static class LabelChecks {
             string? output=Environment.GetEnvironmentVariable("PACKLABELLING_PREVIEW_DIRECTORY");
             if(output is not null) {
                 Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,$"roll-qr-demo-{dpi}.png"),r.Png);
-                File.WriteAllBytes(Path.Combine(output,"synthetic-roll.mxl"),Source());
+                File.WriteAllBytes(Path.Combine(output,"roll-qr.mxl"),Source());
+                File.WriteAllBytes(Path.Combine(output,"synthetic-roll.mxl"),SyntheticMxl.Create());
                 File.WriteAllBytes(Path.Combine(output,$"roll-qr-demo-{dpi}.prn"),r.Prn);
                 File.WriteAllText(Path.Combine(output,$"roll-qr-demo-{dpi}.json"),JsonSerializer.Serialize(new{dpi,r.Warnings,r.Scale,r.Raster.Width,r.Raster.Height}));
             }

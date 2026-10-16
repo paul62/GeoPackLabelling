@@ -32,7 +32,7 @@ var cases=new (string,Func<Task>)[] {
     ("Queued commands are discarded on PLC restart",HeartbeatChecks.QueuedCommand),
     ("Stopped and frozen PLC programs block writes",HeartbeatChecks.WorkerStopAndFreeze),
     ("An idle printed job becomes uncertain on restart",IdlePrintRestart),
-    ("A synthetic MXL retains cells, merges and pictures",LabelChecks.SourceLayout),
+    ("The anonymized MXL retains cells, merges and anchors",LabelChecks.SourceLayout),
     ("Malformed and oversized MXL inputs are rejected",LabelChecks.InvalidInput),
     ("Printer language, dpi and required data are explicit",LabelChecks.RequiredData),
     ("QR and EAN decode from the final print raster",LabelChecks.BarcodeRoundTrip),
