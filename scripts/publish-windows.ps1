@@ -13,6 +13,9 @@ try {
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse
     Copy-Item sql (Join-Path $output 'sql') -Recurse
     Copy-Item docs (Join-Path $output 'docs') -Recurse
+    Copy-Item plc (Join-Path $output 'plc') -Recurse
+    New-Item -ItemType Directory (Join-Path $output 'design') | Out-Null
+    Copy-Item design/mxl-roll-preview-300.png (Join-Path $output 'design/mxl-roll-preview-300.png')
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
     foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'setup-postgresql.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
