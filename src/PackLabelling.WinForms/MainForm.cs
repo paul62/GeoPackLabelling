@@ -156,6 +156,7 @@ internal sealed class MainForm : Form {
         _previewStops.Clear();_previewKeys.Clear();
     }
     private void RefreshPreview(MarkerId marker,UnitData? unit,LabelPreview control) {
+        if(!_online){control.Clear("Нет связи со службой");return;}
         string key=unit is null?"":PreviewKey(unit);
         if(_previewKeys.TryGetValue(marker,out var previous)&&previous==key)return;
         _previewKeys[marker]=key;
