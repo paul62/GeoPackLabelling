@@ -3,13 +3,29 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,ILabelPreviewRenderer? previews=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     public Task<UiReply> ExecuteAsync(UiRequest request,CancellationToken ct) {
         if(request.Kind==CommandKind.Snapshot)return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot()));
+        if(request.Kind==CommandKind.Preview)return PreviewAsync(request,ct);
         // Lazy prevents concurrent GetOrAdd factories from executing the same command twice.
         return ExecuteCachedAsync(request,ct);
+    }
+    private async Task<UiReply> PreviewAsync(UiRequest request,CancellationToken ct) {
+        try {
+            var snapshot=state.Snapshot();
+            var marker=request.Marker??throw new InvalidDataException("Не указан маркиратор.");
+            if(!Enum.IsDefined(marker))throw new InvalidDataException("Неизвестный маркиратор.");
+            var unit=marker==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
+            if(unit is null)throw new InvalidDataException("Нет данных изделия для предпросмотра.");
+            if(unit.Product.Code!=snapshot.Product.Code)throw new InvalidDataException("Данные изделия устарели.");
+            if(previews is null)throw new InvalidDataException("Предпросмотр MXL недоступен в этом режиме.");
+            var image=await previews.PreviewAsync(marker,unit,ct);
+            return new(request.Id,true,"",state.Snapshot(),image);
+        } catch(Exception ex) when(ex is not OperationCanceledException) {
+            return new(request.Id,false,ex is InvalidDataException or IOException or ArgumentException?ex.Message:"Ошибка подготовки предпросмотра MXL.",state.Snapshot());
+        }
     }
     private readonly ConcurrentDictionary<Guid,Lazy<Task<UiReply>>> _dedup=new();
     private Task<UiReply> ExecuteCachedAsync(UiRequest r,CancellationToken ct) {
