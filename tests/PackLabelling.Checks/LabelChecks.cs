@@ -120,6 +120,42 @@ internal static class LabelChecks {
         values=Values();values["НормативныйДокумент"]=new string('Ж',1000);Fails(()=>new MxlConverter().Convert(d,Profile(),values),"не помещается");
         Check(MxlConverter.ValidEan13("4601234567893") && !MxlConverter.ValidEan13("4601234567894"),"EAN checksum is incorrect.");return Task.CompletedTask;
     }
+    public static async Task ExactServicePreview() {
+        string root=Path.Combine(Path.GetTempPath(),"PackLabelling-Preview-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root,"Templates"));
+        try {
+            File.WriteAllBytes(Path.Combine(root,"Templates","roll.mxl"),Source());
+            foreach(int dpi in new[]{203,300,406}) {
+                var profile=Profile(dpi);
+                File.WriteAllText(Path.Combine(root,"Templates","roll.json"),JsonSerializer.Serialize(profile));
+                var fields=Values();
+                var unit=new UnitData(UnitKind.Roll,"000001",new("test",fields["Номенклатура"],fields["НомерПартии"],new(2026,10,16)),10,0) {
+                    LabelFields=LabelFieldsConverter.Parse(JsonSerializer.Serialize(fields))
+                };
+                var marker=new MarkerOptions{Id=MarkerId.Roll,TemplateFile="roll.mxl",MxlProfileFile="roll.json"};
+                var renderer=new MxlPrintRenderer(new(){Markers=[marker]},root);
+                var preview=await renderer.PreviewAsync(MarkerId.Roll,unit,default);
+                var job=new PrintJob(Guid.Empty,"preview",MarkerId.Roll,unit,0,JobStage.Queued);
+                var printed=await renderer.RenderAsync(job,default);
+                var direct=new MxlConverter().Convert(MxlDocument.Load(Source()),profile,fields);
+                Check(preview.Png.SequenceEqual(direct.Png),"Service preview PNG is not the print raster.");
+                Check(printed.SequenceEqual(direct.Prn),"Service printer bytes differ from preview raster.");
+                Check(preview.Width==direct.Raster.Width && preview.Height==direct.Raster.Height && preview.Dpi==dpi,
+                    "Preview dimensions or dpi differ.");
+                using var pipe=new MemoryStream();
+                var reply=new UiReply(Guid.NewGuid(),true,"",new RuntimeState(new EquipmentOptions()).Snapshot(),preview);
+                await PipeWire.WriteAsync(pipe,reply,default);pipe.Position=0;
+                var restored=await PipeWire.ReadAsync<UiReply>(pipe,default);
+                Check(restored.Preview!.Png.SequenceEqual(preview.Png),"IPC preview bytes changed.");
+                profile.JobBindings["Identifier"]="JOB_ID";
+                File.WriteAllText(Path.Combine(root,"Templates","roll.json"),JsonSerializer.Serialize(profile));
+                bool rejected=false;
+                try{await renderer.PreviewAsync(MarkerId.Roll,unit,default);}
+                catch(InvalidDataException){rejected=true;}
+                Check(rejected,"Job-dependent fields must reject provisional previews.");
+            }
+        } finally {Directory.Delete(root,true);}
+    }
     public static Task FieldSerialization() {
         var unit=new UnitData(UnitKind.Roll,"1",new("p","n","b",new(2026,1,1)),10,0);
         string legacy=JsonSerializer.Serialize(unit,WireJson.Options);Check(!legacy.Contains("labelFields",StringComparison.Ordinal),"Legacy job JSON changed.");
