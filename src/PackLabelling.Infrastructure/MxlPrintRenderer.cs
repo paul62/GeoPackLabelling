@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using PackLabelling.Core;
+using PackLabelling.Contracts;
 using PackLabelling.Labels;
 
 namespace PackLabelling.Infrastructure;
