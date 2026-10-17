@@ -63,6 +63,6 @@ dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integra
 
 Для этого режима нужны PACKLABELLING_TEST_LOCAL_SQL_CONNECTION и PACKLABELLING_TEST_MSSQL_CONNECTION. Используйте отдельные тестовые базы packlabelling_local_tests и packlabelling_tests на двух экземплярах. Проверки отказываются работать с существующими заданиями. Workflow использует Express 2022 и SQL Server 2019 Developer во временных контейнерах; локальные инварианты проверяются под ограниченным SQL-логином.
 
-В текущей подготовке после замены движка исполняемые проверки ещё не запущены; результаты прежних проверок PostgreSQL не считаются проверкой Express. Состояние — validation-report.json. Физическая проверка оборудования выполняется отдельно.
+Проверки варианта Express выполнены в [CI](https://github.com/paul62/PackLabelling-CSharp/actions/runs/39051151765): 40 сценариев логики и 15 SQL-интеграционных сценариев, Windows EXE/IPC/форма и чистая установка Express 2025 штатными скриптами. Отчёт — validation-report.json. Физическая проверка оборудования выполняется отдельно.
 
 Источники: [SQL Server Express](https://learn.microsoft.com/en-us/sql/sql-server/editions-and-components-of-sql-server-2025), [CREATE SEQUENCE](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-sequence-transact-sql), [транзакции и отложенная фиксация](https://learn.microsoft.com/en-us/sql/relational-databases/logs/control-transaction-durability).
