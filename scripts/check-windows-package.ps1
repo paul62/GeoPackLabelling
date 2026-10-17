@@ -111,6 +111,9 @@ try {
         if (Test-Path ($screenshot+'.error.txt')) { Get-Content ($screenshot+'.error.txt') | Write-Host }
         throw 'WinForms layout or screenshot check failed.'
     }
+    Add-Type -AssemblyName System.Drawing
+    $image=[Drawing.Image]::FromFile($screenshot)
+    try { if($image.Width -ne 1920 -or $image.Height -ne 1000) { throw 'Actual form screenshot is cropped or has the wrong resolution.' } } finally { $image.Dispose() }
     Write-Host 'PASS: published converter, frozen MXL PNG fetched over IPC, responsive WinForms and proportional previews/equal marker geometry at two resolutions.' 
 } finally {
     if ($pipe) { $pipe.Dispose() }
