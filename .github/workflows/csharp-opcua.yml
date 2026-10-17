@@ -106,6 +106,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     concurrency:
       group: packlabelling-release
       cancel-in-progress: false

@@ -23,7 +23,7 @@ internal sealed class MarkerControl : BorderPanel {
         string applicator=serviceOnline?v?.Applicator??"Нет связи":"Нет связи";
         _printer.Text="● ПРИНТЕР: "+printer.ToUpperInvariant();_applicator.Text="● АППЛИКАТОР: "+applicator.ToUpperInvariant();
         _printer.ForeColor=!serviceOnline?Theme.Muted:v?.Error is not null?Theme.Red:printer=="Готов"?Theme.Green:Color.DarkOrange;
-        _applicator.ForeColor=!serviceOnline?Theme.Muted:plcRunning&&applicator=="Готов"?Theme.Green:applicator=="Ошибка"?Theme.Red:Color.DarkOrange;
+        _applicator.ForeColor=!serviceOnline?Theme.Muted:plcRunning&&applicator is ("Готов" or "Отпечаток готов")?Theme.Green:applicator=="Ошибка"?Theme.Red:Color.DarkOrange;
         _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??v?.Phase);
         bool enabled=manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";
         _print.Enabled=enabled&&hasUnit&&v is {CanApply:false,Error:null}&&applicator=="Готов";

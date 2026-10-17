@@ -30,6 +30,8 @@ internal static class Theme {
 }
 internal sealed class RoundedButton : Button {
     private bool _hover;
+    internal bool TabMode {get;set;}
+    internal bool TabSelected {get;set;}
     public RoundedButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     protected override void OnMouseEnter(EventArgs e){_hover=true;Invalidate();base.OnMouseEnter(e);}
@@ -41,11 +43,19 @@ internal sealed class RoundedButton : Button {
         using var edge=new Pen(Theme.Edge);e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(edge,path);
         TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,Enabled?ForeColor:Color.FromArgb(105,105,105),
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+        if(TabMode&&TabSelected){using var accent=new SolidBrush(Theme.Blue);e.Graphics.FillRectangle(accent,6,Height-4,Math.Max(1,Width-12),4);}
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-6,-6));
     }
 }
 internal sealed class RoundedValue : Label {
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
+    protected override void OnPaintBackground(PaintEventArgs e){e.Graphics.Clear(Parent?.BackColor??Theme.Canvas);}
+    protected override void OnPaint(PaintEventArgs e){
+        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        using var path=Theme.Outline(new(0,0,Width-1,Height-1));using var fill=new SolidBrush(BackColor);using var edge=new Pen(Theme.Edge);
+        e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(edge,path);
+        TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,ForeColor,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+    }
 }
 internal class BorderPanel : Panel {
     public BorderPanel(){DoubleBuffered=true;BackColor=Theme.Canvas;Padding=new(6);}

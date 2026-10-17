@@ -22,5 +22,5 @@ try {
     }
     Write-PackLabellingLocalConfig -SourceConfig $destination -DestinationConfig $destination -StationId 'check-01' -ConnectionString $secret
     if ((Get-ChildItem (Split-Path -Parent $destination) -Filter 'backup-*.json').Count -ne 1) { throw 'Repeat did not preserve configuration backup.' }
-    Write-Host 'PASS: Windows protected local config, exact password/Unicode JSON round trip, preserved hardware and repeat backup.'
+    Write-Host 'PASS: Windows protected local config, exact JSON/password round trip, preserved hardware and repeat backup.'
 } finally { if (Test-Path $directory) { Remove-Item $directory -Recurse -Force } }

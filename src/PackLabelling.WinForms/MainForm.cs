@@ -60,7 +60,10 @@ internal sealed class MainForm : Form {
         _ready=true;SetTab(0);PerformLayout();
     }
     private void SetTab(int selected) {
-        for(int i=0;i<_tabs.Length;i++){_tabs[i].BackColor=i==selected?Theme.Canvas:Color.FromArgb(104,104,104);_tabs[i].ForeColor=i==selected?Theme.Ink:Color.White;}
+        for(int i=0;i<_tabs.Length;i++){
+            if(_tabs[i] is RoundedButton button){button.TabMode=true;button.TabSelected=i==selected;}
+            _tabs[i].BackColor=i==selected?Theme.Canvas:Color.FromArgb(104,104,104);_tabs[i].ForeColor=i==selected?Theme.Ink:Color.White;
+        }
     }
     private async Task OpenTabAsync(int index) {
         SetTab(index);
@@ -118,14 +121,14 @@ internal sealed class MainForm : Form {
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&!_sending&&s is {Running:false}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
-        _statusLabels[1].Text="Режим: "+(s?.Running==true?"РАБОТА":"ПАУЗА");
+        _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
         _statusLabels[2].Text=s?.Simulation==true?"PostgreSQL: имитация":"PostgreSQL: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
         _statusLabels[2].ForeColor=_online&&s?.DatabaseConnected==true?Theme.Green:Theme.Red;
         _statusLabels[3].Text=s?.Simulation==true?"MS SQL: имитация":"MS SQL: "+(_online&&s?.Databases?.RemoteConnected==true?"на связи":"автономно");
-        _statusLabels[3].ForeColor=_online&&s?.Databases?.RemoteConnected==true?Theme.Green:Color.DarkOrange;
+        _statusLabels[3].ForeColor=s?.Simulation==true?Theme.Muted:_online&&s?.Databases?.RemoteConnected==true?Theme.Green:Color.DarkOrange;
         _statusLabels[4].Text="К синхронизации: "+(s?.Databases?.PendingRecords.ToString()??"—");
-        _statusLabels[5].Text=s?.Databases?.Error is not null?"Синхронизация: ошибка":s?.Simulation==true?"Синхронизация: имитация":s?.Databases?.RemoteConnected!=true?"Синхронизация: ожидание":s.Databases.PendingRecords>0?"Синхронизация: передача":"Синхронизация: завершена";
-        _statusLabels[5].ForeColor=s?.Databases?.Error is not null?Theme.Red:Theme.Ink;
+        _statusLabels[5].Text=s?.Simulation==true?"Синхронизация: имитация":s?.Databases?.Error is not null?"Синхронизация: ошибка":s?.Databases?.RemoteConnected!=true?"Синхронизация: ожидание":s.Databases.PendingRecords>0?"Синхронизация: передача":"Синхронизация: завершена";
+        _statusLabels[5].ForeColor=s?.Simulation!=true&&s?.Databases?.Error is not null?Theme.Red:Theme.Ink;
         _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
         foreach(var marker in _markers) {
             var id=Array.IndexOf(_markers,marker) switch{0=>MarkerId.Roll,1=>MarkerId.PalletSide1,_=>MarkerId.PalletSide2};

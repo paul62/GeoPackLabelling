@@ -20,9 +20,15 @@ internal static class Program {
                 await Task.Delay(1800);
                 try {
                     Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                    form.ClientSize=new(1920,1000);
+                    if(form.ClientSize!=new Size(1920,1000))throw new InvalidOperationException("1920x1000 check size was not applied.");
+                    form.PerformLayout();form.Refresh();
+                    await Task.Delay(250);
                     string full=form.CheckLayout();
                     using(var bitmap=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bitmap,new Rectangle(0,0,bitmap.Width,bitmap.Height));bitmap.Save(output,System.Drawing.Imaging.ImageFormat.Png);}
-                    form.ClientSize=new(1600,900);string small=form.CheckLayout();
+                    form.ClientSize=new(1600,900);
+                    if(form.ClientSize!=new Size(1600,900))throw new InvalidOperationException("1600x900 check size was not applied.");
+                    string small=form.CheckLayout();
                     File.WriteAllText(output+".json","["+full+","+small+"]");
                 } catch(Exception ex){Environment.ExitCode=1;File.WriteAllText(output+".error.txt",ex.ToString());}
                 finally{form.Close();}
