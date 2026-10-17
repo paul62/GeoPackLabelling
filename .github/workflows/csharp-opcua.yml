@@ -3,10 +3,10 @@ name: CSharp OPC UA
 on:
   push:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
   pull_request:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
 
 permissions:
   contents: read

@@ -46,7 +46,7 @@
 
 ## Поля макета и недостающие параметры
 
-Все непустые поля ERP доступны в замороженных `Unit.LabelFields` под исходными именами, включая ProductEKN, PackQuantity, текст EN, ExpDate, QRSiteAddress и QRManufacturer. Автоматические соответствия предоставленному MXL:
+Все непустые поля ERP доступны в замороженных `Unit.LabelFields` под исходными именами, включая ProductEKN, SinglePackQuantity, GroupPackQuantity, текст EN, ExpDate, QRSiteAddress и QRManufacturer. Автоматические соответствия предоставленному MXL:
 
 | Поле MXL | Данные ERP |
 | --- | --- |
