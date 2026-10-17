@@ -30,8 +30,8 @@ if((Split-Path -Leaf (Split-Path -Parent $destination)) -ne 'LocalConfig' -or [I
 Add-Type -AssemblyName System.Data
 if(!$AppPassword -and $source.LocalSqlConnectionString) {
     $old=[Data.SqlClient.SqlConnectionStringBuilder]::new([string]$source.LocalSqlConnectionString)
-    if($old.DataSource -eq ('.\'+$InstanceName) -and $old.InitialCatalog -eq $Database -and $old.UserID -eq $AppUser -and $old.Password -and !$old.Password.StartsWith('REPLACE')) {
-        $AppPassword=ConvertTo-SecureString $old.Password -AsPlainText -Force
+    if($old['Data Source'] -eq ('.\'+$InstanceName) -and $old['Initial Catalog'] -eq $Database -and $old['User ID'] -eq $AppUser -and $old['Password'] -and !$old['Password'].StartsWith('REPLACE')) {
+        $AppPassword=ConvertTo-SecureString $old['Password'] -AsPlainText -Force
     }
 }
 if(!$AppPassword) {
@@ -41,8 +41,8 @@ if(!$AppPassword) {
 $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($AppPassword)
 try {$plain=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)} finally {[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)}
 $builder=[Data.SqlClient.SqlConnectionStringBuilder]::new()
-$builder.DataSource='.\'+$InstanceName;$builder.InitialCatalog=$Database;$builder.UserID=$AppUser;$builder.Password=$plain
-$builder.Encrypt=$true;$builder.TrustServerCertificate=$true;$builder.PersistSecurityInfo=$false;$builder.ConnectTimeout=3
+$builder['Data Source']='.\'+$InstanceName;$builder['Initial Catalog']=$Database;$builder['User ID']=$AppUser;$builder['Password']=$plain
+$builder['Encrypt']=$true;$builder['TrustServerCertificate']=$true;$builder['Persist Security Info']=$false;$builder['Connect Timeout']=3
 $plain=$null
 # Stage in an ACL-protected directory first. A failed setup must not lose a generated password or replace working config.
 $pending=Join-Path (Split-Path -Parent $destination) 'appsettings.Pending.json'
@@ -52,14 +52,14 @@ $parameters=@{InstanceName=$InstanceName;Database=$Database;AppUser=$AppUser;Sta
 & (Join-Path $PSScriptRoot 'setup-sql-express.ps1') @parameters
 Write-PackLabellingLocalConfig -SourceConfig $SourceConfig -DestinationConfig $DestinationConfig -StationId $StationId -ConnectionString $env:PACKLABELLING_LOCAL_SQL_CONNECTION
 $credentialPath=Join-Path (Split-Path -Parent $destination) 'database-credentials.json'
-$credentials=[ordered]@{Server=$builder.DataSource;Database=$builder.InitialCatalog;Login=$builder.UserID;Password=$builder.Password;StationId=$StationId}
+$credentials=[ordered]@{Server=$builder['Data Source'];Database=$builder['Initial Catalog'];Login=$builder['User ID'];Password=$builder['Password'];StationId=$StationId}
 $temporary=Join-Path (Split-Path -Parent $destination) ('credentials-'+[guid]::NewGuid().ToString('N')+'.tmp')
 try {
     [IO.File]::WriteAllText($temporary,($credentials|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $temporary -Destination $credentialPath -Force
 } finally {if(Test-Path -LiteralPath $temporary){Remove-Item -LiteralPath $temporary}}
 Remove-Item -LiteralPath $pending
-Write-Host ('Server: '+$builder.DataSource);Write-Host ('Database: '+$Database);Write-Host ('Login: '+$AppUser)
+Write-Host ('Server: '+$builder['Data Source']);Write-Host ('Database: '+$Database);Write-Host ('Login: '+$AppUser)
 Write-Host ('Password is available to the administrator in: '+$credentialPath)
 Write-Host 'Database, article cache, immutable print archive and synchronization queue are ready.'
 Write-Host 'Simulation is preserved. Configure OPC UA, ERP and printers before switching to production.'

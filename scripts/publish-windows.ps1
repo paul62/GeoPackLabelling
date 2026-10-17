@@ -23,6 +23,7 @@ try {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
     Copy-Item docs/windows-package.md (Join-Path $output 'README.md')
+    Copy-Item validation-report.json (Join-Path $output 'validation-report.json')
     Copy-Item scripts/start-demo.cmd (Join-Path $output 'Start-Demo.cmd')
     Copy-Item scripts/setup-local-db.cmd (Join-Path $output 'Setup-Local-Database.cmd')
     [ordered]@{

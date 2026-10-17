@@ -13,8 +13,8 @@ if ($env:OS -ne 'Windows_NT') { throw 'Run on Windows as a local SQL Server sysa
 Add-Type -AssemblyName System.Data
 $server='.\'+$InstanceName
 $adminBuilder=[Data.SqlClient.SqlConnectionStringBuilder]::new()
-$adminBuilder.DataSource=$server; $adminBuilder.InitialCatalog='master'; $adminBuilder.IntegratedSecurity=$true
-$adminBuilder.Encrypt=$true; $adminBuilder.TrustServerCertificate=$true; $adminBuilder.ConnectTimeout=5
+$adminBuilder['Data Source']=$server; $adminBuilder['Initial Catalog']='master'; $adminBuilder['Integrated Security']=$true
+$adminBuilder['Encrypt']=$true; $adminBuilder['TrustServerCertificate']=$true; $adminBuilder['Connect Timeout']=5
 function Invoke-LocalSql([string]$Connection,[string]$Sql,[hashtable]$Parameters=@{}) {
     $c=[Data.SqlClient.SqlConnection]::new($Connection);$q=$null;$reader=$null
     try {
@@ -75,7 +75,7 @@ BEGIN
 END;
 '@
     [void](Invoke-LocalSql $adminBuilder.ConnectionString $sql @{db=$Database;login=$AppUser;pwd=$plain})
-    $dbBuilder=[Data.SqlClient.SqlConnectionStringBuilder]::new($adminBuilder.ConnectionString);$dbBuilder.InitialCatalog=$Database
+    $dbBuilder=[Data.SqlClient.SqlConnectionStringBuilder]::new($adminBuilder.ConnectionString);$dbBuilder['Initial Catalog']=$Database
     $schema=[IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'sql/009-mssql-local.sql'))
     [void](Invoke-LocalSql $dbBuilder.ConnectionString $schema)
     $bind=@'
@@ -96,8 +96,8 @@ COMMIT;
 '@
     [void](Invoke-LocalSql $dbBuilder.ConnectionString $bind @{station=$StationId;login=$AppUser})
     $appBuilder=[Data.SqlClient.SqlConnectionStringBuilder]::new()
-    $appBuilder.DataSource=$server;$appBuilder.InitialCatalog=$Database;$appBuilder.UserID=$AppUser;$appBuilder.Password=$plain
-    $appBuilder.Encrypt=$true;$appBuilder.TrustServerCertificate=$true;$appBuilder.PersistSecurityInfo=$false;$appBuilder.ConnectTimeout=3
+    $appBuilder['Data Source']=$server;$appBuilder['Initial Catalog']=$Database;$appBuilder['User ID']=$AppUser;$appBuilder['Password']=$plain
+    $appBuilder['Encrypt']=$true;$appBuilder['TrustServerCertificate']=$true;$appBuilder['Persist Security Info']=$false;$appBuilder['Connect Timeout']=3
     $verify=Invoke-LocalSql $appBuilder.ConnectionString @'
 SELECT IS_SRVROLEMEMBER('sysadmin') AS IsAdmin,IS_MEMBER('db_owner') AS IsOwner,
  HAS_PERMS_BY_NAME('marking.print_jobs','OBJECT','INSERT') AS CanInsert,

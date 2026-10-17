@@ -18,7 +18,7 @@ $parameters=@{InstanceName=$InstanceName;Database=$db;AppUser=$login;StationId='
 & (Join-Path $PSScriptRoot 'setup-local-db.ps1') @parameters
 $config=Get-Content -LiteralPath $destination -Raw|ConvertFrom-Json
 $connection=[Data.SqlClient.SqlConnectionStringBuilder]::new($config.LocalSqlConnectionString)
-if($connection.Password -cne $appText -or !$config.Simulation -or $config.Plcs[0].Id -ne 'preserve'){throw 'Password or hardware config changed.'}
+if($connection['Password'] -cne $appText -or !$config.Simulation -or $config.Plcs[0].Id -ne 'preserve'){throw 'Password or hardware config changed.'}
 function Invoke-App([string]$Sql) {
     $c=[Data.SqlClient.SqlConnection]::new($connection.ConnectionString)
     try {$c.Open();$q=$c.CreateCommand();$q.CommandText=$Sql;try{return $q.ExecuteScalar()}finally{$q.Dispose()}}finally{$c.Dispose()}

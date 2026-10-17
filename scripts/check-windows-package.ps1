@@ -17,7 +17,7 @@ try {
         $runtime = Get-Content (Join-Path $folder "PackLabelling.$name.runtimeconfig.json") -Raw | ConvertFrom-Json
         if (!$runtime.runtimeOptions.includedFrameworks -or $runtime.runtimeOptions.framework -or $runtime.runtimeOptions.frameworks) { throw "$name requires a shared runtime" }
     }
-    foreach ($relative in @('Setup-Local-Database.cmd','scripts/setup-sql-express.ps1','scripts/setup-local-db.ps1','scripts/install-sql-express.ps1','scripts/backup-local-db.ps1','sql/009-mssql-local.sql','docs/local-database-setup.md')) {
+    foreach ($relative in @('validation-report.json','Setup-Local-Database.cmd','scripts/setup-sql-express.ps1','scripts/setup-local-db.ps1','scripts/install-sql-express.ps1','scripts/backup-local-db.ps1','sql/009-mssql-local.sql','docs/local-database-setup.md')) {
         if (!(Test-Path (Join-Path $package $relative))) { throw ('Missing Express setup component: ' + $relative) }
     }
     $converter = Join-Path $package 'LabelConvert/PackLabelling.LabelConvert.exe'
