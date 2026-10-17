@@ -91,8 +91,31 @@ jobs:
           PACKLABELLING_TEST_LOCAL_SQL_CONNECTION: Server=localhost,14330;Database=packlabelling_local_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
+  express-setup:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install dedicated Express and verify shipped PowerShell 5.1 setup scripts
+        run: ./scripts/check-express-install-ci.ps1
+      - name: Preserve SQL installer diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Express-Setup-Diagnostics
+          path: |
+            C:/Program Files/Microsoft SQL Server/*/Setup Bootstrap/Log/**/Summary*.txt
+            C:/Users/runneradmin/AppData/Local/Temp/sqlsetup*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   release:
-    needs: [build-and-check, databases]
+    needs: [build-and-check, databases, express-setup]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
