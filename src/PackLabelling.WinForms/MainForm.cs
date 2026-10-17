@@ -109,7 +109,7 @@ internal sealed class MainForm : Form {
         _rollPreview.SetBounds(previewLeft,inset,rw,rh);
         _palletPreview.SetBounds(previewLeft,inset,pwPreview,ph);
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
-            pair.Item1.SetBounds(inset,inset,dataWidth,36);
+            pair.Item1.SetBounds(inset-8,inset,dataWidth+16,36);
             for(int i=0;i<3;i++) {
                 pair.Item2[i].SetBounds(inset,50+i*70,dataWidth,20);
                 pair.Item3[i].SetBounds(inset,72+i*70,dataWidth,42);
@@ -212,7 +212,8 @@ internal sealed class MainForm : Form {
                 throw new InvalidOperationException("Tabs must join the page with 8px gaps.");
         }
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
-            if(pair.Item1.Left!=12||pair.Item1.Width!=124||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)
+            if(pair.Item1.Left+pair.Item1.Width/2!=pair.Item3[0].Left+pair.Item3[0].Width/2||
+                TextRenderer.MeasureText(pair.Item1.Text,pair.Item1.Font).Width>pair.Item1.Width||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)
                 throw new InvalidOperationException("Data column title alignment differs.");
             for(int i=0;i<3;i++)if(pair.Item2[i].TextAlign!=ContentAlignment.MiddleCenter||pair.Item2[i].Left!=12||pair.Item3[i].Left!=12||pair.Item3[i].Width!=124)
                 throw new InvalidOperationException("Data fields must be centered in identical vertical columns.");
