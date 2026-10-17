@@ -17,7 +17,7 @@ for(int i=0;i<args.Length;i++)if(args[i]=="--config"&&i+1<args.Length)config=arg
 string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirectory,config);
 var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
-options.PostgresConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_POSTGRES_CONNECTION")??options.PostgresConnectionString;
+options.LocalSqlConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_LOCAL_SQL_CONNECTION")??options.LocalSqlConnectionString;
 if(args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase)) {
     int index=Array.FindIndex(args,a=>a.Equals("--probe-plc",StringComparison.OrdinalIgnoreCase));
     if(index+1>=args.Length||args[index+1].StartsWith("--"))throw new ArgumentException("Укажите id после --probe-plc.");
@@ -39,7 +39,7 @@ options.Validate();
     var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
     var state=new RuntimeState(options);
-    await using var localRepository=options.Simulation?null:new PostgresRepository(options.PostgresConnectionString,options.StationId,options.CacheMaxAgeHours);
+    await using var localRepository=options.Simulation?null:new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
     IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
     if(localRepository is not null && options.ErpArticles.Enabled)
         repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString),options,state);

@@ -48,7 +48,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             if(article.Code!=code)throw new InvalidDataException("ERP вернула другой ProductCode.");
             // A successful selection is acknowledged only after the new row is durable locally.
             await local.StoreArticleAsync(article,ct);
-            article=await local.ReadArticleAsync(code,ct)??throw new IOException("Артикул не сохранён в PostgreSQL.");
+            article=await local.ReadArticleAsync(code,ct)??throw new IOException("Артикул не сохранён в локальной SQL БД.");
         } catch(ErpUnavailableException) {
             offline=true;
             article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с ERP, а артикул ещё не сохранён локально: "+code);

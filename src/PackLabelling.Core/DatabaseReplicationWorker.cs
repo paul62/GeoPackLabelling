@@ -15,7 +15,7 @@ public sealed class DatabaseReplicationWorker(ILocalReplicationStore local,IRemo
                 try { pending=await local.PendingCountAsync(ct); }
                 catch(OperationCanceledException) when(ct.IsCancellationRequested) { break; }
                 catch(Exception ex) {
-                    state.SetDatabase(false);state.SetSynchronization(false,0,_lastSynchronized,"Локальная PostgreSQL: "+ex.Message);
+                    state.SetDatabase(false);state.SetSynchronization(false,0,_lastSynchronized,"Локальная SQL Server Express: "+ex.Message);
                     await Task.Delay(options.SyncPollMs,ct);continue;
                 }
                 try {

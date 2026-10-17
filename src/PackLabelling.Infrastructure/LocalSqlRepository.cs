@@ -1,15 +1,15 @@
 using System.Text.Json;
 using System.Collections.Concurrent;
-using Npgsql;
-using NpgsqlTypes;
+using Microsoft.Data.SqlClient;
+using System.Data;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
 
-// PostgreSQL is authoritative for requests, sequence allocation, print jobs and their outbox.
-public sealed partial class PostgresRepository : IProductionRepository,ILocalReplicationStore,IPrintArtifactStore,IAsyncDisposable {
-    private readonly NpgsqlDataSource _source;
+// Local SQL Server Express is authoritative for requests, sequence allocation, print jobs and their outbox.
+public sealed partial class LocalSqlRepository : IProductionRepository,ILocalReplicationStore,IPrintArtifactStore,IAsyncDisposable {
+    private readonly string _connectionString;
     private readonly string _stationId;
     private readonly TimeSpan _maximumCacheAge;
     private readonly SemaphoreSlim _identityGate=new(1,1);
@@ -18,39 +18,47 @@ public sealed partial class PostgresRepository : IProductionRepository,ILocalRep
     private readonly ConcurrentDictionary<UnitReference,byte> _wantedUnits=new();
     public ReferenceDemand GetReferenceDemand()=>new(_wantedProducts.Keys.Take(32).ToArray(),_wantedUnits.Keys.Take(32).ToArray());
 
-    public PostgresRepository(string connectionString,string stationId,int cacheMaxAgeHours) {
-        var settings=new NpgsqlConnectionStringBuilder(connectionString) {
-            Timeout=3,CommandTimeout=5,IncludeErrorDetail=false,Options="-c synchronous_commit=on"
+    public LocalSqlRepository(string connectionString,string stationId,int cacheMaxAgeHours) {
+        var settings=new SqlConnectionStringBuilder(connectionString) {
+            ConnectTimeout=3,PersistSecurityInfo=false,ApplicationName="PackLabelling.Local",MultipleActiveResultSets=false
         };
-        if(settings.Host is not ("localhost" or "127.0.0.1" or "::1"))
-            throw new ArgumentException("PostgreSQL must be local: configure localhost, 127.0.0.1 or ::1.");
-        _source=NpgsqlDataSource.Create(settings.ConnectionString);
+        string host=settings.DataSource.Split('\\',',')[0];
+        if(!new[]{".","(local)","localhost","127.0.0.1","::1",Environment.MachineName}.Contains(host,StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Local SQL Server must be on this PC. LocalDB and remote hosts are not supported.");
+        if(string.IsNullOrWhiteSpace(settings.InitialCatalog)||new[]{"master","model","msdb","tempdb"}.Contains(settings.InitialCatalog,StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Use a dedicated local application database.");
+        _connectionString=settings.ConnectionString;
         _stationId=stationId;_maximumCacheAge=TimeSpan.FromHours(cacheMaxAgeHours);
     }
 
-    private static NpgsqlCommand Command(NpgsqlConnection c,string sql,NpgsqlTransaction? tx=null)=>new(sql,c,tx){CommandTimeout=5};
-    private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct) {
+    private static SqlCommand Command(SqlConnection c,string sql,SqlTransaction? tx=null)=>new(sql,c,tx){CommandTimeout=5};
+    private async Task<SqlConnection> OpenAsync(CancellationToken ct) {
         await EnsureIdentityAsync(ct);
-        return await _source.OpenConnectionAsync(ct);
+        return await ConnectAsync(ct);
+    }
+    private async Task<SqlConnection> ConnectAsync(CancellationToken ct) {
+        var connection=new SqlConnection(_connectionString);
+        try {await connection.OpenAsync(ct);return connection;}
+        catch {await connection.DisposeAsync();throw;}
     }
     private async Task EnsureIdentityAsync(CancellationToken ct) {
         if(Volatile.Read(ref _identityVerified))return;
         await _identityGate.WaitAsync(ct);
         try {
             if(_identityVerified)return;
-            await using var c=await _source.OpenConnectionAsync(ct);
-            await using var q=Command(c,@"INSERT INTO marking.station_settings(id,station_id,schema_version) VALUES(1,@station,1) ON CONFLICT(id) DO NOTHING;
+            await using var c=await ConnectAsync(ct);
+            await using var q=Command(c,@"INSERT INTO marking.station_settings(id,station_id,schema_version) SELECT 1,@station,1 WHERE NOT EXISTS(SELECT 1 FROM marking.station_settings WITH(UPDLOCK,HOLDLOCK) WHERE id=1);
 SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;");
             q.Parameters.AddWithValue("station",_stationId);
             string? stored=await q.ExecuteScalarAsync(ct) as string;
-            if(stored!=_stationId)throw new InvalidOperationException("StationId differs from this PostgreSQL database, or its schema version is unsupported. Do not reassign an existing station database.");
+            if(stored!=_stationId)throw new InvalidOperationException("StationId differs from this local SQL Server database, or its schema version is unsupported. Do not reassign an existing station database.");
             Volatile.Write(ref _identityVerified,true);
         } finally { _identityGate.Release(); }
     }
 
     public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT payload::text,cached_utc FROM marking.product_cache WHERE code=@code");
+        await using var q=Command(c,"SELECT payload,cached_utc FROM marking.product_cache WHERE code=@code");
         q.Parameters.AddWithValue("code",code);
         await using var r=await q.ExecuteReaderAsync(ct);
         if(!await r.ReadAsync(ct)) {
@@ -63,7 +71,7 @@ SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
     }
     public async Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT payload::text,cached_utc FROM marking.unit_cache WHERE kind=@kind AND unit_number=@number");
+        await using var q=Command(c,"SELECT payload,cached_utc FROM marking.unit_cache WHERE kind=@kind AND unit_number=@number");
         q.Parameters.AddWithValue("kind",(int)kind);q.Parameters.AddWithValue("number",number);
         await using var r=await q.ExecuteReaderAsync(ct);
         var demand=new UnitReference(kind,number);
@@ -82,8 +90,8 @@ SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
 
     public async Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var tx=await c.BeginTransactionAsync(ct);
-        await using(var insert=Command(c,"INSERT INTO marking.requests(request_key,stage,updated_utc) VALUES(@key,0,clock_timestamp()) ON CONFLICT(request_key) DO NOTHING",tx)) {
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
+        await using(var insert=Command(c,"INSERT INTO marking.requests(request_key,stage,updated_utc) SELECT @key,0,SYSUTCDATETIME() WHERE NOT EXISTS(SELECT 1 FROM marking.requests WITH(UPDLOCK,HOLDLOCK) WHERE request_key=@key)",tx)) {
             insert.Parameters.AddWithValue("key",key);await insert.ExecuteNonQueryAsync(ct);
         }
         await using var q=Command(c,"SELECT stage FROM marking.requests WHERE request_key=@key",tx);
@@ -93,28 +101,31 @@ SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
     }
     public async Task<bool> TryStartRequestAsync(string key,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"UPDATE marking.requests SET stage=1,updated_utc=clock_timestamp() WHERE request_key=@key AND stage=0");
+        await using var q=Command(c,"UPDATE marking.requests SET stage=1,updated_utc=SYSUTCDATETIME() WHERE request_key=@key AND stage=0");
         q.Parameters.AddWithValue("key",key);return await q.ExecuteNonQueryAsync(ct)==1;
     }
     public async Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"UPDATE marking.requests SET stage=@stage,updated_utc=clock_timestamp() WHERE request_key=@key AND (stage<>2 OR @stage=2)");
+        await using var q=Command(c,"UPDATE marking.requests SET stage=@stage,updated_utc=SYSUTCDATETIME() WHERE request_key=@key AND (stage<>2 OR @stage=2)");
         q.Parameters.AddWithValue("key",key);q.Parameters.AddWithValue("stage",(int)stage);
         if(await q.ExecuteNonQueryAsync(ct)==0&&stage!=RequestStage.Completed)
             throw new InvalidOperationException("Request is missing or already completed.");
     }
     public async Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var tx=await c.BeginTransactionAsync(ct);
-        await using(var insert=Command(c,@"INSERT INTO marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,created_utc,updated_utc)
-VALUES(@id,@station,@key,@marker,CAST(@unit AS jsonb),nextval('marking.job_sequence'),0,clock_timestamp(),clock_timestamp())
-ON CONFLICT(request_key,marker) DO NOTHING",tx)) {
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
+        await using(var insert=Command(c,@"IF NOT EXISTS(SELECT 1 FROM marking.print_jobs WITH(UPDLOCK,HOLDLOCK) WHERE request_key=@key AND marker=@marker)
+BEGIN
+DECLARE @sequence bigint=NEXT VALUE FOR marking.job_sequence;
+INSERT INTO marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,created_utc,updated_utc)
+VALUES(@id,@station,@key,@marker,@unit,@sequence,0,SYSUTCDATETIME(),SYSUTCDATETIME());
+END",tx)) {
             insert.Parameters.AddWithValue("id",Guid.NewGuid());insert.Parameters.AddWithValue("station",_stationId);
             insert.Parameters.AddWithValue("key",key);insert.Parameters.AddWithValue("marker",(int)marker);
             insert.Parameters.AddWithValue("unit",JsonSerializer.Serialize(unit,WireJson.Options));
             await insert.ExecuteNonQueryAsync(ct);
         }
-        await using var q=Command(c,"SELECT id,unit_json::text,job_sequence,stage,created_utc FROM marking.print_jobs WHERE request_key=@key AND marker=@marker",tx);
+        await using var q=Command(c,"SELECT id,unit_json,job_sequence,stage,created_utc FROM marking.print_jobs WHERE request_key=@key AND marker=@marker",tx);
         q.Parameters.AddWithValue("key",key);q.Parameters.AddWithValue("marker",(int)marker);
         await using var r=await q.ExecuteReaderAsync(ct);
         if(!await r.ReadAsync(ct))throw new InvalidDataException("Local print job insert failed.");
@@ -123,39 +134,41 @@ ON CONFLICT(request_key,marker) DO NOTHING",tx)) {
     }
     public async Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=@stage,error=@error,updated_utc=clock_timestamp(),revision=revision+1,
-sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN clock_timestamp() ELSE sent_utc END,
-printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN clock_timestamp() ELSE printed_utc END,
-applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN clock_timestamp() ELSE applied_utc END
+        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=@stage,error=@error,updated_utc=SYSUTCDATETIME(),revision=revision+1,
+sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN SYSUTCDATETIME() ELSE sent_utc END,
+printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN SYSUTCDATETIME() ELSE printed_utc END,
+applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END
 WHERE id=@id AND (stage<>4 OR @stage=4)");
         q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("stage",(int)stage);
-        q.Parameters.Add("error",NpgsqlDbType.Text).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
+        q.Parameters.Add("error",SqlDbType.NVarChar,2000).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
         if(await q.ExecuteNonQueryAsync(ct)==0&&stage!=JobStage.Applied)
             throw new InvalidOperationException("Print job is missing or already applied.");
     }
     public async Task<uint> NextSequenceAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT nextval('marking.job_sequence')");
+        await using var q=Command(c,"SELECT NEXT VALUE FOR marking.job_sequence");
         return checked((uint)Convert.ToInt64(await q.ExecuteScalarAsync(ct)));
     }
     public async Task RecoverAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var tx=await c.BeginTransactionAsync(ct);
-        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=6,error='Interrupted service session; check physical result',updated_utc=clock_timestamp(),revision=revision+1 WHERE stage IN(1,2,3);
-UPDATE marking.requests SET stage=4,updated_utc=clock_timestamp() WHERE stage=1;",tx);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
+        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=6,error='Interrupted service session; check physical result',updated_utc=SYSUTCDATETIME(),revision=revision+1 WHERE stage IN(1,2,3);
+UPDATE marking.requests SET stage=4,updated_utc=SYSUTCDATETIME() WHERE stage=1;",tx);
         await q.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
     }
     public async Task<bool> PingAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,@"SELECT to_regclass('marking.print_jobs') IS NOT NULL AND to_regclass('marking.requests') IS NOT NULL
-AND to_regclass('marking.product_cache') IS NOT NULL AND to_regclass('marking.unit_cache') IS NOT NULL
-AND to_regclass('marking.print_artifacts') IS NOT NULL
-AND current_setting('fsync')='on' AND current_setting('full_page_writes')='on' AND current_setting('synchronous_commit')='on'");
+        await using var q=Command(c,@"SELECT CAST(CASE WHEN OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL
+AND OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND OBJECT_ID(N'marking.product_cache',N'U') IS NOT NULL
+AND OBJECT_ID(N'marking.unit_cache',N'U') IS NOT NULL AND OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL
+AND OBJECT_ID(N'marking.articles',N'U') IS NOT NULL AND EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
+AND EXISTS(SELECT 1 FROM sys.databases WHERE name=DB_NAME() AND delayed_durability=0 AND state=0 AND is_read_only=0)
+THEN 1 ELSE 0 END AS bit)");
         return await q.ExecuteScalarAsync(ct) is true;
     }
     public async Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT id,created_utc,marker,unit_json->>'number',stage,synced_revision>=revision FROM marking.print_jobs ORDER BY created_utc DESC LIMIT 100");
+        await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST(CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END AS bit) FROM marking.print_jobs ORDER BY created_utc DESC");
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<PrintHistoryRow>();
         while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),(JobStage)r.GetInt32(4),r.GetBoolean(5)));
         return rows.ToArray();
@@ -163,18 +176,19 @@ AND current_setting('fsync')='on' AND current_setting('full_page_writes')='on' A
 
     public async Task CacheAsync(ReferenceBatch batch,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var tx=await c.BeginTransactionAsync(ct);
-        await using(var q=Command(c,@"INSERT INTO marking.product_cache(code,payload,cached_utc)
-SELECT item->>'code',item,@utc FROM jsonb_array_elements(CAST(@payload AS jsonb)) AS item
-ON CONFLICT(code) DO UPDATE SET payload=excluded.payload,cached_utc=excluded.cached_utc WHERE marking.product_cache.cached_utc<=excluded.cached_utc",tx)) {
-            q.Parameters.AddWithValue("payload",JsonSerializer.Serialize(batch.Products,WireJson.Options));q.Parameters.AddWithValue("utc",batch.FetchedUtc);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
+        foreach(var product in batch.Products) {
+            await using var q=Command(c,@"IF EXISTS(SELECT 1 FROM marking.product_cache WITH(UPDLOCK,HOLDLOCK) WHERE code=@code)
+UPDATE marking.product_cache SET payload=@payload,cached_utc=@utc WHERE code=@code AND cached_utc<=@utc;
+ELSE INSERT marking.product_cache(code,payload,cached_utc) VALUES(@code,@payload,@utc);",tx);
+            q.Parameters.AddWithValue("code",product.Code);q.Parameters.AddWithValue("payload",JsonSerializer.Serialize(product,WireJson.Options));q.Parameters.Add("utc",SqlDbType.DateTime2).Value=batch.FetchedUtc.UtcDateTime;
             await q.ExecuteNonQueryAsync(ct);
         }
-        await using(var q=Command(c,@"INSERT INTO marking.unit_cache(kind,unit_number,payload,cached_utc)
-SELECT CASE item->>'kind' WHEN 'Roll' THEN 0 WHEN 'Pallet' THEN 1 END,item->>'number',item,@utc
-FROM jsonb_array_elements(CAST(@payload AS jsonb)) AS item
-ON CONFLICT(kind,unit_number) DO UPDATE SET payload=excluded.payload,cached_utc=excluded.cached_utc WHERE marking.unit_cache.cached_utc<=excluded.cached_utc",tx)) {
-            q.Parameters.AddWithValue("payload",JsonSerializer.Serialize(batch.Units,WireJson.Options));q.Parameters.AddWithValue("utc",batch.FetchedUtc);
+        foreach(var unit in batch.Units) {
+            await using var q=Command(c,@"IF EXISTS(SELECT 1 FROM marking.unit_cache WITH(UPDLOCK,HOLDLOCK) WHERE kind=@kind AND unit_number=@number)
+UPDATE marking.unit_cache SET payload=@payload,cached_utc=@utc WHERE kind=@kind AND unit_number=@number AND cached_utc<=@utc;
+ELSE INSERT marking.unit_cache(kind,unit_number,payload,cached_utc) VALUES(@kind,@number,@payload,@utc);",tx);
+            q.Parameters.AddWithValue("kind",(int)unit.Kind);q.Parameters.AddWithValue("number",unit.Number);q.Parameters.AddWithValue("payload",JsonSerializer.Serialize(unit,WireJson.Options));q.Parameters.Add("utc",SqlDbType.DateTime2).Value=batch.FetchedUtc.UtcDateTime;
             await q.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
@@ -183,8 +197,8 @@ ON CONFLICT(kind,unit_number) DO UPDATE SET payload=excluded.payload,cached_utc=
     }
     public async Task<ReplicatedPrintJob[]> ReadPendingAsync(int limit,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,@"SELECT id,request_key,marker,unit_json::text,job_sequence,stage,created_utc,station_id,revision,updated_utc,sent_utc,printed_utc,applied_utc,error
-FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id LIMIT @limit");
+        await using var q=Command(c,@"SELECT TOP(@limit) id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,updated_utc,sent_utc,printed_utc,applied_utc,error
+FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id");
         q.Parameters.AddWithValue("limit",limit);
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<ReplicatedPrintJob>();
         while(await r.ReadAsync(ct)) {
@@ -195,9 +209,9 @@ FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id L
     }
     public async Task AcknowledgeAsync(IReadOnlyList<ReplicatedPrintJob> records,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var tx=await c.BeginTransactionAsync(ct);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
         foreach(var row in records) {
-            await using var q=Command(c,"UPDATE marking.print_jobs SET synced_revision=GREATEST(synced_revision,@version) WHERE id=@id AND revision>=@version AND station_id=@station",tx);
+            await using var q=Command(c,"UPDATE marking.print_jobs SET synced_revision=CASE WHEN synced_revision>@version THEN synced_revision ELSE @version END WHERE id=@id AND revision>=@version AND station_id=@station",tx);
             q.Parameters.AddWithValue("id",row.Job.Id);q.Parameters.AddWithValue("version",row.Version);q.Parameters.AddWithValue("station",row.StationId);
             if(await q.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Local synchronization acknowledgement no longer matches the job.");
         }
@@ -209,6 +223,6 @@ FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id L
         return Convert.ToInt64(await q.ExecuteScalarAsync(ct));
     }
     private static DateTimeOffset Utc(DateTime value)=>new(DateTime.SpecifyKind(value,DateTimeKind.Utc));
-    private static DateTimeOffset? NullableUtc(NpgsqlDataReader r,int column)=>r.IsDBNull(column)?null:Utc(r.GetDateTime(column));
-    public async ValueTask DisposeAsync() { await _source.DisposeAsync();_identityGate.Dispose(); }
+    private static DateTimeOffset? NullableUtc(SqlDataReader r,int column)=>r.IsDBNull(column)?null:Utc(r.GetDateTime(column));
+    public ValueTask DisposeAsync() { _identityGate.Dispose();return ValueTask.CompletedTask; }
 }

@@ -12,8 +12,9 @@ function Write-PackLabellingLocalConfig {
     if ($drive.DriveFormat -notin @('NTFS','ReFS')) { throw 'Configuration storage must support Windows ACLs (NTFS/ReFS).' }
     $config = [IO.File]::ReadAllText((Resolve-Path $SourceConfig).Path) | ConvertFrom-Json
     if ($null -eq $config) { throw 'Source configuration is empty.' }
+    if ($config.PSObject.Properties.Name -contains 'PostgresConnectionString') { $config.PSObject.Properties.Remove('PostgresConnectionString') }
     $config | Add-Member NoteProperty StationId $StationId -Force
-    $config | Add-Member NoteProperty PostgresConnectionString $ConnectionString -Force
+    $config | Add-Member NoteProperty LocalSqlConnectionString $ConnectionString -Force
     New-Item -ItemType Directory -Force $directory | Out-Null
     $acl = New-Object Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true,$false)

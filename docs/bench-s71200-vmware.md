@@ -7,12 +7,12 @@
 | Компонент | Для чего |
 | --- | --- |
 | Настольный S7-1200, штатное питание и Ethernet | Реальный сервер и выполнение программы. Сверить артикул CPU и фактическую прошивку; инструкция ориентирована на V4.6 |
-| Windows x64 в VMware | Наша программа, UaExpert и локальная PostgreSQL |
+| Windows x64 в VMware | Наша программа, UaExpert и локальная SQL Server Express |
 | TIA Portal V19 с проектом CPU и правом загрузки | Опубликовать интерфейс и загрузить тестовый FB; CPU в проекте должна соответствовать фактической |
 | Лицензия Siemens OPC UA Basic для CPU | Работа сервера OPC UA S7-1200 |
 | SDK .NET 10.0.402 или новее в ветке 10.0 | Собрать проект; для готовых приложений нужен Desktop Runtime 10.0.13 или новее в ветке 10.0 |
 | UaExpert для Windows | Отдельно проверить сертификаты, NodeId, типы и права |
-| PostgreSQL 16 с обновлениями и psql/pgAdmin | Подготовить локальные таблицы для последующих испытаний учёта |
+| SQL Server Express 2022/2025 с обновлениями и psql/pgAdmin | Подготовить локальные таблицы для последующих испытаний учёта |
 
 Принтер PM43, аппликаторы и рабочая MS SQL для диагностического режима одного PLC не требуются. Полная Production-служба сохраняет конфигурацию двух линий и трёх аппликаторов. Режим ниже специально запускает только одно соединение, без формы, SQL и записи команд.
 
@@ -104,33 +104,11 @@ Copy-Item .\src\PackLabelling.Service\appsettings.Probe.example.json .\artifacts
 
 Для готового ZIP замените префикс `.\artifacts\Windows-x64\Service\` на `.\Service\`. Образец `appsettings.Probe.example.json` уже находится в этой папке; скопируйте его рядом как `appsettings.Probe.json`. Папка `plc` с SCL-примерами также включена в ZIP.
 
-## 6. Создать PostgreSQL внутри той же ВМ
+## 6. Создать SQL Server Express внутри той же ВМ
 
-Установите PostgreSQL 16 с обновлениями, оставьте постоянное хранилище на диске ВМ. Автоматическая настройка пустой стендовой базы и проверка прав доступны через `scripts/setup-postgresql.ps1`; см. [готовый пакет](windows-package.md#postgresql-на-стенде). Ниже приведён ручной вариант. В psql под администратором создайте отдельную стендовую роль и базу:
+Установите обычный SQL Server Express 2022/2025 в той же Windows-ВМ. Выполните [полную настройку](local-database-setup.md): отдельный экземпляр PACKLABELLING, база PackLabelling и SQL-логин packlabelling_service. Setup-Local-Database.cmd создаёт схему и защищённую конфигурацию. Фактический пароль доступен администратору в Service/LocalConfig/database-credentials.json.
 
-~~~sql
-CREATE ROLE packlabelling_bench LOGIN;
-\password packlabelling_bench
-CREATE DATABASE packlabelling_bench OWNER packlabelling_bench;
-~~~
-
-Команда \password — команда psql с интерактивным вводом пароля; в SQL-редакторе pgAdmin используйте его штатное управление ролью. Затем из корня проекта создайте таблицы от владельца базы:
-
-~~~powershell
-psql -h localhost -U packlabelling_bench -d packlabelling_bench -v ON_ERROR_STOP=1 -f .\sql\003-postgresql-local.sql
-~~~
-
-Проверьте в psql:
-
-~~~sql
-SHOW fsync;
-SHOW full_page_writes;
-SELECT count(*) FROM marking.print_jobs;
-~~~
-
-Оба параметра должны быть on; пустая история после создания ожидаема. Для приложения адрес базы будет localhost внутри ВМ. Полный режим требует отдельного постоянного StationId и переменной PACKLABELLING_POSTGRES_CONNECTION под учётной записью службы. Не используйте localhost хоста вместо адреса ВМ.
-
-Диагностический режим не пишет в PostgreSQL, а обычная имитация хранит задания в памяти. Реальную запись результатов и автономный кэш проверяют при следующем этапе полной службы; для синхронизации нужен отдельный испытательный MS SQL Server 2019 и подготовленные данные продукции. Одного создания пустых таблиц недостаточно для начала печати: отсутствующие данные изделия должны блокировать задание. См. [настройку двух баз](database-offline-sync.md).
+Диагностический --probe-plc не использует БД. В имитации задания хранятся в памяти. Для полной службы нужны реальная локальная БД, постоянный StationId, данные ERP и отдельный испытательный MS SQL Server 2019 для проверки синхронизации. Пустые таблицы не заменяют данные изделия; неизвестный артикул должен блокировать печать.
 
 ## Ограничения проверки
 
@@ -143,4 +121,4 @@ C#-сценарии отказов проверяются в CI. SCL-приме�
 - [Siemens: руководство S7-1200 V4.6](https://cache.industry.siemens.com/dl/files/829/109814829/att_1120874/v1/s71200_system_manual_en-US_en-US.pdf), поведение в STOP — стр. 753; настройки памяти и CPU сверять по своему проекту.
 - [Broadcom: типы виртуальных сетей VMware](https://knowledge.broadcom.com/external/article?legacyId=1006480).
 - [UaExpert](https://www.unified-automation.com/products/development-tools/uaexpert.html).
-- [PostgreSQL для Windows](https://www.postgresql.org/download/windows/).
+- [SQL Server Express](https://www.microsoft.com/en-us/sql-server/sql-server-downloads).

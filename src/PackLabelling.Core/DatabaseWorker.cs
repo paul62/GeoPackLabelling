@@ -24,7 +24,7 @@ public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState
                     state.SetDatabase(connected);
                 } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
                   catch(Exception ex) {
-                    if(state.Snapshot().DatabaseConnected || !initialized)state.Log("PostgreSQL",ex.Message,"Не готова");
+                    if(state.Snapshot().DatabaseConnected || !initialized)state.Log("SQL Server Express",ex.Message,"Не готова");
                     state.SetDatabase(false);
                 }
                 await Task.Delay(2000,ct);

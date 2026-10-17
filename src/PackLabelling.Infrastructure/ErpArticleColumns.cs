@@ -32,6 +32,5 @@ internal static class ErpArticleColumns {
         ("ExpDate","nchar",15),
         ("ExpDateEN","nchar",150)
     ];
-    internal static string PgList=>string.Join(",",All.Select(c=>"\""+c.Name+"\""));
     internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
 }

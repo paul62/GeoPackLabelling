@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
-using Npgsql;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Infrastructure;
@@ -12,12 +11,13 @@ internal static class DatabaseIntegrationChecks {
         Check(failed,"Expected "+typeof(T).Name+".");
     }
     public static async Task<int> RunAsync(string root) {
-        string pg=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_POSTGRES_CONNECTION")??throw new InvalidOperationException("Missing test PostgreSQL connection.");
+        string pg=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")??throw new InvalidOperationException("Missing test local SQL connection.");
         string ms=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_MSSQL_CONNECTION")??throw new InvalidOperationException("Missing test MS SQL connection.");
-        if(new NpgsqlConnectionStringBuilder(pg).Database!="packlabelling_tests"||new SqlConnectionStringBuilder(ms).InitialCatalog!="packlabelling_tests")
-            throw new InvalidOperationException("Database integration checks require isolated databases named packlabelling_tests.");
+        if(new SqlConnectionStringBuilder(pg).InitialCatalog!="packlabelling_local_tests"||new SqlConnectionStringBuilder(ms).InitialCatalog!="packlabelling_tests")
+            throw new InvalidOperationException("Database integration checks require isolated databases named packlabelling_local_tests and packlabelling_tests.");
         await InitializeAsync(root,pg,ms);
-        await using var local=new PostgresRepository(pg,"ci-station",48);
+        pg=new SqlConnectionStringBuilder(pg){UserID="packlabelling_ci_app",Password="CI_application_only_2026!",IntegratedSecurity=false}.ConnectionString;
+        await using var local=new LocalSqlRepository(pg,"ci-station",48);
         var remote=new MsSqlRemoteStore(ms);
         UnitData? roll=null;
         int failed=0;
@@ -46,13 +46,13 @@ internal static class DatabaseIntegrationChecks {
             }),
             ("Restart retains history and marks interrupted jobs",async()=> {
                 var ids=new List<Guid>();
-                await using(var first=new PostgresRepository(pg,"ci-station",48)) {
+                await using(var first=new LocalSqlRepository(pg,"ci-station",48)) {
                     foreach(var stage in new[]{JobStage.Sending,JobStage.Sent,JobStage.Printed,JobStage.Applied}) {
                         var job=await first.GetOrCreateJobAsync("restart/"+stage,MarkerId.Roll,roll!,default);
                         ids.Add(job.Id);await first.SetJobStageAsync(job.Id,stage,null,default);
                     }
                 }
-                await using var restarted=new PostgresRepository(pg,"ci-station",48);
+                await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
                 await restarted.RecoverAsync(default);
                 var rows=(await restarted.ReadHistoryAsync(default)).Where(r=>ids.Contains(r.Id)).ToArray();
                 Check(rows.Count(r=>r.Stage==JobStage.Uncertain)==3&&rows.Count(r=>r.Stage==JobStage.Applied)==1,"Restart recovery lost confirmed/uncertain stages.");
@@ -112,7 +112,7 @@ internal static class DatabaseIntegrationChecks {
                 await local.AcknowledgeAsync([row],default);
             }),
             ("Station identity cannot be silently reassigned",async()=> {
-                await using var other=new PostgresRepository(pg,"different-station",48);
+                await using var other=new LocalSqlRepository(pg,"different-station",48);
                 await Fails<InvalidOperationException>(async()=>{await other.PingAsync(default);});
                 Check(await local.PingAsync(default),"Station identity was changed.");
             }),
@@ -134,7 +134,7 @@ internal static class DatabaseIntegrationChecks {
                 var extended=new MsSqlRemoteStore(ms,true);Check(await extended.PingAsync(default),"Label fields schema not detected.");
                 await local.CacheAsync(await extended.ReadReferencesAsync(["100241"],100,new([],[]),default),default);
                 var first=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
-                Check(first.LabelFields?["УникКод"]==values["УникКод"],"Label fields missing from PostgreSQL cache.");
+                Check(first.LabelFields?["УникКод"]==values["УникКод"],"Label fields missing from local SQL cache.");
                 var job=await local.GetOrCreateJobAsync("mxl/offline",MarkerId.Roll,first,default);
                 values["УникКод"]="CHANGED-AFTER-JOB-WAS-FROZEN";
                 using(var q=new SqlCommand("UPDATE marking.Units SET LabelFieldsJson=@json WHERE Kind=0 AND UnitNumber=N'034827'",c)) {
@@ -156,12 +156,27 @@ internal static class DatabaseIntegrationChecks {
             var job=await local.GetOrCreateJobAsync("archive-preview",MarkerId.Roll,unit,default);
             var artifact=PreviewChecks.Sample(job);
             await local.SaveArtifactAsync(artifact,default);await local.SaveArtifactAsync(artifact,default);
-            await using var restarted=new PostgresRepository(pg,"ci-station",48);
+            await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
             var restored=await restarted.ReadArtifactAsync(job.Id,default);
             Check(restored is not null&&restored.SameAs(artifact),"Restart changed the exact print archive.");
             var changed=PrintArtifact.Create(job,new PreparedPrint([9,8,7]));
             await Fails<InvalidDataException>(()=>local.SaveArtifactAsync(changed,default));
             Check((await restarted.ReadArtifactAsync(job.Id,default))!.SameAs(artifact),"Conflicting save replaced the frozen PNG/PRN.");
+        })}).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[]{("Local Express least privilege, repeat setup and sequence monotonicity",async()=> {
+            await using var app=new SqlConnection(pg);await app.OpenAsync();
+            using(var q=new SqlCommand("SELECT IS_SRVROLEMEMBER('sysadmin'),IS_MEMBER('db_owner'),HAS_PERMS_BY_NAME('marking.print_artifacts','OBJECT','UPDATE'),HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','CREATE TABLE')",app)) {
+                await using var reader=await q.ExecuteReaderAsync();Check(await reader.ReadAsync()&&Enumerable.Range(0,4).All(i=>reader.GetInt32(i)==0),"Application login has excessive rights.");
+            }
+            using(var denied=new SqlCommand("UPDATE marking.print_artifacts SET prn=0x01",app))await Fails<SqlException>(async()=>{await denied.ExecuteNonQueryAsync();});
+            long before=await local.NextSequenceAsync(default);
+            await using(var admin=new SqlConnection(Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!)) {
+                await admin.OpenAsync();using var repeat=new SqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql/009-mssql-local.sql")),admin);await repeat.ExecuteNonQueryAsync();
+            }
+            Check(await local.NextSequenceAsync(default)>before,"Repeat schema reset the sequence.");
+            Check((await local.ReadHistoryAsync(default)).Length>0,"Repeat schema lost history.");
+            var concurrent=await Task.WhenAll(Enum.GetValues<MarkerId>().Select(m=>local.GetOrCreateJobAsync("three-markers",m,roll!,default)));
+            Check(concurrent.Select(j=>j.Sequence).Distinct().Count()==3,"Three marker sequences collide.");
         })}).ToArray();
         cases=cases.Concat(new (string,Func<Task>)[]{("ERP char/nchar article cache refresh and offline selection",async()=> {
             var erp=new ErpArticleSource(ms);
@@ -176,8 +191,8 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             await repository.GetProductAsync(record.Code,default);
             var unit=await repository.GetUnitAsync(UnitKind.Roll,"000007",default);
             var frozen=await repository.GetOrCreateJobAsync("erp-frozen",MarkerId.Roll,unit,default);
-            await using(var c=new NpgsqlConnection(pg)) {
-                await c.OpenAsync();await using var q=new NpgsqlCommand("UPDATE marking.articles SET local_fields='{"+"\"Бригада\":\"2\""+"}'::jsonb WHERE \"ProductCode\"='00001234'",c);await q.ExecuteNonQueryAsync();
+            await using(var c=new SqlConnection(Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!)) {
+                await c.OpenAsync();await using var q=new SqlCommand("UPDATE marking.articles SET local_fields=N'{"+"\"Бригада\":\"2\""+"}' WHERE [ProductCode]='00001234'",c);await q.ExecuteNonQueryAsync();
             }
             await using(var c=new SqlConnection(ms)) {
                 await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.BF_LabelData SET Mass1sqm='5,0',StandartNotify=NULL WHERE ProductCode='00001234'",c);await q.ExecuteNonQueryAsync();
@@ -185,7 +200,7 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             await repository.GetProductAsync(record.Code,default);
             Check((await local.ReadArticleAsync(record.Code,default))!.Value("Mass1sqm")=="5,0","Online reselect did not upsert the article.");
             var unavailable=new SqlConnectionStringBuilder(ms){DataSource="localhost,1",ConnectTimeout=1};
-            await using var restarted=new PostgresRepository(pg,"ci-station",48);
+            await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
             var offline=new ArticleProductionRepository(restarted,restarted,new ErpArticleSource(unavailable.ConnectionString),settings,state);
             await offline.GetProductAsync(record.Code,default);
             var next=await offline.GetUnitAsync(UnitKind.Roll,"000008",default);
@@ -202,7 +217,7 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
         }
         return failed;
     }
-    private static async Task<ReplicatedPrintJob> PendingAsync(PostgresRepository local,Guid id)=>(await local.ReadPendingAsync(1000,default)).Single(r=>r.Job.Id==id);
+    private static async Task<ReplicatedPrintJob> PendingAsync(LocalSqlRepository local,Guid id)=>(await local.ReadPendingAsync(1000,default)).Single(r=>r.Job.Id==id);
     private static async Task Eventually(Func<Task<bool>> test) {
         using var deadline=new CancellationTokenSource(15000);
         while(!await test())await Task.Delay(50,deadline.Token);
@@ -221,11 +236,19 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
         await using(var c=new SqlConnection(master.ConnectionString)) {
             await c.OpenAsync();using var q=new SqlCommand("IF DB_ID(N'packlabelling_tests') IS NULL CREATE DATABASE [packlabelling_tests]",c);await q.ExecuteNonQueryAsync();
         }
-        await WaitReadyAsync(async ct=>{await using var c=new NpgsqlConnection(pg);await c.OpenAsync(ct);});
-        await using(var c=new NpgsqlConnection(pg)) {
-            await c.OpenAsync();await using var q=new NpgsqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql/003-postgresql-local.sql")),c);await q.ExecuteNonQueryAsync();
-            await using var count=new NpgsqlCommand("SELECT COUNT(*) FROM marking.print_jobs",c);
-            Check(Convert.ToInt64(await count.ExecuteScalarAsync())==0,"Use a fresh test PostgreSQL database; existing print jobs are never deleted by the checks.");
+        var localMaster=new SqlConnectionStringBuilder(pg){InitialCatalog="master",ConnectTimeout=2};
+        await WaitReadyAsync(async ct=>{await using var c=new SqlConnection(localMaster.ConnectionString);await c.OpenAsync(ct);});
+        await using(var c=new SqlConnection(localMaster.ConnectionString)) {
+            await c.OpenAsync();using var q=new SqlCommand("IF DB_ID(N'packlabelling_local_tests') IS NULL CREATE DATABASE [packlabelling_local_tests]; ALTER DATABASE [packlabelling_local_tests] SET DELAYED_DURABILITY=DISABLED",c);await q.ExecuteNonQueryAsync();
+        }
+        await using(var c=new SqlConnection(pg)) {
+            await c.OpenAsync();await using var q=new SqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql/009-mssql-local.sql")),c);await q.ExecuteNonQueryAsync();
+            await q.ExecuteNonQueryAsync(); // repeat must not reset jobs or sequence
+            await using var count=new SqlCommand("SELECT COUNT(*) FROM marking.print_jobs",c);
+            Check(Convert.ToInt64(await count.ExecuteScalarAsync())==0,"Use a fresh local SQL test database; existing print jobs are never deleted by the checks.");
+            await using var grant=new SqlCommand(@"IF SUSER_ID(N'packlabelling_ci_app') IS NULL CREATE LOGIN packlabelling_ci_app WITH PASSWORD='CI_application_only_2026!',CHECK_POLICY=OFF;
+IF DATABASE_PRINCIPAL_ID(N'packlabelling_ci_app') IS NULL CREATE USER packlabelling_ci_app FOR LOGIN packlabelling_ci_app;
+ALTER ROLE packlabelling_runtime ADD MEMBER packlabelling_ci_app;",c);await grant.ExecuteNonQueryAsync();
         }
         await using(var c=new SqlConnection(ms)) {
             await c.OpenAsync();

@@ -8,3 +8,7 @@ pki/
 **/pki/
 *.pfx
 *.pem
+
+**/LocalConfig/
+**/database-credentials.json
+*.bak

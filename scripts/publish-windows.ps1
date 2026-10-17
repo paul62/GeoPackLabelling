@@ -15,11 +15,11 @@ try {
     Copy-Item docs (Join-Path $output 'docs') -Recurse
     Copy-Item plc (Join-Path $output 'plc') -Recurse
     New-Item -ItemType Directory (Join-Path $output 'design') | Out-Null
-    foreach ($file in @('mxl-roll-preview-300.png', 'main-form-plc-style.png', 'main-form-plc-style.svg', 'main-form-plc-style-v5.png', 'main-form-plc-style-v5.svg')) {
+    foreach ($file in @('mxl-roll-preview-300.png', 'main-form-plc-style.png', 'main-form-plc-style.svg', 'main-form-plc-style-v5.png', 'main-form-plc-style-v5.svg', 'main-form-plc-style-v6.png', 'main-form-plc-style-v6.svg')) {
         Copy-Item (Join-Path 'design' $file) (Join-Path $output "design/$file")
     }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
-    foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'setup-postgresql.ps1', 'setup-local-db.ps1', 'local-config.ps1')) {
+    foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
     Copy-Item docs/windows-package.md (Join-Path $output 'README.md')

@@ -57,7 +57,7 @@ internal static class TouchDialogs {
         grid.Columns[5].FillWeight=180;
         foreach(var p in snapshot.Plcs)grid.Rows.Add(p.Id,DisplayNames.Role(p.Role),p.Connected?"На связи":"Нет связи",
             DisplayNames.Execution(p.Execution),$"{p.Heartbeat?.ToString()??"—"} / {p.RunEpoch?.ToString()??"—"}",p.Error??"Готов");
-        grid.Rows.Add("PostgreSQL","Локальный учёт",snapshot.DatabaseConnected?"Готова":"Не готова","","","Задания и данные автономной работы");
+        grid.Rows.Add("SQL Server Express","Локальный учёт",snapshot.DatabaseConnected?"Готова":"Не готова","","","Задания и данные автономной работы");
         if(snapshot.Databases is { } sync) {
             grid.Rows.Add("MS SQL Server","Удалённая база",sync.RemoteConnected?"На связи":"Автономно","","",sync.Error??"Готов");
             grid.Rows.Add("Синхронизация","Передача результатов",$"Ожидают: {sync.PendingRecords}","","",sync.LastSynchronizedUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")??"Передач ещё не было");

@@ -33,12 +33,12 @@ internal sealed class MainForm : Form {
         _client=new(pipeName);Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
-        Controls.AddRange([_toolbar,_product,_roll,_pallet,.._markers,_journal,_status]);
+        Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status]);
         _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc]);
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
-        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview]);
-        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview]);
+        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_markers[0]]);
+        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_markers[1],_markers[2]]);
         _journal.Controls.AddRange([_journalTitle,_grid]);_status.Controls.AddRange(_statusLabels);
         _grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
         _grid.RowHeadersVisible=false;_grid.BackgroundColor=Theme.Canvas;_grid.BorderStyle=BorderStyle.None;_grid.GridColor=Theme.Edge;
@@ -97,12 +97,13 @@ internal sealed class MainForm : Form {
         int[] px=[6,6+190+gap+nameWidth+gap,6+190+gap+nameWidth+gap+250+gap];int[] pw=[190,250,Math.Max(1,usable-(px[2]+6))];
         for(int i=0;i<3;i++){_productLabels[i].SetBounds(px[i],6,pw[i],16);_productValues[i].SetBounds(px[i],28,pw[i],40);}
         _productCaption.SetBounds(202,6,nameWidth,16);_productName.SetBounds(202,28,nameWidth,40);
-        int statusTop=h-40,journalTop=statusTop-gap-130,markerTop=journalTop-gap-122;
-        int mainTop=166,mainHeight=Math.Max(200,markerTop-gap-mainTop);
-        _roll.SetBounds(margin,mainTop,column,mainHeight);_pallet.SetBounds(margin+column+gap,mainTop,column*2+gap,mainHeight);
-        double scale=Math.Max(1,Math.Min(5,Math.Min((mainHeight-12)/100d,(column-130)/100d)));
+        int statusTop=h-40,journalTop=statusTop-gap-130;
+        int mainTop=166,mainHeight=Math.Max(350,journalTop-gap-mainTop);
+        int markerWidth=(usable-6*gap)/3,rollWidth=markerWidth+2*gap;
+        _roll.SetBounds(margin,mainTop,rollWidth,mainHeight);_pallet.SetBounds(margin+rollWidth+gap,mainTop,usable-rollWidth-gap,mainHeight);
+        double scale=Math.Max(1,Math.Min(5,Math.Min((mainHeight-140)/100d,(_roll.Width-142)/100d)));
         int rw=(int)Math.Round(100*scale),rh=(int)Math.Round(75*scale),pwPreview=(int)Math.Round(150*scale),ph=(int)Math.Round(100*scale);
-        _rollPreview.SetBounds(column-gap-rw,gap,rw,rh);
+        _rollPreview.SetBounds(_roll.Width-gap-rw,gap,rw,rh);
         _palletPreview.SetBounds(_pallet.Width-gap-pwPreview,gap,pwPreview,ph);
         int rollDataWidth=_rollPreview.Left-2*gap;
         _rollTitle.SetBounds(gap,gap,rollDataWidth,36);
@@ -110,7 +111,10 @@ internal sealed class MainForm : Form {
         int palletDataWidth=_palletPreview.Left-2*gap,fieldWidth=Math.Max(1,(palletDataWidth-2*gap)/3);
         _palletTitle.SetBounds(gap,gap,palletDataWidth,36);
         for(int i=0;i<3;i++){int x=gap+i*(fieldWidth+gap);_palletLabels[i].SetBounds(x,44,fieldWidth,16);_palletValues[i].SetBounds(x,66,fieldWidth,42);}
-        for(int i=0;i<3;i++)_markers[i].SetBounds(margin+i*(column+gap),markerTop,column,122);
+        int markerTop=mainHeight-gap-122;
+        _markers[0].SetBounds(gap,markerTop,markerWidth,122);
+        _markers[1].SetBounds(gap,markerTop,markerWidth,122);
+        _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,122);
         _journal.SetBounds(margin,journalTop,usable,130);_journalTitle.SetBounds(gap,gap,usable-12,24);_grid.SetBounds(gap,32,usable-12,92);
         _status.SetBounds(0,statusTop,w,40);
         int[] stops=[9,244,440,680,900,1140,1494,1911];
@@ -122,7 +126,7 @@ internal sealed class MainForm : Form {
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
-        _statusLabels[2].Text=s?.Simulation==true?"PostgreSQL: имитация":"PostgreSQL: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
+        _statusLabels[2].Text=s?.Simulation==true?"Express: имитация":"Express: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
         _statusLabels[2].ForeColor=_online&&s?.DatabaseConnected==true?Theme.Green:Theme.Red;
         _statusLabels[3].Text=s?.Simulation==true?"MS SQL: имитация":"MS SQL: "+(_online&&s?.Databases?.RemoteConnected==true?"на связи":"автономно");
         _statusLabels[3].ForeColor=s?.Simulation==true?Theme.Muted:_online&&s?.Databases?.RemoteConnected==true?Theme.Green:Color.DarkOrange;
@@ -171,8 +175,12 @@ internal sealed class MainForm : Form {
     }
     internal string CheckLayout() {
         PerformLayout();foreach(var marker in _markers)marker.CheckLayout();
-        if(_markers.Any(m=>m.Size!=_markers[0].Size)||_markers[1].Left-_markers[0].Right!=6||_markers[2].Left-_markers[1].Right!=6)
-            throw new InvalidOperationException("Marker cards must be identical with 6px gaps.");
+        if(_markers.Any(m=>m.Size!=_markers[0].Size)||_markers[0].Parent!=_roll||_markers[1].Parent!=_pallet||_markers[2].Parent!=_pallet)
+            throw new InvalidOperationException("Identical marker cards must belong to their roll/pallet containers.");
+        foreach(var marker in _markers)if(!marker.Parent!.ClientRectangle.Contains(marker.Bounds)||marker.Parent.Height-marker.Bottom!=6)
+            throw new InvalidOperationException("Marker card must fit inside its parent with a 6px bottom inset.");
+        if(_markers[0].Top-_rollPreview.Bottom<6||_markers[1].Top-_palletPreview.Bottom<6||Math.Abs(_markers[2].Left-_markers[1].Right-6)>2)
+            throw new InvalidOperationException("Nested marker cards overlap a preview or have inconsistent insets.");
         foreach(var pair in new[]{(_roll,_rollPreview,4d/3),(_pallet,_palletPreview,1.5)}) {
             if(!pair.Item1.ClientRectangle.Contains(pair.Item2.Bounds)||pair.Item2.Top!=6||pair.Item1.Width-pair.Item2.Right!=6||
                 Math.Abs(pair.Item2.Width-pair.Item2.Height*pair.Item3)>2)throw new InvalidOperationException("Preview alignment or aspect differs.");

@@ -5,12 +5,12 @@ $directory=Join-Path ([IO.Path]::GetTempPath()) ('PackLabelling-config-'+[guid]:
 try {
     New-Item -ItemType Directory $directory | Out-Null
     $source=Join-Path $directory 'source.json'
-    [IO.File]::WriteAllText($source,'{"Simulation":true,"StationId":"before","PostgresConnectionString":"","Plcs":[{"Id":"preserve"}]}')
+    [IO.File]::WriteAllText($source,'{"Simulation":true,"StationId":"before","LocalSqlConnectionString":"","Plcs":[{"Id":"preserve"}]}')
     $destination=Join-Path $directory 'LocalConfig/appsettings.Local.json'
-    $secret='Host=127.0.0.1;Database=packlabelling;Password="O''Brian;\"X"'
+    $secret='Server=.\PACKLABELLING;Database=PackLabelling;Password="O''Brian;\"X"'
     Write-PackLabellingLocalConfig -SourceConfig $source -DestinationConfig $destination -StationId 'check-01' -ConnectionString $secret
     $config=Get-Content $destination -Raw | ConvertFrom-Json
-    if (!$config.Simulation -or $config.StationId -ne 'check-01' -or $config.PostgresConnectionString -cne $secret -or $config.Plcs[0].Id -ne 'preserve') { throw 'Configuration round trip failed.' }
+    if (!$config.Simulation -or $config.StationId -ne 'check-01' -or $config.LocalSqlConnectionString -cne $secret -or $config.Plcs[0].Id -ne 'preserve') { throw 'Configuration round trip failed.' }
     $acl=Get-Acl (Split-Path -Parent $destination)
     if (!$acl.AreAccessRulesProtected) { throw 'Directory inherited public access.' }
     $allowed=@([Security.Principal.WindowsIdentity]::GetCurrent().User.Value,'S-1-5-18','S-1-5-32-544')

@@ -54,6 +54,6 @@ internal static class PreviewChecks {
     }
     private sealed class BrokenStore : IPrintArtifactStore {
         public Task<PrintArtifact?> ReadArtifactAsync(Guid id,CancellationToken ct)=>Task.FromResult<PrintArtifact?>(null);
-        public Task SaveArtifactAsync(PrintArtifact artifact,CancellationToken ct)=>throw new IOException("Injected PostgreSQL archive failure.");
+        public Task SaveArtifactAsync(PrintArtifact artifact,CancellationToken ct)=>throw new IOException("Injected локальной SQL БД archive failure.");
     }
 }

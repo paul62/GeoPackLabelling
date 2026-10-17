@@ -7,7 +7,7 @@ public sealed class EquipmentOptions {
     public string PipeName { get; set; } = "PackLabelling.Equipment";
     public string? OperatorGroup { get; set; }
     public string ConnectionString { get; set; } = "";
-    public string PostgresConnectionString { get; set; } = "";
+    public string LocalSqlConnectionString { get; set; } = "";
     public string StationId { get; set; } = "REPLACE_WITH_UNIQUE_PC_ID";
     public int SyncPollMs { get; set; } = 2000;
     public int SyncBatchSize { get; set; } = 100;
@@ -47,7 +47,7 @@ public sealed class EquipmentOptions {
             if (!Simulation) p.ValidateOpcUa();
         }
         if (!Simulation && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("SQL connection string required.");
-        if (!Simulation && string.IsNullOrWhiteSpace(PostgresConnectionString)) throw new ArgumentException("Local PostgreSQL connection string required.");
+        if (!Simulation && string.IsNullOrWhiteSpace(LocalSqlConnectionString)) throw new ArgumentException("Local SQL Server Express connection string required.");
         if (!Simulation && (StationId.Length is < 1 or > 64 || StationId.Any(c=>!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' or '.'))))
             throw new ArgumentException("StationId must be a permanent unique lowercase PC id (1..64 letters/digits/._-).");
         if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||
