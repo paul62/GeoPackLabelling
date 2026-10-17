@@ -72,7 +72,7 @@ Test-NetConnection 192.168.10.10 -Port 4840
 
 1. В **External source files** добавьте `MarkingOpcUa.scl`, выполните **Generate blocks from source**. Должны появиться три UDT и `FB_MarkingOpcUa`.
 2. Добавьте и сгенерируйте `BenchS71200.scl`. Получится `FB_MarkingBench`.
-3. Создайте глобальный DB `DB_MarkingUA`. В нём создайте переменную `Interface` типа `UDT_MarkingOpcUa`.
+3. Создайте глобальный DB `DB_MarkingUA`. В нём создайте переменную `Interface` типа `UDT_MarkingOpcUa` и тестовый `ProgramEnabled` типа BOOL с начальным значением TRUE.
 4. Создайте instance DB для `FB_MarkingBench`, например `DB_MarkingBench`, и вызовите FB **один раз в каждом цикле OB1**.
 5. В свойствах CPU **System and clock memory** включите системную и тактовую память. Выберите свободные байты, не используемые существующей программой. Например, системный MB100 и тактовый MB101. Используйте символы и адреса, которые показывает TIA: FirstScan обычно M100.0, Clock_2Hz — M101.3 при таком выборе байтов.
 6. Подключите входы вызова FB по таблице.
@@ -81,7 +81,7 @@ Test-NetConnection 192.168.10.10 -Port 4840
 | --- | --- |
 | FirstScan | Системный FirstScan CPU: TRUE только в первом цикле после STARTUP |
 | HeartbeatClock | Настроенный тактовый бит 2 Hz |
-| ProgramEnabled | Тестовый BOOL, первоначально TRUE |
+| ProgramEnabled | `"DB_MarkingUA".ProgramEnabled`, первоначально TRUE |
 | Interface | `"DB_MarkingUA".Interface` |
 
 7. В instance DB проверьте ретентность вложенных переменных `Contract.EpochCounter`, `Contract.LastRevision`, `Contract.LastJob`, `Contract.LastCode`, `Contract.LastRequest`, `Contract.HasAccepted`. Если TIA задаёт Retain на уровне многоэкземплярного `Contract`, проверьте фактическое сохранение перечисленных полей. Не сбрасывайте EpochCounter при обычном STOP/RUN.
@@ -183,7 +183,7 @@ URI пространства имён не равен адресу `opc.tcp://..
 В том же PowerShell задайте пользователя для процесса без записи пароля в JSON:
 
 ```powershell
-$uaCredential = Get-Credential -UserName packlabelling
+$uaCredential = Get-Credential -UserName packlabelling -Message 'OPC UA S7-1200'
 $env:PACKLABELLING_UA_USER = $uaCredential.UserName
 $env:PACKLABELLING_UA_PASSWORD = $uaCredential.GetNetworkCredential().Password
 ```
@@ -229,7 +229,7 @@ Probe не проверяет запись и исполнение команд.
 1. Для наблюдения коротких импульсов используйте Trace или добавьте в тестовую программу счётчик `Contract.CommandPulse`. Обычная watch table может пропустить импульс одного цикла. Тестовый счётчик не подключайте к выходам.
 2. Прочитайте актуальные RunEpoch и CommandRevision.
 3. Запишите новую нечётную CommandRevision и дождитесь Good.
-4. Запишите JobSequence, CommandCode, Command.RequestSequence и актуальный Command.RunEpoch, проверяя Good каждого поля.
+4. Для этого изолированного FB задайте новый ненулевой JobSequence, CommandCode=3 (Reset), Command.RequestSequence=0 и актуальный Command.RunEpoch, проверяя Good каждого поля. Физический Reset стендовый FB не выполняет; проверяется только приём команды. Не используйте эти тестовые значения на действующей линии.
 5. Отдельной записью установите следующую чётную CommandRevision. Только она завершает передачу. Для нового допустимого ключа ожидается один CommandPulse.
 6. Проверьте: нечётная ревизия без завершения не исполняется; команда с прежним RunEpoch отклоняется; повтор того же ключа не даёт повторного импульса.
 7. Запишите тестовую команду в STOP и верните RUN. Она не должна дать CommandPulse после запуска. Проверьте FirstScan и изменение RunEpoch.
