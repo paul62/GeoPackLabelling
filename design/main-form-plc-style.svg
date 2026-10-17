@@ -25,9 +25,6 @@
 <text x="1418" y="62" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="normal" fill="white" text-anchor="start">ПЛК ПОДДОНОВ</text>
 <rect x="1418" y="75" width="16" height="16" rx="0" fill="#69bd74"/>
 <text x="1444" y="91" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="23" font-weight="normal" fill="white" text-anchor="start">RUN</text>
-<text x="1658" y="61" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="white" text-anchor="start">PostgreSQL: ГОТОВА</text>
-<text x="1658" y="86" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="white" text-anchor="start">MS SQL: НА СВЯЗИ</text>
-<text x="1658" y="105" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="normal" fill="white" text-anchor="start">В ОЧЕРЕДИ: 0</text>
 <rect x="20" y="128" width="1880" height="80" rx="8" fill="#d7d7d7" stroke="#9a9a9a" stroke-width="1"/>
 <text x="34" y="151" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#555555" text-anchor="start">АРТИКУЛ</text>
 <rect x="34" y="160" width="202" height="38" rx="8" fill="#827eff" stroke="#9a9a9a" stroke-width="1"/>
@@ -120,15 +117,19 @@
 <rect x="0" y="992" width="1920" height="40" rx="0" fill="#c5c5c5"/>
 <path d="M0 992 L1920 992" stroke="#999999" fill="none"/>
 <rect x="20" y="1006" width="12" height="12" rx="4" fill="#62ad6d"/>
-<text x="44" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Связь со службой: установлена</text>
-<path d="M398 1001 L398 1024" stroke="#a5a5a5" fill="none"/>
-<path d="M636 1001 L636 1024" stroke="#a5a5a5" fill="none"/>
-<path d="M950 1001 L950 1024" stroke="#a5a5a5" fill="none"/>
+<text x="44" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Служба: на связи</text>
+<path d="M244 1001 L244 1024" stroke="#a5a5a5" fill="none"/>
+<path d="M440 1001 L440 1024" stroke="#a5a5a5" fill="none"/>
+<path d="M680 1001 L680 1024" stroke="#a5a5a5" fill="none"/>
+<path d="M900 1001 L900 1024" stroke="#a5a5a5" fill="none"/>
+<path d="M1140 1001 L1140 1024" stroke="#a5a5a5" fill="none"/>
 <path d="M1494 1001 L1494 1024" stroke="#a5a5a5" fill="none"/>
-<text x="422" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Режим: ПАУЗА</text>
-<text x="660" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Заданий в очереди: 0</text>
-<text x="974" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Синхронизация: завершена</text>
-<text x="1894" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="end">17.10.2026   08:22</text>
+<text x="264" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Режим: ПАУЗА</text>
+<text x="460" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">PostgreSQL: готова</text>
+<text x="700" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">MS SQL: на связи</text>
+<text x="920" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">К синхронизации: 0</text>
+<text x="1160" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="start">Синхронизация: завершена</text>
+<text x="1894" y="1019" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="normal" fill="#252525" text-anchor="end">17.10.2026   08:30</text>
 <rect x="0" y="1032" width="1920" height="48" rx="0" fill="#353535"/>
 <rect x="18" y="1045" width="10" height="10" rx="0" fill="#ededed"/>
 <rect x="31" y="1045" width="10" height="10" rx="0" fill="#ededed"/>
@@ -137,6 +138,6 @@
 <text x="68" y="1063" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="normal" fill="#ddd" text-anchor="start">Поиск</text>
 <rect x="282" y="1043" width="30" height="25" rx="0" fill="#eee"/>
 <rect x="320" y="1046" width="24" height="22" rx="0" fill="#827eff"/>
-<text x="1824" y="1053" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="normal" fill="white" text-anchor="middle">08:22</text>
+<text x="1824" y="1053" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="normal" fill="white" text-anchor="middle">08:30</text>
 <text x="1824" y="1073" font-family="Arial, Nimbus Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="normal" fill="white" text-anchor="middle">17.10.2026</text>
 </svg>
