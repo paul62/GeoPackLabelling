@@ -7,10 +7,11 @@ internal sealed class MainForm : Form {
     private readonly CancellationTokenSource _stop=new();
     private UiSnapshot? _snapshot;
     private bool _online,_sending,_ready;
+    private int _selectedTab;
     private long _journalVersion=-1;
     private JournalEntry[] _rows=[];
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Color.FromArgb(197,197,197)};
-    private readonly Button[] _tabs=[Theme.Button("МАРКИРОВКА"),Theme.Button("АРТИКУЛЫ"),Theme.Button("ПРОСМОТР"),Theme.Button("ИСТОРИЯ")];
+    private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ")];
     private readonly Label _rollPlc=Theme.Label("ПЛК УПАКОВКИ\n● Нет связи",18),_palletPlc=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА\n● Нет связи",18);
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
     private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—");
@@ -41,9 +42,9 @@ internal sealed class MainForm : Form {
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_markers[1],_markers[2]]);
         _journal.Controls.AddRange([_journalTitle,_grid]);_status.Controls.AddRange(_statusLabels);
         _grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
-        _grid.RowHeadersVisible=false;_grid.BackgroundColor=Theme.Canvas;_grid.BorderStyle=BorderStyle.None;_grid.GridColor=Theme.Edge;
-        _grid.Font=Theme.Font(18);_grid.DefaultCellStyle.BackColor=Theme.Canvas;_grid.DefaultCellStyle.ForeColor=Theme.Ink;
-        _grid.RowTemplate.Height=31;_grid.ColumnHeadersVisible=false;
+        _grid.RowHeadersVisible=false;_grid.BackgroundColor=Theme.Widget;_grid.BorderStyle=BorderStyle.None;_grid.GridColor=Theme.Edge;
+        _grid.Font=Theme.Font(18);_grid.DefaultCellStyle.BackColor=Theme.Widget;_grid.DefaultCellStyle.ForeColor=Theme.Ink;
+        _grid.RowTemplate.Height=28;_grid.DefaultCellStyle.Padding=new(6,0,6,0);_grid.ColumnHeadersVisible=false;
         _grid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;_grid.MultiSelect=false;
         foreach(var caption in new[]{"Время","Зона","Событие","Состояние"})_grid.Columns.Add(caption,caption);
         _grid.Columns[0].Width=174;_grid.Columns[1].Width=204;_grid.Columns[2].AutoSizeMode=DataGridViewAutoSizeColumnMode.Fill;_grid.Columns[3].Width=170;
@@ -57,13 +58,13 @@ internal sealed class MainForm : Form {
         _client.PreviewReceived+=()=>OnUi(Render);
         _clock.Tick+=(_,_)=>_statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
         Shown+=(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();};
+        foreach(var label in new[]{_rollTitle,_palletTitle}.Concat(_rollLabels).Concat(_palletLabels))label.TextAlign=ContentAlignment.MiddleCenter;
         _ready=true;SetTab(0);PerformLayout();
     }
     private void SetTab(int selected) {
-        for(int i=0;i<_tabs.Length;i++){
-            if(_tabs[i] is RoundedButton button){button.TabMode=true;button.TabSelected=i==selected;}
-            _tabs[i].BackColor=i==selected?Theme.Canvas:Color.FromArgb(104,104,104);_tabs[i].ForeColor=i==selected?Theme.Ink:Color.White;
-        }
+        _selectedTab=selected;
+        for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
+        if(_ready)PerformLayout();
     }
     private async Task OpenTabAsync(int index) {
         SetTab(index);
@@ -89,33 +90,36 @@ internal sealed class MainForm : Form {
         const int gap=6,margin=9;int w=ClientSize.Width,h=ClientSize.Height;
         int column=Math.Max(1,(w-2*margin-2*gap)/3),usable=column*3+2*gap;
         _toolbar.SetBounds(0,0,w,80);
-        int[] tabWidths=[256,200,200,184];int tx=margin;
-        for(int i=0;i<_tabs.Length;i++){_tabs[i].SetBounds(tx,16,tabWidths[i],64);tx+=tabWidths[i]+gap;}
+        int[] tabWidths=[256,200,200,200];int tx=margin;
+        for(int i=0;i<_tabs.Length;i++){bool active=i==_selectedTab;_tabs[i].SetBounds(tx,active?16:22,tabWidths[i],active?64:58);tx+=tabWidths[i]+8;}
         _rollPlc.SetBounds(w-465,6,228,68);_palletPlc.SetBounds(w-231,6,222,68);
         _product.SetBounds(margin,86,usable,74);
         int nameWidth=Math.Max(200,usable-822);
         int[] px=[6,6+190+gap+nameWidth+gap,6+190+gap+nameWidth+gap+250+gap];int[] pw=[190,250,Math.Max(1,usable-(px[2]+6))];
-        for(int i=0;i<3;i++){_productLabels[i].SetBounds(px[i],6,pw[i],16);_productValues[i].SetBounds(px[i],28,pw[i],40);}
-        _productCaption.SetBounds(202,6,nameWidth,16);_productName.SetBounds(202,28,nameWidth,40);
+        for(int i=0;i<3;i++){_productLabels[i].SetBounds(px[i]+6,4,pw[i]-6,24);_productValues[i].SetBounds(px[i],28,pw[i],40);}
+        _productCaption.SetBounds(208,4,nameWidth-6,24);_productName.SetBounds(202,28,nameWidth,40);
         int statusTop=h-40,journalTop=statusTop-gap-130;
         int mainTop=166,mainHeight=Math.Max(350,journalTop-gap-mainTop);
         int markerWidth=(usable-6*gap)/3,rollWidth=markerWidth+2*gap;
         _roll.SetBounds(margin,mainTop,rollWidth,mainHeight);_pallet.SetBounds(margin+rollWidth+gap,mainTop,usable-rollWidth-gap,mainHeight);
-        double scale=Math.Max(1,Math.Min(5,Math.Min((mainHeight-140)/100d,(_roll.Width-142)/100d)));
-        int rw=(int)Math.Round(100*scale),rh=(int)Math.Round(75*scale),pwPreview=(int)Math.Round(150*scale),ph=(int)Math.Round(100*scale);
-        _rollPreview.SetBounds(_roll.Width-gap-rw,gap,rw,rh);
-        _palletPreview.SetBounds(_pallet.Width-gap-pwPreview,gap,pwPreview,ph);
-        int rollDataWidth=_rollPreview.Left-2*gap;
-        _rollTitle.SetBounds(gap,gap,rollDataWidth,36);
-        for(int i=0;i<3;i++){_rollLabels[i].SetBounds(gap,44+i*70,rollDataWidth,16);_rollValues[i].SetBounds(gap,66+i*70,rollDataWidth,42);}
-        int palletDataWidth=_palletPreview.Left-2*gap,fieldWidth=Math.Max(1,(palletDataWidth-2*gap)/3);
-        _palletTitle.SetBounds(gap,gap,palletDataWidth,36);
-        for(int i=0;i<3;i++){int x=gap+i*(fieldWidth+gap);_palletLabels[i].SetBounds(x,44,fieldWidth,16);_palletValues[i].SetBounds(x,66,fieldWidth,42);}
-        int markerTop=mainHeight-gap-128;
-        _markers[0].SetBounds(gap,markerTop,markerWidth,128);
-        _markers[1].SetBounds(gap,markerTop,markerWidth,128);
-        _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,128);
-        _journal.SetBounds(margin,journalTop,usable,130);_journalTitle.SetBounds(gap,gap,usable-12,24);_grid.SetBounds(gap,32,usable-12,92);
+        const int inset=12,dataWidth=124,markerHeight=134;
+        int markerTop=mainHeight-gap-markerHeight,previewLeft=inset+dataWidth+inset;
+        int rw=Math.Min(474,_roll.Width-previewLeft-inset),rh=(int)Math.Round(rw*.75);
+        int ph=Math.Min(492,markerTop-inset-gap),pwPreview=(int)Math.Round(ph*1.5);
+        _rollPreview.SetBounds(previewLeft,inset,rw,rh);
+        _palletPreview.SetBounds(previewLeft,inset,pwPreview,ph);
+        foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
+            pair.Item1.SetBounds(inset,inset,dataWidth,36);
+            for(int i=0;i<3;i++) {
+                pair.Item2[i].SetBounds(inset,50+i*70,dataWidth,20);
+                pair.Item3[i].SetBounds(inset,72+i*70,dataWidth,42);
+            }
+        }
+        _markers[0].SetBounds(gap,markerTop,markerWidth,markerHeight);
+        _markers[1].SetBounds(gap,markerTop,markerWidth,markerHeight);
+        _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,markerHeight);
+        _journal.SetBounds(margin,journalTop,usable,130);
+        _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,usable-2*inset,84);
         _status.SetBounds(0,statusTop,w,40);
         int[] stops=[9,244,440,680,900,1140,1494,1911];
         for(int i=0;i<7;i++){int x=stops[i]*w/1920;int right=stops[i+1]*w/1920;_statusLabels[i].SetBounds(x+gap,0,Math.Max(1,right-x-2*gap),40);}
@@ -198,13 +202,26 @@ internal sealed class MainForm : Form {
         if(_markers[0].Top-_rollPreview.Bottom<6||_markers[1].Top-_palletPreview.Bottom<6||Math.Abs(_markers[2].Left-_markers[1].Right-6)>2)
             throw new InvalidOperationException("Nested marker cards overlap a preview or have inconsistent insets.");
         foreach(var pair in new[]{(_roll,_rollPreview,4d/3),(_pallet,_palletPreview,1.5)}) {
-            if(!pair.Item1.ClientRectangle.Contains(pair.Item2.Bounds)||pair.Item2.Top!=6||pair.Item1.Width-pair.Item2.Right!=6||
+            if(!pair.Item1.ClientRectangle.Contains(pair.Item2.Bounds)||pair.Item2.Top!=12||pair.Item2.Left!=148||
                 Math.Abs(pair.Item2.Width-pair.Item2.Height*pair.Item3)>2)throw new InvalidOperationException("Preview alignment or aspect differs.");
         }
-        if(Math.Abs(_palletPreview.Width-1.5*_rollPreview.Width)>2||_status.Bottom!=ClientSize.Height||_status.Top-_journal.Bottom!=6)
-            throw new InvalidOperationException("Common preview scale or status bar differs.");
-        return JsonSerializer.Serialize(new{ClientSize,roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
+        if(_status.Bottom!=ClientSize.Height||_status.Top-_journal.Bottom!=6)
+            throw new InvalidOperationException("Status bar placement differs.");
+        for(int i=0;i<_tabs.Length;i++) {
+            if(_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
+                throw new InvalidOperationException("Tabs must join the page with 8px gaps.");
+        }
+        foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
+            if(pair.Item1.Left!=12||pair.Item1.Width!=124||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)
+                throw new InvalidOperationException("Data column title alignment differs.");
+            for(int i=0;i<3;i++)if(pair.Item2[i].TextAlign!=ContentAlignment.MiddleCenter||pair.Item2[i].Left!=12||pair.Item3[i].Left!=12||pair.Item3[i].Width!=124)
+                throw new InvalidOperationException("Data fields must be centered in identical vertical columns.");
+        }
+        if(_roll.BackColor!=_pallet.BackColor||_roll.BackColor!=_journal.BackColor||_markers.Any(m=>m.BackColor.GetBrightness()<=_roll.BackColor.GetBrightness()))
+            throw new InvalidOperationException("Widget levels must share colors and marker cards must be lighter.");
+        return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
     protected override void OnFormClosed(FormClosedEventArgs e){_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
+

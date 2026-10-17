@@ -31,17 +31,20 @@ internal sealed class MarkerControl : BorderPanel {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
-        _title.SetBounds(6,6,Math.Max(1,Width-192),24);_phase.SetBounds(Math.Max(6,Width-180),6,174,24);
-        _printer.SetBounds(6,36,Math.Max(1,(Width-18)/2),24);
-        _applicator.SetBounds(Width/2,36,Math.Max(1,Width/2-6),24);
+        _title.SetBounds(12,12,Math.Max(1,Width-204),24);_phase.SetBounds(Math.Max(12,Width-186),12,174,24);
+        _printer.SetBounds(12,42,Math.Max(1,Width/2-18),24);
+        _applicator.SetBounds(Width/2+6,42,Math.Max(1,Width/2-18),24);
         int column=Math.Max(1,(Width-24)/3);
-        _print.SetBounds(6,66,column,56);_apply.SetBounds(12+column,66,column,56);_reset.SetBounds(18+2*column,66,column,56);
+        _print.SetBounds(6,72,column,56);_apply.SetBounds(12+column,72,column,56);_reset.SetBounds(18+2*column,72,column,56);
     }
     internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds}).ToArray()};
     internal void CheckLayout() {
         var buttons=new[]{_print,_apply,_reset};
+        if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top-_printer.Bottom!=6)
+            throw new InvalidOperationException("Marker captions must have 12px insets and remain clear of the buttons.");
         if(buttons.Any(b=>b.Height!=56||b.Width!=buttons[0].Width||!ClientRectangle.Contains(b.Bounds))||
             !buttons.Select(b=>b.Text).SequenceEqual(new[]{"ПЕЧАТЬ","НАНЕСЕНИЕ","СБРОС"}))throw new InvalidOperationException("Marker control geometry differs.");
     }
     protected override void Dispose(bool disposing){if(disposing)_notes.Dispose();base.Dispose(disposing);}
 }
+
