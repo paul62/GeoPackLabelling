@@ -9,6 +9,25 @@ internal static class Program {
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
         string pipe="PackLabelling.Equipment";
         for(int i=0;i<args.Length;i++)if(args[i]=="--pipe"&&i+1<args.Length)pipe=args[++i];
-        Application.Run(new MainForm(pipe));
+        using var form=new MainForm(pipe);
+        int check=Array.IndexOf(args,"--check-layout");
+        if(check>=0) {
+            if(check+1>=args.Length)throw new ArgumentException("Supply a screenshot path.");
+            string output=Path.GetFullPath(args[check+1]);
+            form.WindowState=FormWindowState.Normal;form.MinimumSize=Size.Empty;form.ClientSize=new(1920,1000);
+            form.StartPosition=FormStartPosition.Manual;form.Location=new(0,0);
+            form.Shown+=async(_,_)=> {
+                await Task.Delay(1800);
+                try {
+                    Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                    string full=form.CheckLayout();
+                    using(var bitmap=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bitmap,new Rectangle(0,0,bitmap.Width,bitmap.Height));bitmap.Save(output,System.Drawing.Imaging.ImageFormat.Png);}
+                    form.ClientSize=new(1600,900);string small=form.CheckLayout();
+                    File.WriteAllText(output+".json","["+full+","+small+"]");
+                } catch(Exception ex){Environment.ExitCode=1;File.WriteAllText(output+".error.txt",ex.ToString());}
+                finally{form.Close();}
+            };
+        }
+        Application.Run(form);
     }
 }

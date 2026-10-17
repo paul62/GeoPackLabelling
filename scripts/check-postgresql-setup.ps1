@@ -16,6 +16,8 @@ try {
     $env:PGPASSWORD = $appText
     $psql = (Get-Command psql).Source
     $connection = @('-X','-w','-h','127.0.0.1','-U',$parameters.AppUser,'-d',$parameters.Database,'-v','ON_ERROR_STOP=1','-A','-t')
+    $schema = & $psql @connection -c "SELECT (SELECT count(*)=32 FROM information_schema.columns WHERE table_schema='marking' AND table_name='articles') AND to_regclass('marking.print_artifacts') IS NOT NULL AND current_setting('synchronous_commit')='on' AND NOT has_table_privilege(current_user,'marking.print_artifacts','UPDATE') AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname=current_user);"
+    if ($LASTEXITCODE -ne 0 -or $schema.Trim() -ne 't') { throw 'Full schema, durability or archive permissions differ.' }
     & $psql @connection -c "INSERT INTO marking.requests VALUES('setup-check',0,clock_timestamp()); INSERT INTO marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,created_utc,updated_utc) VALUES('11111111-1111-1111-1111-111111111111','setup-check-01','setup-check',0,'{}',nextval('marking.job_sequence'),0,clock_timestamp(),clock_timestamp());"
     if ($LASTEXITCODE -ne 0) { throw 'Application write check failed.' }
     & (Join-Path $PSScriptRoot 'setup-postgresql.ps1') @parameters

@@ -99,7 +99,16 @@ try {
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($ui.MainWindowHandle -eq [IntPtr]::Zero -or !$ui.Responding) { throw 'WinForms main window is not responding.' }
     if ($service.HasExited) { throw 'Equipment service exited during GUI startup.' }
-    Write-Host 'PASS: published converter, frozen MXL PNG fetched by job over IPC, matching SHA256, three markers and responsive WinForms window.'
+    [void]$ui.CloseMainWindow()
+    if (!$ui.WaitForExit(5000)) { $ui.Kill(); throw 'WinForms did not close.' }
+    $screenshot = Join-Path (Get-Location) 'artifacts/Labels/main-form-release.png'
+    $ui = Start-Process (Join-Path $package 'WinForms/PackLabelling.WinForms.exe') -ArgumentList @('--check-layout',('"'+$screenshot+'"')) -WorkingDirectory (Join-Path $package 'WinForms') -PassThru
+    if (!$ui.WaitForExit(30000)) { throw 'WinForms layout check timed out.' }
+    if ($ui.ExitCode -ne 0 -or !(Test-Path ($screenshot+'.json')) -or !(Test-Path $screenshot)) {
+        if (Test-Path ($screenshot+'.error.txt')) { Get-Content ($screenshot+'.error.txt') | Write-Host }
+        throw 'WinForms layout or screenshot check failed.'
+    }
+    Write-Host 'PASS: published converter, frozen MXL PNG fetched over IPC, responsive WinForms and proportional previews/equal marker geometry at two resolutions.' 
 } finally {
     if ($pipe) { $pipe.Dispose() }
     if ($ui -and !$ui.HasExited) { [void]$ui.CloseMainWindow(); if (!$ui.WaitForExit(5000)) { $ui.Kill() } }

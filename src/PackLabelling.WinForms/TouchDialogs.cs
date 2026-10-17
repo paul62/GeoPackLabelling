@@ -1,17 +1,31 @@
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 internal static class TouchDialogs {
+    public static CommandKind? Operations(Form owner,bool canStart,bool canPause,UiSnapshot? snapshot,EquipmentClient client,CancellationToken ct) {
+        using var form=new Form{Text="Маркировка",StartPosition=FormStartPosition.CenterParent,ClientSize=new(760,310),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=Theme.Canvas};
+        var state=Theme.Label("Режим: "+(snapshot?.Running==true?"работа":"пауза"),24);state.SetBounds(12,12,736,42);
+        CommandKind? selected=null;
+        var start=Theme.Button("Пуск");start.SetBounds(12,60,365,56);start.Enabled=canStart;
+        var pause=Theme.Button("Пауза");pause.SetBounds(383,60,365,56);pause.Enabled=canPause;
+        start.Click+=(_,_)=>{selected=CommandKind.Start;form.Close();};pause.Click+=(_,_)=>{selected=CommandKind.Pause;form.Close();};
+        var equipment=Theme.Button("Оборудование");equipment.SetBounds(12,122,365,56);equipment.Enabled=snapshot is not null;
+        equipment.Click+=(_,_)=>Settings(form,snapshot);
+        var journal=Theme.Button("Журнал событий");journal.SetBounds(383,122,365,56);journal.Enabled=snapshot is not null;
+        journal.Click+=(_,_)=>Journal(form,snapshot,false,client,ct);
+        var close=Theme.Button("Закрыть");close.SetBounds(383,240,365,56);close.DialogResult=DialogResult.Cancel;
+        form.Controls.AddRange([state,start,pause,equipment,journal,close]);form.CancelButton=close;form.ShowDialog(owner);return selected;
+    }
     public static void Message(Form owner,string message,string title) {
         using var form=new Form{Text=title,StartPosition=FormStartPosition.CenterParent,ClientSize=new(760,300),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
         var body=new TextBox{Text=message,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(22),BorderStyle=BorderStyle.None,BackColor=SystemColors.Control,Location=new(20,20),Size=new(720,190)};
-        var close=Theme.Button("Закрыть");close.SetBounds(520,226,220,54);close.DialogResult=DialogResult.OK;
+        var close=Theme.Button("Закрыть");close.SetBounds(520,226,220,56);close.DialogResult=DialogResult.OK;
         form.Controls.AddRange([body,close]);form.AcceptButton=close;form.CancelButton=close;form.ShowDialog(owner);
     }
     public static string? Product(Form owner,string current) {
-        using var form=new Form{Text="Продукт",StartPosition=FormStartPosition.CenterParent,ClientSize=new(520,170),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
+        using var form=new Form{Text="Артикулы",StartPosition=FormStartPosition.CenterParent,ClientSize=new(520,170),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
         var input=new TextBox{Text=current,Font=Theme.Font(28),Location=new(20,20),Width=480,MaxLength=64};
-        var ok=Theme.Button("Выбрать");ok.SetBounds(20,95,234,54);ok.DialogResult=DialogResult.OK;
-        var cancel=Theme.Button("Отмена");cancel.SetBounds(266,95,234,54);cancel.DialogResult=DialogResult.Cancel;
+        var ok=Theme.Button("Выбрать");ok.SetBounds(20,95,234,56);ok.DialogResult=DialogResult.OK;
+        var cancel=Theme.Button("Отмена");cancel.SetBounds(266,95,234,56);cancel.DialogResult=DialogResult.Cancel;
         form.Controls.AddRange([input,ok,cancel]);form.AcceptButton=ok;form.CancelButton=cancel;
         return form.ShowDialog(owner)==DialogResult.OK?input.Text.Trim():null;
     }

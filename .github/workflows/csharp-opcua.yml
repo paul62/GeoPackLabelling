@@ -3,10 +3,10 @@ name: CSharp OPC UA
 on:
   push:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
   pull_request:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
 
 permissions:
   contents: read
@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: 10.0.x
+      - name: Check Windows configuration ACLs
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-local-config.ps1
       - name: Restore
         run: dotnet restore PackLabelling.slnx
       - name: Build
@@ -96,3 +98,23 @@ jobs:
         run: ./scripts/check-postgresql-setup.ps1
         env:
           PACKLABELLING_SETUP_TEST_ADMIN_PASSWORD: CI_database_only_2026
+
+  release:
+    needs: [build-and-check, databases]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: packlabelling-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Publish validated Windows release
+        shell: pwsh
+        run: ./scripts/publish-release.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}

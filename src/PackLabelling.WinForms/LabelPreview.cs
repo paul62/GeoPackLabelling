@@ -8,7 +8,11 @@ internal sealed class LabelPreview : Control {
     private Bitmap? _image;
     private string _message="Предпросмотр появится при подготовке задания";
     private long _generation;
-    public LabelPreview(UnitKind kind){_ = kind;DoubleBuffered=true;BackColor=Color.White;}
+    private readonly UnitKind _kind;
+    public LabelPreview(UnitKind kind){_kind=kind;DoubleBuffered=true;BackColor=Color.White;}
+    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Compact {get;set;}
+    protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public LabelPreviewImage? Preview=>_preview;
     public async void ShowPreview(LabelPreviewImage? preview,string? message=null) {
@@ -40,9 +44,12 @@ internal sealed class LabelPreview : Control {
         using var font=Theme.Font(16);using var ink=new SolidBrush(Theme.Muted);
         string caption=_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber} · задание {_preview.Info.Sequence}"+(_preview.Info.Dpi>0?$" · {_preview.Info.Dpi} dpi":"");
         if(_preview?.Info.Warnings.Length>0)caption+=" · есть замечания";
-        g.DrawString(caption,font,ink,new RectangleF(8,4,Math.Max(1,Width-16),42));
-        var area=new Rectangle(8,48,Math.Max(1,Width-16),Math.Max(1,Height-56));
-        if(_image is null){g.DrawString(_message,font,ink,area);return;}
+        if(!Compact)g.DrawString(caption,font,ink,new RectangleF(8,4,Math.Max(1,Width-16),42));
+        AccessibleDescription=caption;
+        using var outline=Theme.Outline(new(0,0,Width-1,Height-1));using var frame=new Pen(Theme.Edge);g.DrawPath(frame,outline);
+        var area=Compact?new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)):new Rectangle(8,48,Math.Max(1,Width-16),Math.Max(1,Height-56));
+        if(_image is null){string message=Compact?(_kind==UnitKind.Roll?"100 × 75 мм":"150 × 100 мм")+"\n"+_message:_message;
+            TextRenderer.DrawText(g,message,font,area,Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);return;}
         double scale=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
         int w=Math.Max(1,(int)(_image.Width*scale)),h=Math.Max(1,(int)(_image.Height*scale));
         var paper=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);

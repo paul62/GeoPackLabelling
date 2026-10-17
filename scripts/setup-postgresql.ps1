@@ -106,7 +106,7 @@ if ($dbState -eq 'unsafe') { throw 'Existing database has an unexpected owner or
 if (!$dbState) {
     Invoke-LocalPsql $AdminUser 'postgres' $AdminPassword "CREATE DATABASE $Database OWNER $AdminUser ENCODING 'UTF8' TEMPLATE template0;" | Out-Null
 }
-Invoke-LocalPsql $AdminUser $Database $AdminPassword "GRANT CONNECT ON DATABASE $Database TO $AppUser;" | Out-Null
+Invoke-LocalPsql $AdminUser $Database $AdminPassword "GRANT CONNECT ON DATABASE $Database TO $AppUser; ALTER ROLE $AppUser IN DATABASE $Database SET synchronous_commit TO on;" | Out-Null
 # Validate the supplied existing password before changing application tables.
 Invoke-LocalPsql $AppUser $Database $AppPassword 'SELECT 1;' | Out-Null
 Invoke-LocalPsql $AdminUser $Database $AdminPassword (Get-Content $schemaFile -Raw) | Out-Null
