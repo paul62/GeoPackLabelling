@@ -173,6 +173,22 @@ internal sealed class MainForm : Form {
         catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)TouchDialogs.Message(this,"Связь со службой прервана. Проверьте журнал перед повтором команды.","Нет связи");}
         finally{if(!IsDisposed){_sending=false;Render();}}
     }
+    // Render the actual child controls at their layout bounds. A CI desktop can clamp a top-level
+    // native window even when its requested client layout is larger than the monitor.
+    internal Bitmap RenderLayout() {
+        PerformLayout();
+        var bitmap=new Bitmap(ClientSize.Width,ClientSize.Height);
+        try {
+            using var graphics=Graphics.FromImage(bitmap);graphics.Clear(BackColor);
+            foreach(Control control in Controls) {
+                if(!control.Visible||control.Width<1||control.Height<1)continue;
+                using var part=new Bitmap(control.Width,control.Height);
+                control.DrawToBitmap(part,new Rectangle(Point.Empty,control.Size));
+                graphics.DrawImageUnscaled(part,control.Location);
+            }
+            return bitmap;
+        } catch {bitmap.Dispose();throw;}
+    }
     internal string CheckLayout() {
         PerformLayout();foreach(var marker in _markers)marker.CheckLayout();
         if(_markers.Any(m=>m.Size!=_markers[0].Size)||_markers[0].Parent!=_roll||_markers[1].Parent!=_pallet||_markers[2].Parent!=_pallet)
