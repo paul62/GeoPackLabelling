@@ -32,10 +32,10 @@ internal sealed class MarkerControl : BorderPanel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
         _title.SetBounds(6,6,Math.Max(1,Width-192),24);_phase.SetBounds(Math.Max(6,Width-180),6,174,24);
-        _printer.SetBounds(6,36,Math.Max(1,(Width-18)/2),18);
-        _applicator.SetBounds(Width/2,36,Math.Max(1,Width/2-6),18);
+        _printer.SetBounds(6,36,Math.Max(1,(Width-18)/2),24);
+        _applicator.SetBounds(Width/2,36,Math.Max(1,Width/2-6),24);
         int column=Math.Max(1,(Width-24)/3);
-        _print.SetBounds(6,60,column,56);_apply.SetBounds(12+column,60,column,56);_reset.SetBounds(18+2*column,60,column,56);
+        _print.SetBounds(6,66,column,56);_apply.SetBounds(12+column,66,column,56);_reset.SetBounds(18+2*column,66,column,56);
     }
     internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds}).ToArray()};
     internal void CheckLayout() {

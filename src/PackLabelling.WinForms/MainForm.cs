@@ -111,10 +111,10 @@ internal sealed class MainForm : Form {
         int palletDataWidth=_palletPreview.Left-2*gap,fieldWidth=Math.Max(1,(palletDataWidth-2*gap)/3);
         _palletTitle.SetBounds(gap,gap,palletDataWidth,36);
         for(int i=0;i<3;i++){int x=gap+i*(fieldWidth+gap);_palletLabels[i].SetBounds(x,44,fieldWidth,16);_palletValues[i].SetBounds(x,66,fieldWidth,42);}
-        int markerTop=mainHeight-gap-122;
-        _markers[0].SetBounds(gap,markerTop,markerWidth,122);
-        _markers[1].SetBounds(gap,markerTop,markerWidth,122);
-        _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,122);
+        int markerTop=mainHeight-gap-128;
+        _markers[0].SetBounds(gap,markerTop,markerWidth,128);
+        _markers[1].SetBounds(gap,markerTop,markerWidth,128);
+        _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,128);
         _journal.SetBounds(margin,journalTop,usable,130);_journalTitle.SetBounds(gap,gap,usable-12,24);_grid.SetBounds(gap,32,usable-12,92);
         _status.SetBounds(0,statusTop,w,40);
         int[] stops=[9,244,440,680,900,1140,1494,1911];
