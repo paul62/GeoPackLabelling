@@ -10,12 +10,11 @@ function Assert-MicrosoftSignature([string]$File){
     if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation'){throw 'SQL installer must have a valid Microsoft signature.'}
 }
 function Invoke-CheckedProcess([string]$File,[string[]]$Arguments){
-    $process=Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -NoNewWindow
-    while(!$process.WaitForExit(1000)){}
+    $process=Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -NoNewWindow -Wait
     if($process.ExitCode -ne 0){throw ('Installer phase failed, exit code '+$process.ExitCode)}
 }
 Assert-MicrosoftSignature $bootstrap
-Invoke-CheckedProcess $bootstrap @('/Action=Download','/MediaType=Expr',('/MediaPath="'+$directory+'"'),'/Quiet','/Language=en-US')
+Invoke-CheckedProcess $bootstrap @('/Action=Download','/MediaType=Core',('/MediaPath="'+$directory+'"'),'/Quiet','/Language=en-US')
 $media=Get-ChildItem -LiteralPath $directory -Filter 'SQLEXPR*_x64_*.exe'|Select-Object -First 1
 if(!$media){$media=Get-ChildItem -LiteralPath $directory -Filter 'SQLEXPR*.exe'|Select-Object -First 1}
 if(!$media){throw 'Downloaded Express media is missing.'}

@@ -13,8 +13,7 @@ if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notma
 $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 # Install initially with Windows authentication: no administrator password is exposed in process arguments.
 $argsList=@('/Q','/ACTION=Install','/FEATURES=SQLENGINE','/INSTANCENAME=PACKLABELLING',('/SQLSYSADMINACCOUNTS="'+$account+'"'),'/SQLSVCSTARTUPTYPE=Automatic','/TCPENABLED=0','/NPENABLED=0','/UpdateEnabled=True','/IACCEPTSQLSERVERLICENSETERMS')
-$process=Start-Process -FilePath $setup -ArgumentList $argsList -PassThru -NoNewWindow
-while(!$process.WaitForExit(1000)) {if($process.HasExited){break}}
+$process=Start-Process -FilePath $setup -ArgumentList $argsList -PassThru -NoNewWindow -Wait
 if($process.ExitCode -eq 3010){throw 'SQL installation succeeded and requires a Windows restart. Restart, then run Setup-Local-Database.cmd.'}
 if($process.ExitCode -ne 0){throw ('SQL setup failed, exit code '+$process.ExitCode+'. See Microsoft SQL Server setup logs.')}
 Write-Host 'Dedicated Express instance installed. Next: Setup-Local-Database.cmd.'
