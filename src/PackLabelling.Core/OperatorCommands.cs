@@ -77,9 +77,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
                 if(unit is not null&&r.Kind is (CommandKind.Print or CommandKind.Apply)) {
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(unit.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
-                    if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&
-                        (!uint.TryParse(unit.Number,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var number)||number!=offered.UnitNumber))
-                        throw new InvalidOperationException("Номер изделия линии отличается от данных маркировки. Обновите данные перед ручной командой.");
+                    if(line is not null&&state.Frame(line.Id) is {Request:true} offered) {
+                        string format=options?.Plcs.SingleOrDefault(p=>p.Id==line.Id)?.NumberFormat??"D6";
+                        if(unit.Number!=offered.UnitNumber.ToString(format,System.Globalization.CultureInfo.InvariantCulture))
+                            throw new InvalidOperationException("Номер изделия линии отличается от данных маркировки. Обновите данные перед ручной командой.");
+                    }
                 }
                 if(unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
                 var action=r.Kind switch {

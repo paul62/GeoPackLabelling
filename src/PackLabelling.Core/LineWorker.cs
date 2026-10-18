@@ -85,6 +85,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             completed=true;
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
         } catch(Exception ex) {
+            state.SetRunning(false);
             if(!completed) {
                 foreach(var marker in _markers)marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));

@@ -113,4 +113,3 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
         finally { session.Dispose(); }
     }
 }
-

@@ -105,4 +105,3 @@ try {
     foreach($rule in $rules){Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue}
 }
 
-

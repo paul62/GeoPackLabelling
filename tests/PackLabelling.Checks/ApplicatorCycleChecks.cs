@@ -85,6 +85,7 @@ internal static class ApplicatorCycleChecks {
         f.LinePlcs[UnitKind.Roll].UnitNumber++;
         await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
         Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Changed unit received a prepared label or success.");
+        Check(!f.State.Running,"A failed accepted line cycle did not pause new requests.");
         Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply,"Invalid prepared label was offered for manual application.");
     }
     public static async Task PalletBarrier() {
