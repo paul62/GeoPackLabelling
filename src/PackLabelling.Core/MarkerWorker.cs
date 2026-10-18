@@ -113,7 +113,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 preparationConfirmed=true;
                 await repository.SetJobStageAsync(job.Id,JobStage.Printed,null,ct);
                 _lastPrinted=job with {Stage=JobStage.Printed};_lastPrintedPermit=permit;
-                state.Marker(Id,v=>v with {Phase="Ожидание запроса наклеивания",Printer="Готов",CanApply=true,Error=null});
+                state.Marker(Id,v=>v with {Phase="Ожидание запроса",Printer="Готов",CanApply=true,Error=null});
                 state.Log(Zone,unit.Number+" — отпечаток на подушке, вакуум включён.","Подготовлено");
                 if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(_lastPrinted,permit,ct);
                 return;

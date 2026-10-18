@@ -104,8 +104,13 @@ public sealed class RuntimeState {
             if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");
             foreach(var m in _options.Markers.Where(m => m.ApplicatorPlcId==id)) {
                 var v = _markers[m.Id];
-                _markers[m.Id]=v with { Applicator=!allowed?ExecutionText(execution):frame!.Fault?"Ошибка":frame.LabelReady?"Отпечаток готов":frame.Ready?"Готов":"Ожидание",
-                    CanApply=allowed&&v.CanApply };
+                string? alarm=allowed&&frame!.Fault?ApplicatorAlarms.Text(frame.FaultCode):null;
+                if(alarm is not null&&v.Error!=alarm)Log(v.Title,alarm,"Авария");
+                string phase=v.Busy&&allowed?frame!.Cycle switch {ApplicatorStep.Forward=>"Ход вперёд",ApplicatorStep.Returning=>"Возврат",_=>v.Phase}:v.Phase;
+                _markers[m.Id]=v with { Applicator=!allowed?ExecutionText(execution):frame!.Fault?"Ошибка":frame.Cycle switch {
+                        ApplicatorStep.AirAssist=>"Поддув",ApplicatorStep.Printing=>"Печать",ApplicatorStep.Forward=>"Ход вперёд",
+                        ApplicatorStep.Returning=>"Возврат",_=>frame.LabelReady?"Отпечаток готов":frame.Ready?"Готов":"Ожидание"},
+                    CanApply=allowed&&!frame!.Fault&&frame.LabelReady&&frame.LabelPresent&&v.CanApply,Error=alarm??v.Error,Phase=phase };
             }
             _revision++;
         }
