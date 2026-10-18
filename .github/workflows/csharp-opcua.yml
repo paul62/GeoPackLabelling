@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: csharp-opcua-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[supersede-build]') }}
 
 permissions:
   contents: read
@@ -159,4 +159,5 @@ jobs:
         run: ./scripts/publish-release.ps1
         env:
           GH_TOKEN: ${{ github.token }}
+
 

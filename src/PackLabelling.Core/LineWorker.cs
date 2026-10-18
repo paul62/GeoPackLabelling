@@ -70,6 +70,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 } catch(Exception ex){tasks.Add(Task.FromException(ex));}
             }
             await Task.WhenAll(tasks);
+            RequireAllPrepared();
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Prepared,frame.RequestSequence,frame.RequestSequence),ct,permit);
             state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — подготовлено. Ожидание запроса наклеивания.","Подготовлено");
             await WaitForApplyAsync(frame,permit,ct);
@@ -103,11 +104,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 if(line.Fault)throw new PlcFaultException(options.Id,line.FaultCode);
                 if(!line.Request||line.RequestSequence!=prepared.RequestSequence||line.UnitNumber!=prepared.UnitNumber||line.ProductCode!=prepared.ProductCode)
                     throw new IOException("Линия изменила изделие до окончания цикла маркировки.");
-                foreach(var marker in _markers) {
-                    var app=state.RequirePlc(settingsMarker(marker.Id).ApplicatorPlcId).Frame;
-                    if(app.Fault)throw new PlcFaultException(settingsMarker(marker.Id).ApplicatorPlcId,app.FaultCode);
-                    if(!app.LabelPresent||!app.LabelReady)throw new IOException("Потеря подготовленной этикетки в ожидании наклеивания.");
-                }
+                RequireAllPrepared();
                 if(line.ApplyRequest) {
                     if(line.ApplyRequestSequence!=prepared.RequestSequence)throw new IOException("Номер запроса наклеивания не соответствует подготовке.");
                     return;
@@ -115,6 +112,16 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 await Task.Delay(50,timeout.Token);
             }
         } catch(OperationCanceledException) when(!ct.IsCancellationRequested){throw new TimeoutException("Нет запроса наклеивания от линии.");}
+    }
+    private void RequireAllPrepared() {
+        var snapshot=state.Snapshot();
+        foreach(var marker in _markers) {
+            var app=state.RequirePlc(settingsMarker(marker.Id).ApplicatorPlcId).Frame;
+            if(app.Fault)throw new PlcFaultException(settingsMarker(marker.Id).ApplicatorPlcId,app.FaultCode);
+            var view=snapshot.Markers.Single(m=>m.Id==marker.Id);
+            if(!app.LabelPresent||!app.LabelReady||app.Cycle!=ApplicatorStep.AwaitingApply||!app.HomePosition||app.PadContact||app.LowerPosition||!view.CanApply||view.Error is not null)
+                throw new IOException("Нет подтверждённой подготовленной этикетки: "+marker.Id);
+        }
     }
     private MarkerOptions settingsMarker(MarkerId id)=>settings.Markers.Single(m=>m.Id==id);
 }
