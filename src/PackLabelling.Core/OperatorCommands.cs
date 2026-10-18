@@ -32,7 +32,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.Pause) {
+            if(r.Kind==CommandKind.SetMarking) {
+                state.SetMarking(r.UnitKind??throw new ArgumentException("Тип изделия не указан."),r.Enabled??throw new ArgumentException("Состояние маркировки не указано."));
+            } else if(r.Kind==CommandKind.Pause) {
                 state.SetRunning(false);state.Log("Система","Приём новых заданий приостановлен.","Пауза");
             } else if(r.Kind==CommandKind.Start) {
                 if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.CanCommand))throw new InvalidOperationException("Проверьте локальную локальной SQL БД, данные продукта и подтверждение RUN/heartbeat всех ПЛК.");
@@ -56,6 +58,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(snapshot.Running)throw new InvalidOperationException("Для ручных команд включите паузу.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
+                if(!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 var role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;
                 state.RequirePlc(snapshot.Plcs.Single(p=>p.Role==role).Id);
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
@@ -73,3 +76,4 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         finally{_commands.Release();}
     }
 }
+

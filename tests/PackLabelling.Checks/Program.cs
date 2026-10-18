@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Marking switches block both pallet sides and protect pending prints",MarkingSwitches),
+    ("Disabled automatic lines wait without printing or false completion",AutomaticMarkingSwitches),
     ("IPC framing and size limits",Framing),
     ("Atomic request and job deduplication",Deduplication),
     ("Interrupted jobs require reconciliation",Recovery),
@@ -59,6 +61,46 @@ static async Task Eventually(Func<bool> test,int ms=2500) {
     while(!test())await Task.Delay(20,c.Token);
 }
 static async Task ExpectFailure(Task t){try{await t;throw new Exception("Expected failure.");}catch(Exception ex)when(ex.Message!="Expected failure."){}}
+static async Task MarkingSwitches() {
+    await using var f=new Fixture();await f.Start();f.State.SetDatabase(true);f.State.SetUnit(f.Roll);f.State.SetUnit(f.Pallet);
+    var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
+    async Task<UiReply> Toggle(UnitKind kind,bool enabled)=>await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SetMarking,UnitKind:kind,Enabled:enabled),default);
+    Check((await Toggle(UnitKind.Pallet,false)).Accepted,"Pallet disable rejected.");
+    foreach(var id in new[]{MarkerId.PalletSide1,MarkerId.PalletSide2}) {
+        Check(!f.Markers[id].TryQueue(MarkerAction.PrintAndApply,"disabled",f.Pallet,out _),"Disabled pallet side admitted direct work.");
+        Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,id),default)).Accepted,"Disabled pallet side admitted manual print.");
+    }
+    Check(f.Printers.Values.All(p=>p.Calls==0),"Disabled pallet produced output.");
+    Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"roll-enabled",f.Roll,out var printed),"Pallet disable blocked rolls.");
+    await printed.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(!(await Toggle(UnitKind.Roll,false)).Accepted,"Disable discarded a pending printed roll.");
+    Check(f.State.Snapshot().Marking is {RollEnabled:true,PalletEnabled:false},"Rejected change altered marking state.");
+    await Eventually(()=>!f.State.AnyBusy);
+    Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.ApplyLast,"finish-roll",null,out var applied),"Pending roll could not be completed.");
+    await applied.WaitAsync(TimeSpan.FromSeconds(3));await Eventually(()=>!f.State.AnyBusy);
+    using(var held=f.State.TryBeginLine(UnitKind.Roll))Check(!(await Toggle(UnitKind.Roll,false)).Accepted,"Disable raced a line request before its markers were queued.");
+    Check((await Toggle(UnitKind.Roll,false)).Accepted,"Idle roll disable rejected.");
+    Check((await Toggle(UnitKind.Pallet,true)).Accepted,"Pallet enable rejected.");
+    Check(f.Markers[MarkerId.PalletSide1].TryQueue(MarkerAction.PrintAndApply,"enabled-again",f.Pallet,out var done),"Enabled pallet did not resume.");
+    await done.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(f.Printers[MarkerId.Roll].Calls==1&&f.Plcs[MarkerId.Roll].Applications==1,"Roll switch caused duplicate work.");
+    var failure=new RuntimeState(new(),saveMarking:_=>throw new IOException("Injected save failure"));
+    try{failure.SetMarking(UnitKind.Roll,false);throw new Exception("Save failure was swallowed.");}catch(IOException){}
+    Check(failure.MarkingEnabled(UnitKind.Roll),"Unpersisted state was acknowledged.");
+    var restored=new RuntimeState(new(),marking:new(false,true));Check(!restored.MarkingEnabled(UnitKind.Roll)&&restored.MarkingEnabled(UnitKind.Pallet),"Saved modes did not restore independently.");
+}
+static async Task AutomaticMarkingSwitches() {
+    await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);
+    f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+    await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1,4000);
+    Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
+    Check(f.LinePlcs[UnitKind.Pallet].Completions==0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet received a false line acknowledgement.");
+    await Eventually(()=>f.State.Snapshot().Marking!.RollCanChange);
+    f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);
+    await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Completions==1,4000);
+    Check(f.Repository.Jobs.Length==3&&f.Repository.Jobs.All(j=>j.Stage==JobStage.Applied),"Re-enabled pallet did not complete both sides exactly once.");
+    Check(f.Printers.Values.All(p=>p.Calls==1)&&f.LinePlcs[UnitKind.Roll].Completions==1&&f.LinePlcs[UnitKind.Roll].Rejections==0,"Switching duplicated output or acknowledged a disabled roll request.");
+}
 static async Task Framing() {
     using var data=new MemoryStream();
     var r=new UiRequest(Guid.NewGuid(),CommandKind.Print,MarkerId.Roll);
@@ -159,7 +201,8 @@ sealed class CountingPrinter : IPrinterTransport {
 }
 sealed class FakePlc : IPlcTransport {
     private int _active;
-    public int MaximumConcurrent,Reads,Applications;
+    public int MaximumConcurrent,Reads,Applications,Completions,Rejections;
+    public uint OfferedSequence,UnitNumber;public bool Request;
     public bool FailReads,ConfirmPrint=true;
     private uint _printed,_applied,_heartbeat;private bool _label;
     public uint Epoch=1;
@@ -170,7 +213,7 @@ sealed class FakePlc : IPlcTransport {
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await Operation(ct);Interlocked.Increment(ref Reads);if(FailReads)throw new IOException("Injected disconnect.");
-        return new(0,false,true,_label,false,0,_printed,_applied,true,++_heartbeat,Epoch);
+        return new(OfferedSequence,Request,true,_label,false,UnitNumber,_printed,_applied,true,++_heartbeat,Epoch);
     }
     public async Task WriteAsync(PlcCommand c,CancellationToken ct) {
         await Operation(ct);
@@ -178,6 +221,8 @@ sealed class FakePlc : IPlcTransport {
         if(c.Code==PlcCommandCode.AnnouncePrint&&ConfirmPrint){_printed=c.JobSequence;_label=true;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);_applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Reset)_label=false;
+        if(c.Code==PlcCommandCode.Complete){Interlocked.Increment(ref Completions);Request=false;}
+        if(c.Code==PlcCommandCode.Reject){Interlocked.Increment(ref Rejections);Request=false;}
     }
     public void ClearLabel()=>_label=false;
     public void Abort(){}
@@ -189,23 +234,30 @@ sealed class Fixture : IAsyncDisposable {
     public readonly Dictionary<MarkerId,CountingPrinter> Printers=[];
     public readonly Dictionary<MarkerId,MarkerWorker> Markers=[];
     public readonly RuntimeState State;
+    public readonly Dictionary<UnitKind,FakePlc> LinePlcs=[];
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
-    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null) {
+    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false) {
         var o=new EquipmentOptions{PrintedTimeoutMs=250,ApplyTimeoutMs=500};
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
             o.Markers.Add(new(){Id=id,ApplicatorPlcId=id.ToString()});Plcs[id]=new();Printers[id]=new();
         }
-        State=new(o);var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
+        if(includeLines)foreach(var kind in Enum.GetValues<UnitKind>()) {
+            o.Plcs.Add(new(){Id=kind+"Line",Role=kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine,PollMs=50,IoTimeoutMs=500});
+            LinePlcs[kind]=new(){Request=true,OfferedSequence=1,UnitNumber=kind==UnitKind.Roll?34827u:1284u};
+        }
+        State=new(o);var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>p.Role is PlcRole.RollLine or PlcRole.PalletLine?LinePlcs[p.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet]:Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {
             var print=new PrintWorker(m,Printers[m.Id],Repository);_workers.Add(print);
             var marker=new MarkerWorker(m,o,State,Repository,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus);_workers.Add(marker);Markers[m.Id]=marker;
         }
+        if(includeLines)_workers.AddRange(o.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,o,State,Repository,Markers.Values,bus)));
     }
     public async Task Start(){foreach(var w in _workers)await w.StartAsync(default);await WaitReady();}
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}
     public async ValueTask DisposeAsync(){foreach(var w in _workers.AsEnumerable().Reverse()){await w.StopAsync(default);w.Dispose();}}
 }
+

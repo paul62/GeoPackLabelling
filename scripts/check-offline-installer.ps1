@@ -15,11 +15,13 @@ function Run-Installer([int]$ExpectedExit=0) {
     $p=Start-Process -FilePath $exe.FullName -ArgumentList @('/S','/ACCEPTSQLLICENSE=1','/STATIONID=installer-ci-01',('/D='+$target)) -Wait -PassThru
     if($p.ExitCode -ne $ExpectedExit){throw ('Installer exit code differs: '+$p.ExitCode+' expected '+$ExpectedExit)}
 }
-function Request-Service([string]$Kind,[string]$Marker='') {
+function Request-Service([string]$Kind,[string]$Marker='',[string]$UnitKind='',[Nullable[bool]]$Enabled=$null) {
     $pipe=[IO.Pipes.NamedPipeClientStream]::new('.','PackLabelling.Equipment',[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
     try {
         $pipe.Connect(5000);$id=[guid]::NewGuid().ToString();$request=@{id=$id;kind=$Kind}
         if($Marker){$request.marker=$Marker}
+        if($UnitKind){$request.unitKind=$UnitKind}
+        if($null -ne $Enabled){$request.enabled=[bool]$Enabled}
         $bytes=[Text.Encoding]::UTF8.GetBytes(($request|ConvertTo-Json -Compress));$prefix=[BitConverter]::GetBytes([int]$bytes.Length)
         $pipe.Write($prefix,0,4);$pipe.Write($bytes,0,$bytes.Length);$pipe.Flush()
         function Read-Bytes([int]$Count){
@@ -65,13 +67,18 @@ try {
     $custom=[guid]::NewGuid().ToString('N');$config|Add-Member NoteProperty InstallerPreserveTest $custom
     [IO.File]::WriteAllText($configPath,($config|ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))
     [void](Wait-Snapshot {param($s) $s.databaseConnected -and !($s.plcs|Where-Object {!$_.canCommand})})
+    $disabled=Request-Service -Kind 'SetMarking' -UnitKind 'Pallet' -Enabled $false
+    if(!$disabled.accepted -or $disabled.snapshot.marking.palletEnabled){throw 'Pallet disable did not reach the installed service.'}
+    foreach($side in @('PalletSide1','PalletSide2')){if((Request-Service 'Print' $side).accepted){throw 'Disabled pallet side admitted a print.'}}
     $printed=Request-Service 'Print' 'Roll';if(!$printed.accepted){throw ('Simulated print rejected: '+$printed.message)}
     [void](Wait-Snapshot {param($s) ($s.markers|Where-Object {$_.id -eq 'Roll'}).canApply})
+    if((Request-Service -Kind 'SetMarking' -UnitKind 'Roll' -Enabled $false).accepted){throw 'Marking disable discarded an unapplied printed job.'}
     Run-Installer -ExpectedExit 1
     if((Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or !((Request-Service 'Snapshot').snapshot.markers|Where-Object {$_.id -eq 'Roll'}).canApply){throw 'Rejected update interrupted an unapplied printed job.'}
     $applied=Request-Service 'Apply' 'Roll';if(!$applied.accepted){throw 'Simulated application rejected.'}
     [void](Wait-Snapshot {param($s) !($s.markers|Where-Object {$_.busy -or $_.canApply})})
     Run-Installer
+    if((Request-Service 'Snapshot').snapshot.marking.palletEnabled){throw 'Update lost saved marking mode.'}
     $after=Get-Content $credentialPath -Raw|ConvertFrom-Json
     $config=Get-Content $configPath -Raw|ConvertFrom-Json
     if($after.Password -cne $before.Password -or $config.InstallerPreserveTest -cne $custom -or $config.StationId -ne $before.StationId){throw 'Repeat setup changed password, station or custom configuration.'}
@@ -86,13 +93,15 @@ try {
     if((Scalar "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve'") -ne 1){throw 'Uninstaller removed local history.'}
     Run-Installer
     if((Get-Content $credentialPath -Raw|ConvertFrom-Json).Password -cne $before.Password){throw 'Reinstall changed the existing SQL login password.'}
+    if((Request-Service 'Snapshot').snapshot.marking.palletEnabled){throw 'Reinstall lost saved marking mode.'}
     # Existing SQL setup regression suite covers privileges, quote handling, wrong passwords and station reassignment.
     Stop-Service 'PackLabelling.Equipment'
     & (Join-Path $PSScriptRoot 'check-sql-express-setup.ps1')
     Start-Service 'PackLabelling.Equipment'
-    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('parallel setup is rejected','single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','update with an unapplied print is rejected without stopping service','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite')}
+    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('parallel setup is rejected','single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','update with an unapplied print is rejected without stopping service','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite','marking switches block both pallet sides and preserve pending rolls','marking mode survives update, service restart, uninstall and reinstall')}
     [IO.File]::WriteAllText((Join-Path $folder 'installer-test-summary.json'),($summary|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
     Write-Host 'PASS: complete offline EXE, fresh install, repeat/update, uninstall, reinstall, database retention and service IPC.'
 } finally {
     foreach($rule in $rules){Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue}
 }
+

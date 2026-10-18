@@ -38,7 +38,8 @@ options.Validate();
 {
     var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
-    var state=new RuntimeState(options);
+    var markingSettings=new MarkingSettings(Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
+    var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
     await using var localRepository=options.Simulation?null:new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
     IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
     if(localRepository is not null && options.ErpArticles.Enabled)
@@ -65,3 +66,4 @@ options.Validate();
     await host.RunAsync();
 }
 }
+

@@ -31,6 +31,9 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         } catch(OperationCanceledException) when(ct.IsCancellationRequested){ }
     }
     private async Task ProcessAsync(string key,PlcFrame frame,CancellationToken ct) {
+        var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
+        using var operation=state.TryBeginLine(kind);
+        if(operation is null)return;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
         if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
         var request=await repository.AcceptRequestAsync(key,ct);
@@ -47,7 +50,6 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             var f=state.Frame(marker.ApplicatorPlcId);
             return f is null||f.Fault||!f.Ready||f.LabelReady;
         }))return;
-        var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
         string number=frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture);
         var unit=await repository.GetUnitAsync(kind,number,ct);
         if(unit.Product.Code!=state.Snapshot().Product.Code)throw new ReferenceDataUnavailableException("Код продукта изделия отличается от выбранного.");
@@ -77,3 +79,4 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
     }
     private MarkerOptions settingsMarker(MarkerId id)=>settings.Markers.Single(m=>m.Id==id);
 }
+

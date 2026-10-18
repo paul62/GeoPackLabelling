@@ -7,6 +7,9 @@ public sealed class RuntimeState {
     private long _revision, _eventId;
     private readonly EquipmentOptions _options;
     private bool _running, _database;
+    private MarkingMode _marking;
+    private readonly Action<MarkingMode>? _saveMarking;
+    private readonly Dictionary<UnitKind,int> _lineOperations=new(){{UnitKind.Roll,0},{UnitKind.Pallet,0}};
     private ProductData _product = new("100241", "Упаковочный материал", "261010-01", new DateOnly(2026,10,10));
     private UnitData? _roll, _pallet;
     private readonly Dictionary<MarkerId, MarkerView> _markers;
@@ -27,7 +30,8 @@ public sealed class RuntimeState {
         lock(_gate) { _sync=new(connected,pending,lastUtc,Limit(error,500));_revision++; }
     }
     public void History(PrintHistoryRow[] rows){lock(_gate){_history=rows;_revision++;}}
-    public RuntimeState(EquipmentOptions options,TimeProvider? clock=null) {
+    public RuntimeState(EquipmentOptions options,TimeProvider? clock=null,MarkingMode? marking=null,Action<MarkingMode>? saveMarking=null) {
+        _marking=marking??new();_saveMarking=saveMarking;
         _options = options;
         Clock=clock??TimeProvider.System;
         _heartbeatTimeouts=options.Plcs.ToDictionary(p=>p.Id,p=>p.HeartbeatTimeoutMs);
@@ -36,6 +40,32 @@ public sealed class RuntimeState {
             id == MarkerId.Roll ? "" : id == MarkerId.PalletSide1 ? "Сторона 1" : "Сторона 2",
             "Ожидание", options.Simulation?"Готов":"Не проверен", "Нет связи", false, false, null));
         _plcs = options.Plcs.ToDictionary(p => p.Id, p => new PlcView(p.Id,p.Role,false,DateTimeOffset.MinValue,null));
+    }
+    public bool MarkingEnabled(UnitKind kind) {lock(_gate)return Enabled(kind);}
+    private bool Enabled(UnitKind kind)=>kind switch {UnitKind.Roll=>_marking.RollEnabled,UnitKind.Pallet=>_marking.PalletEnabled,_=>throw new ArgumentException("Неверный тип изделия.")};
+    private bool CanChangeMarking(UnitKind kind)=>_lineOperations[kind]==0&&!_markers.Values.Any(m=>(m.Id==MarkerId.Roll)==(kind==UnitKind.Roll)&&(m.Busy||m.CanApply));
+    public void SetMarking(UnitKind kind,bool enabled) {
+        lock(_gate) {
+            if(Enabled(kind)==enabled)return;
+            if(!CanChangeMarking(kind))throw new InvalidOperationException("Завершите задание и нанесение подготовленного отпечатка перед переключением маркировки.");
+            var next=kind==UnitKind.Roll?_marking with{RollEnabled=enabled}:_marking with{PalletEnabled=enabled};
+            _saveMarking?.Invoke(next); // Persist before publishing a successful acknowledgement.
+            _marking=next;_revision++;
+            Log(kind==UnitKind.Roll?"Рулон":"Поддон",enabled?"Маркировка включена.":"Маркировка отключена. Новые запросы линии остаются в ожидании.",enabled?"Включено":"Отключено");
+        }
+    }
+    public bool TryReserveMarker(MarkerId id) {
+        lock(_gate) {
+            if(!Enabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet)||_markers[id].Busy)return false;
+            _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
+        }
+    }
+    public IDisposable? TryBeginLine(UnitKind kind) {
+        lock(_gate) {if(!Enabled(kind))return null;_lineOperations[kind]++;_revision++;return new LineLease(this,kind);}
+    }
+    private sealed class LineLease(RuntimeState owner,UnitKind kind):IDisposable {
+        private int _disposed;
+        public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._lineOperations[kind]--;owner._revision++;}}
     }
     public bool Running { get { lock (_gate) {ExpirePlcs();return _running;} } }
     public void SetRunning(bool value) { lock (_gate) {
@@ -118,8 +148,9 @@ public sealed class RuntimeState {
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article);}
+            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet)));}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
 }
+
