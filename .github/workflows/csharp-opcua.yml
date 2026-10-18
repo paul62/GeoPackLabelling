@@ -3,10 +3,10 @@ name: CSharp OPC UA
 on:
   push:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
   pull_request:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ permissions:
 jobs:
   build-and-check:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         shell: pwsh
@@ -40,6 +40,15 @@ jobs:
         run: ./scripts/publish-windows.ps1
       - name: Check published EXEs with Windows PowerShell 5.1
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Build single-file offline installer with signed SQL Express media
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-offline-installer.ps1
+      - name: Save offline installer for installation checks
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PackLabelling-Offline-Installer
+          path: artifacts/Installer
+          if-no-files-found: error
+          retention-days: 30
       - name: Save full Windows distribution
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -92,8 +101,9 @@ jobs:
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
   express-setup:
+    needs: [build-and-check]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: powershell
@@ -101,16 +111,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Install dedicated Express and verify shipped PowerShell 5.1 setup scripts
-        run: ./scripts/check-express-install-ci.ps1
-      - name: Preserve SQL installer diagnostics on failure
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PackLabelling-Offline-Installer
+          path: artifacts/Installer
+      - name: Check actual EXE fresh install, repeat, uninstall and reinstall offline
+        run: ./scripts/check-offline-installer.ps1 -InstallerDirectory artifacts/Installer
+      - name: Save validated installer and test receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PackLabelling-Offline-Installer-Validated
+          path: artifacts/Installer
+          if-no-files-found: error
+          retention-days: 30
+      - name: Preserve installer diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Express-Setup-Diagnostics
           path: |
             C:/Program Files/Microsoft SQL Server/*/Setup Bootstrap/Log/**/Summary*.txt
-            C:/Users/runneradmin/AppData/Local/Temp/sqlsetup*.log
+            C:/ProgramData/PackLabelling/Installer/*/*.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -134,3 +155,4 @@ jobs:
         run: ./scripts/publish-release.ps1
         env:
           GH_TOKEN: ${{ github.token }}
+

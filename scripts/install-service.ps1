@@ -19,10 +19,8 @@ if (!(Test-Path (Join-Path (Split-Path -Parent $exe) $ConfigName))) { throw 'Run
 $sqlService='MSSQL$'+$SqlInstanceName
 if (!(Get-Service -Name $sqlService -ErrorAction SilentlyContinue)) { throw 'Install the dedicated SQL Express instance first, or pass its -SqlInstanceName.' }
 $binaryPath = '"' + $exe + '" --config "' + $ConfigName + '"'
-& sc.exe create $serviceName binPath= $binaryPath start= auto DisplayName= 'PackLabelling Equipment'
-if ($LASTEXITCODE -ne 0) { throw 'Service creation failed.' }
-& sc.exe config $serviceName depend= $sqlService
-if ($LASTEXITCODE -ne 0) { throw 'SQL service dependency configuration failed.' }
+New-Service -Name $serviceName -BinaryPathName $binaryPath -StartupType Automatic -DisplayName 'PackLabelling Equipment' -DependsOn $sqlService | Out-Null
 & sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/15000/restart/60000
 if ($LASTEXITCODE -ne 0) { throw 'Recovery configuration failed.' }
 Write-Host 'Service created. Start it when configuration is ready.'
+

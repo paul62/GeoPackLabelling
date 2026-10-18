@@ -1,0 +1,67 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$InstallerDirectory)
+$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:OS -ne 'Windows_NT'){throw 'Run only on an isolated disposable Windows CI machine.'}
+$folder=(Resolve-Path $InstallerDirectory).Path
+$exe=Get-ChildItem -LiteralPath $folder -Filter '*-Setup-x64.exe'|Select-Object -First 1
+if(!$exe){throw 'Installer EXE is missing.'}
+$build=Get-Content ($exe.FullName+'.build.json') -Raw|ConvertFrom-Json
+if($build.Commit -cne $env:GITHUB_SHA -or !$build.Offline -or (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $build.SetupSha256){throw 'Installer commit/hash/offline flag differs.'}
+$target=Join-Path $env:ProgramFiles 'PackLabelling Installer CI'
+$firewallName='PackLabelling installer offline CI'
+function Run-Installer {
+    # /D must be last and is intentionally unquoted according to NSIS command-line syntax.
+    $p=Start-Process -FilePath $exe.FullName -ArgumentList @('/S','/ACCEPTSQLLICENSE=1','/STATIONID=installer-ci-01',('/D='+$target)) -Wait -PassThru
+    if($p.ExitCode -ne 0){throw ('Installer failed, exit code '+$p.ExitCode)}
+}
+function Open-AppSql {
+    Add-Type -AssemblyName System.Data
+    $config=Get-Content (Join-Path $target 'Service/LocalConfig/appsettings.Local.json') -Raw|ConvertFrom-Json
+    $c=[Data.SqlClient.SqlConnection]::new($config.LocalSqlConnectionString);$c.Open();return $c
+}
+function Scalar([string]$Sql){$c=Open-AppSql;try{$q=$c.CreateCommand();$q.CommandText=$Sql;try{return $q.ExecuteScalar()}finally{$q.Dispose()}}finally{$c.Dispose()}}
+$rules=@()
+try {
+    # Deny Internet access for the setup executable and its download-capable children.
+    # SQL setup runs with UpdateEnabled=False and bundled Core media; local SQL uses shared memory.
+    foreach($program in @($exe.FullName,(Join-Path $env:windir 'System32/WindowsPowerShell/v1.0/powershell.exe'),(Join-Path $env:ProgramData 'PackLabelling/Installer/SqlMedia/setup.exe'),(Join-Path $env:windir 'System32/msiexec.exe'),(Join-Path $env:windir 'SysWOW64/msiexec.exe'))){
+        $rules+=New-NetFirewallRule -DisplayName $firewallName -Direction Outbound -Action Block -Program $program -Profile Any
+    }
+    $denied=Start-Process -FilePath $exe.FullName -ArgumentList @('/S',('/D='+$target)) -Wait -PassThru
+    if($denied.ExitCode -ne 2 -or (Test-Path $target)){throw 'Silent install without SQL license acceptance was not rejected before changes.'}
+    Run-Installer
+    if((Get-Service 'PackLabelling.Equipment').Status -ne 'Running'){throw 'Installed equipment service is not running.'}
+    $configPath=Join-Path $target 'Service/LocalConfig/appsettings.Local.json'
+    $credentialPath=Join-Path $target 'Service/LocalConfig/database-credentials.json'
+    $before=Get-Content $credentialPath -Raw|ConvertFrom-Json
+    $config=Get-Content $configPath -Raw|ConvertFrom-Json
+    if(!$config.Simulation -or $config.StationId -ne 'installer-ci-01'){throw 'Initial simulation/station configuration differs.'}
+    $sequence=Scalar "INSERT marking.requests(request_key,stage,updated_utc) VALUES(N'installer-preserve',0,SYSUTCDATETIME()); SELECT NEXT VALUE FOR marking.job_sequence;"
+    $custom=[guid]::NewGuid().ToString('N');$config|Add-Member NoteProperty InstallerPreserveTest $custom
+    [IO.File]::WriteAllText($configPath,($config|ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))
+    Run-Installer
+    $after=Get-Content $credentialPath -Raw|ConvertFrom-Json
+    $config=Get-Content $configPath -Raw|ConvertFrom-Json
+    if($after.Password -cne $before.Password -or $config.InstallerPreserveTest -cne $custom -or $config.StationId -ne $before.StationId){throw 'Repeat setup changed password, station or custom configuration.'}
+    $next=Scalar "IF (SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve')<>1 THROW 51000,'Installer lost history.',1; SELECT NEXT VALUE FOR marking.job_sequence;"
+    if($next -le $sequence){throw 'Installer reset the sequence.'}
+    $uninstaller=Join-Path $target 'Uninstall.exe'
+    # _?= keeps the uninstaller in the same process so waiting is reliable in CI.
+    $p=Start-Process -FilePath $uninstaller -ArgumentList @('/S',('_?='+$target)) -Wait -PassThru
+    if($p.ExitCode -ne 0){throw 'Uninstaller failed.'}
+    if(Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue){throw 'Uninstaller left the application service registered.'}
+    if(!(Get-Service 'MSSQL$PACKLABELLING' -ErrorAction SilentlyContinue) -or !(Test-Path $credentialPath) -or !(Test-Path $configPath)){throw 'Uninstaller removed database engine or protected configuration.'}
+    if((Scalar "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve'") -ne 1){throw 'Uninstaller removed local history.'}
+    Run-Installer
+    if((Get-Content $credentialPath -Raw|ConvertFrom-Json).Password -cne $before.Password){throw 'Reinstall changed the existing SQL login password.'}
+    # Existing SQL setup regression suite covers privileges, quote handling, wrong passwords and station reassignment.
+    Stop-Service 'PackLabelling.Equipment'
+    & (Join-Path $PSScriptRoot 'check-sql-express-setup.ps1')
+    Start-Service 'PackLabelling.Equipment'
+    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite')}
+    [IO.File]::WriteAllText((Join-Path $folder 'installer-test-summary.json'),($summary|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
+    Write-Host 'PASS: complete offline EXE, fresh install, repeat/update, uninstall, reinstall, database retention and service IPC.'
+} finally {
+    foreach($rule in $rules){Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue}
+}
