@@ -14,8 +14,9 @@ OutFile "${OUTPUT_FILE}"
 InstallDir "$PROGRAMFILES64\PackLabelling"
 InstallDirRegKey HKLM "Software\PackLabelling" "InstallDirectory"
 RequestExecutionLevel admin
-SetCompressor /SOLID lzma
-SetCompressorDictSize 64
+SetCompressor lzma
+SetCompressorDictSize 16
+AllowSkipFiles off
 CRCCheck force
 ShowInstDetails show
 ShowUninstDetails show
@@ -65,7 +66,7 @@ Function .onInit
     Quit
   ${EndIf}
   ${IfNot} ${AtLeastWin10}
-    MessageBox MB_ICONSTOP "Требуется Windows 10/11 x64 или Windows Server 2016 и новее."
+    MessageBox MB_ICONSTOP "Требуется Windows 10/11 x64 или Windows Server 2019 и новее."
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -83,6 +84,8 @@ Function .onInit
     ${EndIf}
   ${EndIf}
   ${If} ${Silent}
+    StrCpy $SqlLicenseAccepted "0"
+    ClearErrors
     ${GetOptions} $Parameters "/ACCEPTSQLLICENSE=" $SqlLicenseAccepted
     ${If} $SqlLicenseAccepted != "1"
       SetErrorLevel 2

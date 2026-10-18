@@ -8,6 +8,10 @@ on:
     branches: [main]
     paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
 
+concurrency:
+  group: csharp-opcua-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
