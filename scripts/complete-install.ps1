@@ -116,7 +116,7 @@ try {
         } elseif(Test-Path $root){
             $preserved=(Join-Path $root 'Service/LocalConfig')+'\'
             $unknown=Get-ChildItem -LiteralPath $root -File -Recurse -Force|Where-Object {!$_.FullName.StartsWith($preserved,[StringComparison]::OrdinalIgnoreCase) -and $_.FullName -ne (Join-Path $root 'Uninstall.exe')}
-            if($unknown){throw 'Choose an empty folder or the existing PackLabelling installation.'}
+            if($unknown -and !(Test-Path (Join-Path $work 'installed.json'))){throw 'Choose an empty folder or the existing PackLabelling installation.'}
         }
         $state=[ordered]@{InstallDirectory=$root;StationId=$station;HadService=[bool]$s;WasRunning=[bool]($s -and $s.State -eq 'Running');PreviousBinaryPath=if($s){$s.PathName}else{''};Backup=$backup;BackupComplete=$false;Completed=$false}
         Write-State $state

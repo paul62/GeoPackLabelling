@@ -10,10 +10,32 @@ $build=Get-Content ($exe.FullName+'.build.json') -Raw|ConvertFrom-Json
 if($build.Commit -cne $env:GITHUB_SHA -or !$build.Offline -or (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $build.SetupSha256){throw 'Installer commit/hash/offline flag differs.'}
 $target=Join-Path $env:ProgramFiles 'PackLabelling Installer CI'
 $firewallName='PackLabelling installer offline CI'
-function Run-Installer {
+function Run-Installer([int]$ExpectedExit=0) {
     # /D must be last and is intentionally unquoted according to NSIS command-line syntax.
     $p=Start-Process -FilePath $exe.FullName -ArgumentList @('/S','/ACCEPTSQLLICENSE=1','/STATIONID=installer-ci-01',('/D='+$target)) -Wait -PassThru
-    if($p.ExitCode -ne 0){throw ('Installer failed, exit code '+$p.ExitCode)}
+    if($p.ExitCode -ne $ExpectedExit){throw ('Installer exit code differs: '+$p.ExitCode+' expected '+$ExpectedExit)}
+}
+function Request-Service([string]$Kind,[string]$Marker='') {
+    $pipe=[IO.Pipes.NamedPipeClientStream]::new('.','PackLabelling.Equipment',[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $pipe.Connect(5000);$id=[guid]::NewGuid().ToString();$request=@{id=$id;kind=$Kind}
+        if($Marker){$request.marker=$Marker}
+        $bytes=[Text.Encoding]::UTF8.GetBytes(($request|ConvertTo-Json -Compress));$prefix=[BitConverter]::GetBytes([int]$bytes.Length)
+        $pipe.Write($prefix,0,4);$pipe.Write($bytes,0,$bytes.Length);$pipe.Flush()
+        function Read-Bytes([int]$Count){
+            $buffer=New-Object byte[] $Count;$offset=0
+            while($offset -lt $Count){$t=$pipe.ReadAsync($buffer,$offset,$Count-$offset);if(!$t.Wait(5000)){throw 'IPC timed out.'};$n=$t.Result;if(!$n){throw 'IPC disconnected.'};$offset+=$n}
+            return ,$buffer
+        }
+        $n=[BitConverter]::ToInt32((Read-Bytes 4),0);if($n -lt 1 -or $n -gt 8388608){throw 'IPC frame invalid.'}
+        $reply=[Text.Encoding]::UTF8.GetString((Read-Bytes $n))|ConvertFrom-Json
+        if($reply.id -ne $id){throw 'IPC request correlation mismatch.'};return $reply
+    } finally {$pipe.Dispose()}
+}
+function Wait-Snapshot([scriptblock]$Condition) {
+    $deadline=[DateTime]::UtcNow.AddSeconds(25)
+    do {$reply=Request-Service 'Snapshot';if(&$Condition $reply.snapshot){return $reply.snapshot};Start-Sleep -Milliseconds 250}while([DateTime]::UtcNow -lt $deadline)
+    throw 'Timed out waiting for the expected simulated equipment state.'
 }
 function Open-AppSql {
     Add-Type -AssemblyName System.Data
@@ -40,6 +62,13 @@ try {
     $sequence=Scalar "INSERT marking.requests(request_key,stage,updated_utc) VALUES(N'installer-preserve',0,SYSUTCDATETIME()); SELECT NEXT VALUE FOR marking.job_sequence;"
     $custom=[guid]::NewGuid().ToString('N');$config|Add-Member NoteProperty InstallerPreserveTest $custom
     [IO.File]::WriteAllText($configPath,($config|ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))
+    [void](Wait-Snapshot {param($s) $s.databaseConnected -and !($s.plcs|Where-Object {!$_.canCommand})})
+    $printed=Request-Service 'Print' 'Roll';if(!$printed.accepted){throw ('Simulated print rejected: '+$printed.message)}
+    [void](Wait-Snapshot {param($s) ($s.markers|Where-Object {$_.id -eq 'Roll'}).canApply})
+    Run-Installer -ExpectedExit 1
+    if((Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or !((Request-Service 'Snapshot').snapshot.markers|Where-Object {$_.id -eq 'Roll'}).canApply){throw 'Rejected update interrupted an unapplied printed job.'}
+    $applied=Request-Service 'Apply' 'Roll';if(!$applied.accepted){throw 'Simulated application rejected.'}
+    [void](Wait-Snapshot {param($s) !($s.markers|Where-Object {$_.busy -or $_.canApply})})
     Run-Installer
     $after=Get-Content $credentialPath -Raw|ConvertFrom-Json
     $config=Get-Content $configPath -Raw|ConvertFrom-Json
@@ -59,7 +88,7 @@ try {
     Stop-Service 'PackLabelling.Equipment'
     & (Join-Path $PSScriptRoot 'check-sql-express-setup.ps1')
     Start-Service 'PackLabelling.Equipment'
-    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite')}
+    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','update with an unapplied print is rejected without stopping service','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite')}
     [IO.File]::WriteAllText((Join-Path $folder 'installer-test-summary.json'),($summary|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
     Write-Host 'PASS: complete offline EXE, fresh install, repeat/update, uninstall, reinstall, database retention and service IPC.'
 } finally {

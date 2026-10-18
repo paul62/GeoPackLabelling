@@ -99,7 +99,7 @@ Function StationLeave
 FunctionEnd
 Section "Полная установка" SEC_MAIN
   SectionIn RO
-  AddSize 6291456
+  AddSize 8388608
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /oname=complete-install.ps1 "${DRIVER_FILE}"

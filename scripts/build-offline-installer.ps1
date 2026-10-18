@@ -1,8 +1,10 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([string]$PackageDirectory=(Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Windows-x64'),[string]$OutputDirectory=(Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Installer'))
+param([string]$PackageDirectory='',[string]$OutputDirectory='')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+if(!$PackageDirectory){$PackageDirectory=Join-Path $root 'artifacts/Windows-x64'}
+if(!$OutputDirectory){$OutputDirectory=Join-Path $root 'artifacts/Installer'}
 $package=(Resolve-Path -LiteralPath $PackageDirectory).Path
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path $output){throw 'Choose an empty installer output directory.'}
@@ -28,7 +30,7 @@ Assert-Microsoft (Join-Path $extracted 'setup.exe')
 $sqlVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $extracted 'setup.exe')).ProductVersion
 if($sqlVersion -notmatch '^(16|17)\.'){throw ('Unsupported SQL Server media version: '+$sqlVersion)}
 $license=Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -match '(?i)license.*expr.*\.(rtf|txt)$' -and $_.FullName -match '[\\/]1033[\\/]'}|Select-Object -First 1
-if(!$license){throw 'English SQL Server Express license terms were not found in the official media.'}
+if(!$license){$found=(Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -match '(?i)license'}|Select-Object -First 25 -ExpandProperty FullName)-join '; ';throw ('English SQL Express license terms were not found. Candidates: '+$found)}
 $nsisZip=Join-Path $work 'nsis-3.13.zip'
 $nsisUrl='https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
 Invoke-WebRequest -UseBasicParsing -Uri $nsisUrl -OutFile $nsisZip
