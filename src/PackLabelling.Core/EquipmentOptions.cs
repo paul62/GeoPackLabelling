@@ -137,6 +137,7 @@ public sealed record OpcUaNodeAddress {
     public string Identifier { get; init; } = "";
 }
 public sealed class OpcUaNodes {
+    public OpcUaNodeAddress CommandContractToken {get;set;}=new();
     public OpcUaNodeAddress ProductCode {get;set;}=new();
     public OpcUaNodeAddress ApplyRequest {get;set;}=new();
     public OpcUaNodeAddress ApplyRequestSequence {get;set;}=new();
@@ -168,6 +169,7 @@ public sealed class OpcUaNodes {
     public OpcUaNodeAddress CommandRunEpoch { get; set; } = new();
 
     public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
+        yield return(nameof(CommandContractToken),CommandContractToken);
         yield return(nameof(ProductCode),ProductCode);
         yield return(nameof(ApplyRequest),ApplyRequest);
         yield return(nameof(ApplyRequestSequence),ApplyRequestSequence);

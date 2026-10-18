@@ -1,6 +1,6 @@
 {
   "variant": "OPC UA + local SQL Server Express / remote MS SQL Server 2019",
-  "release": "v0.1.3",
+  "release": "v0.2.0",
   "status": "release-workflow-gated",
   "date": "2026-10-18",
   "validated_feature_commit": "51af688abb67d189fbd90b309d65cd5abc206514",
@@ -75,9 +75,11 @@
   "pending": [
     "Physical Siemens PLC/TIA commissioning",
     "Physical Honeywell PM43 and line tests",
-    "Production pallet MXL, printer dpi/language and ERP QR mapping confirmation"
+    "Production pallet MXL, printer dpi/language and ERP QR mapping confirmation",
+    "Compile ApplicatorCycle.scl and ApplicatorStation.scl in the actual TIA project",
+    "Verify normalized sensor polarity, physical EndOfPrint and de-energized valve behaviour on the bench"
   ],
-  "publication_gate": "Publication of v0.1.3 requires the exact main-branch commit to pass all 42 core checks, 15 SQL scenarios, Windows layout/package checks and complete offline installer lifecycle, including marking mode persistence. The release job verifies matching commit and SHA256 in the tested EXE metadata.",
+  "publication_gate": "Publication requires the exact main commit to pass 52 core checks, 15 SQL scenarios, Windows EXE/layout checks and actual offline installer fresh/repeat/uninstall/reinstall lifecycle. PLC SCL compilation and physical machine commissioning remain pending.",
   "credentials": {
     "server": ".\\PACKLABELLING",
     "database": "PackLabelling",
@@ -86,13 +88,14 @@
     "credential_file": "Service/LocalConfig/database-credentials.json"
   },
   "migration": "Existing PostgreSQL data is not imported automatically. Preserve station identity, pending jobs, sequence and archive during a separately verified migration.",
-  "baseline_release": "v0.1.2",
-  "baseline_validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39130061845",
+  "baseline_release": "v0.1.3",
+  "baseline_validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39145030473",
   "new_checks": [
-    "Switches block manual and direct marker admission on both pallet sides",
-    "Pending printed work and in-flight line reservations prevent mode changes",
-    "Disabled automatic line produces neither print jobs nor completion/rejection acknowledgement; re-enable completes exactly once",
-    "Installed service persists mode through update and uninstall/reinstall",
-    "Touch checkbox geometry is checked at both supported resolutions"
+    "Applicator model: air assist, EndOfPrint, vacuum, separate application, pad contact, release delay and home confirmation",
+    "Preprint sensors, label loss, lower limit, release failure, motion timeouts, restart and permission faults",
+    "Line product mismatch pauses and requests a batch change before printer admission",
+    "Separate matching apply request and unchanged unit identity; both pallet sides must prepare before application",
+    "Positive sequence-bound print permit before PRN; bounded missing-label-only retries with distinct audit entries",
+    "Strict OPC UA v3 field types, revision-bound command token and old-contract rejection"
   ]
 }

@@ -46,7 +46,7 @@ Test-NetConnection 192.168.10.10 -Port 4840
 4. Создайте глобальный DB с полем Interface типа UDT_MarkingOpcUa. Вызовите FB_MarkingBench из OB1, создайте instance DB. Подайте FirstScan, Clock_2Hz и ProgramEnabled=TRUE. Interface свяжите с глобальным DB.
 5. В экземпляре вложенного Contract назначьте RETAIN переменным EpochCounter, LastRevision, LastJob, LastCode, LastRequest и HasAccepted. Пример SCL не назначает ретентность автоматически. На первом запуске EpochCounter=0 допустим только до обработки FirstScan.
 6. Включите OPC UA server, настройте лицензию Basic, endpoint SignAndEncrypt / Basic256Sha256, сертификаты и пользователя по [пошаговому руководству](opcua-siemens-step-by-step.md). Сохраните ограничения именно CPU V4.6, даже если редактор TIA более новый.
-7. Для S7-1200 создайте пользовательский Server interface. Опубликуйте **17 узлов** из [контракта версии 2](plc-contract.md). Status — только чтение; пять узлов Command — запись, CommandRevision также чтение.
+7. Для S7-1200 создайте пользовательский Server interface. Опубликуйте **30 узлов** из [контракта версии 3](plc-contract.md). Status — только чтение; шесть узлов Command — запись, CommandRevision также чтение.
 8. Скомпилируйте и загрузите проект на настольную CPU, переведите в RUN. В watch table проверьте: ProgramRunning=TRUE, Heartbeat меняется примерно каждые 500 мс, RunEpoch ненулевой. Значение RunEpoch должно увеличиться после каждого STOP → RUN.
 
 FB_MarkingBench не выдаёт запросов изделий и не имитирует физическую печать. Его CommandPulse ни с каким выходом или механизмом не связан.
@@ -122,3 +122,6 @@ C#-сценарии отказов проверяются в CI. SCL-приме�
 - [Broadcom: типы виртуальных сетей VMware](https://knowledge.broadcom.com/external/article?legacyId=1006480).
 - [UaExpert](https://www.unified-automation.com/products/development-tools/uaexpert.html).
 - [SQL Server Express](https://www.microsoft.com/en-us/sql-server/sql-server-downloads).
+
+
+Для нового рабочего цикла см. [подготовка и наклеивание, контракт v3](preparation-application-cycle.md). Конфигурация v2 из прежнего релиза требует добавления новых узлов и обновления блоков CPU.

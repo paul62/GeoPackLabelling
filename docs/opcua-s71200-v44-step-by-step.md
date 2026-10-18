@@ -269,3 +269,6 @@ Probe не проверяет запись и исполнение команд.
 - [Siemens: пользователи для проектных версий до V4.7](https://docs.tia.siemens.cloud/r/simatic_s7_1200_manual_collection_enus_20/communication/opc-ua-server/opc-ua-server-security/authenticating-opc-ua-users-for-cpus-with-project-configurations-earlier-than-v4.7).
 
 Подготовлено 17.10.2026. Параметры клиента сверены с исходным кодом PackLabelling; окончательная проверка SCL и поведения выполняется в вашей TIA и на реальной CPU.
+
+
+Для нового рабочего цикла см. [подготовка и наклеивание, контракт v3](preparation-application-cycle.md). Конфигурация v2 из прежнего релиза требует добавления новых узлов и обновления блоков CPU.

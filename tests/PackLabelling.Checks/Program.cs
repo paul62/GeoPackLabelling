@@ -9,6 +9,7 @@ var cases=new (string,Func<Task>)[] {
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
+    ("Pallet application waits for successful preparation of both sides",ApplicatorCycleChecks.PalletBarrier),
     ("A stale apply request cannot move the applicator",ApplicatorCycleChecks.WrongApplySequence),
     ("Printing requires a positive PLC air-assist permit",ApplicatorCycleChecks.MissingPrintPermit),
     ("Only a positive missing-label alarm permits bounded print retries",ApplicatorCycleChecks.PrintRetries),
@@ -87,7 +88,10 @@ static async Task MarkingSwitches() {
     await Eventually(()=>!f.State.AnyBusy);
     Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.ApplyLast,"finish-roll",null,out var applied),"Pending roll could not be completed.");
     await applied.WaitAsync(TimeSpan.FromSeconds(3));await Eventually(()=>!f.State.AnyBusy);
-    using(var held=f.State.TryBeginLine(UnitKind.Roll))Check(!(await Toggle(UnitKind.Roll,false)).Accepted,"Disable raced a line request before its markers were queued.");
+    using(var held=f.State.TryBeginLine(UnitKind.Roll)) {
+        Check(!(await Toggle(UnitKind.Roll,false)).Accepted,"Disable raced a line request before its markers were queued.");
+        Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SelectProduct,ProductCode:"100241"),default)).Accepted,"Product changed while a line request was admitted before marker queuing.");
+    }
     Check((await Toggle(UnitKind.Roll,false)).Accepted,"Idle roll disable rejected.");
     Check((await Toggle(UnitKind.Pallet,true)).Accepted,"Pallet enable rejected.");
     Check(f.Markers[MarkerId.PalletSide1].TryQueue(MarkerAction.PrintAndApply,"enabled-again",f.Pallet,out var done),"Enabled pallet did not resume.");

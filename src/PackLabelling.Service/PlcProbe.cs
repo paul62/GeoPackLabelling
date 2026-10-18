@@ -21,14 +21,16 @@ internal static class PlcProbe {
         Console.WriteLine("Сертификат клиента: "+context.PublicCertificatePath);
         try {
             await worker.StartAsync(CancellationToken.None);
-            PlcView? previous=null;
+            PlcView? previous=null;string? previousCycle=null;
             while(!stop.IsCancellationRequested) {
                 var current=state.Snapshot().Plcs.Single();
                 runningObserved|=current.CanCommand;
+                var frame=state.Frame(id);
+                string cycle=$"Product={frame?.ProductCode} Prepare={frame?.Request}/{frame?.RequestSequence} Apply={frame?.ApplyRequest}/{frame?.ApplyRequestSequence} Cycle={frame?.Cycle} Alarm={frame?.FaultCode} Permit={frame?.PrintPermitSequence} Printed={frame?.PrintedSequence} Applied={frame?.AppliedSequence} Home={frame?.HomePosition} Label={frame?.LabelPresent} Pad={frame?.PadContact} Lower={frame?.LowerPosition}";
                 if(previous is null||current.Execution!=previous.Execution||current.Connected!=previous.Connected||
-                    current.Heartbeat!=previous.Heartbeat||current.RunEpoch!=previous.RunEpoch||current.Error!=previous.Error) {
-                    Console.WriteLine($"{DateTimeOffset.Now:O} UA={current.Connected} RUN={current.Execution} Heartbeat={current.Heartbeat} Epoch={current.RunEpoch} {current.Error}");
-                    previous=current;
+                    current.Heartbeat!=previous.Heartbeat||current.RunEpoch!=previous.RunEpoch||current.Error!=previous.Error||cycle!=previousCycle) {
+                    Console.WriteLine($"{DateTimeOffset.Now:O} UA={current.Connected} RUN={current.Execution} Heartbeat={current.Heartbeat} Epoch={current.RunEpoch} {cycle} {current.Error}");
+                    previous=current;previousCycle=cycle;
                 }
                 await Task.Delay(100,stop.Token);
             }
@@ -38,3 +40,4 @@ internal static class PlcProbe {
         Console.WriteLine("Наблюдение завершено. RUN/heartbeat был подтверждён. Передача и исполнение команд этим режимом не проверяются.");
     }
 }
+

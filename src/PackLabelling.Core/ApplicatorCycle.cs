@@ -56,7 +56,7 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
             }
             return; // A reset must never start a print or finish a pending application.
         }
-        if(command?.Code==PlcCommandCode.AnnouncePrint&&Step==ApplicatorStep.Idle&&command.JobSequence!=0&&command.JobSequence!=ActiveJob) {
+        if(command?.Code==PlcCommandCode.AnnouncePrint&&Step==ApplicatorStep.Idle&&command.JobSequence>ActiveJob) {
             if(input.Label){Alarm(ApplicatorFault.LabelBeforePrint);return;}
             if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);return;}
             if(!input.Home){Alarm(ApplicatorFault.NotHome);return;}
@@ -85,13 +85,13 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
                 break;
             case ApplicatorStep.Forward:
                 if(!input.Home)_leftHome=true;
-                // Limit/lost-label alarms take precedence even if contact appears in the same scan.
+                // A lower-limit alarm has priority. Contact ends forward travel; label removal at contact is allowed.
                 if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
-                else if(!input.Label)Alarm(ApplicatorFault.LabelLost);
                 else if(input.PadContact) {
                     if(input.Home||!_leftHome)Alarm(ApplicatorFault.SensorConflict);
                     else Go(ApplicatorStep.Returning);
-                } else if(_age>=parameters.ForwardTimeoutMs)Alarm(ApplicatorFault.ForwardTimeout);
+                } else if(!input.Label)Alarm(ApplicatorFault.LabelLost);
+                else if(_age>=parameters.ForwardTimeoutMs)Alarm(ApplicatorFault.ForwardTimeout);
                 break;
             case ApplicatorStep.Returning:
                 if(_age>=parameters.LabelReleaseDelayMs&&input.Label)Alarm(ApplicatorFault.LabelNotReleased);

@@ -34,6 +34,7 @@ END_TYPE
 TYPE "UDT_MarkingCommand"
 VERSION : 0.1
    STRUCT
+      ContractToken : UDInt; // v3: committed CommandRevision XOR DWORD#16#504C0003.
       CommandRevision : UDInt;
       JobSequence : UDInt;
       CommandCode : USInt;
@@ -89,6 +90,8 @@ VERSION : 0.1
       IncomingCode : USInt;
       IncomingRequest : UDInt;
       IncomingEpoch : UDInt;
+      IncomingToken : UDInt;
+      ExpectedToken : UDInt;
       Changed : Bool;
       Executing : Bool;
    END_VAR
@@ -121,10 +124,12 @@ BEGIN
       #IncomingCode := #Interface.Command.CommandCode;
       #IncomingRequest := #Interface.Command.RequestSequence;
       #IncomingEpoch := #Interface.Command.RunEpoch;
+      #IncomingToken := #Interface.Command.ContractToken;
       #After := #Interface.Command.CommandRevision;
       IF #Before = #After THEN
          #LastRevision := #After;
-         IF #Executing AND (#IncomingEpoch = #EpochCounter) AND
+         #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0003);
+         IF #Executing AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
             (#IncomingCode >= USINT#1) AND (#IncomingCode <= USINT#5) AND (#IncomingJob <> UDINT#0) THEN
             IF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
                     (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN

@@ -76,13 +76,13 @@
 3. Передавайте CommandPulse и проверенные параметры штатной логике линии/аппликатора. Сам FB не управляет выходами.
 4. Назначьте ретентность активным номерам и полям, указанным в контракте. Не сбрасывайте счётчики при обычном рестарте.
 5. Для тегов Status включите Accessible from HMI/OPC UA, отключите Writable from HMI/OPC UA.
-6. Для пяти тегов Command разрешите доступ и запись. CommandRevision также читается клиентом.
+6. Для шести тегов Command разрешите доступ и запись. CommandRevision также читается клиентом.
 
 **Для S7-1200 V4.6 обязательно:** откройте **OPC UA communication → Server interfaces**, создайте пользовательский интерфейс, добавьте узлы и сопоставьте их полям DB. Одних флагов DB недостаточно. Стандартный SIMATIC server interface, доступный на S7-1500, здесь не применяется.
 
 Для S7-1500 также удобно создать отдельный пользовательский интерфейс с тем же набором узлов. Это сохраняет явные имена и область доступа.
 
-**Результат:** опубликованы все 17 узлов; BOOL виден как Boolean, UDINT как UInt32, USINT как Byte. Status доступен только для чтения.
+**Результат:** опубликованы все 30 узлов; BOOL виден как Boolean, UDINT как UInt32, USINT как Byte. Status доступен только для чтения.
 
 ## Шаг 7. Подготовить сертификаты клиентов
 
@@ -225,3 +225,6 @@ Test-NetConnection -ComputerName <IP-CPU> -Port 4840
 - Siemens [лицензии S7-1200](https://docs.tia.siemens.cloud/r/en-us/v20/configuring-automation-systems/using-opc-ua-communication-s7-1200-s7-1500-s7-1500t/using-the-s7-1200-cpu-as-an-opc-ua-server-s7-1200/configuring-the-opc-ua-server-s7-1200/license-for-opc-ua-s7-1200) и [S7-1500](https://docs.tia.siemens.cloud/r/en-us/v20/configuring-automation-systems/using-opc-ua-communication-s7-1200-s7-1500-s7-1500t/using-the-s7-1500-as-an-opc-ua-server-s7-1500-s7-1500t/configuring-the-opc-ua-server-s7-1500-s7-1500t/license-for-opc-ua-s7-1500-s7-1500t).
 - Siemens [границы UMAC по версиям](https://docs.tia.siemens.cloud/r/en-us/v20/functional-description-of-s7-1500-cpus-s7-1500/setting-the-operating-behavior-s7-1500/protection-security-s7-1500/settings-for-local-users-and-roles-s7-1500/useful-information-on-the-local-user-administration-and-access-control-s7-1500).
 - Unified Automation [подключение UaExpert](https://documentation.unified-automation.com/uaexpert/1.7.2/html/connect.html).
+
+
+Для нового рабочего цикла см. [подготовка и наклеивание, контракт v3](preparation-application-cycle.md). Конфигурация v2 из прежнего релиза требует добавления новых узлов и обновления блоков CPU.

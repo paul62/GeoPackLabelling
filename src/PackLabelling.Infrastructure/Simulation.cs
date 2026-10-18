@@ -49,7 +49,7 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
             if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");
             var now=DateTimeOffset.UtcNow;
             if(IsLine) {
-                if(command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject&&command.RequestSequence==_request) {
+                if((command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject)&&command.RequestSequence==_request) {
                     _offered=false;_applyRequested=false;_request++;_unit++;_next=now.AddSeconds(6);
                 }
             } else {

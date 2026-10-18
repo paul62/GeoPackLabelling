@@ -91,7 +91,7 @@ BEGIN
          #LeftHome := FALSE;
       END_IF;
    ELSIF #CommandPulse AND (#CommandCode = USINT#1) AND (#State = USINT#0) AND
-      (#JobSequence <> UDINT#0) AND (#JobSequence <> #ActiveJob) THEN
+      (#JobSequence > #ActiveJob) THEN
       IF #LabelPresent THEN #Alarm := UINT#1;
       ELSIF #PadContact THEN #Alarm := UINT#2;
       ELSIF NOT #Home THEN #Alarm := UINT#3;
@@ -130,11 +130,11 @@ BEGIN
          USINT#30:
             IF NOT #Home THEN #LeftHome := TRUE; END_IF;
             IF #LowerLimit THEN #Alarm := UINT#4;
-            ELSIF NOT #LabelPresent THEN #Alarm := UINT#7;
             ELSIF #PadContact THEN
                IF #Home OR NOT #LeftHome THEN #Alarm := UINT#14;
                ELSE #State := USINT#40;
                END_IF;
+            ELSIF NOT #LabelPresent THEN #Alarm := UINT#7;
             ELSIF #ForwardTimer.Q THEN #Alarm := UINT#8;
             END_IF;
          USINT#40:

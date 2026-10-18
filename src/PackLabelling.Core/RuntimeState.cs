@@ -79,7 +79,7 @@ public sealed class RuntimeState {
         _running=value;_revision++;
     } }
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { _database=value; _revision++; } } }
-    public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_product=product;foreach(var id in _batchChanges.Where(x=>x.Value.LineProductCode==product.Code).Select(x=>x.Key).ToArray())_batchChanges.Remove(id); _revision++; } }
+    public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_product=product;foreach(var id in _batchChanges.Keys.ToArray()){if(_batchChanges[id].LineProductCode.Trim()==product.Code.Trim())_batchChanges.Remove(id);else _batchChanges[id]=_batchChanges[id] with{SelectedProductCode=product.Code};} _revision++; } }
     public void SetUnit(UnitData unit) { lock (_gate) {
         foreach(var p in _previews.Values.Where(p=>(p.Marker==MarkerId.Roll)==(unit.Kind==UnitKind.Roll) && p.UnitSha256!=LabelIdentity.UnitHash(unit)).ToArray())_previews.Remove(p.Marker);
         if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++;
@@ -157,7 +157,7 @@ public sealed class RuntimeState {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
             _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet)),_batchChanges.Values.ToArray());}
     }
-    public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy); } }
+    public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
 }
 

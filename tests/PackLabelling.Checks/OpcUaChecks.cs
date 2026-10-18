@@ -29,7 +29,7 @@ internal static class OpcUaChecks {
             UnitNumber=Address("UnitNumber"),PrintedSequence=Address("PrintedSequence"),AppliedSequence=Address("AppliedSequence"),
             CommandRevision=Address("CommandRevision"),JobSequence=Address("JobSequence"),
             CommandCode=Address("CommandCode"),CommandRequestSequence=Address("CommandRequestSequence"),
-            ProgramRunning=Address("ProgramRunning"),Heartbeat=Address("Heartbeat"),RunEpoch=Address("RunEpoch"),CommandRunEpoch=Address("CommandRunEpoch")
+            ProgramRunning=Address("ProgramRunning"),Heartbeat=Address("Heartbeat"),RunEpoch=Address("RunEpoch"),CommandRunEpoch=Address("CommandRunEpoch"),CommandContractToken=Address("CommandContractToken")
         }
     };
     public static Task NamespaceRemapping() {
@@ -91,7 +91,8 @@ internal static class OpcUaChecks {
             await new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42,15,7),default);
             Check(fake.Writes.Count==3&&(uint)fake.Writes[0][0].Value==preparing&&(uint)fake.Writes[2][0].Value==committed,"Revision recovery/wrap failed.");
             Check(fake.Writes[1][1].Value is byte code&&code==2&&fake.Writes[1][2].Value is uint request&&request==15,"Command types changed.");
-            Check(fake.Writes[1].Length==4&&fake.Writes[1][3].Value is uint epoch&&epoch==7,"The command lost its RUN epoch.");
+            Check(fake.Writes[1].Length==5&&fake.Writes[1][3].Value is uint epoch&&epoch==7,"The command lost its RUN epoch.");
+            Check(fake.Writes[1][4].Value is uint token&&token==(committed^0x504C0003u),"The command lacks a revision-bound v3 token.");
         }
     }
     public static async Task HealthQualityAndTypes() {

@@ -94,7 +94,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             var job=await repository.GetOrCreateJobAsync(key,Id,unit,ct);
             if(job.Stage==JobStage.Applied)return;
             if(job.Stage!=JobStage.Queued)throw new InvalidOperationException($"Задание {job.Id}: состояние {job.Stage}; автоматический повтор запрещён.");
-            bool possiblyPrinted=false;
+            bool possiblyPrinted=false,preparationConfirmed=false;
             try {
                 Phase($"Подготовка · {attempt}/{options.MaxPrintAttempts}","Подготовка");
                 byte[] bytes=await renderer.RenderAsync(job,ct);
@@ -110,6 +110,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 Phase("Ожидание отпечатка","Данные переданы");
                 await bus.WaitAsync(options.ApplicatorPlcId,f=>f.LabelReady&&f.LabelPresent&&f.PrintedSequence==job.Sequence&&f.Cycle==ApplicatorStep.AwaitingApply,
                     settings.PrintedTimeoutMs,ct,permit);
+                preparationConfirmed=true;
                 await repository.SetJobStageAsync(job.Id,JobStage.Printed,null,ct);
                 _lastPrinted=job with {Stage=JobStage.Printed};_lastPrintedPermit=permit;
                 state.Marker(Id,v=>v with {Phase="Ожидание запроса наклеивания",Printer="Готов",CanApply=true,Error=null});
@@ -125,7 +126,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 if(possiblyPrinted){_lastPrinted=null;_lastPrintedPermit=null;state.Marker(Id,v=>v with {CanApply=false,Printer="Проверить результат"});}
                 // Only the explicit physical EndOfPrint + missing-label alarm permits a bounded new attempt.
                 // Transport errors, heartbeat loss and a mere timeout NEVER trigger reprinting.
-                if(recorded&&possiblyPrinted&&attempt<options.MaxPrintAttempts&&ex is PlcFaultException {FaultCode:ApplicatorFault.NoLabelAfterPrint}) {
+                if(recorded&&possiblyPrinted&&!preparationConfirmed&&attempt<options.MaxPrintAttempts&&ex is PlcFaultException {FaultCode:ApplicatorFault.NoLabelAfterPrint}) {
                     var failed=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
                     if(failed.PrintPermitSequence!=job.Sequence)throw;
                     state.Log(Zone,$"Нет этикетки: разрешена попытка {attempt+1}/{options.MaxPrintAttempts}. Предыдущий отпечаток сохранён как неопределённый.","Повтор печати");

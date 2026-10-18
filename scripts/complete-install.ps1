@@ -76,7 +76,7 @@ function Assert-IdleService($Service){
         $config=Get-LocalConfiguration
         if(!$config -or !$config.PipeName){throw 'Cannot determine the running equipment service state.'}
         $snapshot=Read-PipeSnapshot $config.PipeName
-        if($snapshot.running -or ($snapshot.markers|Where-Object {$_.busy -or $_.canApply})){throw 'Pause marking and finish or reconcile all pending printed products before installation.'}
+        if($snapshot.running -or ($snapshot.markers|Where-Object {$_.busy -or $_.canApply}) -or ($snapshot.marking -and (!$snapshot.marking.rollCanChange -or !$snapshot.marking.palletCanChange))){throw 'Pause marking and finish or reconcile all pending printed products before installation.'}
     }
 }
 function Stop-AppService {
@@ -205,3 +205,4 @@ try {
     $exitCode=1
 } finally {Stop-Transcript|Out-Null}
 exit $exitCode
+

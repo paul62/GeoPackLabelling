@@ -54,7 +54,8 @@ public sealed class OpcUaPlcProtocol(PlcOptions options,IOpcUaNodeAccess access)
         // Each phase is a separate completed UA operation. Never commit after a bad/partial write.
         await WriteCheckedAsync([new(_nodes.CommandRevision,preparing)],ct);
         await WriteCheckedAsync([new(_nodes.JobSequence,command.JobSequence),new(_nodes.CommandCode,(byte)command.Code),
-            new(_nodes.CommandRequestSequence,command.RequestSequence),new(_nodes.CommandRunEpoch,command.ExpectedRunEpoch)],ct);
+            new(_nodes.CommandRequestSequence,command.RequestSequence),new(_nodes.CommandRunEpoch,command.ExpectedRunEpoch),
+            new(_nodes.CommandContractToken,committed^0x504C0003u)],ct);
         await WriteCheckedAsync([new(_nodes.CommandRevision,committed)],ct);
     }
 

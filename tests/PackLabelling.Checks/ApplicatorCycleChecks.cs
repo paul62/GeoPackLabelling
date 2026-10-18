@@ -21,6 +21,7 @@ internal static class ApplicatorCycleChecks {
         c.Scan(Home,100);Check(c.AppliedSequence==0&&!c.SuccessPulse,"Home before release delay falsely confirmed application.");
         c.Scan(Home,200);Check(c.AppliedSequence==42&&c.SuccessPulse&&c.Step==ApplicatorStep.Idle,"Home and label removal did not confirm success.");
         c.Scan(Home,10,new(PlcCommandCode.Apply,42));Check(!c.SuccessPulse&&!c.ForwardValve&&!c.BackValve(Home),"Duplicate command repeated physical application.");
+        var fast=Forward();fast.Scan(new(false,false,true),20);Check(fast.Step==ApplicatorStep.Returning&&!fast.Vacuum,"Valid contact with immediate label transfer was treated as pre-contact label loss.");
         return Task.CompletedTask;
     }
     public static Task Alarms() {
@@ -33,7 +34,7 @@ internal static class ApplicatorCycleChecks {
             (ApplicatorFault.NoLabelAfterPrint,()=>{var c=Printing();c.Scan(Home with{PrintFinished=true},20);c.Scan(Home,1000);return c;}),
             (ApplicatorFault.LabelLost,()=>{var c=Prepared();c.Scan(Home,20);return c;}),
             (ApplicatorFault.LowerLimit,()=>{var c=Forward();c.Scan(new(false,true,true,true),20);return c;}),
-            (ApplicatorFault.LabelLost,()=>{var c=Forward();c.Scan(new(false,false,true),20);return c;}),
+            (ApplicatorFault.LabelLost,()=>{var c=Forward();c.Scan(new(false,false,false),20);return c;}),
             (ApplicatorFault.SensorConflict,()=>{var c=Forward();c.Scan(new(true,true,true),20);return c;}),
             (ApplicatorFault.ForwardTimeout,()=>{var c=Forward();c.Scan(new(false,true),5000);return c;}),
             (ApplicatorFault.LabelNotReleased,()=>{var c=Returning();c.Scan(new(false,true),300);return c;}),
@@ -72,6 +73,13 @@ internal static class ApplicatorCycleChecks {
         await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
         Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Changed unit received a prepared label or success.");
         Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply,"Invalid prepared label was offered for manual application.");
+    }
+    public static async Task PalletBarrier() {
+        await using var f=new Fixture(includeLines:true);f.Plcs[MarkerId.PalletSide2].NoLabelFailures=1;await f.Start();
+        f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;f.State.SetRunning(true);
+        await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Rejections==1);
+        await Eventually(()=>f.Repository.Jobs.All(j=>j.Stage==JobStage.Uncertain));
+        Check(f.Repository.Jobs.Length==2&&f.Plcs.Values.All(p=>p.Applications==0)&&f.LinePlcs[UnitKind.Pallet].Completions==0,"One pallet side applied before both sides were prepared.");
     }
     public static async Task WrongApplySequence() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
