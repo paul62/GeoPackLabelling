@@ -60,6 +60,15 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
+                if(r.Kind==CommandKind.Print) {
+                    var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
+                    var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
+                    if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&offered.ProductCode.Trim()!=snapshot.Product.Code.Trim()) {
+                        state.RequireBatchChange(line.Id,kind,offered.RequestSequence,offered.ProductCode.Trim());
+                        throw new InvalidOperationException("Смените партию: код продукта линии не совпадает с выбранным.");
+                    }
+                    if(snapshot.BatchChanges?.Any(x=>x.Kind==kind)==true)throw new InvalidOperationException("Смените партию перед печатью.");
+                }
                 if(r.Kind==CommandKind.Reset&&snapshot.Markers.Single(m=>m.Id==id).CanApply)throw new InvalidOperationException("Завершите нанесение или снимите и проверьте подготовленную этикетку перед сбросом.");
                 if(r.Kind==CommandKind.Apply&&!snapshot.Markers.Single(m=>m.Id==id).CanApply)throw new InvalidOperationException("Нет разрешённого отпечатка для нанесения.");
                 var role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;

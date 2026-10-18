@@ -7,7 +7,7 @@ namespace PackLabelling.Infrastructure;
 public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null) : IPlcTransport {
     private readonly object _gate=new();
     private readonly ApplicatorCycle _cycle=new(parameters??new());
-    private bool _closed,_offered,_applyRequested,_label,_printFinished;
+    private bool _closed,_offered,_applyRequested,_preparedNotice,_label,_printFinished;
     private uint _request=1,_unit=options.Role==PlcRole.RollLine?34827u:1284u,_heartbeat;
     private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_lastScan=DateTimeOffset.UtcNow,_stateAt=DateTimeOffset.UtcNow,_printAt;
     private DateTimeOffset _heartbeatAt=DateTimeOffset.UtcNow;
@@ -28,8 +28,8 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
             var now=DateTimeOffset.UtcNow;
             if((now-_heartbeatAt).TotalMilliseconds>=500){_heartbeat=unchecked(_heartbeat+1);_heartbeatAt=now;}
             if(IsLine) {
-                if(!_offered&&now>=_next){_offered=true;_applyRequested=false;}
-                if(_offered&&labelsPrepared?.Invoke()==true)_applyRequested=true;
+                if(!_offered&&now>=_next){_offered=true;_applyRequested=false;_preparedNotice=false;}
+                if(_offered&&_preparedNotice&&labelsPrepared?.Invoke()==true)_applyRequested=true;
                 return Task.FromResult(new PlcFrame(_request,_offered,true,false,false,_unit,0,0,true,_heartbeat,1,
                     ApplyRequest:_applyRequested,ApplyRequestSequence:_applyRequested?_request:0));
             }
@@ -49,6 +49,7 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
             if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");
             var now=DateTimeOffset.UtcNow;
             if(IsLine) {
+                if(command.Code==PlcCommandCode.Prepared&&command.RequestSequence==_request&&_offered)_preparedNotice=true;
                 if((command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject)&&command.RequestSequence==_request) {
                     _offered=false;_applyRequested=false;_request++;_unit++;_next=now.AddSeconds(6);
                 }

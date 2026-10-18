@@ -68,6 +68,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 else tasks.Add(Task.FromException(new InvalidOperationException($"Маркиратор {marker.Id} занят.")));
             }
             await Task.WhenAll(tasks);
+            await bus.WriteAsync(options.Id,new(PlcCommandCode.Prepared,frame.RequestSequence,frame.RequestSequence),ct,permit);
             state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — подготовлено. Ожидание запроса наклеивания.","Подготовлено");
             await WaitForApplyAsync(frame,permit,ct);
             tasks.Clear();

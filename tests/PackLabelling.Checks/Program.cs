@@ -215,7 +215,7 @@ sealed class CountingPrinter : IPrinterTransport {
 }
 sealed class FakePlc : IPlcTransport {
     private int _active;
-    public int MaximumConcurrent,Reads,Applications,Completions,Rejections;
+    public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations;
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
@@ -249,6 +249,7 @@ sealed class FakePlc : IPlcTransport {
         if(c.Code==PlcCommandCode.AnnouncePrint){_announced=c.JobSequence;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);_applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Reset){_label=false;_announced=0;_fault=false;_faultCode=ApplicatorFault.None;}
+        if(c.Code==PlcCommandCode.Prepared)Interlocked.Increment(ref Preparations);
         if(c.Code==PlcCommandCode.Complete){Interlocked.Increment(ref Completions);Request=false;}
         if(c.Code==PlcCommandCode.Reject){Interlocked.Increment(ref Rejections);Request=false;}
     }

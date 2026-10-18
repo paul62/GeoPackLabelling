@@ -59,12 +59,15 @@ internal static class ApplicatorCycleChecks {
         await using var f=new Fixture(includeLines:true);f.LinePlcs[UnitKind.Roll].ProductCode="OTHER";await f.Start();
         f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().BatchChanges?.Length==1);
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
+        Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,MarkerId.Roll),default)).Accepted,"Manual print bypassed the product mismatch.");
         var s=f.State.Snapshot();Check(!s.Running&&s.BatchChanges![0].LineProductCode=="OTHER","Mismatch did not pause and request a batch change.");
         Check(f.Printers.Values.All(p=>p.Calls==0)&&f.Repository.Jobs.Length==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Mismatch printed or acknowledged production.");
     }
     public static async Task SeparateApplyRequest() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);
+        await Eventually(()=>f.LinePlcs[UnitKind.Roll].Preparations==1);
         await Task.Delay(150);Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Preparation automatically applied the label.");
         f.LinePlcs[UnitKind.Roll].ApplyRequest=true;
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1);
@@ -83,7 +86,7 @@ internal static class ApplicatorCycleChecks {
         f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;f.State.SetRunning(true);
         await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Rejections==1);
         await Eventually(()=>f.Repository.Jobs.All(j=>j.Stage==JobStage.Uncertain));
-        Check(f.Repository.Jobs.Length==2&&f.Plcs.Values.All(p=>p.Applications==0)&&f.LinePlcs[UnitKind.Pallet].Completions==0,"One pallet side applied before both sides were prepared.");
+        Check(f.Repository.Jobs.Length==2&&f.Plcs.Values.All(p=>p.Applications==0)&&f.LinePlcs[UnitKind.Pallet].Completions==0&&f.LinePlcs[UnitKind.Pallet].Preparations==0,"One pallet side applied before both sides were prepared.");
     }
     public static async Task WrongApplySequence() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
