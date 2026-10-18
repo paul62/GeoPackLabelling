@@ -21,6 +21,14 @@ Compress-Archive -Path (Join-Path $package '*') -DestinationPath $name -Compress
 $digest=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
 $hashFile=$name+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $hashFile),($digest+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
+$installerDirectory=Join-Path (Get-Location) 'validated-installer'
+& gh run download $env:GITHUB_RUN_ID --repo $repository --name PackLabelling-Offline-Installer-Validated --dir $installerDirectory
+if ($LASTEXITCODE -ne 0) { throw 'Validated offline installer artifact download failed.' }
+$setup=Join-Path $installerDirectory ('PackLabelling-'+$tag+'-Setup-x64.exe')
+$setupInfo=Get-Content ($setup+'.build.json') -Raw | ConvertFrom-Json
+$setupTest=Get-Content (Join-Path $installerDirectory 'installer-test-summary.json') -Raw | ConvertFrom-Json
+$setupDigest=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($setupInfo.Commit -cne $env:GITHUB_SHA -or $setupTest.Commit -cne $env:GITHUB_SHA -or !$setupTest.Passed -or !$setupInfo.Offline -or $setupInfo.SetupSha256 -cne $setupDigest -or $setupTest.SetupSha256 -cne $setupDigest) { throw 'Offline installer validation/commit/checksum mismatch.' }
 $existing=& gh release view $tag --repo $repository --json isDraft,targetCommitish 2>$null
 if ($LASTEXITCODE -eq 0) {
     if (!(($existing | ConvertFrom-Json).isDraft)) { throw 'Release is already published; choose a new version.' }
@@ -31,8 +39,9 @@ if ($LASTEXITCODE -eq 0) {
     & gh @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed.' }
 }
-& gh release upload $tag $name $hashFile --repo $repository --clobber
+& gh release upload $tag $name $hashFile $setup ($setup+'.sha256') ($setup+'.build.json') --repo $repository --clobber
 if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed; draft was preserved.' }
 & gh release edit $tag --repo $repository --draft=false
 if ($LASTEXITCODE -ne 0) { throw 'Release publication failed; inspect the draft.' }
 Write-Host "Published https://github.com/$repository/releases/tag/$tag"
+

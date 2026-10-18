@@ -1,10 +1,10 @@
 {
   "variant": "OPC UA + local SQL Server Express / remote MS SQL Server 2019",
-  "release": "v0.1.1",
+  "release": "v0.1.2",
   "status": "validated-release-source",
   "date": "2026-10-18",
-  "validated_feature_commit": "a031b87fdb74ff6e2a5a5dfd36dce2c4b96659b6",
-  "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39063744729",
+  "validated_feature_commit": "51af688abb67d189fbd90b309d65cd5abc206514",
+  "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39107104513",
   "executed": [
     {
       "check": "Windows Release build",
@@ -56,6 +56,20 @@
     {
       "check": "sanitized MXL checksum unchanged",
       "result": "pass"
+    },
+    {
+      "check": "single offline EXE installer lifecycle on Windows with outbound network blocks",
+      "result": "pass",
+      "covers": [
+        "parallel installer mutex rejection",
+        "silent SQL license acknowledgement required",
+        "fresh SQL Server Express 2025 and application installation",
+        "service startup and Named Pipes IPC in paused simulation",
+        "update blocked while a printed job awaits application",
+        "repeat/update preserves StationId, password, custom configuration, history and sequence",
+        "uninstall retains SQL instance, database and protected configuration",
+        "reinstall reuses retained database and credentials"
+      ]
     }
   ],
   "pending": [
@@ -63,7 +77,7 @@
     "Physical Honeywell PM43 and line tests",
     "Production pallet MXL, printer dpi/language and ERP QR mapping confirmation"
   ],
-  "publication_gate": "The main-branch release workflow repeats all three required jobs before publishing the Windows artifact from that exact commit.",
+  "publication_gate": "The main-branch release workflow repeats the Windows build, local/remote database integration and actual offline EXE installation lifecycle. Publication requires matching commit and SHA256 in the build metadata and successful installer test summary from that same run.",
   "credentials": {
     "server": ".\\PACKLABELLING",
     "database": "PackLabelling",

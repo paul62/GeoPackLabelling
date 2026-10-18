@@ -19,7 +19,7 @@ try {
         Copy-Item (Join-Path 'design' $file) (Join-Path $output "design/$file")
     }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
-    foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1')) {
+    foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
     Copy-Item docs/windows-package.md (Join-Path $output 'README.md')
@@ -36,4 +36,5 @@ try {
     }
     $manifest | Set-Content (Join-Path $output 'SHA256SUMS.txt') -Encoding utf8
 } finally { Pop-Location }
+
 
