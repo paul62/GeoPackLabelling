@@ -50,6 +50,8 @@ try {
     foreach($program in @($exe.FullName,(Join-Path $env:windir 'System32/WindowsPowerShell/v1.0/powershell.exe'),(Join-Path $env:ProgramData 'PackLabelling/Installer/SqlMedia/setup.exe'),(Join-Path $env:windir 'System32/msiexec.exe'),(Join-Path $env:windir 'SysWOW64/msiexec.exe'))){
         $rules+=New-NetFirewallRule -DisplayName $firewallName -Direction Outbound -Action Block -Program $program -Profile Any
     }
+    $mutex=[Threading.Mutex]::new($false,'Global\PackLabelling.Setup')
+    try {Run-Installer -ExpectedExit 2} finally {$mutex.Dispose()}
     $denied=Start-Process -FilePath $exe.FullName -ArgumentList @('/S',('/D='+$target)) -Wait -PassThru
     if($denied.ExitCode -ne 2 -or (Test-Path $target)){throw 'Silent install without SQL license acceptance was not rejected before changes.'}
     Run-Installer
@@ -88,7 +90,7 @@ try {
     Stop-Service 'PackLabelling.Equipment'
     & (Join-Path $PSScriptRoot 'check-sql-express-setup.ps1')
     Start-Service 'PackLabelling.Equipment'
-    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','update with an unapplied print is rejected without stopping service','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite')}
+    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('parallel setup is rejected','single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','update with an unapplied print is rejected without stopping service','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite')}
     [IO.File]::WriteAllText((Join-Path $folder 'installer-test-summary.json'),($summary|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
     Write-Host 'PASS: complete offline EXE, fresh install, repeat/update, uninstall, reinstall, database retention and service IPC.'
 } finally {

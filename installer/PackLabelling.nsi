@@ -29,6 +29,7 @@ Var SqlLicenseAccepted
 Var Parameters
 Var PhaseResult
 Var PreparedThisRun
+Var SetupMutex
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка PackLabelling"
 !define MUI_WELCOMEPAGE_TEXT "Программа управления маркировкой рулонов и поддонов.$\r$\n$\r$\nВ один установщик включены приложения Windows, служба оборудования и SQL Server Express с настройкой локальной базы.$\r$\n$\r$\nИнтернет при установке не требуется. Закройте программу и завершите маркировку перед обновлением."
@@ -45,7 +46,19 @@ Page custom StationPage StationLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Russian"
+!macro AcquireSetupMutex
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\PackLabelling.Setup") p .r0 ?e'
+  Pop $1
+  StrCpy $SetupMutex $0
+  ${If} $0 == "0"
+  ${OrIf} $1 == "183"
+    SetErrorLevel 2
+    MessageBox MB_ICONEXCLAMATION "Другая установка или удаление PackLabelling уже выполняется." /SD IDOK
+    Quit
+  ${EndIf}
+!macroend
 Function .onInit
+  !insertmacro AcquireSetupMutex
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "Требуется Windows x64."
     SetErrorLevel 2
@@ -58,10 +71,17 @@ Function .onInit
   ${EndIf}
   SetRegView 64
   SetShellVarContext all
-  ${DisableX64FSRedirection}
   StrCpy $PreparedThisRun "0"
   StrCpy $SqlLicenseAccepted "1"
   ${GetParameters} $Parameters
+  ClearErrors
+  ${GetOptions} $CMDLINE "/D=" $0
+  ${If} ${Errors}
+    ReadRegStr $0 HKLM "Software\PackLabelling" "InstallDirectory"
+    ${If} $0 != ""
+      StrCpy $INSTDIR $0
+    ${EndIf}
+  ${EndIf}
   ${If} ${Silent}
     ${GetOptions} $Parameters "/ACCEPTSQLLICENSE=" $SqlLicenseAccepted
     ${If} $SqlLicenseAccepted != "1"
@@ -104,7 +124,7 @@ Section "Полная установка" SEC_MAIN
   SetOutPath "$PLUGINSDIR"
   File /oname=complete-install.ps1 "${DRIVER_FILE}"
   DetailPrint "Проверка состояния оборудования и сохранение прежней установки..."
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Prepare -InstallDirectory "$INSTDIR" -StationId "$StationId"'
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Prepare -InstallDirectory "$INSTDIR" -StationId "$StationId"'
   Pop $PhaseResult
   ${If} $PhaseResult != "0"
     SetErrorLevel 1
@@ -119,7 +139,7 @@ Section "Полная установка" SEC_MAIN
   File /oname=SqlExpressMedia.exe "${SQL_MEDIA}"
   SetCompress auto
   DetailPrint "Установка SQL Server Express и настройка базы. Это может занять несколько минут..."
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Install -InstallDirectory "$INSTDIR" -SqlMediaPath "$PLUGINSDIR\SqlExpressMedia.exe" -AcceptSqlLicense'
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Install -InstallDirectory "$INSTDIR" -SqlMediaPath "$PLUGINSDIR\SqlExpressMedia.exe" -AcceptSqlLicense'
   Pop $PhaseResult
   ${If} $PhaseResult == "3010"
     SetRebootFlag true
@@ -128,7 +148,7 @@ Section "Полная установка" SEC_MAIN
     SetErrorLevel 3010
     Abort "SQL Server установлен. Перезагрузите Windows и повторно запустите этот же файл, чтобы завершить настройку программы."
   ${ElseIf} $PhaseResult != "0"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Recover -InstallDirectory "$INSTDIR"'
+    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Recover -InstallDirectory "$INSTDIR"'
     Pop $0
     StrCpy $PreparedThisRun "0"
     SetErrorLevel 1
@@ -136,7 +156,6 @@ Section "Полная установка" SEC_MAIN
   ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "Software\PackLabelling" "InstallDirectory" "$INSTDIR"
-  WriteRegStr HKLM "Software\PackLabelling" "StationId" "$StationId"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackLabelling" "DisplayName" "PackLabelling"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackLabelling" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackLabelling" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -148,22 +167,22 @@ Section "Полная установка" SEC_MAIN
   SetOutPath "$INSTDIR\WinForms"
   CreateShortcut "$SMPROGRAMS\PackLabelling\PackLabelling.lnk" "$INSTDIR\WinForms\PackLabelling.WinForms.exe"
   CreateShortcut "$DESKTOP\PackLabelling.lnk" "$INSTDIR\WinForms\PackLabelling.WinForms.exe"
-  CreateShortcut "$SMPROGRAMS\PackLabelling\Руководство по установке.lnk" "$INSTDIR\docs\offline-installer.md"
+  CreateShortcut "$SMPROGRAMS\PackLabelling\Руководство по установке.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\docs\offline-installer.md"'
   SetOutPath "$INSTDIR"
 SectionEnd
 Function .onInstFailed
   ${If} $PreparedThisRun == "1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Recover -InstallDirectory "$INSTDIR"'
+    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Recover -InstallDirectory "$INSTDIR"'
     Pop $0
   ${EndIf}
 FunctionEnd
 Function un.onInit
+  !insertmacro AcquireSetupMutex
   SetRegView 64
   SetShellVarContext all
-  ${DisableX64FSRedirection}
 FunctionEnd
 Section "Uninstall"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Remove -InstallDirectory "$INSTDIR"'
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Remove -InstallDirectory "$INSTDIR"'
   Pop $0
   ${If} $0 != "0"
     SetErrorLevel 1

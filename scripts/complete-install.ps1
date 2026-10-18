@@ -165,6 +165,8 @@ try {
         $deadline=[DateTime]::UtcNow.AddSeconds(40)
         do {try{$snapshot=Read-PipeSnapshot $config.PipeName;break}catch{if([DateTime]::UtcNow -ge $deadline){throw};Start-Sleep -Milliseconds 500}}while($true)
         if($snapshot.running){throw 'The equipment service must start paused.'}
+        New-Item -Path 'HKLM:\SOFTWARE\PackLabelling' -Force|Out-Null
+        New-ItemProperty -Path 'HKLM:\SOFTWARE\PackLabelling' -Name StationId -Value $state.StationId -PropertyType String -Force|Out-Null
         $state.Completed=$true;Write-State $state
         [IO.File]::WriteAllText((Join-Path $work 'installed.json'),([ordered]@{Status='Succeeded';Commit=(Get-Content (Join-Path $root 'build-info.json') -Raw|ConvertFrom-Json).Commit;StationId=$state.StationId;RebootRequired=$reboot;Config=(Join-Path $root 'Service/LocalConfig/appsettings.Local.json')}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
         Write-Host 'PASS: application, SQL Server Express database, restricted SQL login, equipment service and IPC are ready.'

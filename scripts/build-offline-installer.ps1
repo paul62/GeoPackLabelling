@@ -16,6 +16,28 @@ function Assert-Microsoft([string]$Path){
     if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation'){throw ('Invalid Microsoft signature: '+[IO.Path]::GetFileName($Path))}
 }
 function Run-Checked([string]$Path,[string[]]$Arguments){$p=Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru -NoNewWindow;if($p.ExitCode -ne 0){throw ('Build tool failed: '+[IO.Path]::GetFileName($Path)+' / '+$p.ExitCode)}}
+$nsisZip=Join-Path $work 'nsis-3.13.zip'
+$nsisUrl='https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+$nsisExpected='ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+# Pinned to the NSIS project's canonical release-data SHA-256 for 3.13.
+# A mirror returning an HTML download page is rejected before extraction/execution.
+$nsisUrls=@($nsisUrl,
+ 'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip',
+ 'https://phoenixnap.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip',
+ 'https://master.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip?viasf=1')
+$compilerDownloaded=$false
+foreach($candidate in $nsisUrls){
+    try {
+        & curl.exe --fail --location --silent --show-error --connect-timeout 20 --max-time 120 --output $nsisZip $candidate
+        if($LASTEXITCODE -eq 0 -and (Get-FileHash $nsisZip -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $nsisExpected){$compilerDownloaded=$true;break}
+        Write-Warning 'NSIS mirror did not provide the expected release archive; trying another mirror.'
+    } catch {Write-Warning 'NSIS mirror download failed; trying another mirror.'}
+}
+if(!$compilerDownloaded){throw 'Could not obtain the NSIS 3.13 archive matching the official SHA-256.'}
+Expand-Archive -LiteralPath $nsisZip -DestinationPath (Join-Path $work 'nsis')
+$compiler=Get-ChildItem -LiteralPath (Join-Path $work 'nsis') -Filter makensis.exe -Recurse|Select-Object -First 1
+if(!$compiler){throw 'NSIS 3.13 compiler is missing.'}
+
 $bootstrap=Join-Path $work 'SQL-SSEI-Expr.exe'
 $sqlUrl='https://go.microsoft.com/fwlink/?linkid=2216019&clcid=0x409'
 Invoke-WebRequest -UseBasicParsing -Uri $sqlUrl -OutFile $bootstrap
@@ -33,12 +55,6 @@ $license=Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.N
 if(!$license){$license=Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -ieq 'LICENSE.RTF' -and $_.FullName -match '[\\/]1033[\\/]'}|Select-Object -First 1}
 if(!$license){$found=(Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -match '(?i)license'}|Select-Object -First 25 -ExpandProperty FullName)-join '; ';throw ('English SQL Express license terms were not found. Candidates: '+$found)}
 Write-Host ('Verified Microsoft SQL Server media '+$sqlVersion+'; license: '+$license.Name)
-$nsisZip=Join-Path $work 'nsis-3.13.zip'
-$nsisUrl='https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
-Invoke-WebRequest -UseBasicParsing -Uri $nsisUrl -OutFile $nsisZip
-Expand-Archive -LiteralPath $nsisZip -DestinationPath (Join-Path $work 'nsis')
-$compiler=Get-ChildItem -LiteralPath (Join-Path $work 'nsis') -Filter makensis.exe -Recurse|Select-Object -First 1
-if(!$compiler){throw 'NSIS 3.13 compiler is missing.'}
 $payload=Join-Path $work 'payload';Copy-Item -LiteralPath $package -Destination $payload -Recurse
 $licenseDir=Join-Path $payload 'licenses';New-Item -ItemType Directory $licenseDir|Out-Null
 Copy-Item -LiteralPath $license.FullName -Destination (Join-Path $licenseDir 'SQL-Server-Express-license.rtf')
