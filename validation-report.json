@@ -12,7 +12,7 @@
     "Compile ApplicatorCycle.scl and ApplicatorStation.scl in the actual TIA project",
     "Verify normalized sensor polarity, physical EndOfPrint and de-energized valve behaviour on the bench"
   ],
-  "publication_gate": "Publication requires the exact main commit to pass 52 core checks, 15 SQL scenarios, Windows EXE/layout checks and actual offline installer fresh/repeat/uninstall/reinstall lifecycle. PLC SCL compilation and physical machine commissioning remain pending.",
+  "publication_gate": "Publication requires the exact main commit to pass 53 core checks, 15 SQL scenarios, Windows EXE/layout checks and actual offline installer fresh/repeat/uninstall/reinstall lifecycle. PLC SCL compilation and physical machine commissioning remain pending.",
   "credentials": {
     "server": ".\\PACKLABELLING",
     "database": "PackLabelling",

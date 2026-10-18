@@ -95,6 +95,17 @@ internal static class ApplicatorCycleChecks {
         await Eventually(()=>f.Repository.Jobs.All(j=>j.Stage==JobStage.Uncertain));
         Check(f.Repository.Jobs.Length==2&&f.Plcs.Values.All(p=>p.Applications==0)&&f.LinePlcs[UnitKind.Pallet].Completions==0&&f.LinePlcs[UnitKind.Pallet].Preparations==0,"One pallet side applied before both sides were prepared.");
     }
+    public static async Task PalletLabelLostDuringPreparation() {
+        await using var f=new Fixture(includeLines:true);f.Settings.PrintedTimeoutMs=2000;f.Plcs[MarkerId.PalletSide2].ConfirmPrint=false;
+        await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Roll,false);f.State.SetRunning(true);
+        await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.PalletSide1).CanApply);
+        await Eventually(()=>f.Printers[MarkerId.PalletSide2].Calls==1);
+        f.Plcs[MarkerId.PalletSide1].ClearLabel();
+        await Eventually(()=>!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.PalletSide1).CanApply);
+        f.Plcs[MarkerId.PalletSide2].ConfirmPrint=true;f.Plcs[MarkerId.PalletSide2].CompletePrint();
+        await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Rejections==1);
+        Check(f.LinePlcs[UnitKind.Pallet].Preparations==0&&f.LinePlcs[UnitKind.Pallet].Completions==0&&f.Plcs.Values.All(p=>p.Applications==0),"Preparation was announced after the first side lost its label.");
+    }
     public static async Task WrongApplySequence() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);

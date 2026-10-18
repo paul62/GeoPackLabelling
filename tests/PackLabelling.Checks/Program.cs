@@ -9,6 +9,7 @@ var cases=new (string,Func<Task>)[] {
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
+    ("A lost first pallet label revokes preparation while the second side prints",ApplicatorCycleChecks.PalletLabelLostDuringPreparation),
     ("Pallet application waits for successful preparation of both sides",ApplicatorCycleChecks.PalletBarrier),
     ("A stale apply request cannot move the applicator",ApplicatorCycleChecks.WrongApplySequence),
     ("Printing requires a positive PLC air-assist permit",ApplicatorCycleChecks.MissingPrintPermit),

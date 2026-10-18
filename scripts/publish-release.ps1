@@ -29,6 +29,8 @@ $setupInfo=Get-Content ($setup+'.build.json') -Raw | ConvertFrom-Json
 $setupTest=Get-Content (Join-Path $installerDirectory 'installer-test-summary.json') -Raw | ConvertFrom-Json
 $setupDigest=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($setupInfo.Commit -cne $env:GITHUB_SHA -or $setupTest.Commit -cne $env:GITHUB_SHA -or !$setupTest.Passed -or !$setupInfo.Offline -or $setupInfo.SetupSha256 -cne $setupDigest -or $setupTest.SetupSha256 -cne $setupDigest) { throw 'Offline installer validation/commit/checksum mismatch.' }
+$currentHead=& gh api "repos/$repository/git/ref/heads/main" --jq '.object.sha'
+if ($LASTEXITCODE -ne 0 -or $currentHead -cne $env:GITHUB_SHA) { throw 'This release build was superseded by a newer main commit; refusing publication.' }
 $existing=& gh release view $tag --repo $repository --json isDraft,targetCommitish 2>$null
 if ($LASTEXITCODE -eq 0) {
     if (!(($existing | ConvertFrom-Json).isDraft)) { throw 'Release is already published; choose a new version.' }
@@ -44,4 +46,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed; draft was preserv
 & gh release edit $tag --repo $repository --draft=false
 if ($LASTEXITCODE -ne 0) { throw 'Release publication failed; inspect the draft.' }
 Write-Host "Published https://github.com/$repository/releases/tag/$tag"
+
 
