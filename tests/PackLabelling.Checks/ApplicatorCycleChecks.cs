@@ -5,11 +5,14 @@ internal static class ApplicatorCycleChecks {
     private static readonly ApplicatorInputs Home=new();
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
     private static async Task Eventually(Func<bool> condition,int ms=4000){using var timeout=new CancellationTokenSource(ms);while(!condition())await Task.Delay(20,timeout.Token);}
-    private static ApplicatorCycle Printing(){var c=new ApplicatorCycle(new());c.Scan(Home,0,new(PlcCommandCode.AnnouncePrint,42));return c;}
+    private static ApplicatorCycle Printing(){var c=new ApplicatorCycle(new());c.Scan(Home,0,new(PlcCommandCode.AnnouncePrint,42));c.Scan(Home,100);return c;}
     private static ApplicatorCycle Prepared(){var c=Printing();c.Scan(Home with{Label=true,PrintFinished=true},20);return c;}
     private static ApplicatorCycle Forward(){var c=Prepared();c.Scan(Home with{Label=true},0,new(PlcCommandCode.Apply,42));return c;}
     private static ApplicatorCycle Returning(){var c=Forward();c.Scan(new(false,true,true),20);return c;}
     public static Task Nominal() {
+        var lead=new ApplicatorCycle(new());lead.Scan(Home,0,new(PlcCommandCode.AnnouncePrint,42));
+        Check(lead.Blow&&lead.PrintPermitSequence==0&&lead.Step==ApplicatorStep.AirAssist,"Printing was permitted before the air-assist lead time.");
+        lead.Scan(Home,99);Check(lead.PrintPermitSequence==0,"Air-assist lead time was shortened.");
         var c=Printing();Check(c.Blow&&!c.Vacuum&&!c.ForwardValve&&c.PrintPermitSequence==42,"Air assist was not established before printing.");
         c.Scan(Home with{Label=true},20);Check(c.Step==ApplicatorStep.Printing&&c.PrintedSequence==0,"Label sensor alone was treated as EndOfPrint.");
         c.Scan(Home with{Label=true,PrintFinished=true},20);
@@ -38,6 +41,7 @@ internal static class ApplicatorCycleChecks {
             (ApplicatorFault.SensorConflict,()=>{var c=Forward();c.Scan(new(true,true,true),20);return c;}),
             (ApplicatorFault.ForwardTimeout,()=>{var c=Forward();c.Scan(new(false,true),5000);return c;}),
             (ApplicatorFault.LabelNotReleased,()=>{var c=Returning();c.Scan(new(false,true),300);return c;}),
+            (ApplicatorFault.SensorConflict,()=>{var c=Returning();c.Scan(new(true,false,true),300);return c;}),
             (ApplicatorFault.ReturnTimeout,()=>{var c=Returning();c.Scan(new(false,false),5000);return c;}),
             (ApplicatorFault.PermissionLost,()=>{var c=Forward();c.Scan(Home with{Label=true,Permit=false},20);return c;}),
             (ApplicatorFault.RestartRequired,()=>{var c=Forward();c.Scan(Home,20,firstScan:true);return c;}),

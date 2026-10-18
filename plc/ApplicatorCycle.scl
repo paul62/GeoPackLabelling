@@ -4,6 +4,7 @@
 TYPE "UDT_ApplicatorParameters"
 VERSION : 0.1
    STRUCT
+      BlowLead : Time := T#100ms;
       PrintTimeout : Time := T#15s;
       LabelArrivalTimeout : Time := T#1s;
       ForwardTimeout : Time := T#5s;
@@ -29,7 +30,7 @@ VERSION : 0.1
       Parameters : "UDT_ApplicatorParameters";
    END_VAR
    VAR_OUTPUT
-      State : USInt; // 0 Idle, 10 Printing, 20 AwaitingApply, 30 Forward, 40 Returning, 250 Fault.
+      State : USInt; // 0 Idle, 5 AirAssist, 10 Printing, 20 AwaitingApply, 30 Forward, 40 Returning, 250 Fault.
       Fault : Bool;
       FaultCode : UInt;
       Ready : Bool;
@@ -47,6 +48,7 @@ VERSION : 0.1
       ActiveJob : UDInt; // RETAIN, together with PrintedSequence/AppliedSequence. Never auto-resume State.
       FinishedSeen : Bool;
       LeftHome : Bool;
+      BlowTimer : TON_TIME;
       PrintTimer : TON_TIME;
       ArrivalTimer : TON_TIME;
       ForwardTimer : TON_TIME;
@@ -60,13 +62,15 @@ VERSION : 0.1
 BEGIN
    #SuccessPulse := FALSE;
    #Alarm := UINT#0;
-   #ParametersOk := (#Parameters.PrintTimeout >= T#100ms) AND (#Parameters.PrintTimeout <= T#120s) AND
+   #ParametersOk := (#Parameters.BlowLead >= T#20ms) AND (#Parameters.BlowLead <= T#3s) AND
+      (#Parameters.PrintTimeout >= T#100ms) AND (#Parameters.PrintTimeout <= T#120s) AND
       (#Parameters.LabelArrivalTimeout >= T#50ms) AND (#Parameters.LabelArrivalTimeout <= T#10s) AND
       (#Parameters.ForwardTimeout >= T#100ms) AND (#Parameters.ForwardTimeout <= T#60s) AND
       (#Parameters.ReturnTimeout >= T#100ms) AND (#Parameters.ReturnTimeout <= T#60s) AND
       (#Parameters.LabelReleaseDelay >= T#20ms) AND (#Parameters.LabelReleaseDelay <= T#10s) AND
       (#Parameters.LabelReleaseDelay < #Parameters.ReturnTimeout);
 
+   #BlowTimer(IN := NOT #FirstScan AND (#State = USINT#5), PT := #Parameters.BlowLead);
    #PrintTimer(IN := NOT #FirstScan AND (#State = USINT#10) AND NOT #FinishedSeen,
       PT := #Parameters.PrintTimeout);
    #ArrivalTimer(IN := NOT #FirstScan AND (#State = USINT#10) AND #FinishedSeen,
@@ -99,13 +103,23 @@ BEGIN
       ELSIF #PrintFinished THEN #Alarm := UINT#13;
       ELSE
          #ActiveJob := #JobSequence;
-         #PrintPermitSequence := #ActiveJob;
+         #PrintPermitSequence := UDINT#0;
          #FinishedSeen := FALSE;
          #LeftHome := FALSE;
-         #State := USINT#10;
+         #State := USINT#5;
       END_IF;
    ELSE
       CASE #State OF
+         USINT#5:
+            IF #LabelPresent THEN #Alarm := UINT#1;
+            ELSIF #PadContact THEN #Alarm := UINT#2;
+            ELSIF NOT #Home THEN #Alarm := UINT#3;
+            ELSIF #LowerLimit THEN #Alarm := UINT#4;
+            ELSIF #PrintFinished THEN #Alarm := UINT#13;
+            ELSIF #BlowTimer.Q THEN
+               #PrintPermitSequence := #ActiveJob;
+               #State := USINT#10;
+            END_IF;
          USINT#10:
             IF #PadContact THEN #Alarm := UINT#2;
             ELSIF NOT #Home THEN #Alarm := UINT#3;
@@ -138,7 +152,8 @@ BEGIN
             ELSIF #ForwardTimer.Q THEN #Alarm := UINT#8;
             END_IF;
          USINT#40:
-            IF #ReleaseTimer.Q AND #LabelPresent THEN #Alarm := UINT#9;
+            IF #Home AND (#PadContact OR #LowerLimit) THEN #Alarm := UINT#14;
+            ELSIF #ReleaseTimer.Q AND #LabelPresent THEN #Alarm := UINT#9;
             ELSIF #Home AND NOT #LabelPresent AND #ReleaseTimer.Q THEN
                #AppliedSequence := #ActiveJob;
                #SuccessPulse := TRUE;
@@ -158,7 +173,7 @@ BEGIN
    #Fault := (#State = USINT#250);
    #Ready := (#State = USINT#0) OR (#State = USINT#20);
    #LabelReady := (#State = USINT#20) AND #LabelPresent;
-   #Blow := (#State = USINT#10);
+   #Blow := (#State = USINT#5) OR (#State = USINT#10);
    #Vacuum := (#State = USINT#20) OR (#State = USINT#30);
    #ForwardValve := (#State = USINT#30);
    #BackValve := (#State = USINT#40) AND NOT #Home;

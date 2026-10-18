@@ -94,7 +94,7 @@ RequestSequence не сбрасывается при обычном переза
 | ApplyRequest | BOOL / Boolean | Отдельный запрос наклеивания |
 | ApplyRequestSequence | UDINT / UInt32 | Номер запроса подготовки для наклеивания |
 | PrintPermitSequence | UDINT / UInt32 | Номер задания, для которого проверены датчики и включён поддув; сохраняется до сброса/следующей подготовки |
-| CycleState | USINT / Byte | 0/10/20/30/40/250 — состояния автомата |
+| CycleState | USINT / Byte | 0/5/10/20/30/40/250 — состояния автомата |
 | FaultCode | UINT / UInt16 | Фиксируемый код аварии |
 | HomePosition | BOOL / Boolean | Дома |
 | PadContact | BOOL / Boolean | Контакт подушки |

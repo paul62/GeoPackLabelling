@@ -2,7 +2,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public enum ApplicatorStep : byte { Idle=0, Printing=10, AwaitingApply=20, Forward=30, Returning=40, Fault=250 }
+public enum ApplicatorStep : byte { Idle=0, AirAssist=5, Printing=10, AwaitingApply=20, Forward=30, Returning=40, Fault=250 }
 public enum ApplicatorFault : ushort {
     None=0, LabelBeforePrint=1, PadBeforePrint=2, NotHome=3, LowerLimit=4,
     PrintTimeout=5, NoLabelAfterPrint=6, LabelLost=7, ForwardTimeout=8,
@@ -10,13 +10,14 @@ public enum ApplicatorFault : ushort {
     PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15
 }
 public sealed class ApplicatorParameters {
+    public int BlowLeadMs {get;set;}=100;
     public int PrintTimeoutMs {get;set;}=15000;
     public int LabelArrivalTimeoutMs {get;set;}=1000;
     public int ForwardTimeoutMs {get;set;}=5000;
     public int ReturnTimeoutMs {get;set;}=5000;
     public int LabelReleaseDelayMs {get;set;}=300;
     public void Validate() {
-        if(PrintTimeoutMs is <100 or >120000 || LabelArrivalTimeoutMs is <50 or >10000 ||
+        if(BlowLeadMs is <20 or >3000 || PrintTimeoutMs is <100 or >120000 || LabelArrivalTimeoutMs is <50 or >10000 ||
             ForwardTimeoutMs is <100 or >60000 || ReturnTimeoutMs is <100 or >60000 ||
             LabelReleaseDelayMs is <20 or >10000 || LabelReleaseDelayMs>=ReturnTimeoutMs)
             throw new ArgumentException("Некорректные таймеры цикла аппликатора.");
@@ -35,7 +36,7 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public uint PrintedSequence {get;private set;}
     public uint AppliedSequence {get;private set;}
     public uint PrintPermitSequence {get;private set;}
-    public bool Blow=>Step==ApplicatorStep.Printing;
+    public bool Blow=>Step is ApplicatorStep.AirAssist or ApplicatorStep.Printing;
     public bool Vacuum=>Step is ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
     public bool ForwardValve=>Step==ApplicatorStep.Forward;
     public bool BackValve(ApplicatorInputs input)=>Step==ApplicatorStep.Returning&&!input.Home;
@@ -62,10 +63,18 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
             if(!input.Home){Alarm(ApplicatorFault.NotHome);return;}
             if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);return;}
             if(input.PrintFinished){Alarm(ApplicatorFault.PrintFinishedStuck);return;}
-            ActiveJob=command.JobSequence;PrintPermitSequence=ActiveJob;_finished=false;_finishAge=0;_leftHome=false;Go(ApplicatorStep.Printing);
+            ActiveJob=command.JobSequence;PrintPermitSequence=0;_finished=false;_finishAge=0;_leftHome=false;Go(ApplicatorStep.AirAssist);
             return;
         }
         switch(Step) {
+            case ApplicatorStep.AirAssist:
+                if(input.Label)Alarm(ApplicatorFault.LabelBeforePrint);
+                else if(input.PadContact)Alarm(ApplicatorFault.PadBeforePrint);
+                else if(!input.Home)Alarm(ApplicatorFault.NotHome);
+                else if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
+                else if(input.PrintFinished)Alarm(ApplicatorFault.PrintFinishedStuck);
+                else if(_age>=parameters.BlowLeadMs){PrintPermitSequence=ActiveJob;Go(ApplicatorStep.Printing);}
+                break;
             case ApplicatorStep.Printing:
                 if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);break;}
                 if(!input.Home){Alarm(ApplicatorFault.NotHome);break;}
@@ -94,7 +103,8 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
                 else if(_age>=parameters.ForwardTimeoutMs)Alarm(ApplicatorFault.ForwardTimeout);
                 break;
             case ApplicatorStep.Returning:
-                if(_age>=parameters.LabelReleaseDelayMs&&input.Label)Alarm(ApplicatorFault.LabelNotReleased);
+                if(input.Home&&(input.PadContact||input.LowerLimit))Alarm(ApplicatorFault.SensorConflict);
+                else if(_age>=parameters.LabelReleaseDelayMs&&input.Label)Alarm(ApplicatorFault.LabelNotReleased);
                 else if(input.Home&&!input.Label&&_age>=parameters.LabelReleaseDelayMs) {
                     AppliedSequence=ActiveJob;SuccessPulse=true;Go(ApplicatorStep.Idle);
                 } else if(_age>=parameters.ReturnTimeoutMs)Alarm(ApplicatorFault.ReturnTimeout);

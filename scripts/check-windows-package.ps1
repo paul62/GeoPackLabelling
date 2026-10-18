@@ -120,3 +120,4 @@ try {
     if ($ui -and !$ui.HasExited) { [void]$ui.CloseMainWindow(); if (!$ui.WaitForExit(5000)) { $ui.Kill() } }
     if ($service -and !$service.HasExited) { $service.Kill(); $service.WaitForExit() }
 }
+
