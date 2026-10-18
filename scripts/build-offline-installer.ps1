@@ -30,7 +30,9 @@ Assert-Microsoft (Join-Path $extracted 'setup.exe')
 $sqlVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $extracted 'setup.exe')).ProductVersion
 if($sqlVersion -notmatch '^(16|17)\.'){throw ('Unsupported SQL Server media version: '+$sqlVersion)}
 $license=Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -match '(?i)license.*expr.*\.(rtf|txt)$' -and $_.FullName -match '[\\/]1033[\\/]'}|Select-Object -First 1
+if(!$license){$license=Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -ieq 'LICENSE.RTF' -and $_.FullName -match '[\\/]1033[\\/]'}|Select-Object -First 1}
 if(!$license){$found=(Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -match '(?i)license'}|Select-Object -First 25 -ExpandProperty FullName)-join '; ';throw ('English SQL Express license terms were not found. Candidates: '+$found)}
+Write-Host ('Verified Microsoft SQL Server media '+$sqlVersion+'; license: '+$license.Name)
 $nsisZip=Join-Path $work 'nsis-3.13.zip'
 $nsisUrl='https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
 Invoke-WebRequest -UseBasicParsing -Uri $nsisUrl -OutFile $nsisZip
