@@ -30,7 +30,7 @@ internal static class BatchProductChecks {
         }
     }
     public static async Task ChangedDuringLookup() {
-        foreach(var mode in new[]{"code","sequence","epoch","disconnect","request"}) {
+        foreach(var mode in new[]{"code","sequence","epoch","disconnect","reconnect","request"}) {
             var f=new Fixture();var started=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var finish=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             f.Source.BeforeRead=async()=>{started.SetResult();await finish.Task;};
@@ -40,7 +40,7 @@ internal static class BatchProductChecks {
         }
     }
     public static async Task StaleConfirmation() {
-        foreach(var mode in new[]{"code","sequence","epoch","disconnect","request","selected","busy","label","expired","token","database"}) {
+        foreach(var mode in new[]{"code","sequence","epoch","disconnect","reconnect","request","selected","busy","label","expired","token","database"}) {
             var f=new Fixture();var found=(await f.Lookup()).BatchProduct!;var old=f.State.Snapshot().Product;
             if(mode=="expired"){f.Clock.Advance(121);f.Feed();}
             else if(mode=="token")found=found with{Token=Guid.NewGuid()};
@@ -91,6 +91,7 @@ internal static class BatchProductChecks {
                 case "epoch":_frame=_frame with{RunEpoch=2};Feed();break;
                 case "request":_frame=_frame with{Request=false};Feed();break;
                 case "disconnect":State.Plc(_line.Id,null);break;
+                case "reconnect":State.Plc(_line.Id,null);Feed();break;
                 case "selected":State.SetProduct(ArticleChecks.Example("00007777").Product());break;
                 case "busy":State.Marker(MarkerId.PalletSide2,v=>v with{Busy=true});break;
                 case "label":State.Marker(MarkerId.Roll,v=>v with{CanApply=true});break;

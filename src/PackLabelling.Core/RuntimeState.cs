@@ -108,8 +108,10 @@ public sealed class RuntimeState {
             ExpirePlcs();
             if(frame is not null && health is null)throw new ArgumentException("PLC frames require a liveness observation.");
             var old=_plcs[id];
-            if(frame is not null&&_batchChanges.TryGetValue(id,out var mismatch)&&
-                (!frame.Request||frame.RequestSequence!=mismatch.RequestSequence||frame.ProductCode.Trim()==_product.Code.Trim()))_batchChanges.Remove(id);
+            if(frame is not null&&_batchChanges.TryGetValue(id,out var mismatch)) {
+                if(!frame.Request||frame.ProductCode.Trim()==_product.Code.Trim())_batchChanges.Remove(id);
+                else _batchChanges[id]=mismatch with{RequestSequence=frame.RequestSequence,LineProductCode=frame.ProductCode.Trim(),SelectedProductCode=_product.Code};
+            }
             var execution=frame is null?PlcExecutionState.NoConnection:health!.Execution;
             bool allowed=frame is not null&&execution==PlcExecutionState.Running;
             if(allowed && (!frame!.ProgramRunning||frame.RunEpoch==0))throw new ArgumentException("Invalid RUN observation.");

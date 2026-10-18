@@ -23,9 +23,10 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
         PreviewReceived?.Invoke();return image;
     }
     public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
+        // A periodic snapshot must not time out while an ERP request owns the pipe.
+        await _gate.WaitAsync(ct);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(request.Kind is CommandKind.Preview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct?10000:3000);
-        await _gate.WaitAsync(timeout.Token);
         try {
             if(_pipe is null||!_pipe.IsConnected) {
                 _pipe?.Dispose();_pipe=new(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous);
