@@ -1,0 +1,137 @@
+using PackLabelling.Contracts;
+
+namespace PackLabelling.Core;
+
+public enum ApplicatorStep : byte { Idle=0, AirAssist=5, Printing=10, AwaitingApply=20, Forward=30, Returning=40, Fault=250 }
+public enum ApplicatorFault : ushort {
+    None=0, LabelBeforePrint=1, PadBeforePrint=2, NotHome=3, LowerLimit=4,
+    PrintTimeout=5, NoLabelAfterPrint=6, LabelLost=7, ForwardTimeout=8,
+    LabelNotReleased=9, ReturnTimeout=10, PermissionLost=11, RestartRequired=12,
+    PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15
+}
+public sealed class ApplicatorParameters {
+    public int BlowLeadMs {get;set;}=100;
+    public int PrintTimeoutMs {get;set;}=15000;
+    public int LabelArrivalTimeoutMs {get;set;}=1000;
+    public int ForwardTimeoutMs {get;set;}=5000;
+    public int ReturnTimeoutMs {get;set;}=5000;
+    public int LabelReleaseDelayMs {get;set;}=300;
+    public void Validate() {
+        if(BlowLeadMs is <20 or >3000 || PrintTimeoutMs is <100 or >120000 || LabelArrivalTimeoutMs is <50 or >10000 ||
+            ForwardTimeoutMs is <100 or >60000 || ReturnTimeoutMs is <100 or >60000 ||
+            LabelReleaseDelayMs is <20 or >10000 || LabelReleaseDelayMs>=ReturnTimeoutMs)
+            throw new ArgumentException("Некорректные таймеры цикла аппликатора.");
+    }
+}
+public sealed record ApplicatorInputs(bool Home=true,bool Label=false,bool PadContact=false,bool LowerLimit=false,
+    bool PrintFinished=false,bool Permit=true);
+
+// Executable reference model for simulation/tests. Physical outputs are controlled by the PLC FB.
+public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
+    private long _age,_finishAge;
+    private bool _finished,_leftHome;
+    public ApplicatorStep Step {get;private set;}=ApplicatorStep.Idle;
+    public ApplicatorFault Fault {get;private set;}
+    public uint ActiveJob {get;private set;}
+    public uint PrintedSequence {get;private set;}
+    public uint AppliedSequence {get;private set;}
+    public uint PrintPermitSequence {get;private set;}
+    public bool Blow=>Step is ApplicatorStep.AirAssist or ApplicatorStep.Printing;
+    public bool Vacuum=>Step is ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
+    public bool ForwardValve=>Step==ApplicatorStep.Forward;
+    public bool BackValve(ApplicatorInputs input)=>Step==ApplicatorStep.Returning&&!input.Home;
+    public bool Ready=>Step is ApplicatorStep.Idle or ApplicatorStep.AwaitingApply;
+    public bool LabelReady=>Step==ApplicatorStep.AwaitingApply;
+    public bool SuccessPulse {get;private set;}
+    private void Go(ApplicatorStep step){Step=step;_age=0;}
+    private void Alarm(ApplicatorFault fault){if(Step==ApplicatorStep.Fault&&Fault!=ApplicatorFault.None&&fault!=ApplicatorFault.RestartRequired)return;Fault=fault;Go(ApplicatorStep.Fault);}
+    public void Scan(ApplicatorInputs input,int elapsedMs,PlcCommand? command=null,bool firstScan=false) {
+        try{parameters.Validate();}catch(ArgumentException){SuccessPulse=false;Alarm(ApplicatorFault.InvalidParameters);return;}
+        if(elapsedMs<0)throw new ArgumentOutOfRangeException(nameof(elapsedMs));
+        SuccessPulse=false;_age=Math.Min(int.MaxValue,_age+(long)elapsedMs);
+        if(firstScan){Alarm(ApplicatorFault.RestartRequired);return;}
+        if(!input.Permit){Alarm(ApplicatorFault.PermissionLost);return;}
+        if(command?.Code==PlcCommandCode.Reset) {
+            if(Step==ApplicatorStep.Fault&&input.Home&&!input.Label&&!input.PadContact&&!input.LowerLimit&&!input.PrintFinished) {
+                Fault=ApplicatorFault.None;PrintPermitSequence=0;_finished=false;_leftHome=false;Go(ApplicatorStep.Idle);
+            }
+            return; // A reset must never start a print or finish a pending application.
+        }
+        if(command?.Code==PlcCommandCode.AnnouncePrint&&Step==ApplicatorStep.Idle&&command.JobSequence>ActiveJob) {
+            if(input.Label){Alarm(ApplicatorFault.LabelBeforePrint);return;}
+            if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);return;}
+            if(!input.Home){Alarm(ApplicatorFault.NotHome);return;}
+            if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);return;}
+            if(input.PrintFinished){Alarm(ApplicatorFault.PrintFinishedStuck);return;}
+            ActiveJob=command.JobSequence;PrintPermitSequence=0;_finished=false;_finishAge=0;_leftHome=false;Go(ApplicatorStep.AirAssist);
+            return;
+        }
+        switch(Step) {
+            case ApplicatorStep.AirAssist:
+                if(input.Label)Alarm(ApplicatorFault.LabelBeforePrint);
+                else if(input.PadContact)Alarm(ApplicatorFault.PadBeforePrint);
+                else if(!input.Home)Alarm(ApplicatorFault.NotHome);
+                else if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
+                else if(input.PrintFinished)Alarm(ApplicatorFault.PrintFinishedStuck);
+                else if(_age>=parameters.BlowLeadMs){PrintPermitSequence=ActiveJob;Go(ApplicatorStep.Printing);}
+                break;
+            case ApplicatorStep.Printing:
+                if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);break;}
+                if(!input.Home){Alarm(ApplicatorFault.NotHome);break;}
+                if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);break;}
+                if(input.PrintFinished&&!_finished){_finished=true;_finishAge=0;}
+                else if(_finished)_finishAge=Math.Min(int.MaxValue,_finishAge+elapsedMs);
+                if(_finished&&input.Label){PrintedSequence=ActiveJob;Go(ApplicatorStep.AwaitingApply);}
+                else if(_finished&&_finishAge>=parameters.LabelArrivalTimeoutMs)Alarm(ApplicatorFault.NoLabelAfterPrint);
+                else if(!_finished&&_age>=parameters.PrintTimeoutMs)Alarm(ApplicatorFault.PrintTimeout);
+                break;
+            case ApplicatorStep.AwaitingApply:
+                if(!input.Label){Alarm(ApplicatorFault.LabelLost);break;}
+                if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);break;}
+                if(!input.Home){Alarm(ApplicatorFault.NotHome);break;}
+                if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);break;}
+                if(command?.Code==PlcCommandCode.Apply&&command.JobSequence==ActiveJob)Go(ApplicatorStep.Forward);
+                break;
+            case ApplicatorStep.Forward:
+                if(!input.Home)_leftHome=true;
+                // A lower-limit alarm has priority. Contact ends forward travel; label removal at contact is allowed.
+                if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
+                else if(input.PadContact) {
+                    if(input.Home||!_leftHome)Alarm(ApplicatorFault.SensorConflict);
+                    else Go(ApplicatorStep.Returning);
+                } else if(!input.Label)Alarm(ApplicatorFault.LabelLost);
+                else if(_age>=parameters.ForwardTimeoutMs)Alarm(ApplicatorFault.ForwardTimeout);
+                break;
+            case ApplicatorStep.Returning:
+                if(input.Home&&(input.PadContact||input.LowerLimit))Alarm(ApplicatorFault.SensorConflict);
+                else if(_age>=parameters.LabelReleaseDelayMs&&input.Label)Alarm(ApplicatorFault.LabelNotReleased);
+                else if(input.Home&&!input.Label&&_age>=parameters.LabelReleaseDelayMs) {
+                    AppliedSequence=ActiveJob;SuccessPulse=true;Go(ApplicatorStep.Idle);
+                } else if(_age>=parameters.ReturnTimeoutMs)Alarm(ApplicatorFault.ReturnTimeout);
+                break;
+        }
+    }
+}
+public static class ApplicatorAlarms {
+    public static string Text(ApplicatorFault fault)=>fault switch {
+        ApplicatorFault.LabelBeforePrint=>"Этикетка перед печатью",
+        ApplicatorFault.PadBeforePrint=>"Датчик подушки сработал до нанесения",
+        ApplicatorFault.NotHome=>"Аппликатор не в начальном положении",
+        ApplicatorFault.LowerLimit=>"Нижнее положение при движении вперёд",
+        ApplicatorFault.PrintTimeout=>"Нет подтверждения окончания печати",
+        ApplicatorFault.NoLabelAfterPrint=>"Нет этикетки после окончания печати",
+        ApplicatorFault.LabelLost=>"Потеря этикетки до контакта с изделием",
+        ApplicatorFault.ForwardTimeout=>"Тайм-аут движения вперёд",
+        ApplicatorFault.LabelNotReleased=>"Этикетка не снята с подушки",
+        ApplicatorFault.ReturnTimeout=>"Тайм-аут возврата в начальное положение",
+        ApplicatorFault.PermissionLost=>"Нет разрешения машины",
+        ApplicatorFault.RestartRequired=>"Проверить состояние после запуска ПЛК",
+        ApplicatorFault.PrintFinishedStuck=>"Сигнал окончания печати не сброшен",
+        ApplicatorFault.SensorConflict=>"Противоречие датчиков начального положения и подушки",
+        ApplicatorFault.InvalidParameters=>"Некорректные параметры цикла",
+        _=>"Авария аппликатора: "+(ushort)fault
+    };
+}
+public sealed class PlcFaultException(string id,ApplicatorFault fault):IOException($"ПЛК {id}: {ApplicatorAlarms.Text(fault)}") {
+    public ApplicatorFault FaultCode {get;}=fault;
+}

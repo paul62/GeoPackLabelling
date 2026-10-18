@@ -10,6 +10,7 @@ internal sealed class MainForm : Form {
     private int _selectedTab;
     private long _journalVersion=-1;
     private JournalEntry[] _rows=[];
+    private readonly HashSet<string> _batchPrompts=[];
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Color.FromArgb(197,197,197)};
     private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ")];
     private readonly Label _rollPlc=Theme.Label("ПЛК УПАКОВКИ\n● Нет связи",18),_palletPlc=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА\n● Нет связи",18);
@@ -28,7 +29,7 @@ internal sealed class MainForm : Form {
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly DataGridView _grid=new();
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
-    private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Plcs.All(p=>p.CanCommand)&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
+    private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
     private bool CanPause=>_online&&!_sending&&_snapshot?.Running==true;
 
     public MainForm(string pipeName) {
@@ -130,7 +131,7 @@ internal sealed class MainForm : Form {
     }
     private void Render() {
         var s=_snapshot;Text="PackLabelling — маркировка продукции"+(s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
-        _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&!_sending&&s is {Running:false}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
+        _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&!_sending&&s is {Running:false}&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
@@ -148,8 +149,10 @@ internal sealed class MainForm : Form {
         foreach(var marker in _markers) {
             var id=Array.IndexOf(_markers,marker) switch{0=>MarkerId.Roll,1=>MarkerId.PalletSide1,_=>MarkerId.PalletSide2};
             var role=id switch{MarkerId.Roll=>PlcRole.RollApplicator,MarkerId.PalletSide1=>PlcRole.PalletSide1Applicator,_=>PlcRole.PalletSide2Applicator};
-            marker.SetView(s?.Markers.Single(m=>m.Id==id),_online&&!_sending&&s is {Running:false,DatabaseConnected:true},id==MarkerId.Roll?s?.Roll is not null:s?.Pallet is not null,
-                _online,s?.Plcs.Any(p=>p.Role==role&&p.CanCommand)==true,id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false);
+            marker.SetView(s?.Markers.Single(m=>m.Id==id),_online&&!_sending&&s is {Running:false,DatabaseConnected:true}&&
+                !(id==MarkerId.Roll?s.Marking?.RollAutomaticBusy==true:s.Marking?.PalletAutomaticBusy==true),id==MarkerId.Roll?s?.Roll is not null:s?.Pallet is not null,
+                _online,s?.Plcs.Any(p=>p.Role==role&&p.CanCommand)==true,id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
+                s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
         }
         RenderPlc(_rollPlc,"ПЛК УПАКОВКИ",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
         RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",s?.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
@@ -161,6 +164,13 @@ internal sealed class MainForm : Form {
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
         RenderPreview(_palletPreview,s,side,s.Pallet);UpdateJournal();
+        foreach(var change in s.BatchChanges??[]) {
+            string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}";
+            if(!_batchPrompts.Add(key))continue;
+            if(_batchPrompts.Count>200)_batchPrompts.Clear();
+            BeginInvoke(()=>{if(!IsDisposed)TouchDialogs.Message(this,
+                $"Код продукта в линии: {change.LineProductCode}\nВыбранный продукт: {change.SelectedProductCode}\nСмените партию на вкладке «Артикулы», затем включите приём заданий.","Смените партию");});
+        }
     }
     private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
         var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
@@ -237,5 +247,6 @@ internal sealed class MainForm : Form {
     protected override void OnFormClosed(FormClosedEventArgs e){_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
+
 
 

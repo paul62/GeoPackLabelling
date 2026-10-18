@@ -11,7 +11,15 @@ internal static class OpcUaChecks {
         Check(failed,"Expected OPC UA operation to fail.");
     }
     private static DataValue V(object value,uint quality=StatusCodes.Good)=>new(new Variant(value),new StatusCode(quality));
-    private static DataValue[] Frame(uint sequence=12)=>[V(sequence),V(true),V(true),V(false),V(false),V(34827u),V(20u),V(19u),V(true),V(5u),V(1u)];
+    private static DataValue[] Frame(uint sequence=12)=>[V(sequence),V(true),V(true),V(false),V(false),V(34827u),V(20u),V(19u),V(true),V(5u),V(1u),V("100241"),V(false),V(0u),V(0u),V((byte)0),V((ushort)0),V(true),V(false),V(false),V(false),V(false),V(3u)];
+    public static async Task CycleFields() {
+        foreach(var(index,bad) in new (int,object)[]{(11,100241),(12,1),(13,1),(14,1),(15,10u),(16,1u),(17,1),(18,1),(19,1),(20,1),(21,1),(22,3)}) {
+            var fake=new Nodes();var frame=Frame();frame[index]=V(bad);fake.Reads.Enqueue([V(2u)]);fake.Reads.Enqueue(frame);
+            await Fails(async()=>{await new OpcUaPlcProtocol(Options(),fake).ReadAsync(default);});
+        }
+        var old=new Nodes();var invalid=Frame();invalid[22]=V(2u);old.Reads.Enqueue([V(2u)]);old.Reads.Enqueue(invalid);
+        await Fails(async()=>{await new OpcUaPlcProtocol(Options(),old).ReadAsync(default);});
+    }
     private static OpcUaNodeAddress Address(string name)=>new(){NamespaceUri="urn:packlabelling:test",Identifier="s="+name};
     private static PlcOptions Options()=>new() {
         Id="opc-test",SnapshotAttempts=3,
@@ -21,7 +29,7 @@ internal static class OpcUaChecks {
             UnitNumber=Address("UnitNumber"),PrintedSequence=Address("PrintedSequence"),AppliedSequence=Address("AppliedSequence"),
             CommandRevision=Address("CommandRevision"),JobSequence=Address("JobSequence"),
             CommandCode=Address("CommandCode"),CommandRequestSequence=Address("CommandRequestSequence"),
-            ProgramRunning=Address("ProgramRunning"),Heartbeat=Address("Heartbeat"),RunEpoch=Address("RunEpoch"),CommandRunEpoch=Address("CommandRunEpoch")
+            ProgramRunning=Address("ProgramRunning"),Heartbeat=Address("Heartbeat"),RunEpoch=Address("RunEpoch"),CommandRunEpoch=Address("CommandRunEpoch"),CommandContractToken=Address("CommandContractToken")
         }
     };
     public static Task NamespaceRemapping() {
@@ -83,7 +91,8 @@ internal static class OpcUaChecks {
             await new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Apply,42,15,7),default);
             Check(fake.Writes.Count==3&&(uint)fake.Writes[0][0].Value==preparing&&(uint)fake.Writes[2][0].Value==committed,"Revision recovery/wrap failed.");
             Check(fake.Writes[1][1].Value is byte code&&code==2&&fake.Writes[1][2].Value is uint request&&request==15,"Command types changed.");
-            Check(fake.Writes[1].Length==4&&fake.Writes[1][3].Value is uint epoch&&epoch==7,"The command lost its RUN epoch.");
+            Check(fake.Writes[1].Length==5&&fake.Writes[1][3].Value is uint epoch&&epoch==7,"The command lost its RUN epoch.");
+            Check(fake.Writes[1][4].Value is uint token&&token==(committed^0x504C0003u),"The command lacks a revision-bound v3 token.");
         }
     }
     public static async Task HealthQualityAndTypes() {
@@ -122,3 +131,4 @@ internal static class OpcUaChecks {
         }
     }
 }
+

@@ -4,7 +4,10 @@ namespace PackLabelling.Core;
 
 public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bool LabelReady,
     bool Fault, uint UnitNumber, uint PrintedSequence, uint AppliedSequence,
-    bool ProgramRunning, uint Heartbeat, uint RunEpoch);
+    bool ProgramRunning, uint Heartbeat, uint RunEpoch,
+    string ProductCode="100241",bool ApplyRequest=false,uint ApplyRequestSequence=0,uint PrintPermitSequence=0,
+    ApplicatorStep Cycle=ApplicatorStep.Idle,ApplicatorFault FaultCode=ApplicatorFault.None,
+    bool HomePosition=true,bool PadContact=false,bool LowerPosition=false,bool PrintFinished=false,bool LabelPresent=false,uint ContractVersion=3);
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
@@ -56,3 +59,4 @@ public interface IRemoteProductionStore {
     Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> productCodes,int unitLimitPerProduct,ReferenceDemand demand,CancellationToken ct);
 }
 public sealed class ReferenceDataUnavailableException(string message) : InvalidOperationException(message);
+

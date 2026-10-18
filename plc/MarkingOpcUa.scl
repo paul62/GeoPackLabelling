@@ -2,8 +2,20 @@
 // It does not control actuators. Configure retention and OPC UA access in TIA.
 
 TYPE "UDT_MarkingStatus"
-VERSION : 0.2
+VERSION : 0.3
    STRUCT
+      ProductCode : String[64];
+      ApplyRequest : Bool;
+      ApplyRequestSequence : UDInt;
+      PrintPermitSequence : UDInt;
+      CycleState : USInt;
+      FaultCode : UInt;
+      HomePosition : Bool;
+      PadContact : Bool;
+      LowerPosition : Bool;
+      PrintFinished : Bool;
+      LabelPresent : Bool;
+      ContractVersion : UDInt;
       ReadRevision : UDInt;
       RequestSequence : UDInt;
       Request : Bool;
@@ -22,6 +34,7 @@ END_TYPE
 TYPE "UDT_MarkingCommand"
 VERSION : 0.1
    STRUCT
+      ContractToken : UDInt; // v3: committed CommandRevision XOR DWORD#16#504C0003.
       CommandRevision : UDInt;
       JobSequence : UDInt;
       CommandCode : USInt;
@@ -77,6 +90,8 @@ VERSION : 0.1
       IncomingCode : USInt;
       IncomingRequest : UDInt;
       IncomingEpoch : UDInt;
+      IncomingToken : UDInt;
+      ExpectedToken : UDInt;
       Changed : Bool;
       Executing : Bool;
    END_VAR
@@ -109,11 +124,13 @@ BEGIN
       #IncomingCode := #Interface.Command.CommandCode;
       #IncomingRequest := #Interface.Command.RequestSequence;
       #IncomingEpoch := #Interface.Command.RunEpoch;
+      #IncomingToken := #Interface.Command.ContractToken;
       #After := #Interface.Command.CommandRevision;
       IF #Before = #After THEN
          #LastRevision := #After;
-         IF #Executing AND (#IncomingEpoch = #EpochCounter) AND
-            (#IncomingCode >= USINT#1) AND (#IncomingCode <= USINT#5) AND (#IncomingJob <> UDINT#0) THEN
+         #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0003);
+         IF #Executing AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
+            (#IncomingCode >= USINT#1) AND (#IncomingCode <= USINT#6) AND (#IncomingJob <> UDINT#0) THEN
             IF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
                     (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN
                #Code := #IncomingCode;
@@ -132,7 +149,20 @@ BEGIN
    END_IF;
 
    // Publish only when something changes. Incrementing every PLC scan can starve a reader.
-   #Changed := (#Interface.Status.RequestSequence <> #Current.RequestSequence) OR
+   #Changed :=
+      (#Interface.Status.ProductCode <> #Current.ProductCode) OR
+      (#Interface.Status.ApplyRequest <> #Current.ApplyRequest) OR
+      (#Interface.Status.ApplyRequestSequence <> #Current.ApplyRequestSequence) OR
+      (#Interface.Status.PrintPermitSequence <> #Current.PrintPermitSequence) OR
+      (#Interface.Status.CycleState <> #Current.CycleState) OR
+      (#Interface.Status.FaultCode <> #Current.FaultCode) OR
+      (#Interface.Status.HomePosition <> #Current.HomePosition) OR
+      (#Interface.Status.PadContact <> #Current.PadContact) OR
+      (#Interface.Status.LowerPosition <> #Current.LowerPosition) OR
+      (#Interface.Status.PrintFinished <> #Current.PrintFinished) OR
+      (#Interface.Status.LabelPresent <> #Current.LabelPresent) OR
+      (#Interface.Status.ContractVersion <> UDINT#3) OR
+      (#Interface.Status.RequestSequence <> #Current.RequestSequence) OR
       (#Interface.Status.Request <> #Current.Request) OR
       (#Interface.Status.Ready <> #Current.Ready) OR
       (#Interface.Status.LabelReady <> #Current.LabelReady) OR
@@ -160,6 +190,18 @@ BEGIN
          #Committed := #Preparing + UDINT#1;
       END_IF;
       #Interface.Status.ReadRevision := #Preparing;
+      #Interface.Status.ProductCode := #Current.ProductCode;
+      #Interface.Status.ApplyRequest := #Current.ApplyRequest;
+      #Interface.Status.ApplyRequestSequence := #Current.ApplyRequestSequence;
+      #Interface.Status.PrintPermitSequence := #Current.PrintPermitSequence;
+      #Interface.Status.CycleState := #Current.CycleState;
+      #Interface.Status.FaultCode := #Current.FaultCode;
+      #Interface.Status.HomePosition := #Current.HomePosition;
+      #Interface.Status.PadContact := #Current.PadContact;
+      #Interface.Status.LowerPosition := #Current.LowerPosition;
+      #Interface.Status.PrintFinished := #Current.PrintFinished;
+      #Interface.Status.LabelPresent := #Current.LabelPresent;
+      #Interface.Status.ContractVersion := UDINT#3;
       #Interface.Status.RequestSequence := #Current.RequestSequence;
       #Interface.Status.Request := #Current.Request;
       #Interface.Status.Ready := #Current.Ready;
@@ -174,3 +216,4 @@ BEGIN
       #Interface.Status.ReadRevision := #Committed;
    END_IF;
 END_FUNCTION_BLOCK
+
