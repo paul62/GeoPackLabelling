@@ -82,6 +82,23 @@ public sealed class RuntimeState {
     } }
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { _database=value; _revision++; } } }
     public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_product=product;foreach(var id in _batchChanges.Keys.ToArray()){if(_batchChanges[id].LineProductCode.Trim()==product.Code.Trim())_batchChanges.Remove(id);else _batchChanges[id]=_batchChanges[id] with{SelectedProductCode=product.Code};} _revision++; } }
+    public PlcPermit RequireBatchProduct(BatchChangeRequest expected,long? generation=null,uint? epoch=null) {lock(_gate) {
+        if(_running || !_batchChanges.TryGetValue(expected.LineId,out var current) || current!=expected || _product.Code!=expected.SelectedProductCode)
+            throw new InvalidOperationException("Запрос смены партии изменился. Повторите поиск по текущему коду линии.");
+        var permit=RequirePlc(expected.LineId,generation,epoch);
+        var role=expected.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine;
+        if(_plcs[expected.LineId].Role!=role || !permit.Frame.Request || permit.Frame.RequestSequence!=expected.RequestSequence || permit.Frame.ProductCode.Trim()!=expected.LineProductCode)
+            throw new InvalidOperationException("Код продукта или запрос линии изменился. Повторите поиск.");
+        return permit;
+    }}
+    public void ConfirmBatchProduct(BatchChangeRequest expected,PlcPermit original,ProductData product,Action selectArticle) {lock(_gate) {
+        RequireBatchProduct(expected,original.Generation,original.Frame.RunEpoch);
+        if(!_database || AnyBusy || _markers.Values.Any(m=>m.CanApply))
+            throw new InvalidOperationException("Завершите текущие задания и проверьте локальную базу перед сменой партии.");
+        if(product.Code!=expected.LineProductCode)throw new InvalidDataException("Артикул не соответствует коду продукта линии.");
+        // Commit both the production article and UI product under the same state lock.
+        selectArticle();SetProduct(product);
+    }}
     public void SetUnit(UnitData unit) { lock (_gate) {
         foreach(var p in _previews.Values.Where(p=>(p.Marker==MarkerId.Roll)==(unit.Kind==UnitKind.Roll) && p.UnitSha256!=LabelIdentity.UnitHash(unit)).ToArray())_previews.Remove(p.Marker);
         if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++;
@@ -167,5 +184,6 @@ public sealed class RuntimeState {
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
 }
+
 
 

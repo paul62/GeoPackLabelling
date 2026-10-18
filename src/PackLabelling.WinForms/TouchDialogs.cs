@@ -29,6 +29,53 @@ internal static class TouchDialogs {
         form.Controls.AddRange([input,ok,cancel]);form.AcceptButton=ok;form.CancelButton=cancel;
         return form.ShowDialog(owner)==DialogResult.OK?input.Text.Trim():null;
     }
+    public static void ChangeBatch(Form owner,BatchChangeRequest request,EquipmentClient client,CancellationToken ct) {
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var form=new Form{Text="Смена партии",StartPosition=FormStartPosition.CenterParent,ClientSize=new(1180,420),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=Theme.Canvas};
+        var body=new TextBox{ReadOnly=true,Multiline=true,BorderStyle=BorderStyle.None,BackColor=Theme.Canvas,Font=Theme.Font(22),Location=new(20,20),Size=new(1140,130),
+            Text=$"{(request.Kind==UnitKind.Roll?"Рулон":"Поддон")}: код продукта линии {request.LineProductCode}\r\nВыбранный продукт: {request.SelectedProductCode}\r\nНайти партию в ERP и сменить продукт?"};
+        var grid=new DataGridView{Location=new(20,164),Size=new(1140,130),Visible=false,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,
+            AllowUserToResizeRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(20),BackgroundColor=Theme.Widget,
+            SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false};
+        grid.RowTemplate.Height=64;grid.ColumnHeadersHeight=50;
+        foreach(var column in new[]{("code","Артикул",20f),("name","Продукт",65f),("batch","Партия",20f),("date","Дата партии",25f)}) {
+            int index=grid.Columns.Add(column.Item1,column.Item2);grid.Columns[index].FillWeight=column.Item3;grid.Columns[index].SortMode=DataGridViewColumnSortMode.NotSortable;
+        }
+        var yes=Theme.Button("Да");yes.SetBounds(680,344,234,56);
+        var no=Theme.Button("Нет");no.SetBounds(926,344,234,56);no.DialogResult=DialogResult.Cancel;
+        BatchProductCandidate? candidate=null;bool invalidated=false;
+        void Observe(UiSnapshot snapshot) {
+            if(snapshot.BatchChanges?.Contains(request)==true && snapshot.Plcs.Any(p=>p.Id==request.LineId && p.CanCommand))return;
+            if(form.IsDisposed || !form.IsHandleCreated)return;
+            try{form.BeginInvoke(()=>{if(form.IsDisposed)return;invalidated=true;candidate=null;grid.Rows.Clear();grid.Visible=false;yes.Enabled=false;
+                body.Text="Запрос смены партии изменился или потеряна связь с линией. Закройте окно и проверьте текущий запрос.";});}
+            catch(InvalidOperationException){ }
+        }
+        yes.Click+=async(_,_)=> {
+            yes.Enabled=false;bool confirming=candidate is not null;
+            body.Text=confirming?"Сохранение выбранной партии…":"Поиск в ERP: "+request.LineProductCode+"…";
+            try {
+                var reply=await client.SendAsync(new(Guid.NewGuid(),confirming?CommandKind.ConfirmBatchProduct:CommandKind.LookupBatchProduct,
+                    BatchChange:request,SelectionToken:candidate?.Token),stop.Token);
+                if(form.IsDisposed || stop.IsCancellationRequested)return;
+                if(!reply.Accepted)throw new InvalidDataException(reply.Message);
+                if(confirming){form.DialogResult=DialogResult.OK;form.Close();return;}
+                if(invalidated)return;
+                var found=reply.BatchProduct??throw new InvalidDataException("Служба не вернула строку ERP.");
+                if(found.Request!=request || found.Product.Code!=request.LineProductCode)throw new InvalidDataException("Строка ERP не соответствует коду линии.");
+                candidate=found;grid.Rows.Clear();grid.Rows.Add(found.Product.Code,found.Product.Name,found.Product.Batch,found.Product.BatchDate.ToString("dd.MM.yyyy"));grid.Visible=true;
+                body.Text="Найдена одна строка ERP по коду линии: "+request.LineProductCode+".\r\nПодтвердите выбор партии. Приём заданий останется на паузе.";
+                yes.Text="Выбрать";no.Text="Отмена";
+            } catch(OperationCanceledException) when(stop.IsCancellationRequested){ }
+              catch(Exception ex) {
+                if(!form.IsDisposed && !stop.IsCancellationRequested && !invalidated){candidate=null;grid.Rows.Clear();grid.Visible=false;body.Text=ex.Message;yes.Text="Повторить";no.Text="Отмена";}
+            } finally{if(!form.IsDisposed && !stop.IsCancellationRequested)yes.Enabled=!invalidated;}
+        };
+        form.FormClosed+=(_,_)=>stop.Cancel();
+        form.Controls.AddRange([body,grid,yes,no]);form.AcceptButton=yes;form.CancelButton=no;
+        client.SnapshotReceived+=Observe;
+        try{form.ShowDialog(owner);}finally{client.SnapshotReceived-=Observe;stop.Cancel();}
+    }
     public static void Journal(Form owner,UiSnapshot? snapshot,bool history=false,EquipmentClient? client=null,CancellationToken ct=default) {
         if(snapshot is null)return;
         using var form=new Form{Text=history?"История печати":"Журнал",StartPosition=FormStartPosition.CenterParent,Size=new(1400,800)};
@@ -90,3 +137,4 @@ internal static class TouchDialogs {
         control.ShowPreview(image);form.Controls.Add(control);form.Controls.Add(notes);form.ShowDialog(owner);
     }
 }
+

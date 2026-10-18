@@ -114,5 +114,12 @@
       "result": "pass"
     }
   ],
-  "source_validation_scope": "The recorded feature commit passed the Windows application and Linux SQL steps. The main release workflow re-runs all checks on the final merged commit, including final admission/format guards and the exact offline installer lifecycle before publication."
+  "source_validation_scope": "The recorded feature commit passed the Windows application and Linux SQL steps. The main release workflow re-runs all checks on the final merged commit, including final admission/format guards and the exact offline installer lifecycle before publication.",
+  "unreleased_changes": {
+    "feature": "Remote-only batch change lookup by the triggering PLC ProductCode",
+    "status": "awaiting-source-checks",
+    "installer": "Not built or published for this change at the user's request.",
+    "expected_core_checks": 59,
+    "expected_sql_scenarios": 16
+  }
 }

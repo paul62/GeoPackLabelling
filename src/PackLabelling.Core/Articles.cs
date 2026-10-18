@@ -25,6 +25,7 @@ public interface IErpArticleSource {Task<ArticleRecord?> ReadArticleAsync(string
 public sealed class ErpUnavailableException(string message,Exception? inner=null) : IOException(message,inner);
 public sealed class ErpArticleOptions {
     public bool Enabled {get;set;}
+    public string TableName {get;set;}="dbo.BF_LabelData";
     public string QrPattern {get;set;}="";
     public Dictionary<string,string> UnitBindings {get;set;}=[];
     public Dictionary<string,ArticleTemplate> Templates {get;set;}=[];
@@ -40,23 +41,39 @@ public sealed class ArticleTemplate {
 public sealed class ArticleProductionRepository(IProductionRepository jobs,IArticleStore local,IErpArticleSource remote,
     EquipmentOptions options,RuntimeState state) : IProductionRepository {
     private ArticleRecord? _selected;
-    public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
+    public static void RequireCode(string code) {
         if(string.IsNullOrWhiteSpace(code) || code.Length>8 || code.Any(char.IsWhiteSpace))throw new ArgumentException("ProductCode должен содержать от 1 до 8 символов без пробелов.");
+    }
+    // Batch changes always query ERP. Reading a candidate never changes the selected article.
+    public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {
+        RequireCode(code);
+        var article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("Артикул не найден в ERP: "+code);
+        if(article.Code!=code)throw new InvalidDataException("ERP вернула другой ProductCode.");
+        _=article.Product();return article;
+    }
+    public async Task<ArticleRecord> CacheRemoteArticleAsync(ArticleRecord article,CancellationToken ct) {
+        await local.StoreArticleAsync(article,ct);
+        var cached=await local.ReadArticleAsync(article.Code,ct)??throw new IOException("Артикул не сохранён в локальной SQL БД.");
+        if(!cached.Fields.SequenceEqual(article.Fields))throw new InvalidDataException("Данные артикула изменились во время сохранения. Повторите поиск.");
+        return cached;
+    }
+    public void SelectArticle(ArticleRecord article,bool offline=false) {
+        _selected=article;state.Article(new(article.Code,offline,article.CachedUtc));
+        state.Log("Артикул",offline?article.Code+" — выбран из локальной базы.":article.Code+" — прочитан из ERP и обновлён локально.",offline?"Автономно":"ERP");
+    }
+    public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
+        RequireCode(code);
         ArticleRecord article;bool offline=false;
         try {
-            article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("Артикул не найден в ERP: "+code);
-            if(article.Code!=code)throw new InvalidDataException("ERP вернула другой ProductCode.");
+            article=await ReadRemoteArticleAsync(code,ct);
             // A successful selection is acknowledged only after the new row is durable locally.
-            await local.StoreArticleAsync(article,ct);
-            article=await local.ReadArticleAsync(code,ct)??throw new IOException("Артикул не сохранён в локальной SQL БД.");
+            article=await CacheRemoteArticleAsync(article,ct);
         } catch(ErpUnavailableException) {
             offline=true;
             article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с ERP, а артикул ещё не сохранён локально: "+code);
             RequireFresh(article);
         }
-        var product=article.Product();_selected=article;
-        state.Article(new(code,offline,article.CachedUtc));
-        state.Log("Артикул",offline?code+" — выбран из локальной базы.":code+" — прочитан из ERP и обновлён локально.",offline?"Автономно":"ERP");
+        var product=article.Product();SelectArticle(article,offline);
         return product;
     }
     private void RequireFresh(ArticleRecord article) {
@@ -100,3 +117,4 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public Task<bool> PingAsync(CancellationToken ct)=>jobs.PingAsync(ct);
     public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>jobs.ReadHistoryAsync(ct);
 }
+

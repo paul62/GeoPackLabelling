@@ -45,8 +45,10 @@ jobs:
       - name: Check published EXEs with Windows PowerShell 5.1
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
       - name: Build single-file offline installer with signed SQL Express media
+        if: ${{ !contains(github.event.head_commit.message, '[no-installer]') && !contains(github.event.pull_request.title, '[no-installer]') }}
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-offline-installer.ps1
       - name: Save offline installer for installation checks
+        if: ${{ !contains(github.event.head_commit.message, '[no-installer]') && !contains(github.event.pull_request.title, '[no-installer]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: PackLabelling-Offline-Installer
@@ -105,6 +107,7 @@ jobs:
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
   express-setup:
+    if: ${{ !contains(github.event.head_commit.message, '[no-installer]') && !contains(github.event.pull_request.title, '[no-installer]') }}
     needs: [build-and-check]
     runs-on: windows-latest
     timeout-minutes: 45
@@ -159,5 +162,6 @@ jobs:
         run: ./scripts/publish-release.ps1
         env:
           GH_TOKEN: ${{ github.token }}
+
 
 

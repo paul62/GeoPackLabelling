@@ -210,6 +210,20 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
                 await c.OpenAsync();using var q=new SqlCommand("INSERT dbo.BF_LabelData(ProductCode) VALUES('00001234')",c);await q.ExecuteNonQueryAsync();
             }
             await Fails<InvalidDataException>(async()=>{await repository.GetProductAsync(record.Code,default);});
+        }),("Remote labeldata lookup is exact, parameterized and rejects duplicate rows",async()=> {
+            await using(var c=new SqlConnection(ms)) {
+                await c.OpenAsync();
+                using(var view=new SqlCommand("CREATE OR ALTER VIEW dbo.labeldata AS SELECT * FROM dbo.BF_LabelData",c))await view.ExecuteNonQueryAsync();
+                using var rows=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,BatchNumber,BatchDate,ProductCategory)
+VALUES('00002222',51,'2026-10-18',N'Нужный продукт'),('00003333',52,'2026-10-18',N'Другой продукт'),('00004444',53,'2026-10-18',N'Дубль 1'),('00004444',54,'2026-10-18',N'Дубль 2')",c);
+                await rows.ExecuteNonQueryAsync();
+            }
+            var source=new ErpArticleSource(ms,"dbo.labeldata");
+            var row=await source.ReadArticleAsync("00002222",default);
+            Check(row?.Code=="00002222" && row.Product().Batch=="51","labeldata returned an unrelated row.");
+            Check(await source.ReadArticleAsync("00005555",default) is null,"A missing code returned the whole ERP table.");
+            Check(await source.ReadArticleAsync("' OR 1",default) is null,"Product code was interpreted as SQL.");
+            await Fails<InvalidDataException>(async()=>{await source.ReadArticleAsync("00004444",default);});
         })}).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
@@ -273,3 +287,4 @@ ALTER ROLE packlabelling_runtime ADD MEMBER packlabelling_ci_app;",c);await gran
         public Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> codes,int limit,ReferenceDemand demand,CancellationToken ct)=>inner.ReadReferencesAsync(codes,limit,demand,ct);
     }
 }
+
