@@ -15,7 +15,7 @@ try {
     Copy-Item docs (Join-Path $output 'docs') -Recurse
     Copy-Item plc (Join-Path $output 'plc') -Recurse
     New-Item -ItemType Directory (Join-Path $output 'design') | Out-Null
-    foreach ($file in @('mxl-roll-preview-300.png', 'main-form-plc-style.png', 'main-form-plc-style.svg', 'main-form-plc-style-v5.png', 'main-form-plc-style-v5.svg', 'main-form-plc-style-v6.png', 'main-form-plc-style-v6.svg')) {
+    foreach ($file in @('mxl-roll-preview-300.png', 'main-form-plc-style.png', 'main-form-plc-style.svg', 'main-form-plc-style-v5.png', 'main-form-plc-style-v5.svg', 'main-form-plc-style-v6.png', 'main-form-plc-style-v6.svg', 'main-form-plc-style-v7.png', 'main-form-plc-style-v7.svg')) {
         Copy-Item (Join-Path 'design' $file) (Join-Path $output "design/$file")
     }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
@@ -36,3 +36,4 @@ try {
     }
     $manifest | Set-Content (Join-Path $output 'SHA256SUMS.txt') -Encoding utf8
 } finally { Pop-Location }
+

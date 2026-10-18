@@ -1,10 +1,10 @@
 {
   "variant": "OPC UA + local SQL Server Express / remote MS SQL Server 2019",
-  "release": "v0.1.0",
+  "release": "v0.1.1",
   "status": "validated-release-source",
-  "date": "2026-10-17",
-  "validated_feature_commit": "812c33e64d8ee2f202498927c74758dd59f70055",
-  "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39051151765",
+  "date": "2026-10-18",
+  "validated_feature_commit": "a031b87fdb74ff6e2a5a5dfd36dce2c4b96659b6",
+  "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39063744729",
   "executed": [
     {
       "check": "Windows Release build",
@@ -43,7 +43,15 @@
     },
     {
       "check": "actual WinForms controls rendered to full 1920x1000 PNG; layout checks at 1920x1000 and 1600x900",
-      "result": "pass"
+      "result": "pass",
+      "covers": [
+        "8px navigation tab gaps and shared active-page background",
+        "centered vertical roll/pallet data columns",
+        "full untruncated section titles measured using Windows fonts",
+        "consistent gray widget levels with lighter nested marker cards",
+        "56px marker buttons and 12px caption insets",
+        "100x75 and 150x100 preview aspect ratios"
+      ]
     },
     {
       "check": "sanitized MXL checksum unchanged",
