@@ -22,6 +22,11 @@ public sealed class RuntimeState {
     private PrintHistoryRow[] _history=[];
     private readonly Dictionary<MarkerId,LabelPreviewInfo> _previews=[];
     private ArticleSelectionView? _article;
+    private readonly Dictionary<string,BatchChangeRequest> _batchChanges=[];
+    public void RequireBatchChange(string line,UnitKind kind,uint sequence,string code) {lock(_gate){
+        _batchChanges[line]=new(line,kind,sequence,code,_product.Code);_running=false;_revision++;
+        Log(kind==UnitKind.Roll?"Рулон":"Поддон",$"Смените партию: код линии {code}, выбран {_product.Code}.","Смена партии");
+    }}
     public void Article(ArticleSelectionView value){lock(_gate){_article=value;_revision++;}}
     public void ClearPreview(MarkerId marker){lock(_gate){_previews.Remove(marker);_revision++;}}
     public void Preview(LabelPreviewInfo info){lock(_gate){_previews[info.Marker]=info;_revision++;}}
@@ -74,7 +79,7 @@ public sealed class RuntimeState {
         _running=value;_revision++;
     } }
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { _database=value; _revision++; } } }
-    public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_product=product; _revision++; } }
+    public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_product=product;foreach(var id in _batchChanges.Where(x=>x.Value.LineProductCode==product.Code).Select(x=>x.Key).ToArray())_batchChanges.Remove(id); _revision++; } }
     public void SetUnit(UnitData unit) { lock (_gate) {
         foreach(var p in _previews.Values.Where(p=>(p.Marker==MarkerId.Roll)==(unit.Kind==UnitKind.Roll) && p.UnitSha256!=LabelIdentity.UnitHash(unit)).ToArray())_previews.Remove(p.Marker);
         if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++;
@@ -84,6 +89,8 @@ public sealed class RuntimeState {
             ExpirePlcs();
             if(frame is not null && health is null)throw new ArgumentException("PLC frames require a liveness observation.");
             var old=_plcs[id];
+            if(frame is not null&&_batchChanges.TryGetValue(id,out var mismatch)&&
+                (!frame.Request||frame.RequestSequence!=mismatch.RequestSequence||frame.ProductCode.Trim()==_product.Code.Trim()))_batchChanges.Remove(id);
             var execution=frame is null?PlcExecutionState.NoConnection:health!.Execution;
             bool allowed=frame is not null&&execution==PlcExecutionState.Running;
             if(allowed && (!frame!.ProgramRunning||frame.RunEpoch==0))throw new ArgumentException("Invalid RUN observation.");
@@ -148,9 +155,10 @@ public sealed class RuntimeState {
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet)));}
+            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet)),_batchChanges.Values.ToArray());}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
 }
+
 

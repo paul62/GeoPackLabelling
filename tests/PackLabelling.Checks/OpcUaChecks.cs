@@ -11,7 +11,15 @@ internal static class OpcUaChecks {
         Check(failed,"Expected OPC UA operation to fail.");
     }
     private static DataValue V(object value,uint quality=StatusCodes.Good)=>new(new Variant(value),new StatusCode(quality));
-    private static DataValue[] Frame(uint sequence=12)=>[V(sequence),V(true),V(true),V(false),V(false),V(34827u),V(20u),V(19u),V(true),V(5u),V(1u)];
+    private static DataValue[] Frame(uint sequence=12)=>[V(sequence),V(true),V(true),V(false),V(false),V(34827u),V(20u),V(19u),V(true),V(5u),V(1u),V("100241"),V(false),V(0u),V(0u),V((byte)0),V((ushort)0),V(true),V(false),V(false),V(false),V(false),V(3u)];
+    public static async Task CycleFields() {
+        foreach(var(index,bad) in new (int,object)[]{(11,100241),(12,1),(13,1),(14,1),(15,10u),(16,1u),(17,1),(18,1),(19,1),(20,1),(21,1),(22,3)}) {
+            var fake=new Nodes();var frame=Frame();frame[index]=V(bad);fake.Reads.Enqueue([V(2u)]);fake.Reads.Enqueue(frame);
+            await Fails(async()=>{await new OpcUaPlcProtocol(Options(),fake).ReadAsync(default);});
+        }
+        var old=new Nodes();var invalid=Frame();invalid[22]=V(2u);old.Reads.Enqueue([V(2u)]);old.Reads.Enqueue(invalid);
+        await Fails(async()=>{await new OpcUaPlcProtocol(Options(),old).ReadAsync(default);});
+    }
     private static OpcUaNodeAddress Address(string name)=>new(){NamespaceUri="urn:packlabelling:test",Identifier="s="+name};
     private static PlcOptions Options()=>new() {
         Id="opc-test",SnapshotAttempts=3,
@@ -122,3 +130,4 @@ internal static class OpcUaChecks {
         }
     }
 }
+

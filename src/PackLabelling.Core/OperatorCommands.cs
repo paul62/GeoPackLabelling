@@ -37,6 +37,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             } else if(r.Kind==CommandKind.Pause) {
                 state.SetRunning(false);state.Log("Система","Приём новых заданий приостановлен.","Пауза");
             } else if(r.Kind==CommandKind.Start) {
+                if(snapshot.BatchChanges?.Length>0)throw new InvalidOperationException("Смените партию: код продукта линии не совпадает с выбранным.");
                 if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.CanCommand))throw new InvalidOperationException("Проверьте локальную локальной SQL БД, данные продукта и подтверждение RUN/heartbeat всех ПЛК.");
                 if(snapshot.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null))throw new InvalidOperationException("Завершите текущие задания и проверьте ошибки.");
                 state.SetRunning(true);state.Log("Система","Приём заданий включён.","Пуск");
@@ -59,6 +60,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
+                if(r.Kind==CommandKind.Apply&&!snapshot.Markers.Single(m=>m.Id==id).CanApply)throw new InvalidOperationException("Нет разрешённого отпечатка для нанесения.");
                 var role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;
                 state.RequirePlc(snapshot.Plcs.Single(p=>p.Role==role).Id);
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
@@ -76,4 +78,5 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         finally{_commands.Release();}
     }
 }
+
 

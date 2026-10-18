@@ -20,13 +20,18 @@ public sealed class EquipmentOptions {
     public string TemplatesDirectory { get; set; } = "Templates";
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
-    public int PrintedTimeoutMs { get; set; } = 15000;
+    public int PrintedTimeoutMs { get; set; } = 20000;
+    public int PrepareAckTimeoutMs {get;set;}=3000;
+    public int ApplyRequestTimeoutMs {get;set;}=120000;
+    public ApplicatorParameters ApplicatorCycle {get;set;}=new();
     public int ApplyTimeoutMs { get; set; } = 15000;
     public OpcUaClientOptions OpcUa { get; set; } = new();
     public List<PlcOptions> Plcs { get; set; } = [];
     public List<MarkerOptions> Markers { get; set; } = [];
 
     public void Validate() {
+        ApplicatorCycle.Validate();
+        if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
         if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
             throw new ArgumentException("ERP article configuration is too large.");
         if(Plcs.Count>16)throw new ArgumentException("At most 16 PLC connections supported.");
@@ -59,6 +64,7 @@ public sealed class EquipmentOptions {
         if(!Simulation && Markers.GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical printer must have one serial queue.");
         foreach (var m in Markers) {
+            if(m.MaxPrintAttempts is <1 or >5 || m.PrintRetryDelayMs is <100 or >30000)throw new ArgumentException("Некорректное число попыток печати или задержка повтора.");
             if(m.Port<1||m.Port>65535||m.SendTimeoutMs<100)throw new ArgumentException("Invalid printer port/timeout.");
             if (!Simulation && (string.IsNullOrWhiteSpace(m.Host) || m.Host.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.TemplateFile)))
                 throw new ArgumentException($"Configure printer and template for {m.Id}.");
@@ -131,6 +137,18 @@ public sealed record OpcUaNodeAddress {
     public string Identifier { get; init; } = "";
 }
 public sealed class OpcUaNodes {
+    public OpcUaNodeAddress ProductCode {get;set;}=new();
+    public OpcUaNodeAddress ApplyRequest {get;set;}=new();
+    public OpcUaNodeAddress ApplyRequestSequence {get;set;}=new();
+    public OpcUaNodeAddress PrintPermitSequence {get;set;}=new();
+    public OpcUaNodeAddress CycleState {get;set;}=new();
+    public OpcUaNodeAddress FaultCode {get;set;}=new();
+    public OpcUaNodeAddress HomePosition {get;set;}=new();
+    public OpcUaNodeAddress PadContact {get;set;}=new();
+    public OpcUaNodeAddress LowerPosition {get;set;}=new();
+    public OpcUaNodeAddress PrintFinished {get;set;}=new();
+    public OpcUaNodeAddress LabelPresent {get;set;}=new();
+    public OpcUaNodeAddress ContractVersion {get;set;}=new();
     public OpcUaNodeAddress ProgramRunning { get; set; } = new();
     public OpcUaNodeAddress Heartbeat { get; set; } = new();
     public OpcUaNodeAddress RunEpoch { get; set; } = new();
@@ -150,6 +168,18 @@ public sealed class OpcUaNodes {
     public OpcUaNodeAddress CommandRunEpoch { get; set; } = new();
 
     public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
+        yield return(nameof(ProductCode),ProductCode);
+        yield return(nameof(ApplyRequest),ApplyRequest);
+        yield return(nameof(ApplyRequestSequence),ApplyRequestSequence);
+        yield return(nameof(PrintPermitSequence),PrintPermitSequence);
+        yield return(nameof(CycleState),CycleState);
+        yield return(nameof(FaultCode),FaultCode);
+        yield return(nameof(HomePosition),HomePosition);
+        yield return(nameof(PadContact),PadContact);
+        yield return(nameof(LowerPosition),LowerPosition);
+        yield return(nameof(PrintFinished),PrintFinished);
+        yield return(nameof(LabelPresent),LabelPresent);
+        yield return(nameof(ContractVersion),ContractVersion);
         yield return(nameof(ProgramRunning),ProgramRunning);yield return(nameof(Heartbeat),Heartbeat);yield return(nameof(RunEpoch),RunEpoch);
         yield return(nameof(ReadRevision),ReadRevision);yield return(nameof(RequestSequence),RequestSequence);
         yield return(nameof(Request),Request);yield return(nameof(Ready),Ready);yield return(nameof(LabelReady),LabelReady);
@@ -173,4 +203,7 @@ public sealed class MarkerOptions {
     public string MxlProfileFile { get; set; } = "";
     public string Encoding { get; set; } = "utf-8";
     public int SendTimeoutMs { get; set; } = 8000;
+    public int MaxPrintAttempts {get;set;}=1;
+    public int PrintRetryDelayMs {get;set;}=1000;
 }
+

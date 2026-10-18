@@ -94,10 +94,11 @@ public sealed class PlcBus(IEnumerable<PlcWorker> workers,RuntimeState state) {
         try {
             while(true) {
                 var frame=state.RequirePlc(id,permit?.Generation,permit?.Frame.RunEpoch).Frame;
-                if(frame.Fault) throw new IOException($"ПЛК {id}: авария.");
+                if(frame.Fault) throw new PlcFaultException(id,frame.FaultCode);
                 if(predicate(frame))return;
                 await Task.Delay(50,deadline.Token);
             }
         } catch(OperationCanceledException) when(!ct.IsCancellationRequested) { throw new TimeoutException($"ПЛК {id}: нет подтверждения."); }
     }
 }
+

@@ -17,6 +17,9 @@ VERSION : 0.1
       Current : "UDT_MarkingStatus";
    END_VAR
 BEGIN
+   #Current.ContractVersion := UDINT#3;
+   #Current.ProductCode := '';
+   #Current.HomePosition := TRUE;
    #Current.Request := FALSE;
    #Current.RequestSequence := UDINT#0;
    #Current.Ready := TRUE;
@@ -28,3 +31,4 @@ BEGIN
    #Contract(Current := #Current, ProgramRunning := #ProgramEnabled,
       HeartbeatClock := #HeartbeatClock, FirstScan := #FirstScan, Interface := #Interface);
 END_FUNCTION_BLOCK
+

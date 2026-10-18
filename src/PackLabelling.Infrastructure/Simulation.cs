@@ -4,44 +4,66 @@ using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
 
-public sealed class SimulationPlc(PlcOptions options) : IPlcTransport {
-    private bool _closed;
-    private uint _request=1,_unit=options.Role==PlcRole.RollLine?34827u:1284u,_print,_applied;
-    private uint _printing,_applying;
-    private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_printedAt,_appliedAt;
-    private bool _offered,_label;
-    private uint _heartbeat;
+public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null) : IPlcTransport {
+    private readonly object _gate=new();
+    private readonly ApplicatorCycle _cycle=new(parameters??new());
+    private bool _closed,_offered,_applyRequested,_label,_printFinished;
+    private uint _request=1,_unit=options.Role==PlcRole.RollLine?34827u:1284u,_heartbeat;
+    private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_lastScan=DateTimeOffset.UtcNow,_stateAt=DateTimeOffset.UtcNow,_printAt;
     private DateTimeOffset _heartbeatAt=DateTimeOffset.UtcNow;
-    public Task ConnectAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();_closed=false;return Task.CompletedTask;}
-    public Task<PlcFrame> ReadAsync(CancellationToken ct) {
-        ct.ThrowIfCancellationRequested();
-        if(_closed)throw new IOException("Simulated connection closed.");
-        var now=DateTimeOffset.UtcNow;
-        if((now-_heartbeatAt).TotalMilliseconds>=500){_heartbeat=unchecked(_heartbeat+1);_heartbeatAt=now;}
-        bool line=options.Role is PlcRole.RollLine or PlcRole.PalletLine;
-        if(line&&!_offered&&now>=_next)_offered=true;
-        if(_printing!=0&&now>=_printedAt){_print=_printing;_printing=0;_label=true;}
-        if(_applying!=0&&now>=_appliedAt){_applied=_applying;_applying=0;_label=false;}
-        return Task.FromResult(new PlcFrame(line?_request:0,line&&_offered,_applying==0,_label,false,_unit,_print,_applied,true,_heartbeat,1));
+    private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine;
+    public bool Prepared {get{lock(_gate)return _cycle.Step==ApplicatorStep.AwaitingApply;}}
+    public Task ConnectAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate){_closed=false;_lastScan=DateTimeOffset.UtcNow;}return Task.CompletedTask;}
+    private ApplicatorInputs Inputs(DateTimeOffset now) {
+        int age=(int)(now-_stateAt).TotalMilliseconds;
+        bool home=true,pad=false;
+        if(_cycle.Step==ApplicatorStep.Forward){home=age<200;pad=age>=600;}
+        if(_cycle.Step==ApplicatorStep.Returning){home=age>=600;_label=age<100;}
+        if(_printFinished&&(now-_printAt).TotalMilliseconds>400)_printFinished=false;
+        return new(home,_label,pad,false,_printFinished);
     }
+    public Task<PlcFrame> ReadAsync(CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();lock(_gate) {
+            if(_closed)throw new IOException("Simulated connection closed.");
+            var now=DateTimeOffset.UtcNow;
+            if((now-_heartbeatAt).TotalMilliseconds>=500){_heartbeat=unchecked(_heartbeat+1);_heartbeatAt=now;}
+            if(IsLine) {
+                if(!_offered&&now>=_next){_offered=true;_applyRequested=false;}
+                if(_offered&&labelsPrepared?.Invoke()==true)_applyRequested=true;
+                return Task.FromResult(new PlcFrame(_request,_offered,true,false,false,_unit,0,0,true,_heartbeat,1,
+                    ApplyRequest:_applyRequested,ApplyRequestSequence:_applyRequested?_request:0));
+            }
+            var inputs=Inputs(now);var old=_cycle.Step;
+            _cycle.Scan(inputs,(int)Math.Clamp((now-_lastScan).TotalMilliseconds,0,60000));_lastScan=now;
+            if(_cycle.Step!=old)_stateAt=now;
+            return Task.FromResult(new PlcFrame(0,false,_cycle.Ready,_cycle.LabelReady,_cycle.Step==ApplicatorStep.Fault,_unit,
+                _cycle.PrintedSequence,_cycle.AppliedSequence,true,_heartbeat,1,PrintPermitSequence:_cycle.PrintPermitSequence,
+                Cycle:_cycle.Step,FaultCode:_cycle.Fault,HomePosition:inputs.Home,PadContact:inputs.PadContact,
+                LowerPosition:inputs.LowerLimit,PrintFinished:inputs.PrintFinished,LabelPresent:inputs.Label));
+        }
+    }
+    public void PrintCompleted() {lock(_gate){if(_cycle.Step==ApplicatorStep.Printing){_label=true;_printFinished=true;_printAt=DateTimeOffset.UtcNow;}}}
     public Task WriteAsync(PlcCommand command,CancellationToken ct) {
-        ct.ThrowIfCancellationRequested();
-        if(_closed)throw new IOException("Simulated connection closed.");
-        if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");
-        switch(command.Code) {
-            case PlcCommandCode.AnnouncePrint: _printing=command.JobSequence;_printedAt=DateTimeOffset.UtcNow.AddMilliseconds(550);break;
-            case PlcCommandCode.Apply: _applying=command.JobSequence;_appliedAt=DateTimeOffset.UtcNow.AddMilliseconds(800);break;
-            case PlcCommandCode.Complete:
-            case PlcCommandCode.Reject:
-                if(command.RequestSequence==_request){_offered=false;_request++;_unit++;_next=DateTimeOffset.UtcNow.AddSeconds(6);}break;
+        ct.ThrowIfCancellationRequested();lock(_gate) {
+            if(_closed)throw new IOException("Simulated connection closed.");
+            if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");
+            var now=DateTimeOffset.UtcNow;
+            if(IsLine) {
+                if(command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject&&command.RequestSequence==_request) {
+                    _offered=false;_applyRequested=false;_request++;_unit++;_next=now.AddSeconds(6);
+                }
+            } else {
+                var before=_cycle.Step;_cycle.Scan(Inputs(now),0,command);
+                if(before!=_cycle.Step)_stateAt=now;
+            }
         }
         return Task.CompletedTask;
     }
-    public void Abort()=>_closed=true;
+    public void Abort(){lock(_gate)_closed=true;}
     public ValueTask DisposeAsync(){Abort();return ValueTask.CompletedTask;}
 }
-public sealed class SimulationPrinter : IPrinterTransport {
-    public Task SendAsync(byte[] bytes,Guid id,CancellationToken ct)=>Task.Delay(150,ct);
+public sealed class SimulationPrinter(Action? completed=null) : IPrinterTransport {
+    public async Task SendAsync(byte[] bytes,Guid id,CancellationToken ct){await Task.Delay(150,ct);completed?.Invoke();}
 }
 public sealed class SimulationRenderer : IPrintRenderer {
     public Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.FromResult(System.Text.Encoding.UTF8.GetBytes(job.Unit.Number));}
@@ -83,3 +105,4 @@ public sealed class SimulationRepository : IProductionRepository {
         ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(_jobs.Values.OrderByDescending(j=>j.CreatedUtc).Take(100).Select(j=>new PrintHistoryRow(j.Id,j.CreatedUtc,j.Marker,j.Unit.Number,j.Stage)).ToArray());
     }
 }
+

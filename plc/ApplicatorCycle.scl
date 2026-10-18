@@ -1,0 +1,166 @@
+// PLC cycle v3. Import/compile in the actual TIA project before commissioning.
+// Inputs are NORMALIZED: TRUE means sensor actuated, regardless of NO/NC wiring.
+// Do not connect outputs until valve wiring, machine permits and fault behaviour are verified.
+TYPE "UDT_ApplicatorParameters"
+VERSION : 0.1
+   STRUCT
+      PrintTimeout : Time := T#15s;
+      LabelArrivalTimeout : Time := T#1s;
+      ForwardTimeout : Time := T#5s;
+      ReturnTimeout : Time := T#5s;
+      LabelReleaseDelay : Time := T#300ms;
+   END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "FB_ApplicatorCycle"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      FirstScan : Bool;
+      MachinePermit : Bool;
+      Home : Bool;
+      LabelPresent : Bool;
+      PadContact : Bool;
+      LowerLimit : Bool;
+      PrintFinished : Bool; // Physical EndOfPrint, NOT successful TCP/FTP transmission.
+      CommandPulse : Bool; // Only the validated pulse from FB_MarkingOpcUa.
+      CommandCode : USInt;
+      JobSequence : UDInt;
+      Parameters : "UDT_ApplicatorParameters";
+   END_VAR
+   VAR_OUTPUT
+      State : USInt; // 0 Idle, 10 Printing, 20 AwaitingApply, 30 Forward, 40 Returning, 250 Fault.
+      Fault : Bool;
+      FaultCode : UInt;
+      Ready : Bool;
+      LabelReady : Bool;
+      PrintPermitSequence : UDInt;
+      PrintedSequence : UDInt;
+      AppliedSequence : UDInt;
+      Blow : Bool;
+      Vacuum : Bool;
+      ForwardValve : Bool;
+      BackValve : Bool;
+      SuccessPulse : Bool; // One scan, only after home + label removed + release delay.
+   END_VAR
+   VAR
+      ActiveJob : UDInt; // RETAIN, together with PrintedSequence/AppliedSequence. Never auto-resume State.
+      FinishedSeen : Bool;
+      LeftHome : Bool;
+      PrintTimer : TON_TIME;
+      ArrivalTimer : TON_TIME;
+      ForwardTimer : TON_TIME;
+      ReturnTimer : TON_TIME;
+      ReleaseTimer : TON_TIME;
+   END_VAR
+   VAR_TEMP
+      Alarm : UInt;
+      ParametersOk : Bool;
+   END_VAR
+BEGIN
+   #SuccessPulse := FALSE;
+   #Alarm := UINT#0;
+   #ParametersOk := (#Parameters.PrintTimeout >= T#100ms) AND (#Parameters.PrintTimeout <= T#120s) AND
+      (#Parameters.LabelArrivalTimeout >= T#50ms) AND (#Parameters.LabelArrivalTimeout <= T#10s) AND
+      (#Parameters.ForwardTimeout >= T#100ms) AND (#Parameters.ForwardTimeout <= T#60s) AND
+      (#Parameters.ReturnTimeout >= T#100ms) AND (#Parameters.ReturnTimeout <= T#60s) AND
+      (#Parameters.LabelReleaseDelay >= T#20ms) AND (#Parameters.LabelReleaseDelay <= T#10s) AND
+      (#Parameters.LabelReleaseDelay < #Parameters.ReturnTimeout);
+
+   #PrintTimer(IN := NOT #FirstScan AND (#State = USINT#10) AND NOT #FinishedSeen,
+      PT := #Parameters.PrintTimeout);
+   #ArrivalTimer(IN := NOT #FirstScan AND (#State = USINT#10) AND #FinishedSeen,
+      PT := #Parameters.LabelArrivalTimeout);
+   #ForwardTimer(IN := NOT #FirstScan AND (#State = USINT#30), PT := #Parameters.ForwardTimeout);
+   #ReturnTimer(IN := NOT #FirstScan AND (#State = USINT#40), PT := #Parameters.ReturnTimeout);
+   #ReleaseTimer(IN := NOT #FirstScan AND (#State = USINT#40), PT := #Parameters.LabelReleaseDelay);
+
+   IF NOT #ParametersOk THEN
+      #Alarm := UINT#15;
+   ELSIF #FirstScan THEN
+      #Alarm := UINT#12; // A restart can never resume motion or confirm a previous cycle.
+   ELSIF NOT #MachinePermit THEN
+      #Alarm := UINT#11;
+   ELSIF #CommandPulse AND (#CommandCode = USINT#3) THEN
+      IF (#State = USINT#250) AND #Home AND NOT #LabelPresent AND NOT #PadContact AND
+         NOT #LowerLimit AND NOT #PrintFinished THEN
+         #State := USINT#0;
+         #FaultCode := UINT#0;
+         #PrintPermitSequence := UDINT#0;
+         #FinishedSeen := FALSE;
+         #LeftHome := FALSE;
+      END_IF;
+   ELSIF #CommandPulse AND (#CommandCode = USINT#1) AND (#State = USINT#0) AND
+      (#JobSequence <> UDINT#0) AND (#JobSequence <> #ActiveJob) THEN
+      IF #LabelPresent THEN #Alarm := UINT#1;
+      ELSIF #PadContact THEN #Alarm := UINT#2;
+      ELSIF NOT #Home THEN #Alarm := UINT#3;
+      ELSIF #LowerLimit THEN #Alarm := UINT#4;
+      ELSIF #PrintFinished THEN #Alarm := UINT#13;
+      ELSE
+         #ActiveJob := #JobSequence;
+         #PrintPermitSequence := #ActiveJob;
+         #FinishedSeen := FALSE;
+         #LeftHome := FALSE;
+         #State := USINT#10;
+      END_IF;
+   ELSE
+      CASE #State OF
+         USINT#10:
+            IF #PadContact THEN #Alarm := UINT#2;
+            ELSIF NOT #Home THEN #Alarm := UINT#3;
+            ELSIF #LowerLimit THEN #Alarm := UINT#4;
+            ELSE
+               IF #PrintFinished THEN #FinishedSeen := TRUE; END_IF;
+               IF #FinishedSeen AND #LabelPresent THEN
+                  #PrintedSequence := #ActiveJob;
+                  #State := USINT#20;
+               ELSIF #ArrivalTimer.Q THEN #Alarm := UINT#6;
+               ELSIF #PrintTimer.Q AND NOT #FinishedSeen THEN #Alarm := UINT#5;
+               END_IF;
+            END_IF;
+         USINT#20:
+            IF NOT #LabelPresent THEN #Alarm := UINT#7;
+            ELSIF #PadContact THEN #Alarm := UINT#2;
+            ELSIF NOT #Home THEN #Alarm := UINT#3;
+            ELSIF #LowerLimit THEN #Alarm := UINT#4;
+            ELSIF #CommandPulse AND (#CommandCode = USINT#2) AND (#JobSequence = #ActiveJob) THEN
+               #State := USINT#30;
+            END_IF;
+         USINT#30:
+            IF NOT #Home THEN #LeftHome := TRUE; END_IF;
+            IF #LowerLimit THEN #Alarm := UINT#4;
+            ELSIF NOT #LabelPresent THEN #Alarm := UINT#7;
+            ELSIF #PadContact THEN
+               IF #Home OR NOT #LeftHome THEN #Alarm := UINT#14;
+               ELSE #State := USINT#40;
+               END_IF;
+            ELSIF #ForwardTimer.Q THEN #Alarm := UINT#8;
+            END_IF;
+         USINT#40:
+            IF #ReleaseTimer.Q AND #LabelPresent THEN #Alarm := UINT#9;
+            ELSIF #Home AND NOT #LabelPresent AND #ReleaseTimer.Q THEN
+               #AppliedSequence := #ActiveJob;
+               #SuccessPulse := TRUE;
+               #State := USINT#0;
+            ELSIF #ReturnTimer.Q THEN #Alarm := UINT#10;
+            END_IF;
+         USINT#0, USINT#250: #State := #State;
+         ELSE #Alarm := UINT#15;
+      END_CASE;
+   END_IF;
+   IF #Alarm <> UINT#0 THEN
+      IF (#State <> USINT#250) OR (#FaultCode = UINT#0) OR (#Alarm = UINT#12) THEN
+         #FaultCode := #Alarm;
+      END_IF;
+      #State := USINT#250;
+   END_IF;
+   #Fault := (#State = USINT#250);
+   #Ready := (#State = USINT#0) OR (#State = USINT#20);
+   #LabelReady := (#State = USINT#20) AND #LabelPresent;
+   #Blow := (#State = USINT#10);
+   #Vacuum := (#State = USINT#20) OR (#State = USINT#30);
+   #ForwardValve := (#State = USINT#30);
+   #BackValve := (#State = USINT#40) AND NOT #Home;
+   // Fault de-energizes every software output. Confirm the physical valve's de-energized behaviour.
+END_FUNCTION_BLOCK

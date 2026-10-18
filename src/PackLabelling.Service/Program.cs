@@ -48,10 +48,17 @@ options.Validate();
     IPreparedPrintRenderer preparing=options.Simulation?new DemoMxlRenderer(AppContext.BaseDirectory):new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
     var opcUaContext=options.Simulation?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
+    var simulated=new Dictionary<string,SimulationPlc>();
+    if(options.Simulation)foreach(var p in options.Plcs) {
+        var line=p;
+        simulated[p.Id]=new(p,options.ApplicatorCycle,()=>options.Markers
+            .Where(m=>line.Role==PlcRole.RollLine?m.Id==MarkerId.Roll:m.Id!=MarkerId.Roll)
+            .All(m=>simulated[m.ApplicatorPlcId].Prepared));
+    }
     var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
-        options.Simulation?()=>new SimulationPlc(p):()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
+        options.Simulation?()=>simulated[p.Id]:()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
     var bus=new PlcBus(plcWorkers,state);
-    var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter():
+    var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter(simulated[m.ApplicatorPlcId].PrintCompleted):
         m.Transport=="Ftp"?new FtpPrinterTransport(m):new TcpPrinterTransport(m),repository)).ToArray();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options);
@@ -66,4 +73,5 @@ options.Validate();
     await host.RunAsync();
 }
 }
+
 

@@ -4,6 +4,15 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Applicator nominal preparation/contact/return sequence",ApplicatorCycleChecks.Nominal),
+    ("Applicator sensor faults and timeouts never confirm success",ApplicatorCycleChecks.Alarms),
+    ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
+    ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
+    ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
+    ("A stale apply request cannot move the applicator",ApplicatorCycleChecks.WrongApplySequence),
+    ("Printing requires a positive PLC air-assist permit",ApplicatorCycleChecks.MissingPrintPermit),
+    ("Only a positive missing-label alarm permits bounded print retries",ApplicatorCycleChecks.PrintRetries),
+    ("New OPC UA cycle fields have strict types and contract version",OpcUaChecks.CycleFields),
     ("Marking switches block both pallet sides and protect pending prints",MarkingSwitches),
     ("Disabled automatic lines wait without printing or false completion",AutomaticMarkingSwitches),
     ("IPC framing and size limits",Framing),
@@ -91,6 +100,7 @@ static async Task MarkingSwitches() {
 }
 static async Task AutomaticMarkingSwitches() {
     await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);
+    f.LinePlcs[UnitKind.Roll].ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;
     f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
     await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1,4000);
     Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
@@ -196,13 +206,24 @@ static async Task IdlePrintRestart() {
 }
 
 sealed class CountingPrinter : IPrinterTransport {
-    public int Calls;public bool Fail;
-    public Task SendAsync(byte[] b,Guid id,CancellationToken ct){ct.ThrowIfCancellationRequested();Interlocked.Increment(ref Calls);if(Fail)throw new IOException("Injected lost acknowledgement.");return Task.CompletedTask;}
+    public int Calls;public bool Fail;public Action? Completed;
+    public Task SendAsync(byte[] b,Guid id,CancellationToken ct){ct.ThrowIfCancellationRequested();Interlocked.Increment(ref Calls);if(Fail)throw new IOException("Injected lost acknowledgement.");Completed?.Invoke();return Task.CompletedTask;}
 }
 sealed class FakePlc : IPlcTransport {
     private int _active;
     public int MaximumConcurrent,Reads,Applications,Completions,Rejections;
-    public uint OfferedSequence,UnitNumber;public bool Request;
+    public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest;
+    public string ProductCode="100241";
+    public bool IssuePrintPermit=true;
+    public int NoLabelFailures;
+    private uint _announced;
+    private bool _fault;
+    private ApplicatorFault _faultCode;
+    public void CompletePrint(){
+        if(!ConfirmPrint)return;
+        if(NoLabelFailures>0){NoLabelFailures--;_fault=true;_faultCode=ApplicatorFault.NoLabelAfterPrint;return;}
+        _printed=_announced;_label=true;
+    }
     public bool FailReads,ConfirmPrint=true;
     private uint _printed,_applied,_heartbeat;private bool _label;
     public uint Epoch=1;
@@ -213,18 +234,21 @@ sealed class FakePlc : IPlcTransport {
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await Operation(ct);Interlocked.Increment(ref Reads);if(FailReads)throw new IOException("Injected disconnect.");
-        return new(OfferedSequence,Request,true,_label,false,UnitNumber,_printed,_applied,true,++_heartbeat,Epoch);
+        return new(OfferedSequence,Request,true,_label,_fault,UnitNumber,_printed,_applied,true,++_heartbeat,Epoch,
+            ProductCode:ProductCode,ApplyRequest:ApplyRequest,ApplyRequestSequence:ApplySequence,
+            PrintPermitSequence:IssuePrintPermit?_announced:0,Cycle:_fault?ApplicatorStep.Fault:_label?ApplicatorStep.AwaitingApply:_announced!=0&&_announced!=_applied?ApplicatorStep.Printing:ApplicatorStep.Idle,
+            FaultCode:_faultCode,LabelPresent:_label);
     }
     public async Task WriteAsync(PlcCommand c,CancellationToken ct) {
         await Operation(ct);
         if(c.ExpectedRunEpoch!=Epoch)throw new IOException("Injected epoch mismatch.");
-        if(c.Code==PlcCommandCode.AnnouncePrint&&ConfirmPrint){_printed=c.JobSequence;_label=true;}
+        if(c.Code==PlcCommandCode.AnnouncePrint){_announced=c.JobSequence;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);_applied=c.JobSequence;_label=false;}
-        if(c.Code==PlcCommandCode.Reset)_label=false;
+        if(c.Code==PlcCommandCode.Reset){_label=false;_announced=0;_fault=false;_faultCode=ApplicatorFault.None;}
         if(c.Code==PlcCommandCode.Complete){Interlocked.Increment(ref Completions);Request=false;}
         if(c.Code==PlcCommandCode.Reject){Interlocked.Increment(ref Rejections);Request=false;}
     }
-    public void ClearLabel()=>_label=false;
+    public void ClearLabel(){_label=false;_announced=0;}
     public void Abort(){}
     public ValueTask DisposeAsync()=>ValueTask.CompletedTask;
 }
@@ -234,15 +258,16 @@ sealed class Fixture : IAsyncDisposable {
     public readonly Dictionary<MarkerId,CountingPrinter> Printers=[];
     public readonly Dictionary<MarkerId,MarkerWorker> Markers=[];
     public readonly RuntimeState State;
+    public readonly EquipmentOptions Settings;
     public readonly Dictionary<UnitKind,FakePlc> LinePlcs=[];
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
     public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false) {
-        var o=new EquipmentOptions{PrintedTimeoutMs=250,ApplyTimeoutMs=500};
+        var o=new EquipmentOptions{PrintedTimeoutMs=250,ApplyTimeoutMs=500,PrepareAckTimeoutMs=200};Settings=o;
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
-            o.Markers.Add(new(){Id=id,ApplicatorPlcId=id.ToString()});Plcs[id]=new();Printers[id]=new();
+            o.Markers.Add(new(){Id=id,ApplicatorPlcId=id.ToString()});Plcs[id]=new();Printers[id]=new(){Completed=Plcs[id].CompletePrint};
         }
         if(includeLines)foreach(var kind in Enum.GetValues<UnitKind>()) {
             o.Plcs.Add(new(){Id=kind+"Line",Role=kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine,PollMs=50,IoTimeoutMs=500});
@@ -260,4 +285,5 @@ sealed class Fixture : IAsyncDisposable {
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}
     public async ValueTask DisposeAsync(){foreach(var w in _workers.AsEnumerable().Reverse()){await w.StopAsync(default);w.Dispose();}}
 }
+
 
