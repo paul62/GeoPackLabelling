@@ -16,8 +16,8 @@ internal sealed class MarkerControl : BorderPanel {
         _apply.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Apply);};
         _reset.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Reset);};
     }
-    public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,bool plcRunning) {
-        _phase.Text=!serviceOnline?"Нет связи":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
+    public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,bool plcRunning,bool markingEnabled=true) {
+        _phase.Text=!serviceOnline?"Нет связи":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
         _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
         string printer=serviceOnline?v?.Printer??"Нет связи":"Нет связи";
         string applicator=serviceOnline?v?.Applicator??"Нет связи":"Нет связи";
@@ -25,7 +25,7 @@ internal sealed class MarkerControl : BorderPanel {
         _printer.ForeColor=!serviceOnline?Theme.Muted:v?.Error is not null?Theme.Red:printer=="Готов"?Theme.Green:Color.DarkOrange;
         _applicator.ForeColor=!serviceOnline?Theme.Muted:plcRunning&&applicator is ("Готов" or "Отпечаток готов")?Theme.Green:applicator=="Ошибка"?Theme.Red:Color.DarkOrange;
         _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??v?.Phase);
-        bool enabled=manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";
+        bool enabled=markingEnabled&&manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";
         _print.Enabled=enabled&&hasUnit&&v is {CanApply:false,Error:null}&&applicator=="Готов";
         _apply.Enabled=enabled&&v?.CanApply==true;_reset.Enabled=enabled;
     }
@@ -47,4 +47,5 @@ internal sealed class MarkerControl : BorderPanel {
     }
     protected override void Dispose(bool disposing){if(disposing)_notes.Dispose();base.Dispose(disposing);}
 }
+
 
