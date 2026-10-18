@@ -69,6 +69,12 @@ internal static class ApplicatorCycleChecks {
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Preparations==1);
         await Task.Delay(150);Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Preparation automatically applied the label.");
+        f.State.SetRunning(false);
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
+        Check(f.State.Snapshot().Marking!.RollAutomaticBusy,"Waiting line cycle did not retain ownership.");
+        foreach(var kind in new[]{CommandKind.Print,CommandKind.Apply,CommandKind.Reset})
+            Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),kind,MarkerId.Roll),default)).Accepted,"Manual command bypassed an admitted automatic cycle.");
+        Check(!f.Markers[MarkerId.Roll].TryQueue(MarkerAction.ApplyLast,"bypass",f.Roll,out _),"Direct manual queue bypassed line ownership.");
         f.LinePlcs[UnitKind.Roll].ApplyRequest=true;
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1);
         Check(f.Plcs[MarkerId.Roll].Applications==1&&f.Repository.Jobs.Single().Stage==JobStage.Applied,"Matching apply request did not complete exactly once.");

@@ -60,7 +60,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
-                if(r.Kind==CommandKind.Print) {
+                if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
+                if(r.Kind is CommandKind.Print or CommandKind.Apply) {
                     var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
                     if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&offered.ProductCode.Trim()!=snapshot.Product.Code.Trim()) {
@@ -74,6 +75,12 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;
                 state.RequirePlc(snapshot.Plcs.Single(p=>p.Role==role).Id);
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
+                if(unit is not null&&r.Kind is (CommandKind.Print or CommandKind.Apply)) {
+                    var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(unit.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
+                    if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&
+                        (!uint.TryParse(unit.Number,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var number)||number!=offered.UnitNumber))
+                        throw new InvalidOperationException("Номер изделия линии отличается от данных маркировки. Обновите данные перед ручной командой.");
+                }
                 if(unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
                 var action=r.Kind switch {
                     CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,

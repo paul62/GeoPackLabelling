@@ -19,12 +19,12 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     }
     private PlcPermit? _lastPrintedPermit;
     public MarkerId Id=>options.Id;
-    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion) {
+    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
-        if(!state.TryReserveMarker(Id)){Interlocked.Exchange(ref _reserved,0);return false;}
+        if(!state.TryReserveMarker(Id,lineOwned)){Interlocked.Exchange(ref _reserved,0);return false;}
         if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result)))return true;
         Interlocked.Exchange(ref _reserved,0);
         state.Marker(Id,v=>v with {Busy=false});

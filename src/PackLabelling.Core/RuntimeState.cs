@@ -59,14 +59,16 @@ public sealed class RuntimeState {
             Log(kind==UnitKind.Roll?"Рулон":"Поддон",enabled?"Маркировка включена.":"Маркировка отключена. Новые запросы линии остаются в ожидании.",enabled?"Включено":"Отключено");
         }
     }
-    public bool TryReserveMarker(MarkerId id) {
+    public bool LineBusy(UnitKind kind){lock(_gate)return _lineOperations[kind]>0;}
+    public bool TryReserveMarker(MarkerId id,bool lineOwned=false) {
         lock(_gate) {
-            if(!Enabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet)||_markers[id].Busy)return false;
+            var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
+            if(!Enabled(kind)||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&_lineOperations[kind]==0))return false;
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
     public IDisposable? TryBeginLine(UnitKind kind) {
-        lock(_gate) {if(!Enabled(kind))return null;_lineOperations[kind]++;_revision++;return new LineLease(this,kind);}
+        lock(_gate) {if(!Enabled(kind)||!CanChangeMarking(kind))return null;_lineOperations[kind]++;_revision++;return new LineLease(this,kind);}
     }
     private sealed class LineLease(RuntimeState owner,UnitKind kind):IDisposable {
         private int _disposed;
@@ -160,7 +162,7 @@ public sealed class RuntimeState {
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet)),_batchChanges.Values.ToArray());}
+            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0),_batchChanges.Values.ToArray());}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];

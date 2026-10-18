@@ -64,8 +64,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — запрос маркировки от ПЛК.","Принято");
             var tasks=new List<Task>();
             foreach(var marker in _markers) {
-                if(marker.TryQueue(MarkerAction.PrintOnly,key,unit,out var done))tasks.Add(done);
-                else tasks.Add(Task.FromException(new InvalidOperationException($"Маркиратор {marker.Id} занят.")));
+                try {
+                    if(marker.TryQueue(MarkerAction.PrintOnly,key,unit,out var done,lineOwned:true))tasks.Add(done);
+                    else tasks.Add(Task.FromException(new InvalidOperationException($"Маркиратор {marker.Id} занят.")));
+                } catch(Exception ex){tasks.Add(Task.FromException(ex));}
             }
             await Task.WhenAll(tasks);
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Prepared,frame.RequestSequence,frame.RequestSequence),ct,permit);
@@ -73,8 +75,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             await WaitForApplyAsync(frame,permit,ct);
             tasks.Clear();
             foreach(var marker in _markers) {
-                if(marker.TryQueue(MarkerAction.ApplyLast,key,unit,out var applied))tasks.Add(applied);
-                else tasks.Add(Task.FromException(new InvalidOperationException($"Маркиратор {marker.Id} занят перед нанесением.")));
+                try {
+                    if(marker.TryQueue(MarkerAction.ApplyLast,key,unit,out var applied,lineOwned:true))tasks.Add(applied);
+                    else tasks.Add(Task.FromException(new InvalidOperationException($"Маркиратор {marker.Id} занят перед нанесением.")));
+                } catch(Exception ex){tasks.Add(Task.FromException(ex));}
             }
             await Task.WhenAll(tasks);
             await repository.SetRequestStageAsync(key,RequestStage.Completed,ct);
