@@ -130,6 +130,54 @@ internal static class DatabaseIntegrationChecks {
                 }
                 await remote.WriteJobsAsync([applied],default);
             }),
+            ("Roll manual application is durable, confirmed and replicated once",async()=> {
+                string request="line-roll/manual-confirm";
+                await local.AcceptRequestAsync(request,default);
+                await local.SetRequestStageAsync(request,RequestStage.Uncertain,default);
+                var origin=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
+                var fields=(origin.LabelFields??System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>())
+                    .SetItem("QREnabled","1").SetItem("УникКод","MANUAL-QR-98234");
+                var unit=origin with{LabelFields=fields};
+                var job=await local.GetOrCreateJobAsync(request,MarkerId.Roll,unit,default);
+                await Fails<InvalidOperationException>(()=>local.ConfirmManualRollAppliedAsync(job.Id,default));
+                await local.SetJobStageAsync(job.Id,JobStage.Printed,null,default);
+                await local.SetJobStageAsync(job.Id,JobStage.Uncertain,"No physical application confirmation",default);
+                Check((await local.ReadRollRecoveriesAsync(default)).Any(x=>x.JobId==job.Id&&x.QrCode=="MANUAL-QR-98234"),
+                    "An uncertain printed QR cannot be found for manual confirmation.");
+                await local.ConfirmManualRollAppliedAsync(job.Id,default);
+                await Fails<InvalidOperationException>(()=>local.ConfirmManualRollAppliedAsync(job.Id,default));
+                Check(!(await local.ReadRollRecoveriesAsync(default)).Any(x=>x.JobId==job.Id),"Confirmed manual label was still offered.");
+                await using(var c=new SqlConnection(pg)) {
+                    await c.OpenAsync();
+                    using(var q=new SqlCommand("SELECT stage,manual_applied,qr_code,sent FROM marking.print_jobs WHERE id=@id",c)) {
+                        q.Parameters.AddWithValue("@id",job.Id);
+                        await using var row=await q.ExecuteReaderAsync();
+                        Check(await row.ReadAsync()&&row.GetInt32(0)==(int)JobStage.Applied&&row.GetBoolean(1)&&
+                            row.GetString(2)=="MANUAL-QR-98234"&&!row.GetBoolean(3),"Local manual confirmation was not durable or was sent early.");
+                    }
+                    using var q2=new SqlCommand("SELECT stage FROM marking.requests WHERE request_key=@key",c);
+                    q2.Parameters.AddWithValue("@key",request);
+                    Check(Convert.ToInt32(await q2.ExecuteScalarAsync())==(int)RequestStage.Completed,
+                        "The resolved production request was not completed.");
+                }
+                var pending=await PendingAsync(local,job.Id);
+                Check(pending.ManualApplied,"Manual audit flag missing from local outbox.");
+                await remote.WriteJobsAsync([pending],default);
+                await local.AcknowledgeAsync([pending],default);
+                await remote.WriteJobsAsync([pending],default);
+                await using(var c=new SqlConnection(ms)) {
+                    await c.OpenAsync();using var q=new SqlCommand("SELECT QrCode,ManualApplied FROM marking.StationPrintJobs WHERE Id=@id",c);
+                    q.Parameters.AddWithValue("@id",job.Id);
+                    await using var row=await q.ExecuteReaderAsync();
+                    Check(await row.ReadAsync()&&row.GetString(0)=="MANUAL-QR-98234"&&row.GetBoolean(1),
+                        "Remote manual label was not committed idempotently.");
+                }
+                await using(var c=new SqlConnection(pg)) {
+                    await c.OpenAsync();using var q=new SqlCommand("SELECT sent FROM marking.print_jobs WHERE id=@id",c);
+                    q.Parameters.AddWithValue("@id",job.Id);
+                    Check((bool)await q.ExecuteScalarAsync()!,"Local sent flag did not follow the remote commit.");
+                }
+            }),
             ("Old versions never regress a remote result",async()=> {
                 var job=await local.GetOrCreateJobAsync("out-of-order",MarkerId.Roll,roll!,default);
                 var older=await PendingAsync(local,job.Id);

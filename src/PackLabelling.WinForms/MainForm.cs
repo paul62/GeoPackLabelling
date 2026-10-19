@@ -28,6 +28,13 @@ internal sealed class MainForm : Form {
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly DataGridView _grid=new();
+    private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
+    private readonly Label _rollRecoveryMessage=Theme.Label("",18);
+    private readonly Label _rollRecoveryTitle=Theme.Label("НЕУДАЧНОЕ НАКЛЕИВАНИЕ РУЛОННОЙ ЭТИКЕТКИ",19);
+    private readonly Button _newQr=Theme.Button("ПЕЧАТЬ ЭТИКЕТКИ С НОВЫМ КОДОМ");
+    private readonly Button _manualApplied=Theme.Button("ОТМЕНА — ЭТИКЕТКА НАКЛЕЕНА ВРУЧНУЮ");
+    private readonly ToolTip _recoveryHints=new();
+    private Guid? _manualConfirmation;
     private readonly Panel _tabSurface=new(){BackColor=Theme.Canvas};
     private readonly ArticlesPanel _articles;
     private readonly DataGridView _historyGrid=new();
@@ -57,7 +64,18 @@ internal sealed class MainForm : Form {
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_markers[0]]);
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_markers[1],_markers[2]]);
-        _journal.Controls.AddRange([_journalTitle,_grid]);_status.Controls.AddRange(_statusLabels);
+        _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
+        _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_newQr,_manualApplied]);
+        _newQr.Enabled=false;
+        _recoveryHints.SetToolTip(_newQr,"Ожидается согласованный алгоритм генерации нового уникального QR. Повтор прежнего кода запрещён.");
+        _recoveryHints.SetToolTip(_manualApplied,"Только после фактического ручного наклеивания напечатанной этикетки.");
+        _manualApplied.Click+=async(_,_)=>{
+            var recovery=_snapshot?.RollRecoveries?.FirstOrDefault();
+            if(recovery is null)return;
+            if(_manualConfirmation!=recovery.JobId){_manualConfirmation=recovery.JobId;Render();return;}
+            _manualConfirmation=null;
+            await SendAsync(CommandKind.ConfirmManualRollApplied,jobId:recovery.JobId);
+        };
         _grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
         _grid.RowHeadersVisible=false;_grid.BackgroundColor=Theme.Widget;_grid.BorderStyle=BorderStyle.None;_grid.GridColor=Theme.Edge;
         _grid.Font=Theme.Font(18);_grid.DefaultCellStyle.BackColor=Theme.Widget;_grid.DefaultCellStyle.ForeColor=Theme.Ink;
@@ -132,6 +150,12 @@ internal sealed class MainForm : Form {
         _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,markerHeight);
         _journal.SetBounds(margin,journalTop,usable,130);
         _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,usable-2*inset,84);
+        _rollRecoveryPanel.SetBounds(0,0,usable,130);
+        _rollRecoveryTitle.SetBounds(12,4,Math.Max(1,usable-24),27);
+        _rollRecoveryMessage.SetBounds(12,30,Math.Max(1,usable-24),27);
+        int actionWidth=Math.Max(150,(usable-36)/2);
+        _newQr.SetBounds(12,64,actionWidth,56);
+        _manualApplied.SetBounds(24+actionWidth,64,actionWidth,56);
         _status.SetBounds(0,statusTop,w,40);
         _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92));
         var page=_tabSurface.ClientRectangle;
@@ -151,6 +175,20 @@ internal sealed class MainForm : Form {
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
         _articles.RefreshPermissions();
+        var pending=s?.RollRecoveries?.FirstOrDefault();
+        if(pending is null)_manualConfirmation=null;
+        else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
+        _rollRecoveryPanel.Visible=_selectedTab==0&&pending is not null;
+        if(pending is not null) {
+            _rollRecoveryMessage.Text=$"Изделие {pending.UnitNumber} · артикул {pending.ProductCode} · "+
+                (s!.RollRecoveries!.Length>1?"Есть несколько заданий для проверки! · ":"")+
+                (string.IsNullOrWhiteSpace(pending.QrCode)?"Без QR":"QR сохранён");
+            _manualApplied.Text=_manualConfirmation==pending.JobId?"ПОДТВЕРДИТЬ РУЧНОЕ НАКЛЕИВАНИЕ":
+                "ОТМЕНА — ЭТИКЕТКА НАКЛЕЕНА ВРУЧНУЮ";
+            _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.Configuration?.Blocked!=true&&
+                s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&
+                s.Plcs.Any(p=>p.Role==PlcRole.RollApplicator&&p.CanCommand);
+        }
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
         _statusLabels[2].Text=s?.Simulation==true?"Express: имитация":"Express: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
@@ -255,9 +293,9 @@ internal sealed class MainForm : Form {
         if(scroll>0&&scroll<_grid.RowCount)_grid.FirstDisplayedScrollingRowIndex=scroll;_grid.Invalidate();
         _historyGrid.Rows.Clear();foreach(var row in _rows)_historyGrid.Rows.Add(row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),row.Zone,row.Message,row.State);
     }
-    private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null) {
+    private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null,Guid? jobId=null) {
         if(!_online||_sending)return;_sending=true;Render();
-        try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState),_stop.Token);
+        try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState,JobId:jobId),_stop.Token);
             if(!reply.Accepted&&!IsDisposed)TouchDialogs.Message(this,reply.Message,"Команда не принята");}
         catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }
         catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)TouchDialogs.Message(this,"Связь со службой прервана. Проверьте журнал перед повтором команды.","Нет связи");}
@@ -314,7 +352,7 @@ internal sealed class MainForm : Form {
             throw new InvalidOperationException("Widget levels must share colors and marker cards must be lighter.");
         return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletDisabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
-    protected override void OnFormClosed(FormClosedEventArgs e){_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
+    protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
 
