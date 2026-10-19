@@ -82,7 +82,7 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
-        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_settings,.._details})control.Visible=false;
+        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_settings}.Concat(_details))control.Visible=false;
         _tabSurface.Visible=selected!=0;
         switch(selected){case 0:break;case 1:_articles.Visible=true;break;case 2:foreach(var preview in _details)preview.Visible=true;break;case 3:_historyGrid.Visible=true;break;case 4:_settings.Visible=true;break;case 5:_serviceState.Visible=true;_serviceList.Visible=true;break;}
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;

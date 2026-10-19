@@ -55,6 +55,7 @@ var cases=new (string,Func<Task>)[] {
     ("Blocked I/O cannot keep cached PLC state usable",HeartbeatChecks.IndependentExpiry),
     ("A suspended virtual clock revokes cached permissions",HeartbeatChecks.SuspendedGuestClock),
     ("PLC health fields require exact UA types and quality",OpcUaChecks.HealthQualityAndTypes),
+    ("Service inputs and physical outputs are read with strict OPC UA quality",OpcUaChecks.ServiceIoReadback),
     ("A command without a RUN epoch is never written",OpcUaChecks.MissingEpoch),
     ("Queued commands are discarded on PLC restart",HeartbeatChecks.QueuedCommand),
     ("Stopped and frozen PLC programs block writes",HeartbeatChecks.WorkerStopAndFreeze),

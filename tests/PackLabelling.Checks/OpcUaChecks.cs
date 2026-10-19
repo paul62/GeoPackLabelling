@@ -107,6 +107,34 @@ internal static class OpcUaChecks {
             await Fails(async()=>{await new OpcUaPlcProtocol(Options(),wrong).ReadAsync(default);});
         }
     }
+    public static async Task ServiceIoReadback() {
+        var options=Options();
+        options.ServiceIo=new PlcServiceIoOptions{
+            ServiceModeNode=Address("ServiceModeActive"),
+            Inputs=[new PlcServiceInput{Name="LabelSensor",Node=Address("ServiceInput1")}],
+            Outputs=[new PlcServiceOutput{Name="Vacuum",ReadbackNode=Address("VacuumReadback"),CommandNode=Address("VacuumServiceCommand")}]
+        };
+        options.ServiceIo.Validate(options.Id,options.Nodes.All().Select(x=>x.Node).ToHashSet());
+        var fake=new Nodes();
+        fake.Reads.Enqueue([V(2u)]);fake.Reads.Enqueue(Frame());fake.Reads.Enqueue([V(2u)]);
+        fake.Reads.Enqueue([V(true),V(true),V(false)]);
+        var protocol=new OpcUaPlcProtocol(options,fake);
+        var frame=await protocol.ReadAsync(default);
+        Check(frame.ServiceModeActive&&frame.ServiceInputs is [{Name:"LabelSensor",Active:true}] &&
+            frame.ServiceOutputs is [{Name:"Vacuum",Active:false}],"Service I/O did not show PLC readback.");
+        Check(fake.ReadSizes.SequenceEqual([1,23,1,3]),"Service I/O read sequence differs.");
+        await protocol.SetServiceOutputAsync("Vacuum",true,default);
+        Check(fake.Writes.Count==1&&fake.Writes[0].Length==1&&fake.Writes[0][0].Node==Address("VacuumServiceCommand")&&
+            fake.Writes[0][0].Value is bool active&&active,"Service output must write only the dedicated command node.");
+        var invalid=new Nodes();invalid.Reads.Enqueue([V(2u)]);invalid.Reads.Enqueue(Frame());invalid.Reads.Enqueue([V(2u)]);
+        invalid.Reads.Enqueue([V(true),V(1),V(false)]);
+        await Fails(()=>new OpcUaPlcProtocol(options,invalid).ReadAsync(default));
+        bool rejected=false;
+        options.ServiceIo.Outputs[0].CommandNode=Address("CommandCode");
+        try{options.ServiceIo.Validate(options.Id,options.Nodes.All().Select(x=>x.Node).ToHashSet());}
+        catch(ArgumentException){rejected=true;}
+        Check(rejected,"Service output was allowed to overwrite a production command node.");
+    }
     public static async Task MissingEpoch() {
         var fake=new Nodes();bool failed=false;
         try{await new OpcUaPlcProtocol(Options(),fake).WriteAsync(new(PlcCommandCode.Reset,1),default);}
