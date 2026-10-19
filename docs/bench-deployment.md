@@ -149,6 +149,7 @@ MaxPrintAttempts/PrintRetryDelayMs задаются для каждого Marker
 Для первых тестов достаточно консоли. После проверки конфигурации остановите консоль и выполните из PowerShell администратора:
 
 ```powershell
+Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\install-service.ps1
 Start-Service PackLabelling.Equipment
 .\WinForms\PackLabelling.WinForms.exe

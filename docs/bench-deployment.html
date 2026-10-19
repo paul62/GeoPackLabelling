@@ -104,7 +104,8 @@ $env:PACKLABELLING_UA_PASSWORD = $uaCredential.GetNetworkCredential().Password
 <p>Чистая имитация этот сценарий не подтверждает: задания там находятся в памяти. Автономность означает отсутствие удалённой ERP, а не отсутствие локальной БД.</p>
 <h2>9. Необязательная регистрация Windows-службы</h2>
 <p>Для первых тестов достаточно консоли. После проверки конфигурации остановите консоль и выполните из PowerShell администратора:</p>
-<pre><code>.\scripts\install-service.ps1
+<pre><code>Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\install-service.ps1
 Start-Service PackLabelling.Equipment
 .\WinForms\PackLabelling.WinForms.exe</code></pre>
 <p>Скрипт регистрирует службу, но сам не запускает её. Зависимость — MSSQL$PACKLABELLING. Для применения новых адресов: Restart-Service PackLabelling.Equipment. Переменные UA/FTP-паролей текущей консоли службе Windows не передаются: настройте именно её окружение и права чтения PKI/LocalConfig. Не запускайте службу и консоль одновременно.</p>
