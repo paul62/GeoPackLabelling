@@ -1,6 +1,7 @@
 using System.Text.Json;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
+using PackLabelling.Infrastructure;
 
 internal static class EquipmentSettingsChecks {
     private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}

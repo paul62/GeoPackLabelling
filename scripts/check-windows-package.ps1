@@ -58,7 +58,7 @@ try {
     if ($reply.id -ne $id -or !$reply.accepted -or !$reply.snapshot.simulation -or $reply.snapshot.markers.Count -ne 3) { throw 'Invalid service snapshot.' }
     function Invoke-DemoRequest($Request) {
         $Request.id = [guid]::NewGuid().ToString()
-        $data = [Text.Encoding]::UTF8.GetBytes(($Request | ConvertTo-Json -Compress))
+        $data = [Text.Encoding]::UTF8.GetBytes(($Request | ConvertTo-Json -Depth 12 -Compress))
         $head = [BitConverter]::GetBytes([int]$data.Length)
         $pipe.Write($head,0,4); $pipe.Write($data,0,$data.Length); $pipe.Flush()
         $count = [BitConverter]::ToInt32((Read-PipeBytes 4),0)
@@ -73,6 +73,12 @@ try {
         if ($reply.snapshot.databaseConnected -and !($reply.snapshot.plcs | Where-Object { !$_.canCommand })) { break }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
+    $network = Invoke-DemoRequest @{kind='GetEquipmentSettings'}
+    if (!$network.accepted -or !$network.equipmentSettings -or $network.equipmentSettings.values.devices.Count -ne 8 -or $network.equipmentSettings.canSave) {
+        throw 'Published equipment settings IPC must expose 5 PLCs and 3 printers without pretending to persist when local SQL is not configured.'
+    }
+    $deniedSave = Invoke-DemoRequest @{kind='SaveEquipmentSettings';equipmentSettings=@{lineNumber=7;devices=@()};expectedSettingsRevision=0}
+    if ($deniedSave.accepted -or $deniedSave.snapshot.configuration.restartRequired) { throw 'A demo without local SQL accepted settings persistence or incorrectly blocked existing demo connections.' }
     $print = Invoke-DemoRequest @{kind='Print';marker='Roll'}
     if (!$print.accepted) { throw ('Demo print rejected: ' + $print.message) }
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -120,3 +126,4 @@ try {
     if ($ui -and !$ui.HasExited) { [void]$ui.CloseMainWindow(); if (!$ui.WaitForExit(5000)) { $ui.Kill() } }
     if ($service -and !$service.HasExited) { $service.Kill(); $service.WaitForExit() }
 }
+
