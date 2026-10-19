@@ -6,6 +6,7 @@ namespace PackLabelling.Core;
 public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
+    private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
     public Task<UiReply> ExecuteAsync(UiRequest request,CancellationToken ct) {
         if(request.Kind==CommandKind.Snapshot)return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot()));
         if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
@@ -41,19 +42,35 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.CanCommand))throw new InvalidOperationException("Проверьте локальную локальной SQL БД, данные продукта и подтверждение RUN/heartbeat всех ПЛК.");
                 if(state.AnyBusy||snapshot.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null))throw new InvalidOperationException("Завершите текущие задания и проверьте ошибки.");
                 state.SetRunning(true);state.Log("Система","Приём заданий включён.","Пуск");
+            } else if(r.Kind==CommandKind.LookupBatchProduct) {
+                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Настройте подключение к ERP и ErpArticles.Enabled для поиска партии.");
+                var change=r.BatchChange??throw new ArgumentException("Запрос смены партии не указан.");
+                var permit=state.RequireBatchProduct(change);
+                var article=await articles.ReadRemoteArticleAsync(change.LineProductCode,ct);
+                state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
+                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,article.Product());
+                foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
+                if(_batchCandidates.Count>=8)_batchCandidates.Clear();
+                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp());
+                return new(r.Id,true,"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
+            } else if(r.Kind==CommandKind.ConfirmBatchProduct) {
+                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Источник ERP не настроен.");
+                if(r.SelectionToken is not {} token || !_batchCandidates.TryGetValue(token,out var selected) ||
+                    r.BatchChange!=selected.Candidate.Request || state.Clock.GetElapsedTime(selected.At)>TimeSpan.FromMinutes(2))
+                    throw new InvalidOperationException("Результат поиска устарел. Повторите поиск партии.");
+                state.RequireBatchProduct(selected.Candidate.Request,selected.Permit.Generation,selected.Permit.Frame.RunEpoch);
+                if(snapshot.Running || state.AnyBusy || snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Завершите задания в паузе перед сменой партии.");
+                var cached=await articles.CacheRemoteArticleAsync(selected.Article,ct);
+                ct.ThrowIfCancellationRequested();
+                state.ConfirmBatchProduct(selected.Candidate.Request,selected.Permit,selected.Candidate.Product,()=>articles.SelectArticle(cached));
+                _batchCandidates.Remove(token);
+                await RefreshUnitsAsync(ct);
+                state.Log("Продукт","Партия выбрана по коду линии: "+selected.Candidate.Product.Code+".","Готово");
             } else if(r.Kind==CommandKind.SelectProduct) {
                 if(snapshot.Running||state.AnyBusy||snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Смена продукта доступна после завершения заданий в паузе.");
                 var product=await repository.GetProductAsync(r.ProductCode??"",ct);
                 state.SetProduct(product);
-                if(repository is ArticleProductionRepository && options is not null) {
-                    foreach(var line in options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine)) {
-                        if(state.Frame(line.Id) is {UnitNumber:>0} frame) {
-                            try {state.SetUnit(await repository.GetUnitAsync(line.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet,
-                                frame.UnitNumber.ToString(line.NumberFormat,System.Globalization.CultureInfo.InvariantCulture),ct));}
-                            catch(Exception ex) when(ex is InvalidDataException or ReferenceDataUnavailableException){state.Log("Артикул",ex.Message,"Проверьте параметры");}
-                        }
-                    }
-                }
+                await RefreshUnitsAsync(ct);
                 state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
                 if(snapshot.Running)throw new InvalidOperationException("Для ручных команд включите паузу.");
@@ -96,6 +113,17 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         } catch(Exception ex) when(ex is not OperationCanceledException) {return new(r.Id,false,ex.Message,state.Snapshot());}
         finally{_commands.Release();}
     }
+    private async Task RefreshUnitsAsync(CancellationToken ct) {
+        if(repository is not ArticleProductionRepository || options is null)return;
+        foreach(var line in options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine)) {
+            if(state.Frame(line.Id) is {UnitNumber:>0} frame) {
+                try {state.SetUnit(await repository.GetUnitAsync(line.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet,
+                    frame.UnitNumber.ToString(line.NumberFormat,System.Globalization.CultureInfo.InvariantCulture),ct));}
+                catch(Exception ex) when(ex is InvalidDataException or ReferenceDataUnavailableException){state.Log("Артикул",ex.Message,"Проверьте параметры");}
+            }
+        }
+    }
 }
+
 
 

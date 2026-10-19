@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct }
 public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Complete = 4, Reject = 5, Prepared = 6 }
 public enum PlcExecutionState { NoConnection, AwaitingHeartbeat, Running, Stopped, HeartbeatLost }
 
@@ -30,11 +30,13 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
     DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null);
-public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null);
+public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null,
+    BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null);
 public sealed record BatchChangeRequest(string LineId,UnitKind Kind,uint RequestSequence,string LineProductCode,string SelectedProductCode);
+public sealed record BatchProductCandidate(Guid Token,BatchChangeRequest Request,ProductData Product);
 public sealed record MarkingMode(bool RollEnabled=true,bool PalletEnabled=true);
 public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false);
-public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null);
+public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null);
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,
@@ -52,5 +54,6 @@ public static class WireJson {
         Converters = { new JsonStringEnumConverter() }
     };
 }
+
 
 

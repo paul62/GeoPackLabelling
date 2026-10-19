@@ -4,6 +4,12 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Batch selection queries only the line code and confirms the displayed ERP row",BatchProductChecks.ExactSelection),
+    ("Batch selection never falls back to local cache on ERP failure",BatchProductChecks.RemoteFailures),
+    ("A changing PLC request invalidates an in-flight ERP lookup",BatchProductChecks.ChangedDuringLookup),
+    ("Stale, busy, expired and forged batch confirmations are rejected",BatchProductChecks.StaleConfirmation),
+    ("A PLC change during the local SQL write cannot commit a batch",BatchProductChecks.ChangedDuringLocalWrite),
+    ("ERP table identifiers and product code lengths are validated",BatchProductChecks.QueryValidation),
     ("Applicator nominal preparation/contact/return sequence",ApplicatorCycleChecks.Nominal),
     ("Applicator sensor faults and timeouts never confirm success",ApplicatorCycleChecks.Alarms),
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
@@ -291,5 +297,6 @@ sealed class Fixture : IAsyncDisposable {
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}
     public async ValueTask DisposeAsync(){foreach(var w in _workers.AsEnumerable().Reverse()){await w.StopAsync(default);w.Dispose();}}
 }
+
 
 

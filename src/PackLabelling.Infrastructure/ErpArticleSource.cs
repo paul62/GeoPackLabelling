@@ -5,14 +5,21 @@ using Microsoft.Data.SqlClient;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
-public sealed class ErpArticleSource(string connectionString) : IErpArticleSource {
+public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource {
+    private readonly string _table=QuoteTable(tableName);
+    private static string QuoteTable(string table) {
+        if(!System.Text.RegularExpressions.Regex.IsMatch(table,@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}\z"))
+            throw new ArgumentException("ErpArticles.TableName: требуется имя schema.table без SQL-выражений.");
+        return string.Join(".",table.Split('.').Select(part=>"["+part+"]"));
+    }
     public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
+        ArticleProductionRepository.RequireCode(code);
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(3000);
         bool connected=false;
         try {
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
-            using var q=new SqlCommand("SELECT TOP(2) "+ErpArticleColumns.SqlList+" FROM dbo.BF_LabelData WHERE ProductCode=@code",c){CommandTimeout=2};
+            using var q=new SqlCommand("SELECT TOP(2) "+ErpArticleColumns.SqlList+" FROM "+_table+" WHERE ProductCode=@code",c){CommandTimeout=2};
             q.Parameters.Add("@code",SqlDbType.Char,8).Value=code;
             var fetched=DateTimeOffset.UtcNow;
             await using var r=await q.ExecuteReaderAsync(deadline.Token);
@@ -34,3 +41,4 @@ public sealed class ErpArticleSource(string connectionString) : IErpArticleSourc
         }
     }
 }
+

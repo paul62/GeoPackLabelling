@@ -13,7 +13,7 @@ Windows x64, C# / .NET 10. Общая сенсорная форма для ру�
 
 ## Установка
 
-Основной вариант — **[PackLabelling-v0.2.0-Setup-x64.exe](https://github.com/paul62/PackLabelling-CSharp/releases/download/v0.2.0/PackLabelling-v0.2.0-Setup-x64.exe)**: один автономный файл с приложениями, средой .NET, полным SQL Server Express, созданием базы и регистрацией службы. Интернет на целевом ПК не требуется. [Пошаговое руководство](docs/offline-installer.md).
+Прежние установщики удалены по запросу владельца проекта. Доступен **[архив PackLabelling-v0.2.0-Windows-x64.zip](https://github.com/paul62/PackLabelling-CSharp/releases/download/v0.2.0/PackLabelling-v0.2.0-Windows-x64.zip)** с приложениями и скриптами ручной настройки. Текущие изменения кода не публикуются как новый релиз и не создают новый установщик.
 
 Для ручной установки из ZIP: Полная инструкция: [настройка локальной Express и учётной записи](docs/local-database-setup.md). Установщик Microsoft скачивается отдельно. Setup-Local-Database.cmd создаёт SQL-логин **packlabelling_service**, индивидуальный пароль и защищённую Service/LocalConfig/appsettings.Local.json. Данные подключения доступны администратору в Service/LocalConfig/database-credentials.json. Общих паролей в репозитории нет.
 
@@ -40,3 +40,5 @@ dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integra
 
 
 Цикл подготовки и наклеивания разделён на два запроса линии. Добавлены проверка кода продукта и запрос смены партии, подтверждение поддува перед PRN, вакуум, отдельное нанесение, возврат и датчики снятия/положения. [Параметры, блоки ПЛК и стендовая проверка](docs/preparation-application-cycle.md). Новый контракт OPC UA v3 содержит 30 узлов и требует согласованного обновления ПК и CPU; SCL-исходники нужно скомпилировать в фактическом TIA-проекте.
+
+Смена партии: «Да» запрашивает удалённую ERP только по коду продукта исходной линии, показывает одну строку и предлагает «Выбрать». Неподтверждённый результат не меняет продукт, недоступная ERP не подменяется кэшем. Имя источника настраивается в ErpArticles.TableName (для labeldata — dbo.labeldata). [Подробности](docs/erp-articles-offline.md).

@@ -43,7 +43,7 @@ options.Validate();
     await using var localRepository=options.Simulation?null:new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
     IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
     if(localRepository is not null && options.ErpArticles.Enabled)
-        repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString),options,state);
+        repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);
     IPrintArtifactStore artifacts=localRepository is null?new MemoryPrintArtifactStore():localRepository;
     IPreparedPrintRenderer preparing=options.Simulation?new DemoMxlRenderer(AppContext.BaseDirectory):new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
@@ -73,5 +73,6 @@ options.Validate();
     await host.RunAsync();
 }
 }
+
 
 

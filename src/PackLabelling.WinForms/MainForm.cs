@@ -6,7 +6,7 @@ internal sealed class MainForm : Form {
     private readonly EquipmentClient _client;
     private readonly CancellationTokenSource _stop=new();
     private UiSnapshot? _snapshot;
-    private bool _online,_sending,_ready;
+    private bool _online,_sending,_ready,_batchDialogActive;
     private int _selectedTab;
     private long _journalVersion=-1;
     private JournalEntry[] _rows=[];
@@ -78,8 +78,12 @@ internal sealed class MainForm : Form {
                     var command=TouchDialogs.Operations(this,CanStart,CanPause,_snapshot,_client,_stop.Token);
                     if(command is {} kind)await SendAsync(kind);break;
                 case 1:
-                    string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
-                    if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);break;
+                    if((_snapshot?.BatchChanges??[]).FirstOrDefault() is {} pending)ShowBatchChange(pending);
+                    else {
+                        string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
+                        if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);
+                    }
+                    break;
                 case 2:await TouchDialogs.PreviewsAsync(this,_snapshot,_client,_stop.Token);break;
                 case 3:TouchDialogs.Journal(this,_snapshot,true,_client,_stop.Token);break;
             }
@@ -164,13 +168,18 @@ internal sealed class MainForm : Form {
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
         RenderPreview(_palletPreview,s,side,s.Pallet);UpdateJournal();
-        foreach(var change in s.BatchChanges??[]) {
+        if(!_batchDialogActive && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
             string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}";
             if(!_batchPrompts.Add(key))continue;
             if(_batchPrompts.Count>200)_batchPrompts.Clear();
-            BeginInvoke(()=>{if(!IsDisposed)TouchDialogs.Message(this,
-                $"Код продукта в линии: {change.LineProductCode}\nВыбранный продукт: {change.SelectedProductCode}\nСмените партию на вкладке «Артикулы», затем включите приём заданий.","Смените партию");});
+            BeginInvoke(()=>{if(!IsDisposed && Enabled && !_batchDialogActive && _snapshot?.BatchChanges?.Contains(change)==true)ShowBatchChange(change);});
+            break;
         }
+    }
+    private void ShowBatchChange(BatchChangeRequest change) {
+        if(_batchDialogActive)return;_batchDialogActive=true;
+        try{TouchDialogs.ChangeBatch(this,change,_client,_stop.Token);}
+        finally{_batchDialogActive=false;if(!IsDisposed)Render();}
     }
     private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
         var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
@@ -247,6 +256,7 @@ internal sealed class MainForm : Form {
     protected override void OnFormClosed(FormClosedEventArgs e){_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
+
 
 
 

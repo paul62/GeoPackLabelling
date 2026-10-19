@@ -114,5 +114,15 @@
       "result": "pass"
     }
   ],
-  "source_validation_scope": "The recorded feature commit passed the Windows application and Linux SQL steps. The main release workflow re-runs all checks on the final merged commit, including final admission/format guards and the exact offline installer lifecycle before publication."
+  "source_validation_scope": "The recorded feature commit passed the Windows application and Linux SQL steps. The main release workflow re-runs all checks on the final merged commit, including final admission/format guards and the exact offline installer lifecycle before publication.",
+  "unreleased_changes": {
+    "feature": "Remote-only batch change lookup by the triggering PLC ProductCode",
+    "status": "windows-passed-sql-recheck-pending",
+    "installer": "Not built or published for this change at the user's request.",
+    "expected_core_checks": 59,
+    "expected_sql_scenarios": 16,
+    "windows_validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39158762967",
+    "windows_validated_commit": "f08ff40659a3bd70f972019161112fc6a2380912",
+    "cleanup": "Previous release installer assets and CI installer artifacts will be deleted by the separately authorized cleanup workflow; ZIP distributions and source are retained."
+  }
 }
