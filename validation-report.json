@@ -12,7 +12,7 @@
     "Compile ApplicatorCycle.scl and ApplicatorStation.scl in the actual TIA project",
     "Verify normalized sensor polarity, physical EndOfPrint and de-energized valve behaviour on the bench"
   ],
-  "publication_gate": "No installer, archive upload or release requested for these source changes. Future installer/release publication still requires the separate offline installer lifecycle gate.",
+  "publication_gate": "Portable bench ZIP authorized on 2026-10-19: publish only after Windows EXE/layout checks, database checks and ZIP manifest verification. No installer or SQL media; future installer publication retains its separate lifecycle gate.",
   "credentials": {
     "server": ".\\PACKLABELLING",
     "database": "PackLabelling",
@@ -150,5 +150,17 @@
     "validated_feature_commit": "0c923aa2a77fbb23a469c93e859bb1e3fa94eea3",
     "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39209295771",
     "merged_commit": "877dc4d4f95f9d6bfa12d14eb7f42e13fad125fc"
+  },
+  "portable_bench": {
+    "guide": "docs/bench-deployment.md",
+    "build_identity": "build-info.json and bench-build.json in the prerelease assets",
+    "workflow_gate": [
+      "build-and-check",
+      "databases",
+      "portable-bench"
+    ],
+    "installer": false,
+    "sql_media": false,
+    "hardware_tested": false
   }
 }

@@ -96,7 +96,7 @@ Test-NetConnection 192.168.10.10 -Port 4840
 
 1. В дереве CPU откройте **OPC UA communication → Server interfaces → Add new server interface**.
 2. Создайте интерфейс, например `Marking`.
-3. Добавьте и сопоставьте с DB все 17 скалярных узлов. Имена могут отличаться, но соответствие в JSON должно быть точным.
+3. Добавьте и сопоставьте с DB все 30 скалярных узлов. Имена могут отличаться, но соответствие в JSON должно быть точным.
 4. Для Status разрешите чтение и запретите запись. Для Command разрешите запись; CommandRevision также должен читаться. Проверьте соответствующие флаги **Accessible / Writable from HMI/OPC UA** у переменных и права узлов интерфейса.
 
 | Ключ Nodes в JSON | Переменная после `DB_MarkingUA.Interface.` | Тип TIA / OPC UA | Доступ ПК |
@@ -118,8 +118,21 @@ Test-NetConnection 192.168.10.10 -Port 4840
 | CommandCode | Command.CommandCode | USINT / Byte | W |
 | CommandRequestSequence | Command.RequestSequence | UDINT / UInt32 | W |
 | CommandRunEpoch | Command.RunEpoch | UDINT / UInt32 | W |
+| CommandContractToken | Command.ContractToken | UDINT / UInt32 | W |
+| ProductCode | Status.ProductCode | STRING[64] / String | R |
+| ApplyRequest | Status.ApplyRequest | BOOL / Boolean | R |
+| ApplyRequestSequence | Status.ApplyRequestSequence | UDINT / UInt32 | R |
+| PrintPermitSequence | Status.PrintPermitSequence | UDINT / UInt32 | R |
+| CycleState | Status.CycleState | USINT / Byte | R |
+| FaultCode | Status.FaultCode | UINT / UInt16 | R |
+| HomePosition | Status.HomePosition | BOOL / Boolean | R |
+| PadContact | Status.PadContact | BOOL / Boolean | R |
+| LowerPosition | Status.LowerPosition | BOOL / Boolean | R |
+| PrintFinished | Status.PrintFinished | BOOL / Boolean | R |
+| LabelPresent | Status.LabelPresent | BOOL / Boolean | R |
+| ContractVersion | Status.ContractVersion | UDINT / UInt32, обязательно 3 | R |
 
-Источник интерфейса: [официальный пример Siemens, 109781701](https://support.industry.siemens.com/cs/document/109781701/modeling-the-s7-1200-opc-ua-server-interface-in-tia-portal-?lc=en-WW). Подробности нашего обмена: [контракт версии 2](plc-contract.md).
+Источник интерфейса: [официальный пример Siemens, 109781701](https://support.industry.siemens.com/cs/document/109781701/modeling-the-s7-1200-opc-ua-server-interface-in-tia-portal-?lc=en-WW). Подробности нашего обмена: [контракт версии 3](plc-contract.md).
 
 ## 8. Подготовить сертификаты UaExpert и PackLabelling
 
@@ -169,7 +182,7 @@ Copy-Item .\CPU-server.der "$env:ProgramData\PackLabelling\OpcUa\pki\trusted\cer
 2. Сохраните исходные стендовые параметры: PollMs=200, IoTimeoutMs=1000, SnapshotAttempts=3, HeartbeatTimeoutMs=3000.
 3. В UaExpert откройте Attributes каждого узла и скопируйте NodeId.
 4. Найдите серверный массив `Server → NamespaceArray` и скопируйте URI по индексу namespace нужного NodeId.
-5. Заполните **все 17 Nodes**, включая командные: конфигурация проверяется полностью и в режиме чтения.
+5. Заполните **все 30 Nodes**, включая командные: конфигурация проверяется полностью и в режиме чтения.
 
 Пример преобразования адреса, это не готовое имя узла Siemens:
 
@@ -229,7 +242,7 @@ Probe не проверяет запись и исполнение команд.
 1. Для наблюдения коротких импульсов используйте Trace или добавьте в тестовую программу счётчик `Contract.CommandPulse`. Обычная watch table может пропустить импульс одного цикла. Тестовый счётчик не подключайте к выходам.
 2. Прочитайте актуальные RunEpoch и CommandRevision.
 3. Запишите новую нечётную CommandRevision и дождитесь Good.
-4. Для этого изолированного FB задайте новый ненулевой JobSequence, CommandCode=3 (Reset), Command.RequestSequence=0 и актуальный Command.RunEpoch, проверяя Good каждого поля. Физический Reset стендовый FB не выполняет; проверяется только приём команды. Не используйте эти тестовые значения на действующей линии.
+4. Для этого изолированного FB задайте новый ненулевой JobSequence, CommandCode=3 (Reset), Command.RequestSequence=0 и актуальный Command.RunEpoch. Обязательно запишите Command.ContractToken = следующая_чётная_CommandRevision XOR 0x504C0003 (побитовое XOR), проверяя Good каждого поля. Физический Reset стендовый FB не выполняет; проверяется только приём команды. Не используйте эти тестовые значения на действующей линии.
 5. Отдельной записью установите следующую чётную CommandRevision. Только она завершает передачу. Для нового допустимого ключа ожидается один CommandPulse.
 6. Проверьте: нечётная ревизия без завершения не исполняется; команда с прежним RunEpoch отклоняется; повтор того же ключа не даёт повторного импульса.
 7. Запишите тестовую команду в STOP и верните RUN. Она не должна дать CommandPulse после запуска. Проверьте FirstScan и изменение RunEpoch.
@@ -256,7 +269,7 @@ Probe не проверяет запись и исполнение команд.
 
 ## Что сохранить после проверки
 
-Запишите CPU/прошивку/TIA, адрес, отпечатки сертификатов, таблицу 17 NodeId и NamespaceUri, результаты каждого испытания и `bench-v44.log`. Сохраните рабочий архив TIA и копию конфигурации клиента без пароля.
+Запишите CPU/прошивку/TIA, адрес, отпечатки сертификатов, таблицу 30 NodeId и NamespaceUri, результаты каждого испытания и `bench-v44.log`. Сохраните рабочий архив TIA и копию конфигурации клиента без пароля.
 
 Для перехода к реальной маркировке отдельно проверяются SQL Server Express, данные ERP, профили PM43 и физические подтверждения трёх маркираторов. Один настольный ПЛК подтверждает связь и контракт одного устройства; он не подтверждает работу всей линии.
 
@@ -268,7 +281,8 @@ Probe не проверяет запись и исполнение команд.
 - [Siemens: моделирование server interface, 109781701](https://support.industry.siemens.com/cs/document/109781701/modeling-the-s7-1200-opc-ua-server-interface-in-tia-portal-?lc=en-WW).
 - [Siemens: пользователи для проектных версий до V4.7](https://docs.tia.siemens.cloud/r/simatic_s7_1200_manual_collection_enus_20/communication/opc-ua-server/opc-ua-server-security/authenticating-opc-ua-users-for-cpus-with-project-configurations-earlier-than-v4.7).
 
-Подготовлено 17.10.2026. Параметры клиента сверены с исходным кодом PackLabelling; окончательная проверка SCL и поведения выполняется в вашей TIA и на реальной CPU.
+Обновлено 19.10.2026 под контракт v3 (30 узлов). Параметры клиента сверены с исходным кодом PackLabelling; окончательная проверка SCL и поведения выполняется в вашей TIA и на реальной CPU.
 
 
 Для нового рабочего цикла см. [подготовка и наклеивание, контракт v3](preparation-application-cycle.md). Конфигурация v2 из прежнего релиза требует добавления новых узлов и обновления блоков CPU.
+

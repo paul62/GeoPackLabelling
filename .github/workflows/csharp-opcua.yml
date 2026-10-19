@@ -18,6 +18,8 @@ permissions:
 jobs:
   build-and-check:
     runs-on: windows-latest
+    permissions:
+      contents: write
     timeout-minutes: 35
     defaults:
       run:
@@ -44,6 +46,11 @@ jobs:
         run: ./scripts/publish-windows.ps1
       - name: Check published EXEs with Windows PowerShell 5.1
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Stage checked portable ZIP without installer or Actions artifact storage
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[bench-package]')
+        run: ./scripts/publish-bench.ps1 -Mode Stage
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Build single-file offline installer with signed SQL Express media
         if: ${{ !contains(github.event.head_commit.message, '[no-installer]') && !contains(github.event.pull_request.title, '[no-installer]') }}
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-offline-installer.ps1
@@ -144,6 +151,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  portable-bench:
+    needs: [build-and-check, databases]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[bench-package]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: packlabelling-portable-bench
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify staged ZIP and publish only after Windows and database checks
+        shell: pwsh
+        run: ./scripts/publish-bench.ps1 -Mode Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   release:
     needs: [build-and-check, databases, express-setup]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
@@ -164,6 +191,7 @@ jobs:
         run: ./scripts/publish-release.ps1
         env:
           GH_TOKEN: ${{ github.token }}
+
 
 
 
