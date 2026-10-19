@@ -78,12 +78,8 @@ internal sealed class MainForm : Form {
                     var command=TouchDialogs.Operations(this,CanStart,CanPause,_snapshot,_client,_stop.Token);
                     if(command is {} kind)await SendAsync(kind);break;
                 case 1:
-                    if((_snapshot?.BatchChanges??[]).FirstOrDefault() is {} pending)ShowBatchChange(pending);
-                    else {
-                        string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
-                        if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);
-                    }
-                    break;
+                    string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
+                    if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);break;
                 case 2:await TouchDialogs.PreviewsAsync(this,_snapshot,_client,_stop.Token);break;
                 case 3:TouchDialogs.Journal(this,_snapshot,true,_client,_stop.Token);break;
             }

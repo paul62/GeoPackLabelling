@@ -6,6 +6,7 @@ using PackLabelling.Infrastructure;
 var cases=new (string,Func<Task>)[] {
     ("Batch selection queries only the line code and confirms the displayed ERP row",BatchProductChecks.ExactSelection),
     ("Batch selection never falls back to local cache on ERP failure",BatchProductChecks.RemoteFailures),
+    ("Explicit manual offline selection remains available during a batch change",BatchProductChecks.ManualOfflineSelection),
     ("A changing PLC request invalidates an in-flight ERP lookup",BatchProductChecks.ChangedDuringLookup),
     ("Stale, busy, expired and forged batch confirmations are rejected",BatchProductChecks.StaleConfirmation),
     ("A PLC change during the local SQL write cannot commit a batch",BatchProductChecks.ChangedDuringLocalWrite),

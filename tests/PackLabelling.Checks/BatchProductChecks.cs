@@ -29,6 +29,15 @@ internal static class BatchProductChecks {
             Check(f.Local.Reads==0 && f.Local.Writes==0,"Batch lookup fell back to a local row: "+mode);
         }
     }
+    public static async Task ManualOfflineSelection() {
+        var f=new Fixture();f.Local.Current=ArticleChecks.Example();f.Source.Mode="offline";
+        Check(!(await f.Lookup()).Accepted,"Batch lookup silently used the local cache.");
+        var selected=await f.Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SelectProduct,ProductCode:"00001234"),default);
+        Check(selected.Accepted && selected.Snapshot.Product.Code=="00001234" && selected.Snapshot.Article?.Offline==true,
+            "An explicit manual offline selection was blocked by the batch-change request.");
+        Check(!selected.Snapshot.Running && selected.Snapshot.BatchChanges!.Length==0 && f.Local.Writes==0,
+            "Manual offline selection resumed production, left a resolved mismatch or rewrote the cache.");
+    }
     public static async Task ChangedDuringLookup() {
         foreach(var mode in new[]{"code","sequence","epoch","disconnect","reconnect","request"}) {
             var f=new Fixture();var started=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
