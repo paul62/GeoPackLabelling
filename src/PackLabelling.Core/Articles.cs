@@ -95,9 +95,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         fields.Remove("УникКод");fields["UnitNumber"]=number;fields["UnitKind"]=kind.ToString();
         string pattern=options.ErpArticles.QrPattern;
         bool qrEnabled=article.Value("QREnabled") is "1" or "true" or "True";
-        if(qrEnabled) {
-            if(string.IsNullOrWhiteSpace(pattern))
-                throw new InvalidDataException("QREnabled включён, но правило формирования QR ещё не настроено. Печать заблокирована.");
+        if(qrEnabled && !string.IsNullOrWhiteSpace(pattern)) {
             if(!pattern.Contains("{UnitNumber}",StringComparison.Ordinal))throw new InvalidDataException("Формат QR должен включать {UnitNumber}.");
             fields["УникКод"]=Regex.Replace(pattern,@"\{([A-Za-z0-9_]+)\}",m=>m.Groups[1].Value switch {
                 "UnitNumber"=>number,"UnitKind"=>kind.ToString(),

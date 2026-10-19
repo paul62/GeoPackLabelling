@@ -87,6 +87,10 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         if(_lastPrinted is not null) throw new InvalidOperationException("Предыдущий отпечаток ещё не нанесён.");
         var unit=work.Unit??throw new InvalidOperationException("Нет данных продукта.");
         if(unit.Kind!=(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Неверный тип изделия для маркиратора.");
+        if(unit.LabelFields is {} fields && fields.TryGetValue("QREnabled",out var enabled) &&
+            (enabled=="1" || string.Equals(enabled,"true",StringComparison.OrdinalIgnoreCase)) &&
+            (!fields.TryGetValue("УникКод",out var qr) || string.IsNullOrWhiteSpace(qr)))
+            throw new InvalidDataException("Для этого продукта обязателен QR. Алгоритм генерации не настроен; печать запрещена.");
         var frame=permit.Frame;
         if(frame.Fault || !frame.Ready || frame.LabelReady)throw new InvalidOperationException("Аппликатор не готов к новой печати.");
         for(int attempt=1;attempt<=options.MaxPrintAttempts;attempt++) {
