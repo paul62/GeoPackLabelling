@@ -33,7 +33,6 @@ internal sealed class MainForm : Form {
     private readonly DataGridView _historyGrid=new();
     private readonly Label _serviceState=Theme.Label("СЕРВИС · МОНИТОРИНГ ПЛК",24);
     private readonly FlowLayoutPanel _serviceList=new(){AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
-    private readonly Button _start=Theme.Button("ПУСК"),_pause=Theme.Button("ОСТАНОВ");
     private readonly NetworkSettingsDialog _settings;
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
     private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
@@ -47,13 +46,11 @@ internal sealed class MainForm : Form {
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
         Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface]);
-        _tabSurface.Controls.AddRange([_articles,_historyGrid,_serviceState,_serviceList,_start,_pause,_settings]);
+        _tabSurface.Controls.AddRange([_articles,_historyGrid,_serviceState,_serviceList,_settings]);
         _settings.Show();
         _historyGrid.ReadOnly=true;_historyGrid.AllowUserToAddRows=false;_historyGrid.RowHeadersVisible=false;
         _historyGrid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_historyGrid.BackgroundColor=Theme.Widget;
         foreach(var name in new[]{"Время","Зона","Событие","Состояние"})_historyGrid.Columns.Add(name,name);
-        _start.Click+=async(_,_)=>await SendAsync(CommandKind.Start);
-        _pause.Click+=async(_,_)=>await SendAsync(CommandKind.Pause);
         _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc]);
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
@@ -84,7 +81,7 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
-        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_start,_pause,_settings})control.Visible=false;
+        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_settings})control.Visible=false;
         _tabSurface.Visible=selected!=0;
         switch(selected){case 0:break;case 1:_articles.Visible=true;break;case 3:_historyGrid.Visible=true;break;case 4:_settings.Visible=true;break;case 5:_serviceState.Visible=true;_serviceList.Visible=true;break;}
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
@@ -143,7 +140,6 @@ internal sealed class MainForm : Form {
         _settings.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
         _serviceState.SetBounds(20,12,Math.Max(1,page.Width-40),48);
         _serviceList.SetBounds(20,70,Math.Max(1,page.Width-40),Math.Max(1,page.Height-90));
-        _start.SetBounds(Math.Max(10,page.Width-342),10,160,56);_pause.SetBounds(Math.Max(10,page.Width-172),10,160,56);
         int[] stops=[9,244,440,680,900,1140,1494,1911];
         for(int i=0;i<7;i++){int x=stops[i]*w/1920;int right=stops[i+1]*w/1920;_statusLabels[i].SetBounds(x+gap,0,Math.Max(1,right-x-2*gap),40);}
     }
@@ -152,8 +148,6 @@ internal sealed class MainForm : Form {
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&!_sending&&s is {Running:false}&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
-        _start.Visible=_selectedTab==0;_pause.Visible=_selectedTab==0;
-        _start.Enabled=CanStart;_pause.Enabled=CanPause;
         _articles.RefreshPermissions();
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
