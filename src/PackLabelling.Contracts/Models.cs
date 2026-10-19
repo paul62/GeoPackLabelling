@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied }
 public enum NetworkDeviceKind { Plc, Printer }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
@@ -28,6 +28,7 @@ public sealed record PrintHistoryRow(Guid Id,DateTimeOffset Time,MarkerId Marker
 public sealed record DatabaseSyncView(bool RemoteConnected,long PendingRecords,DateTimeOffset? LastSynchronizedUtc,string? Error);
 public sealed record DiscreteSignal(string Name,bool Active);
 public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,DiscreteSignal[] Inputs,DiscreteSignal[] Outputs);
+public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc);
 public sealed record MarkerView(MarkerId Id, string Title, string Side, string Phase, string Printer, string Applicator,
     bool Busy, bool CanApply, string? Error);
 public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOffset LastSeen, string? Error,
@@ -36,7 +37,7 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
 }
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
-    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null);
+    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null,
     BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null,EquipmentConnectionSettings? EquipmentSettings=null,long? ExpectedSettingsRevision=null,int Offset=0,int PageSize=100,string? PlcId=null,string? OutputName=null,bool? OutputState=null);
 public sealed record ArticleTablePage(long Total,int Offset,string[] Columns,string?[][] Rows);

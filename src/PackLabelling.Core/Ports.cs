@@ -41,6 +41,10 @@ public interface IProductionRepository {
     Task<bool> PingAsync(CancellationToken ct);
     Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct);
 }
+public interface IRollRecoveryStore {
+    Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct);
+    Task ConfirmManualRollAppliedAsync(Guid jobId,CancellationToken ct);
+}
 public interface IPrintRenderer {
     Task<byte[]> RenderAsync(PrintJob job, CancellationToken ct);
 }
@@ -49,7 +53,7 @@ public sealed record ReferenceBatch(ProductData[] Products,UnitData[] Units,Date
 public sealed record UnitReference(UnitKind Kind,string Number);
 public sealed record ReferenceDemand(string[] ProductCodes,UnitReference[] Units);
 public sealed record ReplicatedPrintJob(PrintJob Job,string StationId,long Version,DateTimeOffset UpdatedUtc,
-    DateTimeOffset? SentUtc,DateTimeOffset? PrintedUtc,DateTimeOffset? AppliedUtc,string? Error);
+    DateTimeOffset? SentUtc,DateTimeOffset? PrintedUtc,DateTimeOffset? AppliedUtc,string? Error,bool ManualApplied=false);
 
 public interface ILocalReplicationStore {
     ReferenceDemand GetReferenceDemand();

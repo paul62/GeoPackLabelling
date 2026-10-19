@@ -2,7 +2,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace PackLabelling.Core;
 
-public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState state,EquipmentOptions options) : BackgroundService {
+public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState state,EquipmentOptions options,IRollRecoveryStore? recovery=null) : BackgroundService {
     protected override async Task ExecuteAsync(CancellationToken ct) {
         bool initialized=false;
         try {
@@ -20,7 +20,10 @@ public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState
                         initialized=true;
                     }
                     bool connected=await repository.PingAsync(check.Token);
-                    if(connected)state.History(await repository.ReadHistoryAsync(check.Token));
+                    if(connected) {
+                        state.History(await repository.ReadHistoryAsync(check.Token));
+                        if(recovery is not null)state.RollRecoveries(await recovery.ReadRollRecoveriesAsync(check.Token));
+                    }
                     state.SetDatabase(connected);
                 } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
                   catch(Exception ex) {

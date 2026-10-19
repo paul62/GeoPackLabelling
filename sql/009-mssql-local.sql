@@ -29,11 +29,14 @@ CREATE TABLE marking.print_jobs(
  created_utc datetime2(7) NOT NULL,updated_utc datetime2(7) NOT NULL,sent_utc datetime2(7) NULL,printed_utc datetime2(7) NULL,applied_utc datetime2(7) NULL,error nvarchar(2000) NULL,
  qr_code nvarchar(2048) NULL,
  sent bit NOT NULL CONSTRAINT DF_marking_print_jobs_sent DEFAULT(0),
+ manual_applied bit NOT NULL CONSTRAINT DF_marking_print_jobs_manual_applied DEFAULT(0),
  UNIQUE(request_key,marker),CHECK(synced_revision>=0 AND synced_revision<=revision));
 IF COL_LENGTH(N'marking.print_jobs',N'qr_code') IS NULL
  ALTER TABLE marking.print_jobs ADD qr_code nvarchar(2048) NULL;
 IF COL_LENGTH(N'marking.print_jobs',N'sent') IS NULL
  ALTER TABLE marking.print_jobs ADD sent bit NOT NULL CONSTRAINT DF_marking_print_jobs_sent_upgrade DEFAULT(0);
+IF COL_LENGTH(N'marking.print_jobs',N'manual_applied') IS NULL
+ ALTER TABLE marking.print_jobs ADD manual_applied bit NOT NULL CONSTRAINT DF_marking_print_jobs_manual_applied_upgrade DEFAULT(0);
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_pending')
  CREATE INDEX ix_print_jobs_pending ON marking.print_jobs(updated_utc,id) INCLUDE(revision,synced_revision);
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_history')

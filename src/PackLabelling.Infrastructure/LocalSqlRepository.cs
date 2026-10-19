@@ -8,7 +8,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 // Local SQL Server Express is authoritative for requests, sequence allocation, print jobs and their outbox.
-public sealed partial class LocalSqlRepository : IProductionRepository,ILocalReplicationStore,IPrintArtifactStore,IAsyncDisposable {
+public sealed partial class LocalSqlRepository : IProductionRepository,ILocalReplicationStore,IPrintArtifactStore,IRollRecoveryStore,IAsyncDisposable {
     private readonly string _connectionString;
     private readonly string _stationId;
     private readonly TimeSpan _maximumCacheAge;
@@ -179,6 +179,57 @@ AND EXISTS(SELECT 1 FROM sys.databases WHERE name=DB_NAME() AND delayed_durabili
 THEN 1 ELSE 0 END AS bit)");
         return await q.ExecuteScalarAsync(ct) is true;
     }
+    public async Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct) {
+        await using var c=await OpenAsync(ct);
+        await using var q=Command(c,@"SELECT TOP(20) id,unit_json,error,printed_utc
+FROM marking.print_jobs WHERE marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL
+ORDER BY created_utc DESC,id DESC");
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        var rows=new List<RollRecoveryView>();
+        while(await reader.ReadAsync(ct)) {
+            var unit=JsonSerializer.Deserialize<UnitData>(reader.GetString(1),WireJson.Options)
+                ??throw new InvalidDataException("Повреждены данные рулонной этикетки.");
+            string? qr=unit.LabelFields?.GetValueOrDefault("УникКод");
+            rows.Add(new(reader.GetGuid(0),unit.Number,unit.Product.Code,qr,
+                reader.IsDBNull(2)?null:reader.GetString(2),Utc(reader.GetDateTime(3))));
+        }
+        return rows.ToArray();
+    }
+
+    public async Task ConfirmManualRollAppliedAsync(Guid jobId,CancellationToken ct) {
+        await using var c=await OpenAsync(ct);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        string requestKey;
+        UnitData unit;
+        await using(var query=Command(c,@"SELECT request_key,unit_json FROM marking.print_jobs WITH(UPDLOCK,HOLDLOCK)
+WHERE id=@id AND marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx)) {
+            query.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=jobId;
+            await using var reader=await query.ExecuteReaderAsync(ct);
+            if(!await reader.ReadAsync(ct))throw new InvalidOperationException("Рулонное задание не ожидает подтверждения ручного наклеивания.");
+            requestKey=reader.GetString(0);
+            unit=JsonSerializer.Deserialize<UnitData>(reader.GetString(1),WireJson.Options)
+                ??throw new InvalidDataException("Повреждены сохранённые данные этикетки.");
+        }
+        string? qr=unit.LabelFields?.GetValueOrDefault("УникКод");
+        bool enabled=unit.LabelFields?.TryGetValue("QREnabled",out var flag)==true &&
+            (flag=="1" || string.Equals(flag,"true",StringComparison.OrdinalIgnoreCase));
+        if(enabled&&string.IsNullOrWhiteSpace(qr))throw new InvalidOperationException("QR отсутствует в напечатанном задании; подтверждение запрещено.");
+        await using(var update=Command(c,@"UPDATE marking.print_jobs SET
+ stage=4,applied_utc=SYSUTCDATETIME(),updated_utc=SYSUTCDATETIME(),revision=revision+1,
+ qr_code=@qr,manual_applied=1,error=NULL
+ WHERE id=@id AND marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx)) {
+            update.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=jobId;
+            update.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=string.IsNullOrWhiteSpace(qr)?DBNull.Value:qr;
+            if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Состояние рулонного задания изменилось.");
+        }
+        // Preserve audit/remote outbox; the PLC will only receive Complete through its normal line handshake.
+        await using(var req=Command(c,@"UPDATE marking.requests SET stage=2,updated_utc=SYSUTCDATETIME()
+WHERE request_key=@key AND stage=4",tx)) {
+            req.Parameters.Add("@key",SqlDbType.NVarChar,200).Value=requestKey;
+            await req.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
     public async Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST(CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END AS bit) FROM marking.print_jobs ORDER BY created_utc DESC");
@@ -210,13 +261,13 @@ ELSE INSERT marking.unit_cache(kind,unit_number,payload,cached_utc) VALUES(@kind
     }
     public async Task<ReplicatedPrintJob[]> ReadPendingAsync(int limit,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,@"SELECT TOP(@limit) id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,updated_utc,sent_utc,printed_utc,applied_utc,error
+        await using var q=Command(c,@"SELECT TOP(@limit) id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,updated_utc,sent_utc,printed_utc,applied_utc,error,manual_applied
 FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id");
         q.Parameters.AddWithValue("limit",limit);
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<ReplicatedPrintJob>();
         while(await r.ReadAsync(ct)) {
             var job=new PrintJob(r.GetGuid(0),r.GetString(1),(MarkerId)r.GetInt32(2),JsonSerializer.Deserialize<UnitData>(r.GetString(3),WireJson.Options)!,checked((uint)r.GetInt64(4)),(JobStage)r.GetInt32(5),Utc(r.GetDateTime(6)));
-            rows.Add(new(job,r.GetString(7),r.GetInt64(8),Utc(r.GetDateTime(9)),NullableUtc(r,10),NullableUtc(r,11),NullableUtc(r,12),r.IsDBNull(13)?null:r.GetString(13)));
+            rows.Add(new(job,r.GetString(7),r.GetInt64(8),Utc(r.GetDateTime(9)),NullableUtc(r,10),NullableUtc(r,11),NullableUtc(r,12),r.IsDBNull(13)?null:r.GetString(13),r.GetBoolean(14)));
         }
         return rows.ToArray();
     }

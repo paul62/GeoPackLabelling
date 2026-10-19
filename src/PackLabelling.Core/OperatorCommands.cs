@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -33,7 +33,23 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.SetServiceOutput) {
+            if(r.Kind==CommandKind.ConfirmManualRollApplied) {
+                if(rollRecovery is null)throw new InvalidOperationException("Локальная база подтверждения не настроена.");
+                var id=r.JobId??throw new ArgumentException("Не указан идентификатор напечатанной этикетки.");
+                if(snapshot.Running || state.AnyBusy || snapshot.Configuration?.Blocked==true ||
+                    snapshot.Markers.Any(x=>x.Busy||x.CanApply))
+                    throw new InvalidOperationException("Ручное подтверждение разрешено только в паузе без незавершённого движения аппликаторов.");
+                var applicator=options?.Markers.SingleOrDefault(x=>x.Id==MarkerId.Roll);
+                if(applicator is null)throw new InvalidOperationException("Рулонный аппликатор не настроен.");
+                var frame=state.Frame(applicator.ApplicatorPlcId);
+                if(frame is null || !frame.HomePosition || frame.PadContact || frame.LowerPosition || frame.LabelPresent)
+                    throw new InvalidOperationException("Проверка датчиков: аппликатор должен быть дома, подушка свободна, этикетка снята.");
+                if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная база недоступна.");
+                await rollRecovery.ConfirmManualRollAppliedAsync(id,ct);
+                state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
+                state.Log("Рулон","Оператор подтвердил ручное нанесение этикетки задания "+id.ToString("N")+".","Вручную");
+                return new(r.Id,true,"Ручное нанесение зафиксировано; QR будет передан при синхронизации.",state.Snapshot());
+            } else if(r.Kind==CommandKind.SetServiceOutput) {
                 if(plcBus is null)throw new InvalidOperationException("Диспетчер ПЛК недоступен.");
                 string plc=r.PlcId??throw new ArgumentException("Не указан ПЛК.");
                 string output=r.OutputName??throw new ArgumentException("Не указан выход.");
