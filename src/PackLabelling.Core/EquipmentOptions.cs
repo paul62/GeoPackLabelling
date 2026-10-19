@@ -89,6 +89,7 @@ public sealed class PlcOptions {
     public string? UserEnvironment { get; set; }
     public string? PasswordEnvironment { get; set; }
     public OpcUaNodes Nodes { get; set; } = new();
+    public PlcServiceIoOptions ServiceIo {get;set;}=new();
     public int PollMs { get; set; } = 200;
     public int IoTimeoutMs { get; set; } = 3000;
     public int ConnectTimeoutMs { get; set; } = 15000;
@@ -122,7 +123,44 @@ public sealed class PlcOptions {
                 throw new ArgumentException($"Configure NamespaceUri and identifier (s=/i=/g=/b=) for {Id}/{name}.");
         }
         if(nodes.Select(n=>n.Node).Distinct().Count()!=nodes.Length)throw new ArgumentException($"OPC UA status/command nodes overlap: {Id}.");
+        ServiceIo.Validate(Id,nodes.Select(n=>n.Node).ToHashSet());
     }
+}
+
+// Service writes target PLC-owned command variables, never raw process outputs.
+public sealed class PlcServiceIoOptions {
+    public OpcUaNodeAddress? ServiceModeNode {get;set;}
+    public List<PlcServiceInput> Inputs {get;set;}=[];
+    public List<PlcServiceOutput> Outputs {get;set;}=[];
+    public IEnumerable<OpcUaNodeAddress> AllNodes() {
+        if(ServiceModeNode is not null)yield return ServiceModeNode;
+        foreach(var input in Inputs)yield return input.Node;
+        foreach(var output in Outputs){yield return output.ReadbackNode;yield return output.CommandNode;}
+    }
+    public void Validate(string plcId,HashSet<OpcUaNodeAddress> cycleNodes) {
+        if(Inputs.Count>64||Outputs.Count>32)throw new ArgumentException("Слишком много сервисных входов/выходов: "+plcId);
+        var names=Inputs.Select(x=>x.Name).Concat(Outputs.Select(x=>x.Name)).ToArray();
+        if(names.Any(x=>string.IsNullOrWhiteSpace(x)||x.Length>64)||names.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=names.Length)
+            throw new ArgumentException("Повторяющиеся или некорректные имена сервисных сигналов: "+plcId);
+        if(Outputs.Count>0&&ServiceModeNode is null)throw new ArgumentException("Сервисные выходы требуют подтверждения сервисного режима ПЛК: "+plcId);
+        foreach(var addr in AllNodes())if(string.IsNullOrWhiteSpace(addr.NamespaceUri)||addr.NamespaceUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
+            string.IsNullOrWhiteSpace(addr.Identifier)||addr.Identifier.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
+            !(addr.Identifier.StartsWith("s=")||addr.Identifier.StartsWith("i=")||addr.Identifier.StartsWith("g=")||addr.Identifier.StartsWith("b=")))
+                throw new ArgumentException("Настройте OPC UA адрес сервисного сигнала: "+plcId);
+        var commandNodes=Outputs.Select(x=>x.CommandNode).ToArray();
+        if(commandNodes.Distinct().Count()!=commandNodes.Length||commandNodes.Any(x=>cycleNodes.Contains(x)||
+            x==ServiceModeNode||Inputs.Any(i=>i.Node==x)||Outputs.Any(o=>o.ReadbackNode==x)))
+            throw new ArgumentException("Сервисные команды должны иметь отдельные PLC NodeId: "+plcId);
+    }
+}
+public sealed class PlcServiceInput {
+    public string Name {get;set;}="";
+    public OpcUaNodeAddress Node {get;set;}=new();
+}
+public sealed class PlcServiceOutput {
+    public string Name {get;set;}="";
+    public OpcUaNodeAddress ReadbackNode {get;set;}=new();
+    public OpcUaNodeAddress CommandNode {get;set;}=new();
 }
 
 public sealed class OpcUaClientOptions {

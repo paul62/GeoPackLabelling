@@ -44,7 +44,7 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
             ct.ThrowIfCancellationRequested();
             session.OperationTimeout=_options.IoTimeoutMs;
             session.KeepAliveInterval=2000;
-            var addresses=_options.Nodes.All().Select(n=>n.Node).Distinct();
+            var addresses=_options.Nodes.All().Select(n=>n.Node).Concat(_options.ServiceIo.AllNodes()).Distinct();
             var nodeIds=addresses.ToDictionary(a=>a,a=>ResolveNode(a,session.NamespaceUris));
             lock(_gate) {
                 if(_aborted)throw new OperationCanceledException("OPC UA transport aborted.",ct);
@@ -83,6 +83,7 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
     }
     public Task<PlcFrame> ReadAsync(CancellationToken ct)=>_protocol.ReadAsync(ct);
     public Task WriteAsync(PlcCommand command,CancellationToken ct)=>_protocol.WriteAsync(command,ct);
+    public Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>_protocol.SetServiceOutputAsync(name,active,ct);
 
     async Task<DataValue[]> IOpcUaNodeAccess.ReadAsync(IReadOnlyList<OpcUaNodeAddress> nodes,CancellationToken ct) {
         var(session,ids)=Connection();

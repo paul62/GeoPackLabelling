@@ -7,7 +7,11 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     bool ProgramRunning, uint Heartbeat, uint RunEpoch,
     string ProductCode="100241",bool ApplyRequest=false,uint ApplyRequestSequence=0,uint PrintPermitSequence=0,
     ApplicatorStep Cycle=ApplicatorStep.Idle,ApplicatorFault FaultCode=ApplicatorFault.None,
-    bool HomePosition=true,bool PadContact=false,bool LowerPosition=false,bool PrintFinished=false,bool LabelPresent=false,uint ContractVersion=3);
+    bool HomePosition=true,bool PadContact=false,bool LowerPosition=false,bool PrintFinished=false,bool LabelPresent=false,uint ContractVersion=3) {
+    public DiscreteSignal[] ServiceInputs {get;init;}=[];
+    public DiscreteSignal[] ServiceOutputs {get;init;}=[];
+    public bool ServiceModeActive {get;init;}
+}
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
@@ -19,6 +23,7 @@ public interface IPlcTransport : IAsyncDisposable {
     Task<PlcFrame> ReadAsync(CancellationToken ct);
     Task WriteAsync(PlcCommand command, CancellationToken ct);
     void Abort();
+    Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>throw new NotSupportedException("Сервисные выходы не поддерживаются этим ПЛК.");
 }
 public interface IPrinterTransport {
     Task SendAsync(byte[] bytes, Guid jobId, CancellationToken ct);

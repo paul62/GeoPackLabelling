@@ -38,13 +38,33 @@ public sealed class OpcUaPlcProtocol(PlcOptions options,IOpcUaNodeAccess access)
                     Value<bool>(values[21],"LabelPresent"),Value<uint>(values[22],"ContractVersion"));
                 if(frame.ContractVersion!=3||frame.ProductCode.Length>64||!Enum.IsDefined(frame.Cycle))throw new InvalidDataException("Требуется PLC-контракт версии 3 и корректные поля цикла.");
                 uint after=await ReadUInt32Async(_nodes.ReadRevision,ct);
-                if(before==after&&(after&1)==0)return frame;
+                if(before==after&&(after&1)==0)return await ReadServiceIoAsync(frame,ct);
             }
             if(attempt+1<options.SnapshotAttempts)await Task.Delay(10,ct);
         }
         throw new IOException("OPC UA status changed during reading or ReadRevision stayed odd.");
     }
 
+    private async Task<PlcFrame> ReadServiceIoAsync(PlcFrame frame,CancellationToken ct) {
+        var io=options.ServiceIo;
+        if(io.ServiceModeNode is null&&io.Inputs.Count==0&&io.Outputs.Count==0)return frame;
+        var addresses=new List<OpcUaNodeAddress>();
+        if(io.ServiceModeNode is not null)addresses.Add(io.ServiceModeNode);
+        addresses.AddRange(io.Inputs.Select(x=>x.Node));
+        addresses.AddRange(io.Outputs.Select(x=>x.ReadbackNode));
+        var values=await access.ReadAsync(addresses,ct);
+        if(values.Length!=addresses.Count)throw new IOException("OPC UA сервис: число состояний не совпадает.");
+        int offset=0;
+        bool service=io.ServiceModeNode is not null&&Value<bool>(values[offset++],"ServiceMode");
+        var inputs=io.Inputs.Select(x=>new DiscreteSignal(x.Name,Value<bool>(values[offset++],x.Name))).ToArray();
+        var outputs=io.Outputs.Select(x=>new DiscreteSignal(x.Name,Value<bool>(values[offset++],x.Name))).ToArray();
+        return frame with{ServiceModeActive=service,ServiceInputs=inputs,ServiceOutputs=outputs};
+    }
+    public Task SetServiceOutputAsync(string name,bool active,CancellationToken ct) {
+        var target=options.ServiceIo.Outputs.SingleOrDefault(x=>x.Name==name)
+            ??throw new InvalidOperationException("Неконфигурируемый выход: "+name);
+        return WriteCheckedAsync([new(target.CommandNode,active)],ct);
+    }
     public async Task WriteAsync(PlcCommand command,CancellationToken ct) {
         if(!Enum.IsDefined(command.Code))throw new ArgumentException("Unknown PLC command.");
         if(command.ExpectedRunEpoch==0)throw new ArgumentException("A PLC command requires the confirmed nonzero RunEpoch.");

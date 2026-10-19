@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -33,7 +33,18 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.ListLocalArticles) {
+            if(r.Kind==CommandKind.SetServiceOutput) {
+                if(plcBus is null)throw new InvalidOperationException("Диспетчер ПЛК недоступен.");
+                string plc=r.PlcId??throw new ArgumentException("Не указан ПЛК.");
+                string output=r.OutputName??throw new ArgumentException("Не указан выход.");
+                bool active=r.OutputState??throw new ArgumentException("Не указано состояние.");
+                using(state.BeginServiceWrite(plc,output)) {
+                    await plcBus.SetServiceOutputAsync(plc,output,active,ct);
+                }
+                state.Log(plc,"Сервисная команда: "+output+" = "+(active?"ВКЛ":"ВЫКЛ")+
+                    ". Проверьте фактическое состояние выхода.","Сервис");
+                return new(r.Id,true,"Команда отправлена; состояние будет считано с ПЛК.",state.Snapshot());
+            } else if(r.Kind==CommandKind.ListLocalArticles) {
                 if(catalog is null)throw new InvalidOperationException("Локальная база артикулов недоступна.");
                 var page=await catalog.ListArticlesAsync(r.Offset,r.PageSize,ct);
                 return new(r.Id,true,"",state.Snapshot(),Articles:page);
