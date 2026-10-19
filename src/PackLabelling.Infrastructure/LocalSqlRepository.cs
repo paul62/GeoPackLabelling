@@ -134,13 +134,25 @@ END",tx)) {
     }
     public async Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
+        string? qr=null;
+        if(stage==JobStage.Applied) {
+            await using var read=Command(c,"SELECT unit_json FROM marking.print_jobs WHERE id=@id");
+            read.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=id;
+            string? frozen=await read.ExecuteScalarAsync(ct) as string;
+            if(frozen is not null) {
+                var unit=JsonSerializer.Deserialize<UnitData>(frozen,WireJson.Options)
+                    ??throw new InvalidDataException("Нет сохранённых данных для QR.");
+                if(unit.LabelFields?.TryGetValue("УникКод",out var value)==true)qr=value;
+            }
+        }
         await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=@stage,error=@error,updated_utc=SYSUTCDATETIME(),revision=revision+1,
 sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN SYSUTCDATETIME() ELSE sent_utc END,
 printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN SYSUTCDATETIME() ELSE printed_utc END,
 applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END,
-qr_code=CASE WHEN @stage=4 THEN NULLIF(JSON_VALUE(unit_json,N'$.labelFields.""УникКод""'),N'') ELSE qr_code END
+qr_code=CASE WHEN @stage=4 THEN NULLIF(@qr,N'') ELSE qr_code END
 WHERE id=@id AND (stage<>4 OR @stage=4)");
         q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("stage",(int)stage);
+        q.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=qr is null?DBNull.Value:qr;
         q.Parameters.Add("error",SqlDbType.NVarChar,2000).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
         if(await q.ExecuteNonQueryAsync(ct)==0&&stage!=JobStage.Applied)
             throw new InvalidOperationException("Print job is missing or already applied.");
