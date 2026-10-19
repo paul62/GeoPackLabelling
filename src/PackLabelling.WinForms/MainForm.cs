@@ -33,6 +33,7 @@ internal sealed class MainForm : Form {
     private readonly DataGridView _historyGrid=new();
     private readonly Label _serviceState=Theme.Label("СЕРВИС · МОНИТОРИНГ ПЛК",24);
     private readonly FlowLayoutPanel _serviceList=new(){AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+    private readonly LabelPreview[] _details=[new(UnitKind.Roll),new(UnitKind.Pallet),new(UnitKind.Pallet)];
     private readonly NetworkSettingsDialog _settings;
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
     private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
@@ -46,7 +47,7 @@ internal sealed class MainForm : Form {
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
         Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface]);
-        _tabSurface.Controls.AddRange([_articles,_historyGrid,_serviceState,_serviceList,_settings]);
+        _tabSurface.Controls.AddRange([_articles,_historyGrid,_serviceState,_serviceList,_settings,.._details]);
         _settings.Show();
         _historyGrid.ReadOnly=true;_historyGrid.AllowUserToAddRows=false;_historyGrid.RowHeadersVisible=false;
         _historyGrid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_historyGrid.BackgroundColor=Theme.Widget;
@@ -81,14 +82,13 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
-        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_settings})control.Visible=false;
+        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_settings,.._details})control.Visible=false;
         _tabSurface.Visible=selected!=0;
-        switch(selected){case 0:break;case 1:_articles.Visible=true;break;case 3:_historyGrid.Visible=true;break;case 4:_settings.Visible=true;break;case 5:_serviceState.Visible=true;_serviceList.Visible=true;break;}
+        switch(selected){case 0:break;case 1:_articles.Visible=true;break;case 2:foreach(var preview in _details)preview.Visible=true;break;case 3:_historyGrid.Visible=true;break;case 4:_settings.Visible=true;break;case 5:_serviceState.Visible=true;_serviceList.Visible=true;break;}
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
         if(_ready)PerformLayout();
     }
     private async Task OpenTabAsync(int index) {
-        if(index==2){SetTab(index);await TouchDialogs.PreviewsAsync(this,_snapshot,_client,_stop.Token);SetTab(0);return;}
         SetTab(index);
         if(index==1)await _articles.RefreshAsync();
     }
@@ -138,6 +138,8 @@ internal sealed class MainForm : Form {
         _articles.SetBounds(0,0,page.Width,page.Height);
         _historyGrid.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
         _settings.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
+        int detailWidth=Math.Max(1,(page.Width-48)/3);
+        for(int i=0;i<_details.Length;i++)_details[i].SetBounds(12+i*(detailWidth+12),18,detailWidth,Math.Max(1,page.Height-36));
         _serviceState.SetBounds(20,12,Math.Max(1,page.Width-40),48);
         _serviceList.SetBounds(20,70,Math.Max(1,page.Width-40),Math.Max(1,page.Height-90));
         int[] stops=[9,244,440,680,900,1140,1494,1911];
@@ -180,7 +182,11 @@ internal sealed class MainForm : Form {
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
-        RenderPreview(_palletPreview,s,side,s.Pallet);UpdateJournal();UpdateService(s);
+        RenderPreview(_palletPreview,s,side,s.Pallet);
+        RenderPreview(_details[0],s,MarkerId.Roll,s.Roll);
+        RenderPreview(_details[1],s,MarkerId.PalletSide1,s.Pallet);
+        RenderPreview(_details[2],s,MarkerId.PalletSide2,s.Pallet);
+        UpdateJournal();UpdateService(s);
         if(!_batchDialogActive && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
             string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}";
             if(!_batchPrompts.Add(key))continue;
@@ -193,13 +199,39 @@ internal sealed class MainForm : Form {
         if(_selectedTab!=5)return;
         _serviceList.SuspendLayout();
         try {
+            foreach(Control old in _serviceList.Controls.Cast<Control>().ToArray())old.Dispose();
             _serviceList.Controls.Clear();
             foreach(var plc in s.Plcs) {
-                string status=!_online||!plc.Connected||plc.Execution is PlcExecutionState.NoConnection or PlcExecutionState.HeartbeatLost?"НЕТ СВЯЗИ":plc.CanCommand?"РАБОТА":"ОСТАНОВ";
-                var label=Theme.Label(plc.Id+"     "+status,22);
-                label.ForeColor=status=="РАБОТА"?Theme.Green:status=="ОСТАНОВ"?Color.Orange:Theme.Red;
-                label.Width=Math.Max(100,_serviceList.ClientSize.Width-32);label.Height=58;
-                _serviceList.Controls.Add(label);
+                var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc.Id);
+                string status=!_online||!plc.Connected||plc.Execution is PlcExecutionState.NoConnection or PlcExecutionState.HeartbeatLost
+                    ?"НЕТ СВЯЗИ":plc.CanCommand?"РАБОТА":"ОСТАНОВ";
+                var group=new Panel{Width=Math.Max(500,_serviceList.ClientSize.Width-28),Height=74+38*(io?.Inputs.Length??0)+60*(io?.Outputs.Length??0),BackColor=Theme.Widget,Margin=new Padding(3,3,3,12)};
+                var header=Theme.Label(plc.Id+"  "+status,22);
+                header.ForeColor=status=="РАБОТА"?Theme.Green:status=="ОСТАНОВ"?Color.Orange:Theme.Red;
+                header.SetBounds(12,4,group.Width-24,40);group.Controls.Add(header);
+                var service=Theme.Label("Сервисный режим ПЛК: "+(io?.ServiceModeActive==true?"ВКЛ":"ВЫКЛ"),17);
+                service.SetBounds(12,42,group.Width-24,28);group.Controls.Add(service);
+                int y=74;
+                foreach(var input in io?.Inputs??[]) {
+                    var line=Theme.Label("ВХОД  "+input.Name+"     "+(input.Active?"ВКЛ":"ВЫКЛ"),18);
+                    line.ForeColor=input.Active?Theme.Green:Theme.Ink;
+                    line.SetBounds(18,y,group.Width-36,34);group.Controls.Add(line);y+=38;
+                }
+                foreach(var output in io?.Outputs??[]) {
+                    string name=output.Name,id=plc.Id;
+                    bool desired=!output.Active;
+                    var line=Theme.Label("ВЫХОД  "+name+"     "+(output.Active?"ВКЛ":"ВЫКЛ"),18);
+                    line.ForeColor=output.Active?Theme.Green:Theme.Ink;
+                    line.SetBounds(18,y,group.Width-260,50);group.Controls.Add(line);
+                    var button=Theme.Button(desired?"ВКЛЮЧИТЬ":"ВЫКЛЮЧИТЬ");
+                    button.SetBounds(group.Width-230,y,208,48);
+                    button.Enabled=_online&&!_sending&&!s.Running&&plc.CanCommand&&io?.ServiceModeActive==true&&
+                        s.Markers.All(m=>!m.Busy&&!m.CanApply)&&
+                        s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
+                    button.Click+=async(_,_)=>await SendAsync(CommandKind.SetServiceOutput,plcId:id,outputName:name,outputState:desired);
+                    group.Controls.Add(button);y+=60;
+                }
+                _serviceList.Controls.Add(group);
             }
         } finally {_serviceList.ResumeLayout();}
     }
@@ -223,9 +255,9 @@ internal sealed class MainForm : Form {
         if(scroll>0&&scroll<_grid.RowCount)_grid.FirstDisplayedScrollingRowIndex=scroll;_grid.Invalidate();
         _historyGrid.Rows.Clear();foreach(var row in _rows)_historyGrid.Rows.Add(row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),row.Zone,row.Message,row.State);
     }
-    private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null) {
+    private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null) {
         if(!_online||_sending)return;_sending=true;Render();
-        try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled),_stop.Token);
+        try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState),_stop.Token);
             if(!reply.Accepted&&!IsDisposed)TouchDialogs.Message(this,reply.Message,"Команда не принята");}
         catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }
         catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)TouchDialogs.Message(this,"Связь со службой прервана. Проверьте журнал перед повтором команды.","Нет связи");}
