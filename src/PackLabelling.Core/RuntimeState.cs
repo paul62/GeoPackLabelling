@@ -121,6 +121,7 @@ public sealed class RuntimeState {
         ExpirePlcs();
         if(value&&ConfigurationBlocked)throw new InvalidOperationException("Настройки подключений изменены. Перезапустите службу оборудования перед запуском.");
         if(value&&_serviceWrites>0)throw new InvalidOperationException("Дождитесь завершения сервисной команды.");
+        if(value&&_rollRecoveries.Length>0)throw new InvalidOperationException("Есть неразрешённые рулонные этикетки. Проверьте и подтвердите каждое наклеивание.");
         if(value&&_plcs.Values.Any(p=>!p.CanCommand))throw new IOException("Не подтверждён RUN/heartbeat всех ПЛК.");
         _running=value;_revision++;
     } }

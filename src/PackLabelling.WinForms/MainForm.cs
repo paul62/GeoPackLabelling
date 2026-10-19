@@ -43,7 +43,7 @@ internal sealed class MainForm : Form {
     private readonly LabelPreview[] _details=[new(UnitKind.Roll),new(UnitKind.Pallet),new(UnitKind.Pallet)];
     private readonly NetworkSettingsDialog _settings;
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
-    private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
+    private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&(s.RollRecoveries?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
     private bool CanPause=>_online&&!_sending&&_snapshot?.Running==true;
 
     public MainForm(string pipeName) {
@@ -66,7 +66,7 @@ internal sealed class MainForm : Form {
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_markers[1],_markers[2]]);
         _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_newQr,_manualApplied]);
-        _newQr.Enabled=false;
+        _newQr.Enabled=false;_rollRecoveryPanel.Visible=false;
         _recoveryHints.SetToolTip(_newQr,"Ожидается согласованный алгоритм генерации нового уникального QR. Повтор прежнего кода запрещён.");
         _recoveryHints.SetToolTip(_manualApplied,"Только после фактического ручного наклеивания напечатанной этикетки.");
         _manualApplied.Click+=async(_,_)=>{
@@ -176,16 +176,19 @@ internal sealed class MainForm : Form {
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
         _articles.RefreshPermissions();
         var pending=s?.RollRecoveries?.FirstOrDefault();
-        if(pending is null)_manualConfirmation=null;
+        if(pending is null || s?.RollRecoveries?.Length!=1)_manualConfirmation=null;
         else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
         _rollRecoveryPanel.Visible=_selectedTab==0&&pending is not null;
         if(pending is not null) {
-            _rollRecoveryMessage.Text=$"Изделие {pending.UnitNumber} · артикул {pending.ProductCode} · "+
-                (s!.RollRecoveries!.Length>1?"Есть несколько заданий для проверки! · ":"")+
-                (string.IsNullOrWhiteSpace(pending.QrCode)?"Без QR":"QR сохранён");
+            string qr=string.IsNullOrWhiteSpace(pending.QrCode)?"без QR":pending.QrCode;
+            string shownQr=qr.Length>75?qr[..75]+"…":qr;
+            _rollRecoveryMessage.Text=s!.RollRecoveries!.Length>1?
+                "Несколько незавершённых рулонных заданий — ручное подтверждение заблокировано.":
+                $"Изделие {pending.UnitNumber} · артикул {pending.ProductCode} · QR: {shownQr}";
+            _recoveryHints.SetToolTip(_rollRecoveryMessage,qr);
             _manualApplied.Text=_manualConfirmation==pending.JobId?"ПОДТВЕРДИТЬ РУЧНОЕ НАКЛЕИВАНИЕ":
                 "ОТМЕНА — ЭТИКЕТКА НАКЛЕЕНА ВРУЧНУЮ";
-            _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.Configuration?.Blocked!=true&&
+            _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.RollRecoveries.Length==1&&s.Configuration?.Blocked!=true&&
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&
                 s.Plcs.Any(p=>p.Role==PlcRole.RollApplicator&&p.CanCommand);
         }

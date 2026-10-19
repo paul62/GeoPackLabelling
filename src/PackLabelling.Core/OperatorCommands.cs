@@ -45,6 +45,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(frame is null || !frame.HomePosition || frame.PadContact || frame.LowerPosition || frame.LabelPresent)
                     throw new InvalidOperationException("Проверка датчиков: аппликатор должен быть дома, подушка свободна, этикетка снята.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная база недоступна.");
+                var pendingRoll=await rollRecovery.ReadRollRecoveriesAsync(ct);
+                if(pendingRoll.Length!=1 || pendingRoll[0].JobId!=id)
+                    throw new InvalidOperationException("Есть несколько или нет текущих проблемных заданий рулона. Уточните идентификатор задания.");
                 await rollRecovery.ConfirmManualRollAppliedAsync(id,ct);
                 state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
                 state.Log("Рулон","Оператор подтвердил ручное нанесение этикетки задания "+id.ToString("N")+".","Вручную");
@@ -76,6 +79,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 state.SetRunning(false);state.Log("Система","Приём новых заданий приостановлен.","Пауза");
             } else if(r.Kind==CommandKind.Start) {
                 if(snapshot.BatchChanges?.Length>0)throw new InvalidOperationException("Смените партию: код продукта линии не совпадает с выбранным.");
+                if(snapshot.RollRecoveries?.Length>0)throw new InvalidOperationException("Рулонные задания с неопределённым результатом требуют подтверждения оператора.");
                 if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.CanCommand))throw new InvalidOperationException("Проверьте локальную локальной SQL БД, данные продукта и подтверждение RUN/heartbeat всех ПЛК.");
                 if(state.AnyBusy||snapshot.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null))throw new InvalidOperationException("Завершите текущие задания и проверьте ошибки.");
                 state.SetRunning(true);state.Log("Система","Приём заданий включён.","Пуск");
