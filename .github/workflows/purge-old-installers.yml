@@ -1,0 +1,29 @@
+name: Remove previous installers
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/purge-old-installers.yml, scripts/purge-old-installers.py]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: remove-previous-installers
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Delete previously authorized installer files and verify their absence
+        run: python scripts/purge-old-installers.py --delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}

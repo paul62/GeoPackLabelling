@@ -222,7 +222,7 @@ VALUES('00002222',51,'2026-10-18',N'Нужный продукт'),('00003333',52
             var row=await source.ReadArticleAsync("00002222",default);
             Check(row?.Code=="00002222" && row.Product().Batch=="51","labeldata returned an unrelated row.");
             Check(await source.ReadArticleAsync("00005555",default) is null,"A missing code returned the whole ERP table.");
-            Check(await source.ReadArticleAsync("' OR 1",default) is null,"Product code was interpreted as SQL.");
+            Check(await source.ReadArticleAsync("A'B",default) is null,"A quoted product code was interpreted as SQL.");
             await Fails<InvalidDataException>(async()=>{await source.ReadArticleAsync("00004444",default);});
         })}).ToArray();
         foreach(var(name,run) in cases) {
