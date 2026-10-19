@@ -17,6 +17,9 @@ public sealed record ArticleRecord(ImmutableSortedDictionary<string,string?> Fie
         return new(Code,name,batch.ToString(CultureInfo.InvariantCulture),date);
     }
 }
+public interface ILocalArticleCatalog {
+    Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct);
+}
 public interface IArticleStore {
     Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);
     Task StoreArticleAsync(ArticleRecord article,CancellationToken ct);

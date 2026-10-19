@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles }
 public enum NetworkDeviceKind { Plc, Printer }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
@@ -36,12 +36,13 @@ public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bo
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
     DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null,
-    BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null,EquipmentConnectionSettings? EquipmentSettings=null,long? ExpectedSettingsRevision=null);
+    BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null,EquipmentConnectionSettings? EquipmentSettings=null,long? ExpectedSettingsRevision=null,int Offset=0,int PageSize=100);
+public sealed record ArticleTablePage(long Total,int Offset,string[] Columns,string?[][] Rows);
 public sealed record BatchChangeRequest(string LineId,UnitKind Kind,uint RequestSequence,string LineProductCode,string SelectedProductCode);
 public sealed record BatchProductCandidate(Guid Token,BatchChangeRequest Request,ProductData Product);
 public sealed record MarkingMode(bool RollEnabled=true,bool PalletEnabled=true);
 public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false);
-public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null);
+public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null);
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,

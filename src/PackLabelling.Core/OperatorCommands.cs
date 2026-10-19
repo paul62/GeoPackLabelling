@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -33,7 +33,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.GetEquipmentSettings || r.Kind==CommandKind.SaveEquipmentSettings) {
+            if(r.Kind==CommandKind.ListLocalArticles) {
+                if(catalog is null)throw new InvalidOperationException("Локальная база артикулов недоступна.");
+                var page=await catalog.ListArticlesAsync(r.Offset,r.PageSize,ct);
+                return new(r.Id,true,"",state.Snapshot(),Articles:page);
+            } else if(r.Kind==CommandKind.GetEquipmentSettings || r.Kind==CommandKind.SaveEquipmentSettings) {
                 if(settings is null)throw new InvalidOperationException("Менеджер настроек оборудования недоступен.");
                 var view=r.Kind==CommandKind.GetEquipmentSettings?await settings.ReadAsync(ct):
                     await settings.SaveAsync(r.EquipmentSettings??throw new ArgumentException("Настройки не переданы."),

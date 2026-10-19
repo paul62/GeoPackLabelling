@@ -5,7 +5,29 @@ using PackLabelling.Contracts;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
-public sealed partial class LocalSqlRepository : IArticleStore {
+public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCatalog {
+    public async Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct) {
+        if(offset<0 || pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
+        await using var c=await OpenAsync(ct);
+        await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM marking.articles");
+        long total=Convert.ToInt64(await totalQuery.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
+        await using var query=Command(c,"SELECT * FROM marking.articles ORDER BY [ProductCode] OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY");
+        query.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
+        query.Parameters.Add("@size",SqlDbType.Int).Value=pageSize;
+        await using var r=await query.ExecuteReaderAsync(ct);
+        string[] columns=Enumerable.Range(0,r.FieldCount).Select(r.GetName).ToArray();
+        var rows=new List<string?[]>();
+        while(await r.ReadAsync(ct)) {
+            var values=new string?[r.FieldCount];
+            for(int i=0;i<values.Length;i++)values[i]=r.IsDBNull(i)?null:r.GetValue(i) switch {
+                DateTime date=>date.ToString("yyyy-MM-dd HH:mm:ss.fffffff",CultureInfo.InvariantCulture),
+                object value=>Convert.ToString(value,CultureInfo.InvariantCulture)
+            };
+            rows.Add(values);
+        }
+        return new(total,offset,columns,rows.ToArray());
+    }
+
     public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var q=Command(c,"SELECT "+ErpArticleColumns.SqlList+",cached_utc,local_fields FROM marking.articles WHERE [ProductCode]=@code");

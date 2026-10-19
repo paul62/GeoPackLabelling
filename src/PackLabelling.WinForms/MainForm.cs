@@ -12,8 +12,8 @@ internal sealed class MainForm : Form {
     private JournalEntry[] _rows=[];
     private readonly HashSet<string> _batchPrompts=[];
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Color.FromArgb(197,197,197)};
-    private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ"),new("НАСТРОЙКИ")];
-    private readonly Label _rollPlc=Theme.Label("ПЛК УПАКОВКИ\n● Нет связи",18),_palletPlc=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА\n● Нет связи",18);
+    private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ"),new("НАСТРОЙКИ"),new("СЕРВИС")];
+    private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",19),_palletPlc=Theme.Label("НЕТ СВЯЗИ",19);
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
     private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—");
     private readonly Label[] _productLabels=[Theme.Label("АРТИКУЛ",16),Theme.Label("ПАРТИЯ",16),Theme.Label("ДАТА ПАРТИИ",16)];
@@ -186,8 +186,8 @@ internal sealed class MainForm : Form {
         var image=_client.CachedPreview(info.JobId);control.ShowPreview(image,image is null?"Загрузка сохранённого отпечатка…":null);
     }
     private void RenderPlc(Label label,string title,PlcView? plc) {
-        label.Text=title+"\n● "+(_online&&plc is not null?DisplayNames.Execution(plc.Execution):"Нет связи");
-        label.ForeColor=!_online||plc?.Connected!=true?Color.LightCoral:plc.CanCommand?Color.LightGreen:Color.Orange;
+        label.Text=!_online||plc?.Connected!=true||plc.Execution is PlcExecutionState.NoConnection or PlcExecutionState.HeartbeatLost?"НЕТ СВЯЗИ":plc.CanCommand?"РАБОТА":"ОСТАНОВ";
+        label.ForeColor=label.Text=="НЕТ СВЯЗИ"?Theme.Red:label.Text=="РАБОТА"?Theme.Green:Color.Orange;
     }
     private void UpdateJournal() {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;
