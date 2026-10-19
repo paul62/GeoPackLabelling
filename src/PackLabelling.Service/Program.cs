@@ -34,17 +34,29 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
     Console.WriteLine("OPC UA client certificate: "+certificateContext.PublicCertificatePath);
     return;
 }
-options.Validate();
 {
+    if(!string.IsNullOrWhiteSpace(options.LocalSqlConnectionString))options.ValidateStationIdentity();
+    await using var localRepository=string.IsNullOrWhiteSpace(options.LocalSqlConnectionString)?null:new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
+    string? settingsSchemaWarning=null;
+    if(localRepository is not null) {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try {
+            var saved=await localRepository.ReadEquipmentSettingsAsync(deadline.Token);
+            if(saved is not null)EquipmentConnections.Apply(options,saved.Values);
+        } catch(EquipmentSettingsSchemaException ex){settingsSchemaWarning=ex.Message;}
+    }
+    // Saved addresses are authoritative and are applied before transports and workers are created.
+    options.Validate();
     var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
     var markingSettings=new MarkingSettings(Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
     var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
-    await using var localRepository=options.Simulation?null:new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
-    IProductionRepository repository=localRepository is null?new SimulationRepository():localRepository;
-    if(localRepository is not null && options.ErpArticles.Enabled)
+    var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
+    if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
+    IProductionRepository repository=options.Simulation?new SimulationRepository():localRepository??throw new InvalidOperationException("Локальная SQL Server Express не настроена.");
+    if(!options.Simulation && localRepository is not null && options.ErpArticles.Enabled)
         repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);
-    IPrintArtifactStore artifacts=localRepository is null?new MemoryPrintArtifactStore():localRepository;
+    IPrintArtifactStore artifacts=options.Simulation?new MemoryPrintArtifactStore():localRepository!;
     IPreparedPrintRenderer preparing=options.Simulation?new DemoMxlRenderer(AppContext.BaseDirectory):new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
     var opcUaContext=options.Simulation?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
@@ -61,9 +73,9 @@ options.Validate();
     var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter(simulated[m.ApplicatorPlcId].PrintCompleted):
         m.Transport=="Ftp"?new FtpPrinterTransport(m):new TcpPrinterTransport(m),repository)).ToArray();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
-    var commands=new OperatorCommands(state,repository,markers,artifacts,options);
+    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings);
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options)};
-    if(localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled),options,state));
+    if(!options.Simulation && localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     hosted.Add(new PipeServer(options,commands,state));
@@ -73,6 +85,7 @@ options.Validate();
     await host.RunAsync();
 }
 }
+
 
 
 

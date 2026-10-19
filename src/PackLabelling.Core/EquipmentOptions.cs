@@ -9,6 +9,7 @@ public sealed class EquipmentOptions {
     public string ConnectionString { get; set; } = "";
     public string LocalSqlConnectionString { get; set; } = "";
     public string StationId { get; set; } = "REPLACE_WITH_UNIQUE_PC_ID";
+    public int LineNumber {get;set;}
     public int SyncPollMs { get; set; } = 2000;
     public int SyncBatchSize { get; set; } = 100;
     public int RemoteOperationTimeoutMs { get; set; } = 10000;
@@ -30,6 +31,7 @@ public sealed class EquipmentOptions {
     public List<MarkerOptions> Markers { get; set; } = [];
 
     public void Validate() {
+        if(LineNumber is <0 or >999999)throw new ArgumentException("Номер линии должен быть от 1 до 999999; 0 означает, что номер ещё не задан.");
         ApplicatorCycle.Validate();
         if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
         if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
@@ -53,8 +55,7 @@ public sealed class EquipmentOptions {
         }
         if (!Simulation && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("SQL connection string required.");
         if (!Simulation && string.IsNullOrWhiteSpace(LocalSqlConnectionString)) throw new ArgumentException("Local SQL Server Express connection string required.");
-        if (!Simulation && (StationId.Length is < 1 or > 64 || StationId.Any(c=>!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' or '.'))))
-            throw new ArgumentException("StationId must be a permanent unique lowercase PC id (1..64 letters/digits/._-).");
+        if(!Simulation || !string.IsNullOrWhiteSpace(LocalSqlConnectionString))ValidateStationIdentity();
         if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||
             CacheMaxAgeHours is < 1 or > 8760||CacheUnitLimitPerProduct is < 1 or > 100000||OfflineProductCodes.Count>32)
             throw new ArgumentException("Invalid database synchronization/cache settings.");
@@ -74,6 +75,10 @@ public sealed class EquipmentOptions {
             if(!Simulation && Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(m.MxlProfileFile))
                 throw new ArgumentException("Configure MxlProfileFile for "+m.Id+".");
         }
+    }
+    public void ValidateStationIdentity() {
+        if(StationId.Length is <1 or >64 || StationId.Any(c=>!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' or '.')))
+            throw new ArgumentException("StationId must be a permanent unique lowercase PC id (1..64 letters/digits/._-).");
     }
 }
 public sealed class PlcOptions {
@@ -208,4 +213,5 @@ public sealed class MarkerOptions {
     public int MaxPrintAttempts {get;set;}=1;
     public int PrintRetryDelayMs {get;set;}=1000;
 }
+
 

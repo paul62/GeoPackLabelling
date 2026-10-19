@@ -7,6 +7,8 @@ public sealed class RuntimeState {
     private long _revision, _eventId;
     private readonly EquipmentOptions _options;
     private bool _running, _database;
+    private bool _configurationChanging,_configurationRestartRequired;
+    private string? _configurationError;
     private MarkingMode _marking;
     private readonly Action<MarkingMode>? _saveMarking;
     private readonly Dictionary<UnitKind,int> _lineOperations=new(){{UnitKind.Roll,0},{UnitKind.Pallet,0}};
@@ -48,7 +50,19 @@ public sealed class RuntimeState {
     }
     public bool MarkingEnabled(UnitKind kind) {lock(_gate)return Enabled(kind);}
     private bool Enabled(UnitKind kind)=>kind switch {UnitKind.Roll=>_marking.RollEnabled,UnitKind.Pallet=>_marking.PalletEnabled,_=>throw new ArgumentException("Неверный тип изделия.")};
-    private bool CanChangeMarking(UnitKind kind)=>_lineOperations[kind]==0&&!_markers.Values.Any(m=>(m.Id==MarkerId.Roll)==(kind==UnitKind.Roll)&&(m.Busy||m.CanApply));
+    private bool CanChangeMarking(UnitKind kind)=>!ConfigurationBlocked&&_lineOperations[kind]==0&&!_markers.Values.Any(m=>(m.Id==MarkerId.Roll)==(kind==UnitKind.Roll)&&(m.Busy||m.CanApply));
+    public bool ConfigurationBlocked {get{lock(_gate)return _configurationChanging||_configurationRestartRequired;}}
+    public IDisposable BeginConfigurationChange() {lock(_gate) {
+        if(_running||_configurationChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))
+            throw new InvalidOperationException("Настройки изменяются только в паузе после завершения всех заданий и нанесения подготовленных отпечатков.");
+        _configurationChanging=true;_revision++;return new ConfigurationLease(this);
+    }}
+    private sealed class ConfigurationLease(RuntimeState owner):IDisposable {
+        private int _disposed;
+        public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._configurationChanging=false;owner._revision++;}}
+    }
+    public void ConfigurationSaved(bool uncertain=false){lock(_gate){_configurationRestartRequired=true;_running=false;
+        _configurationError=uncertain?"Сохранение адресов не подтверждено. Перезапустите службу, чтобы перечитать настройки из локальной БД.":null;_revision++;}}
     public void SetMarking(UnitKind kind,bool enabled) {
         lock(_gate) {
             if(Enabled(kind)==enabled)return;
@@ -63,7 +77,7 @@ public sealed class RuntimeState {
     public bool TryReserveMarker(MarkerId id,bool lineOwned=false) {
         lock(_gate) {
             var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
-            if(!Enabled(kind)||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&_lineOperations[kind]==0))return false;
+            if(ConfigurationBlocked||!Enabled(kind)||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&_lineOperations[kind]==0))return false;
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
@@ -77,6 +91,7 @@ public sealed class RuntimeState {
     public bool Running { get { lock (_gate) {ExpirePlcs();return _running;} } }
     public void SetRunning(bool value) { lock (_gate) {
         ExpirePlcs();
+        if(value&&ConfigurationBlocked)throw new InvalidOperationException("Настройки подключений изменены. Перезапустите службу оборудования перед запуском.");
         if(value&&_plcs.Values.Any(p=>!p.CanCommand))throw new IOException("Не подтверждён RUN/heartbeat всех ПЛК.");
         _running=value;_revision++;
     } }
@@ -181,11 +196,12 @@ public sealed class RuntimeState {
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,_running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0),_batchChanges.Values.ToArray());}
+            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError));}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0); } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
 }
+
 
 
 

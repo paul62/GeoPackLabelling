@@ -26,7 +26,8 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
         // A periodic snapshot must not time out while an ERP request owns the pipe.
         await _gate.WaitAsync(ct);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(request.Kind is CommandKind.Preview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct?10000:3000);
+        timeout.CancelAfter(request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings?15000:
+            request.Kind is CommandKind.Preview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct?10000:3000);
         try {
             if(_pipe is null||!_pipe.IsConnected) {
                 _pipe?.Dispose();_pipe=new(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous);
@@ -66,4 +67,5 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
     }
     public void Dispose(){_pipe?.Dispose();}
 }
+
 
