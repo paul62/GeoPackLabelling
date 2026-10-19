@@ -56,6 +56,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Save full Windows distribution
+        if: ${{ !contains(github.event.head_commit.message, '[checks-only]') && !contains(github.event.pull_request.title, '[checks-only]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: PackLabelling-Windows-x64
@@ -63,6 +64,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Save print previews
+        if: ${{ !contains(github.event.head_commit.message, '[checks-only]') && !contains(github.event.pull_request.title, '[checks-only]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: PM43-MXL-Previews
