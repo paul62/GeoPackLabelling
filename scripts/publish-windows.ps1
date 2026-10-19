@@ -23,12 +23,15 @@ try {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
     Copy-Item docs/windows-package.md (Join-Path $output 'README.md')
+    Copy-Item docs/bench-deployment.md (Join-Path $output 'START-TEST.md')
+    Copy-Item docs/bench-deployment.html (Join-Path $output 'START-TEST.html')
     Copy-Item validation-report.json (Join-Path $output 'validation-report.json')
     Copy-Item scripts/start-demo.cmd (Join-Path $output 'Start-Demo.cmd')
     Copy-Item scripts/setup-local-db.cmd (Join-Path $output 'Setup-Local-Database.cmd')
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
         Commit = $env:GITHUB_SHA; CreatedUtc = [DateTime]::UtcNow.ToString('o')
+        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'Portable bench package; no installer or SQL media'
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($output.Length + 1).Replace('\', '/')
@@ -36,5 +39,6 @@ try {
     }
     $manifest | Set-Content (Join-Path $output 'SHA256SUMS.txt') -Encoding utf8
 } finally { Pop-Location }
+
 
 
