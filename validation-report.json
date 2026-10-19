@@ -117,7 +117,7 @@
   "source_validation_scope": "The recorded feature commit passed the Windows application and Linux SQL steps. The main release workflow re-runs all checks on the final merged commit, including final admission/format guards and the exact offline installer lifecycle before publication.",
   "unreleased_changes": {
     "feature": "Remote-only batch change lookup by the triggering PLC ProductCode",
-    "status": "manual-offline-selection-regression-check-pending",
+    "status": "batch-change-checks-passed",
     "installer": "Not built or published for this change at the user's request.",
     "expected_core_checks": 60,
     "expected_sql_scenarios": 16,
@@ -130,6 +130,16 @@
       "installer_receipts_removed": 6,
       "ci_installer_artifacts_removed": 16,
       "remaining": 0
-    }
+    },
+    "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39207396260",
+    "validated_feature_commit": "cd2b513e347c9b7c52bb2f95aa5f51805a3c4155"
+  },
+  "equipment_settings": {
+    "status": "awaiting-source-checks",
+    "storage": "Local SQL Server Express marking.equipment_settings; immutable station identity retained",
+    "expected_core_checks": 67,
+    "expected_sql_scenarios": 18,
+    "application": "Read at service startup before transport creation; saving requires pause and no prepared/active jobs; restart required before new production",
+    "installer": "Not built or published at the user request; checks run without archive uploads."
   }
 }

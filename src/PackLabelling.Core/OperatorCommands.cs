@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -33,7 +33,13 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.SetMarking) {
+            if(r.Kind==CommandKind.GetEquipmentSettings || r.Kind==CommandKind.SaveEquipmentSettings) {
+                if(settings is null)throw new InvalidOperationException("Менеджер настроек оборудования недоступен.");
+                var view=r.Kind==CommandKind.GetEquipmentSettings?await settings.ReadAsync(ct):
+                    await settings.SaveAsync(r.EquipmentSettings??throw new ArgumentException("Настройки не переданы."),
+                        r.ExpectedSettingsRevision??throw new ArgumentException("Версия настроек не передана."),ct);
+                return new(r.Id,true,"",state.Snapshot(),EquipmentSettings:view);
+            } else if(r.Kind==CommandKind.SetMarking) {
                 state.SetMarking(r.UnitKind??throw new ArgumentException("Тип изделия не указан."),r.Enabled??throw new ArgumentException("Состояние маркировки не указано."));
             } else if(r.Kind==CommandKind.Pause) {
                 state.SetRunning(false);state.Log("Система","Приём новых заданий приостановлен.","Пауза");
@@ -73,6 +79,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 await RefreshUnitsAsync(ct);
                 state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
+                if(state.ConfigurationBlocked)throw new InvalidOperationException("Сохранены новые настройки подключений. Перезапустите службу оборудования перед командами маркираторам.");
                 if(snapshot.Running)throw new InvalidOperationException("Для ручных команд включите паузу.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
@@ -124,6 +131,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         }
     }
 }
+
 
 
 

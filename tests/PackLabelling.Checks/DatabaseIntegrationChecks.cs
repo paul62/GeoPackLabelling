@@ -225,6 +225,47 @@ VALUES('00002222',51,'2026-10-18',N'Нужный продукт'),('00003333',52
             Check(await source.ReadArticleAsync("A'B",default) is null,"A quoted product code was interpreted as SQL.");
             await Fails<InvalidDataException>(async()=>{await source.ReadArticleAsync("00004444",default);});
         })}).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[]{("Local equipment settings survive restart with the restricted runtime login",async()=> {
+            // Reproduce the existing v0.2.0 schema in the already guarded, isolated CI database.
+            await using(var admin=new SqlConnection(Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!)) {
+                await admin.OpenAsync();using var drop=new SqlCommand("IF EXISTS(SELECT 1 FROM marking.equipment_settings) THROW 51000,'Use a fresh equipment settings test database.',1; DROP TABLE marking.equipment_settings;",admin);
+                await drop.ExecuteNonQueryAsync();
+                await Fails<EquipmentSettingsSchemaException>(async()=>{await local.ReadEquipmentSettingsAsync(default);});
+                using var upgrade=new SqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql/010-local-equipment-settings.sql")),admin);await upgrade.ExecuteNonQueryAsync();
+            }
+            Check(await local.ReadEquipmentSettingsAsync(default) is null,"The isolated settings table was not initially empty.");
+            var values=EquipmentSettingsChecks.Values(EquipmentSettingsChecks.Options(),31);
+            var saved=await local.SaveEquipmentSettingsAsync(values,0,default);
+            Check(saved.Revision==1&&saved.Values.Devices.Length==8,"Line number and all device addresses were not saved.");
+            await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
+            var loaded=(await restarted.ReadEquipmentSettingsAsync(default))!;
+            Check(loaded.Revision==1&&loaded.Values.LineNumber==31&&loaded.Values.Devices.SequenceEqual(values.Devices),"A process restart lost connection settings.");
+            await using var foreign=new LocalSqlRepository(pg,"other-station",48);
+            await Fails<InvalidOperationException>(async()=>{await foreign.ReadEquipmentSettingsAsync(default);});
+            await using var c=new SqlConnection(pg);await c.OpenAsync();
+            await Fails<SqlException>(async()=>{using var q=new SqlCommand("DELETE marking.equipment_settings",c);await q.ExecuteNonQueryAsync();});
+            Check((await local.ReadEquipmentSettingsAsync(default))!.Revision==1,"A denied delete damaged equipment settings.");
+        }),("Equipment settings concurrency and repeat schema upgrade preserve one complete revision",async()=> {
+            var options=EquipmentSettingsChecks.Options();
+            async Task<bool> Attempt(int line) {
+                try{await local.SaveEquipmentSettingsAsync(EquipmentSettingsChecks.Values(options,line),1,default);return true;}
+                catch(EquipmentSettingsConflictException){return false;}
+            }
+            var writers=await Task.WhenAll(Attempt(32),Attempt(33));
+            Check(writers.Count(ok=>ok)==1,"Two editors both overwrote the same settings revision.");
+            var saved=(await local.ReadEquipmentSettingsAsync(default))!;
+            Check(saved.Revision==2&&saved.Values.Devices.All(d=>d.IpAddress.StartsWith($"192.168.{saved.Values.LineNumber}.",StringComparison.Ordinal)),"A revision mixed the line number and addresses from two editors.");
+            long before=await local.NextSequenceAsync(default);int history=(await local.ReadHistoryAsync(default)).Length;
+            await using(var c=new SqlConnection(Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!)) {
+                await c.OpenAsync();
+                foreach(string file in new[]{"010-local-equipment-settings.sql","010-local-equipment-settings.sql","009-mssql-local.sql"}) {
+                    using var q=new SqlCommand(await File.ReadAllTextAsync(Path.Combine(root,"sql",file)),c);await q.ExecuteNonQueryAsync();
+                }
+            }
+            var after=(await local.ReadEquipmentSettingsAsync(default))!;
+            Check(after.Revision==saved.Revision&&after.Values.LineNumber==saved.Values.LineNumber&&after.Values.Devices.SequenceEqual(saved.Values.Devices),"Repeat setup reset the saved line configuration.");
+            Check(await local.NextSequenceAsync(default)>before&&(await local.ReadHistoryAsync(default)).Length==history,"The settings migration changed history or reset the sequence.");
+        })}).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
             catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }
@@ -287,4 +328,5 @@ ALTER ROLE packlabelling_runtime ADD MEMBER packlabelling_ci_app;",c);await gran
         public Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> codes,int limit,ReferenceDemand demand,CancellationToken ct)=>inner.ReadReferencesAsync(codes,limit,demand,ct);
     }
 }
+
 

@@ -5,6 +5,12 @@ BEGIN TRANSACTION;
 IF SCHEMA_ID(N'marking') IS NULL EXEC(N'CREATE SCHEMA marking AUTHORIZATION dbo');
 IF OBJECT_ID(N'marking.station_settings',N'U') IS NULL
 CREATE TABLE marking.station_settings(id int PRIMARY KEY CHECK(id=1),station_id nvarchar(64) NOT NULL,schema_version int NOT NULL);
+IF OBJECT_ID(N'marking.equipment_settings',N'U') IS NULL
+CREATE TABLE marking.equipment_settings(
+ id int PRIMARY KEY CHECK(id=1) REFERENCES marking.station_settings(id),
+ line_number int NOT NULL CHECK(line_number BETWEEN 1 AND 999999),
+ devices_json nvarchar(max) NOT NULL CHECK(ISJSON(devices_json)=1 AND LEFT(LTRIM(devices_json),1)=N'[' AND DATALENGTH(devices_json)<=131072),
+ revision bigint NOT NULL CHECK(revision>0),updated_utc datetime2(7) NOT NULL);
 IF OBJECT_ID(N'marking.product_cache',N'U') IS NULL
 CREATE TABLE marking.product_cache(code nvarchar(64) COLLATE Latin1_General_100_BIN2 PRIMARY KEY,payload nvarchar(max) NOT NULL CHECK(ISJSON(payload)=1),cached_utc datetime2(7) NOT NULL);
 IF OBJECT_ID(N'marking.unit_cache',N'U') IS NULL
@@ -72,3 +78,4 @@ DENY DELETE ON SCHEMA::marking TO packlabelling_runtime;
 DENY UPDATE,DELETE ON OBJECT::marking.print_artifacts TO packlabelling_runtime;
 -- Sequence NEXT VALUE FOR requires UPDATE; schema-level grant above covers it.
 COMMIT;
+

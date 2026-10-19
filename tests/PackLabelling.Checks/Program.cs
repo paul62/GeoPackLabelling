@@ -4,6 +4,13 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Connection settings validate all devices, numeric IPs, ports and station identity",EquipmentSettingsChecks.Validation),
+    ("Connection settings persist without hot-switching and apply on restart",EquipmentSettingsChecks.PersistenceAndRestart),
+    ("Running, busy, prepared and automatic equipment cannot change addresses",EquipmentSettingsChecks.ActiveEquipmentGuards),
+    ("A configuration write blocks all production admission",EquipmentSettingsChecks.InFlightWrite),
+    ("A stale settings editor cannot overwrite a newer revision",EquipmentSettingsChecks.StaleEditor),
+    ("An ambiguous settings commit requires a safe reload before production",EquipmentSettingsChecks.AmbiguousCommit),
+    ("Absent local SQL and legacy schema never fake settings persistence",EquipmentSettingsChecks.ReadOnlyWithoutDatabase),
     ("Batch selection queries only the line code and confirms the displayed ERP row",BatchProductChecks.ExactSelection),
     ("Batch selection never falls back to local cache on ERP failure",BatchProductChecks.RemoteFailures),
     ("Explicit manual offline selection remains available during a batch change",BatchProductChecks.ManualOfflineSelection),
@@ -298,6 +305,7 @@ sealed class Fixture : IAsyncDisposable {
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}
     public async ValueTask DisposeAsync(){foreach(var w in _workers.AsEnumerable().Reverse()){await w.StopAsync(default);w.Dispose();}}
 }
+
 
 
 
