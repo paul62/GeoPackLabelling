@@ -28,15 +28,32 @@ internal sealed class MainForm : Form {
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly DataGridView _grid=new();
+    private readonly Panel _tabSurface=new(){BackColor=Theme.Canvas};
+    private readonly ArticlesPanel _articles;
+    private readonly DataGridView _historyGrid=new();
+    private readonly Label _serviceState=Theme.Label("СЕРВИС · МОНИТОРИНГ ПЛК",24);
+    private readonly FlowLayoutPanel _serviceList=new(){AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+    private readonly Button _start=Theme.Button("ПУСК"),_pause=Theme.Button("ОСТАНОВ");
+    private readonly NetworkSettingsDialog _settings;
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
     private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
     private bool CanPause=>_online&&!_sending&&_snapshot?.Running==true;
 
     public MainForm(string pipeName) {
-        _client=new(pipeName);Text="PackLabelling — маркировка продукции";
+        _client=new(pipeName);
+        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_tabs[1].Enabled);
+        _settings=new NetworkSettingsDialog(_client,_stop.Token){TopLevel=false,FormBorderStyle=FormBorderStyle.None};
+        Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
-        Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status]);
+        Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface]);
+        _tabSurface.Controls.AddRange([_articles,_historyGrid,_serviceState,_serviceList,_start,_pause,_settings]);
+        _settings.Show();
+        _historyGrid.ReadOnly=true;_historyGrid.AllowUserToAddRows=false;_historyGrid.RowHeadersVisible=false;
+        _historyGrid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_historyGrid.BackgroundColor=Theme.Widget;
+        foreach(var name in new[]{"Время","Зона","Событие","Состояние"})_historyGrid.Columns.Add(name,name);
+        _start.Click+=async(_,_)=>await SendAsync(CommandKind.Start);
+        _pause.Click+=async(_,_)=>await SendAsync(CommandKind.Pause);
         _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc]);
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
@@ -67,24 +84,16 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
+        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_start,_pause,_settings})control.Visible=false;
+        _tabSurface.Visible=selected!=0;
+        switch(selected){case 0:break;case 1:_articles.Visible=true;break;case 3:_historyGrid.Visible=true;break;case 4:_settings.Visible=true;break;case 5:_serviceState.Visible=true;_serviceList.Visible=true;break;}
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
         if(_ready)PerformLayout();
     }
     private async Task OpenTabAsync(int index) {
+        if(index==2){SetTab(index);await TouchDialogs.PreviewsAsync(this,_snapshot,_client,_stop.Token);SetTab(0);return;}
         SetTab(index);
-        try {
-            switch(index) {
-                case 0:
-                    var command=TouchDialogs.Operations(this,CanStart,CanPause,_snapshot,_client,_stop.Token);
-                    if(command is {} kind)await SendAsync(kind);break;
-                case 1:
-                    string? code=TouchDialogs.Product(this,_snapshot?.Product.Code??"");
-                    if(code is not null)await SendAsync(CommandKind.SelectProduct,productCode:code);break;
-                case 2:await TouchDialogs.PreviewsAsync(this,_snapshot,_client,_stop.Token);break;
-                case 3:TouchDialogs.Journal(this,_snapshot,true,_client,_stop.Token);break;
-                case 4:using(var settings=new NetworkSettingsDialog(_client,_stop.Token))settings.ShowDialog(this);break;
-            }
-        } finally {if(!IsDisposed)SetTab(0);}
+        if(index==1)await _articles.RefreshAsync();
     }
     private void OnUi(Action action) {
         if(IsDisposed||Disposing||!IsHandleCreated)return;
@@ -95,7 +104,7 @@ internal sealed class MainForm : Form {
         const int gap=6,margin=9;int w=ClientSize.Width,h=ClientSize.Height;
         int column=Math.Max(1,(w-2*margin-2*gap)/3),usable=column*3+2*gap;
         _toolbar.SetBounds(0,0,w,80);
-        int[] tabWidths=[256,200,200,200,200];int tx=margin;
+        int[] tabWidths=[230,165,165,165,165,165];int tx=margin;
         for(int i=0;i<_tabs.Length;i++){bool active=i==_selectedTab;_tabs[i].SetBounds(tx,active?16:22,tabWidths[i],active?64:58);tx+=tabWidths[i]+8;}
         _rollPlc.SetBounds(w-465,6,228,68);_palletPlc.SetBounds(w-231,6,222,68);
         _product.SetBounds(margin,86,usable,74);
@@ -127,6 +136,14 @@ internal sealed class MainForm : Form {
         _journal.SetBounds(margin,journalTop,usable,130);
         _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,usable-2*inset,84);
         _status.SetBounds(0,statusTop,w,40);
+        _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92));
+        var page=_tabSurface.ClientRectangle;
+        _articles.SetBounds(0,0,page.Width,page.Height);
+        _historyGrid.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
+        _settings.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
+        _serviceState.SetBounds(20,12,Math.Max(1,page.Width-40),48);
+        _serviceList.SetBounds(20,70,Math.Max(1,page.Width-40),Math.Max(1,page.Height-90));
+        _start.SetBounds(Math.Max(10,page.Width-342),10,160,56);_pause.SetBounds(Math.Max(10,page.Width-172),10,160,56);
         int[] stops=[9,244,440,680,900,1140,1494,1911];
         for(int i=0;i<7;i++){int x=stops[i]*w/1920;int right=stops[i+1]*w/1920;_statusLabels[i].SetBounds(x+gap,0,Math.Max(1,right-x-2*gap),40);}
     }
@@ -134,7 +151,10 @@ internal sealed class MainForm : Form {
         var s=_snapshot;Text=(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&!_sending&&s is {Running:false}&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
-        _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;
+        _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
+        _start.Visible=_selectedTab==0;_pause.Visible=_selectedTab==0;
+        _start.Enabled=CanStart;_pause.Enabled=CanPause;
+        _articles.RefreshPermissions();
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
         _statusLabels[2].Text=s?.Simulation==true?"Express: имитация":"Express: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
@@ -166,7 +186,7 @@ internal sealed class MainForm : Form {
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
-        RenderPreview(_palletPreview,s,side,s.Pallet);UpdateJournal();
+        RenderPreview(_palletPreview,s,side,s.Pallet);UpdateJournal();UpdateService(s);
         if(!_batchDialogActive && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
             string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}";
             if(!_batchPrompts.Add(key))continue;
@@ -174,6 +194,20 @@ internal sealed class MainForm : Form {
             BeginInvoke(()=>{if(!IsDisposed && Enabled && !_batchDialogActive && _snapshot?.BatchChanges?.Contains(change)==true)ShowBatchChange(change);});
             break;
         }
+    }
+    private void UpdateService(UiSnapshot s) {
+        if(_selectedTab!=5)return;
+        _serviceList.SuspendLayout();
+        try {
+            _serviceList.Controls.Clear();
+            foreach(var plc in s.Plcs) {
+                string status=!_online||!plc.Connected||plc.Execution is PlcExecutionState.NoConnection or PlcExecutionState.HeartbeatLost?"НЕТ СВЯЗИ":plc.CanCommand?"РАБОТА":"ОСТАНОВ";
+                var label=Theme.Label(plc.Id+"     "+status,22);
+                label.ForeColor=status=="РАБОТА"?Theme.Green:status=="ОСТАНОВ"?Color.Orange:Theme.Red;
+                label.Width=Math.Max(100,_serviceList.ClientSize.Width-32);label.Height=58;
+                _serviceList.Controls.Add(label);
+            }
+        } finally {_serviceList.ResumeLayout();}
     }
     private void ShowBatchChange(BatchChangeRequest change) {
         if(_batchDialogActive)return;_batchDialogActive=true;
@@ -193,6 +227,7 @@ internal sealed class MainForm : Form {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;
         _journalVersion=latest;_rows=_snapshot.Journal;int scroll=Math.Max(0,_grid.FirstDisplayedScrollingRowIndex);_grid.RowCount=_rows.Length;
         if(scroll>0&&scroll<_grid.RowCount)_grid.FirstDisplayedScrollingRowIndex=scroll;_grid.Invalidate();
+        _historyGrid.Rows.Clear();foreach(var row in _rows)_historyGrid.Rows.Add(row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),row.Zone,row.Message,row.State);
     }
     private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null) {
         if(!_online||_sending)return;_sending=true;Render();
@@ -241,7 +276,7 @@ internal sealed class MainForm : Form {
             if(_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
                 throw new InvalidOperationException("Tabs must join the page with 8px gaps.");
         }
-        if(_tabs[^1].Right>_rollPlc.Left-6)throw new InvalidOperationException("Settings navigation overlaps PLC indicators.");
+        if(_tabs[^1].Right>_rollPlc.Left-6)throw new InvalidOperationException("Navigation overlaps PLC indicators.");
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
             if(pair.Item1.Left+pair.Item1.Width/2!=pair.Item3[0].Left+pair.Item3[0].Width/2||
                 TextRenderer.MeasureText(pair.Item1.Text,pair.Item1.Font).Width>pair.Item1.Width||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)
