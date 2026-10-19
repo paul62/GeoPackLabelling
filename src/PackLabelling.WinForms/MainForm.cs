@@ -40,7 +40,7 @@ internal sealed class MainForm : Form {
 
     public MainForm(string pipeName) {
         _client=new(pipeName);
-        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_tabs[1].Enabled);
+        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot is {Running:false}&&_snapshot.Marking is {RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply));
         _settings=new NetworkSettingsDialog(_client,_stop.Token){TopLevel=false,FormBorderStyle=FormBorderStyle.None};
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
@@ -146,7 +146,7 @@ internal sealed class MainForm : Form {
     private void Render() {
         var s=_snapshot;Text=(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
-        _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&!_sending&&s is {Running:false}&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&!s.Markers.Any(m=>m.Busy||m.CanApply);
+        _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
         _articles.RefreshPermissions();
         _statusLabels[0].Text="● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
