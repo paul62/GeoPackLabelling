@@ -78,14 +78,14 @@ BEGIN
         (StationId<>@station OR RequestKey<>@key OR Marker<>@marker OR JobSequence<>@sequence OR UnitJson<>@unit))
         THROW 51000, 'Print job identity or frozen data conflict; synchronization stopped.', 1;
     UPDATE marking.StationPrintJobs SET Stage=@stage,SourceRevision=@version,UpdatedUtc=@updated,
-        SentUtc=@sent,PrintedUtc=@printed,AppliedUtc=@applied,Error=@error,ReplicatedUtc=SYSUTCDATETIME()
+        SentUtc=@sent,PrintedUtc=@printed,AppliedUtc=@applied,Error=@error,QrCode=@qr,ReplicatedUtc=SYSUTCDATETIME()
         WHERE Id=@id AND SourceRevision<@version;
 END
 ELSE
     INSERT marking.StationPrintJobs(Id,StationId,RequestKey,Marker,UnitJson,JobSequence,Stage,SourceRevision,
-        CreatedUtc,UpdatedUtc,SentUtc,PrintedUtc,AppliedUtc,Error,ReplicatedUtc)
+        CreatedUtc,UpdatedUtc,SentUtc,PrintedUtc,AppliedUtc,Error,QrCode,ReplicatedUtc)
     VALUES(@id,@station,@key,@marker,@unit,@sequence,@stage,@version,
-        @created,@updated,@sent,@printed,@applied,@error,SYSUTCDATETIME());",tx);
+        @created,@updated,@sent,@printed,@applied,@error,@qr,SYSUTCDATETIME());",tx);
             q.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=row.Job.Id;
             Text(q,"@station",row.StationId,64);Text(q,"@key",row.Job.RequestKey,200);
             q.Parameters.Add("@marker",SqlDbType.Int).Value=(int)row.Job.Marker;
@@ -97,6 +97,8 @@ ELSE
             q.Parameters.Add("@updated",SqlDbType.DateTime2).Value=row.UpdatedUtc.UtcDateTime;
             Timestamp(q,"@sent",row.SentUtc);Timestamp(q,"@printed",row.PrintedUtc);Timestamp(q,"@applied",row.AppliedUtc);
             q.Parameters.Add("@error",SqlDbType.NVarChar,2000).Value=row.Error is null?DBNull.Value:row.Error[..Math.Min(row.Error.Length,2000)];
+            string? qr=row.Job.Stage==JobStage.Applied&&row.Job.Unit.LabelFields?.TryGetValue("УникКод",out var value)==true?value:null;
+            q.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=string.IsNullOrEmpty(qr)?DBNull.Value:qr;
             await q.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);

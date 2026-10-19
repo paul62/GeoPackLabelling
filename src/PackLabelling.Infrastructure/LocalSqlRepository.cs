@@ -137,7 +137,8 @@ END",tx)) {
         await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=@stage,error=@error,updated_utc=SYSUTCDATETIME(),revision=revision+1,
 sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN SYSUTCDATETIME() ELSE sent_utc END,
 printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN SYSUTCDATETIME() ELSE printed_utc END,
-applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END
+applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END,
+qr_code=CASE WHEN @stage=4 THEN NULLIF(JSON_VALUE(unit_json,N'$.labelFields.УникКод'),N'') ELSE qr_code END
 WHERE id=@id AND (stage<>4 OR @stage=4)");
         q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("stage",(int)stage);
         q.Parameters.Add("error",SqlDbType.NVarChar,2000).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
@@ -211,7 +212,10 @@ FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id")
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
         foreach(var row in records) {
-            await using var q=Command(c,"UPDATE marking.print_jobs SET synced_revision=CASE WHEN synced_revision>@version THEN synced_revision ELSE @version END WHERE id=@id AND revision>=@version AND station_id=@station",tx);
+            await using var q=Command(c,@"UPDATE marking.print_jobs SET
+ synced_revision=CASE WHEN synced_revision>@version THEN synced_revision ELSE @version END,
+ sent=CASE WHEN revision=@version AND stage=4 AND qr_code IS NOT NULL THEN CAST(1 AS bit) ELSE sent END
+ WHERE id=@id AND revision>=@version AND station_id=@station",tx);
             q.Parameters.AddWithValue("id",row.Job.Id);q.Parameters.AddWithValue("version",row.Version);q.Parameters.AddWithValue("station",row.StationId);
             if(await q.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Local synchronization acknowledgement no longer matches the job.");
         }

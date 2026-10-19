@@ -93,6 +93,43 @@ internal static class DatabaseIntegrationChecks {
                 Check(newer.Version>older.Version&&newer.Job.Stage==JobStage.Sent,"Acknowledgement swallowed a newer local state.");
                 await remote.WriteJobsAsync([newer],default);await local.AcknowledgeAsync([newer],default);
             }),
+            ("QR sent flag changes only after applied result is committed remotely",async()=> {
+                var origin=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
+                var labelFields=(origin.LabelFields??System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>())
+                    .SetItem("УникКод","TEST-QR-001");
+                var target=origin with{LabelFields=labelFields};
+                var job=await local.GetOrCreateJobAsync("qr/ack-test",MarkerId.Roll,target,default);
+                await local.SetJobStageAsync(job.Id,JobStage.Printed,null,default);
+                await using(var c=new SqlConnection(pg)) {
+                    await c.OpenAsync();
+                    using var q=new SqlCommand("SELECT qr_code,sent FROM marking.print_jobs WHERE id=@id",c);
+                    q.Parameters.AddWithValue("@id",job.Id);
+                    await using var r=await q.ExecuteReaderAsync();
+                    Check(await r.ReadAsync()&&r.IsDBNull(0)&&!r.GetBoolean(1),"QR was finalized before application.");
+                }
+                await local.SetJobStageAsync(job.Id,JobStage.Applied,null,default);
+                var applied=await PendingAsync(local,job.Id);
+                await using(var c=new SqlConnection(pg)) {
+                    await c.OpenAsync();
+                    using var q=new SqlCommand("SELECT qr_code,sent FROM marking.print_jobs WHERE id=@id",c);
+                    q.Parameters.AddWithValue("@id",job.Id);
+                    await using var r=await q.ExecuteReaderAsync();
+                    Check(await r.ReadAsync()&&r.GetString(0)=="TEST-QR-001"&&!r.GetBoolean(1),"Applied QR must remain pending locally.");
+                }
+                await remote.WriteJobsAsync([applied],default);
+                await using(var c=new SqlConnection(ms)) {
+                    await c.OpenAsync();using var q=new SqlCommand("SELECT QrCode FROM marking.StationPrintJobs WHERE Id=@id",c);
+                    q.Parameters.AddWithValue("@id",job.Id);
+                    Check((string?)await q.ExecuteScalarAsync()=="TEST-QR-001","Remote QR not saved.");
+                }
+                await local.AcknowledgeAsync([applied],default);
+                await using(var c=new SqlConnection(pg)) {
+                    await c.OpenAsync();using var q=new SqlCommand("SELECT sent FROM marking.print_jobs WHERE id=@id",c);
+                    q.Parameters.AddWithValue("@id",job.Id);
+                    Check((bool)await q.ExecuteScalarAsync()!,"QR sent flag was not acknowledged.");
+                }
+                await remote.WriteJobsAsync([applied],default);
+            }),
             ("Old versions never regress a remote result",async()=> {
                 var job=await local.GetOrCreateJobAsync("out-of-order",MarkerId.Roll,roll!,default);
                 var older=await PendingAsync(local,job.Id);

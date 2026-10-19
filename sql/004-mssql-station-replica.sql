@@ -13,7 +13,9 @@ CREATE TABLE marking.StationPrintJobs(
     Stage int NOT NULL CHECK(Stage BETWEEN 0 AND 6),SourceRevision bigint NOT NULL CHECK(SourceRevision>0),
     CreatedUtc datetime2(3) NOT NULL,UpdatedUtc datetime2(3) NOT NULL,
     SentUtc datetime2(3) NULL,PrintedUtc datetime2(3) NULL,AppliedUtc datetime2(3) NULL,
-    Error nvarchar(2000) NULL,ReplicatedUtc datetime2(3) NOT NULL,
+    Error nvarchar(2000) NULL,QrCode nvarchar(2048) NULL,ReplicatedUtc datetime2(3) NOT NULL,
     CONSTRAINT UQ_MarkingStationPrintJobs_Sequence UNIQUE(StationId,JobSequence),
     CONSTRAINT UQ_MarkingStationPrintJobs_RequestMarker UNIQUE(StationId,RequestKey,Marker));
+IF COL_LENGTH(N'marking.StationPrintJobs',N'QrCode') IS NULL
+ ALTER TABLE marking.StationPrintJobs ADD QrCode nvarchar(2048) NULL;
 COMMIT;
