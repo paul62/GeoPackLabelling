@@ -28,6 +28,7 @@ internal sealed class MainForm : Form {
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly DataGridView _grid=new();
+    private readonly Button _startMarking=Theme.Button("ПУСК"),_pauseMarking=Theme.Button("ПАУЗА");
     private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
     private readonly Label _rollRecoveryMessage=Theme.Label("",18);
     private readonly Label _rollRecoveryTitle=Theme.Label("НЕУДАЧНОЕ НАКЛЕИВАНИЕ РУЛОННОЙ ЭТИКЕТКИ",19);
@@ -64,7 +65,9 @@ internal sealed class MainForm : Form {
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_markers[0]]);
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_markers[1],_markers[2]]);
-        _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
+        _journal.Controls.AddRange([_journalTitle,_grid,_startMarking,_pauseMarking,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
+        _startMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Start);
+        _pauseMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Pause);
         _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_newQr,_manualApplied]);
         _newQr.Enabled=false;_rollRecoveryPanel.Visible=false;
         _recoveryHints.SetToolTip(_newQr,"Ожидается согласованный алгоритм генерации нового уникального QR. Повтор прежнего кода запрещён.");
@@ -149,7 +152,9 @@ internal sealed class MainForm : Form {
         _markers[1].SetBounds(gap,markerTop,markerWidth,markerHeight);
         _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,markerHeight);
         _journal.SetBounds(margin,journalTop,usable,130);
-        _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,usable-2*inset,84);
+        _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,Math.Max(1,usable-2*inset-354),84);
+        _startMarking.SetBounds(Math.Max(8,usable-344),50,160,56);
+        _pauseMarking.SetBounds(Math.Max(8,usable-176),50,160,56);
         _rollRecoveryPanel.SetBounds(0,0,usable,130);
         _rollRecoveryTitle.SetBounds(12,4,Math.Max(1,usable-24),27);
         _rollRecoveryMessage.SetBounds(12,30,Math.Max(1,usable-24),27);
@@ -175,6 +180,7 @@ internal sealed class MainForm : Form {
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
         _articles.RefreshPermissions();
+        _startMarking.Enabled=CanStart;_pauseMarking.Enabled=CanPause;
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null || s?.RollRecoveries?.Length!=1)_manualConfirmation=null;
         else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
