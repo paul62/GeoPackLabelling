@@ -138,7 +138,7 @@ END",tx)) {
 sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN SYSUTCDATETIME() ELSE sent_utc END,
 printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN SYSUTCDATETIME() ELSE printed_utc END,
 applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END,
-qr_code=CASE WHEN @stage=4 THEN NULLIF(JSON_VALUE(unit_json,N'$.labelFields."УникКод"'),N'') ELSE qr_code END
+qr_code=CASE WHEN @stage=4 THEN NULLIF(JSON_VALUE(unit_json,N'$.labelFields.""УникКод""'),N'') ELSE qr_code END
 WHERE id=@id AND (stage<>4 OR @stage=4)");
         q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("stage",(int)stage);
         q.Parameters.Add("error",SqlDbType.NVarChar,2000).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
