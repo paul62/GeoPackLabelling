@@ -161,7 +161,7 @@ UPDATE marking.requests SET stage=4,updated_utc=SYSUTCDATETIME() WHERE stage=1;"
         await using var q=Command(c,@"SELECT CAST(CASE WHEN OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL
 AND OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND OBJECT_ID(N'marking.product_cache',N'U') IS NOT NULL
 AND OBJECT_ID(N'marking.unit_cache',N'U') IS NOT NULL AND OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL
-AND OBJECT_ID(N'marking.articles',N'U') IS NOT NULL AND EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
+AND OBJECT_ID(N'dbo.LabelData',N'U') IS NOT NULL AND EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
 AND EXISTS(SELECT 1 FROM sys.databases WHERE name=DB_NAME() AND delayed_durability=0 AND state=0 AND is_read_only=0)
 THEN 1 ELSE 0 END AS bit)");
         return await q.ExecuteScalarAsync(ct) is true;

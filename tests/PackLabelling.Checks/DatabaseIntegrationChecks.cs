@@ -192,7 +192,7 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             var unit=await repository.GetUnitAsync(UnitKind.Roll,"000007",default);
             var frozen=await repository.GetOrCreateJobAsync("erp-frozen",MarkerId.Roll,unit,default);
             await using(var c=new SqlConnection(Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!)) {
-                await c.OpenAsync();await using var q=new SqlCommand("UPDATE marking.articles SET local_fields=N'{"+"\"Бригада\":\"2\""+"}' WHERE [ProductCode]='00001234'",c);await q.ExecuteNonQueryAsync();
+                await c.OpenAsync();await using var q=new SqlCommand("UPDATE dbo.LabelData SET local_fields=N'{"+"\"Бригада\":\"2\""+"}' WHERE [ProductCode]='00001234'",c);await q.ExecuteNonQueryAsync();
             }
             await using(var c=new SqlConnection(ms)) {
                 await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.BF_LabelData SET Mass1sqm='5,0',StandartNotify=NULL WHERE ProductCode='00001234'",c);await q.ExecuteNonQueryAsync();

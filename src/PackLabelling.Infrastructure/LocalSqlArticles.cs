@@ -9,9 +9,9 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
     public async Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct) {
         if(offset<0 || pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
         await using var c=await OpenAsync(ct);
-        await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM marking.articles");
+        await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM dbo.LabelData");
         long total=Convert.ToInt64(await totalQuery.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
-        await using var query=Command(c,"SELECT * FROM marking.articles ORDER BY [ProductCode] OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY");
+        await using var query=Command(c,"SELECT * FROM dbo.LabelData ORDER BY [ProductCode] OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY");
         query.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
         query.Parameters.Add("@size",SqlDbType.Int).Value=pageSize;
         await using var r=await query.ExecuteReaderAsync(ct);
@@ -30,7 +30,7 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
 
     public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT "+ErpArticleColumns.SqlList+",cached_utc,local_fields FROM marking.articles WHERE [ProductCode]=@code");
+        await using var q=Command(c,"SELECT "+ErpArticleColumns.SqlList+",cached_utc,local_fields FROM dbo.LabelData WHERE [ProductCode]=@code");
         q.Parameters.AddWithValue("code",code);
         await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return null;
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string?>(StringComparer.Ordinal);
@@ -50,7 +50,7 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         var columns=ErpArticleColumns.All;
         string values=string.Join(",",columns.Select((_,i)=>"@p"+i));
         string updates=string.Join(",",columns.Select((c,i)=>(c,i)).Where(x=>x.c.Name!="ProductCode").Select(x=>"["+x.c.Name+"]=@p"+x.i));
-        await using var q=Command(c,"IF EXISTS(SELECT 1 FROM marking.articles WITH(UPDLOCK,HOLDLOCK) WHERE [ProductCode]=@code) UPDATE marking.articles SET "+updates+",cached_utc=@cached WHERE [ProductCode]=@code AND cached_utc<=@cached; ELSE INSERT INTO marking.articles("+ErpArticleColumns.SqlList+",cached_utc) VALUES("+values+",@cached);",tx);
+        await using var q=Command(c,"IF EXISTS(SELECT 1 FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE [ProductCode]=@code) UPDATE dbo.LabelData SET "+updates+",cached_utc=@cached WHERE [ProductCode]=@code AND cached_utc<=@cached; ELSE INSERT INTO dbo.LabelData("+ErpArticleColumns.SqlList+",cached_utc) VALUES("+values+",@cached);",tx);
         for(int i=0;i<columns.Length;i++) {
             var column=columns[i];string? value=article.Fields.GetValueOrDefault(column.Name);
             var type=column.Type switch{"int"=>SqlDbType.Int,"date"=>SqlDbType.Date,_=>SqlDbType.NVarChar};

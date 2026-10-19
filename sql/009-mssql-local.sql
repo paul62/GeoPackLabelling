@@ -72,9 +72,49 @@ CREATE TABLE marking.articles(
  [ExpDateEN] nvarchar(150) NULL,
  cached_utc datetime2(7) NOT NULL,
  local_fields nvarchar(max) NOT NULL DEFAULT(N'{}') CHECK(ISJSON(local_fields)=1 AND LEFT(LTRIM(local_fields),1)=N'{'));
+IF OBJECT_ID(N'dbo.LabelData',N'U') IS NULL
+CREATE TABLE dbo.LabelData(
+ [LabelTemplate] nvarchar(100) NULL,
+ [BatchNumber] int NULL,
+ [BatchDate] date NULL,
+ [QREnabled] int NULL,
+ [QRSiteAddress] nvarchar(15) NULL,
+ [QRManufacturer] nvarchar(2) NULL,
+ [EANCodeSingle] nvarchar(13) NULL,
+ [EANCodeGroup] nvarchar(13) NULL,
+ [SinglePackQuantity] int NULL,
+ [GroupPackQuantity] int NULL,
+ [ProductCode] nvarchar(8) COLLATE Latin1_General_100_BIN2 PRIMARY KEY CHECK(LEN(LTRIM(RTRIM([ProductCode]))) BETWEEN 1 AND 8),
+ [ProductEKN] nvarchar(6) NULL,
+ [ProductCategory] nvarchar(100) NULL,
+ [ProductMark] nvarchar(100) NULL,
+ [ProductType] nvarchar(100) NULL,
+ [Standart] nvarchar(100) NULL,
+ [StandartNotify] nvarchar(100) NULL,
+ [RollDimensions] nvarchar(20) NULL,
+ [ProductMaterial] nvarchar(250) NULL,
+ [Mass1sqm] nvarchar(5) NULL,
+ [PalletNotify] nvarchar(250) NULL,
+ [ProductCategoryEN] nvarchar(100) NULL,
+ [ProductMarkEN] nvarchar(100) NULL,
+ [ProductTypeEN] nvarchar(50) NULL,
+ [StandartEN] nvarchar(100) NULL,
+ [StandartNotifyEN] nvarchar(100) NULL,
+ [ProductMaterialEN] nvarchar(250) NULL,
+ [PalletNotifyEN] nvarchar(250) NULL,
+ [ExpDate] nvarchar(15) NULL,
+ [ExpDateEN] nvarchar(150) NULL,
+ cached_utc datetime2(7) NOT NULL,
+ local_fields nvarchar(max) NOT NULL DEFAULT(N'{}') CHECK(ISJSON(local_fields)=1 AND LEFT(LTRIM(local_fields),1)=N'{'));
+-- A one-time, non-destructive migration from the previous local cache.
+INSERT INTO dbo.LabelData ([LabelTemplate],[BatchNumber],[BatchDate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields)
+SELECT [LabelTemplate],[BatchNumber],[BatchDate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields FROM marking.articles old
+WHERE NOT EXISTS(SELECT 1 FROM dbo.LabelData dest WHERE dest.[ProductCode]=old.[ProductCode]);
 IF DATABASE_PRINCIPAL_ID(N'packlabelling_runtime') IS NULL CREATE ROLE packlabelling_runtime AUTHORIZATION dbo;
 GRANT SELECT,INSERT,UPDATE ON SCHEMA::marking TO packlabelling_runtime;
 DENY DELETE ON SCHEMA::marking TO packlabelling_runtime;
+GRANT SELECT,INSERT,UPDATE ON OBJECT::dbo.LabelData TO packlabelling_runtime;
+DENY DELETE ON OBJECT::dbo.LabelData TO packlabelling_runtime;
 DENY UPDATE,DELETE ON OBJECT::marking.print_artifacts TO packlabelling_runtime;
 -- Sequence NEXT VALUE FOR requires UPDATE; schema-level grant above covers it.
 COMMIT;
