@@ -51,8 +51,8 @@ try {
         (Join-Path $root 'installer/PackLabelling.nsi'))
     & $makensis @args
     if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)){throw 'NSIS AppOnly compiler failed.'}
-    $meta.SetupSha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText(($exe+'.sha256'),($meta.SetupSha256+'  '+$name+"\n"),[Text.UTF8Encoding]::new($false))
+    $meta['SetupSha256']=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText(($exe+'.sha256'),($meta['SetupSha256']+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText(($exe+'.build.json'),($meta|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     Write-Host ('PASS: built PackLabelling EXE without SQL Server payload: '+$exe)
 } finally {
