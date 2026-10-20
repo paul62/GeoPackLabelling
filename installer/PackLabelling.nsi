@@ -22,7 +22,11 @@ ShowInstDetails show
 ShowUninstDetails show
 VIProductVersion "${APP_VERSION}.0"
 VIAddVersionKey /LANG=1049 "ProductName" "PackLabelling"
+!ifdef EXTERNAL_SQL
+VIAddVersionKey /LANG=1049 "FileDescription" "PackLabelling — установка приложения (SQL Server Express отдельно)"
+!else
 VIAddVersionKey /LANG=1049 "FileDescription" "Полная автономная установка PackLabelling и SQL Server Express"
+!endif
 VIAddVersionKey /LANG=1049 "FileVersion" "${APP_VERSION}"
 Var StationId
 Var StationInput
@@ -33,15 +37,25 @@ Var PreparedThisRun
 Var SetupMutex
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка PackLabelling"
+!ifdef EXTERNAL_SQL
+!define MUI_WELCOMEPAGE_TEXT "Программа маркировки рулонов и поддонов.$\r$\n$\r$\nТребуется отдельно установленный SQL Server Express с экземпляром PACKLABELLING. Установщик PackLabelling настраивает локальную БД и службу.$\r$\n$\r$\nЗакройте программу и завершите маркировку перед обновлением."
+!else
 !define MUI_WELCOMEPAGE_TEXT "Программа управления маркировкой рулонов и поддонов.$\r$\n$\r$\nВ один установщик включены приложения Windows, служба оборудования и SQL Server Express с настройкой локальной базы.$\r$\n$\r$\nИнтернет при установке не требуется. Закройте программу и завершите маркировку перед обновлением."
+!endif
 !insertmacro MUI_PAGE_WELCOME
+!ifndef EXTERNAL_SQL
 !define MUI_LICENSEPAGE_TEXT_TOP "Для установки входящего в комплект SQL Server Express примите условия Microsoft."
 !insertmacro MUI_PAGE_LICENSE "${LICENSE_FILE}"
+!endif
 Page custom StationPage StationLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_NOAUTOCLOSE
+!ifdef EXTERNAL_SQL
+!define MUI_FINISHPAGE_TEXT "PackLabelling и локальная БД настроены на существующем SQL Server Express.$\r$\n$\r$\nПервый запуск работает в имитации и паузе. До производства требуется испытание ПЛК, принтеров и этикеток.$\r$\n$\r$\nПароль SQL хранится в Service\LocalConfig\database-credentials.json (только администраторы)."
+!else
 !define MUI_FINISHPAGE_TEXT "Программа, локальная база и служба оборудования настроены.$\r$\n$\r$\nПервый запуск работает в имитации. До производственной работы настройте связь с ПЛК, принтерами и ERP.$\r$\n$\r$\nДанные подключения SQL доступны администратору в Service\LocalConfig\database-credentials.json внутри папки установки."
+!endif
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -83,6 +97,7 @@ Function .onInit
       StrCpy $INSTDIR $0
     ${EndIf}
   ${EndIf}
+!ifndef EXTERNAL_SQL
   ${If} ${Silent}
     StrCpy $SqlLicenseAccepted "0"
     ClearErrors
@@ -92,6 +107,7 @@ Function .onInit
       Quit
     ${EndIf}
   ${EndIf}
+!endif
   ReadRegStr $StationId HKLM "Software\PackLabelling" "StationId"
   ${If} $StationId == ""
     ReadEnvStr $StationId COMPUTERNAME
@@ -122,12 +138,20 @@ Function StationLeave
 FunctionEnd
 Section "Полная установка" SEC_MAIN
   SectionIn RO
+!ifdef EXTERNAL_SQL
+  AddSize 204800
+!else
   AddSize 8388608
+!endif
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /oname=complete-install.ps1 "${DRIVER_FILE}"
   DetailPrint "Проверка состояния оборудования и сохранение прежней установки..."
+!ifdef EXTERNAL_SQL
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Prepare -InstallDirectory "$INSTDIR" -StationId "$StationId" -ExistingSqlOnly'
+!else
   nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\complete-install.ps1" -Action Prepare -InstallDirectory "$INSTDIR" -StationId "$StationId"'
+!endif
   Pop $PhaseResult
   ${If} $PhaseResult != "0"
     SetErrorLevel 1
@@ -137,12 +161,17 @@ Section "Полная установка" SEC_MAIN
   SetOutPath "$INSTDIR"
   SetOverwrite on
   File /r "${PAYLOAD_DIR}\*.*"
+!ifdef EXTERNAL_SQL
+  DetailPrint "Настройка PackLabelling и локальной БД на уже установленном SQL Server Express..."
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Install -InstallDirectory "$INSTDIR" -ExistingSqlOnly'
+!else
   SetOutPath "$PLUGINSDIR"
   SetCompress off
   File /oname=SqlExpressMedia.exe "${SQL_MEDIA}"
   SetCompress auto
   DetailPrint "Установка SQL Server Express и настройка базы. Это может занять несколько минут..."
   nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Install -InstallDirectory "$INSTDIR" -SqlMediaPath "$PLUGINSDIR\SqlExpressMedia.exe" -AcceptSqlLicense'
+!endif
   Pop $PhaseResult
   ${If} $PhaseResult == "3010"
     SetRebootFlag true
@@ -170,7 +199,11 @@ Section "Полная установка" SEC_MAIN
   SetOutPath "$INSTDIR\WinForms"
   CreateShortcut "$SMPROGRAMS\PackLabelling\PackLabelling.lnk" "$INSTDIR\WinForms\PackLabelling.WinForms.exe"
   CreateShortcut "$DESKTOP\PackLabelling.lnk" "$INSTDIR\WinForms\PackLabelling.WinForms.exe"
+!ifdef EXTERNAL_SQL
+  CreateShortcut "$SMPROGRAMS\PackLabelling\Руководство по установке.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\docs\app-installer.md"'
+!else
   CreateShortcut "$SMPROGRAMS\PackLabelling\Руководство по установке.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\docs\offline-installer.md"'
+!endif
   SetOutPath "$INSTDIR"
 SectionEnd
 Function .onInstFailed
