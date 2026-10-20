@@ -16,6 +16,7 @@ internal sealed class ArticlesPanel : UserControl {
     private string[] _columns=[];
     private long _total,_generation;
     private bool _busy;
+    private string? _loadError;
     private CancellationTokenSource? _read;
     private const int PageSize=100,MaximumCachedPages=16;
     public ArticlesPanel(EquipmentClient client,CancellationToken stop,Func<string,Task> select,Func<bool> canSelect,BatchChangePanel batch)
@@ -30,7 +31,7 @@ internal sealed class ArticlesPanel : UserControl {
         _grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None;_grid.ScrollBars=ScrollBars.Both;_grid.ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
         _grid.Font=Theme.Font(16);_grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=48;_grid.BackgroundColor=Theme.Widget;
         _grid.DefaultCellStyle.NullValue="NULL";_grid.CellValueNeeded+=(_,e)=> {
-            var row=Row(e.RowIndex);e.Value=row is not null&&e.ColumnIndex<row.Length?row[e.ColumnIndex]:"…";
+            var row=Row(e.RowIndex);e.Value=row is not null&&e.ColumnIndex<row.Length?row[e.ColumnIndex]:_loadError is null?"…":"—";
             if(row is null)QueuePage(e.RowIndex);
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
@@ -43,7 +44,7 @@ internal sealed class ArticlesPanel : UserControl {
     public async Task RefreshAsync() {
         if(_stop.IsCancellationRequested||IsDisposed)return;
         _read?.Cancel();_read?.Dispose();_read=CancellationTokenSource.CreateLinkedTokenSource(_stop);
-        long generation=++_generation;_busy=true;_pages.Clear();_pending.Clear();_failed.Clear();_columns=[];_grid.RowCount=0;_grid.Columns.Clear();_value.Clear();
+        long generation=++_generation;_busy=true;_loadError=null;_pages.Clear();_pending.Clear();_failed.Clear();_columns=[];_grid.RowCount=0;_grid.Columns.Clear();_value.Clear();
         _count.Text="Чтение локальной таблицы…";UpdateButtons();
         try {
             var page=await _fetch(0,PageSize,_read.Token);
@@ -70,7 +71,7 @@ internal sealed class ArticlesPanel : UserControl {
         return null;
     }
     private void QueuePage(int index) {
-        if(_busy||index<0||index>=_total||_read is null)return;
+        if(_busy||_loadError is not null||index<0||index>=_total||_read is null)return;
         int offset=index;if(Row(index) is not null||_failed.Contains(offset)||_pending.Any(start=>index>=start&&index-start<PageSize)||_pending.Count>=2||!_pending.Add(offset))return;
         _=LoadPageAsync(offset,_generation,_read.Token);
     }
@@ -89,14 +90,14 @@ internal sealed class ArticlesPanel : UserControl {
             if(first>=0)for(int i=first;i<last&&i<first+80;i++)_grid.InvalidateRow(i);
             ShowCell();UpdateButtons();
         } catch(OperationCanceledException) when(ct.IsCancellationRequested) {}
-          catch(Exception ex){if(!IsDisposed&&generation==_generation){_failed.Add(offset);_count.Text="Ошибка чтения: "+ex.Message;}}
+          catch(Exception ex){if(!IsDisposed&&generation==_generation){_failed.Add(offset);_loadError=ex.Message;_count.Text="Ошибка чтения: "+ex.Message;ShowCell();}}
         finally{if(!IsDisposed&&generation==_generation){_pending.Remove(offset);_grid.Invalidate();}}
     }
     private void ShowCell() {
         if(_grid.CurrentCell is not {} cell){_value.Clear();return;}
         var row=Row(cell.RowIndex);
         _cellCaption.Text=$"ПОЛНОЕ ЗНАЧЕНИЕ · {_columns.ElementAtOrDefault(cell.ColumnIndex)??""} · строка {cell.RowIndex+1:N0}";
-        _value.Text=row is null?"Загрузка…":row[cell.ColumnIndex]??"NULL";
+        _value.Text=row is null?_loadError??"Загрузка…":row[cell.ColumnIndex]??"NULL";
         if(row is null)QueuePage(cell.RowIndex);
     }
     public void RefreshPermissions()=>UpdateButtons();
@@ -124,18 +125,26 @@ internal sealed class ArticlesPanel : UserControl {
     internal static async Task CheckVirtualCatalogAsync() {
         string full=new string('Ж',12000)+"\nFULL END";
         string[] columns=["ProductCode",..Enumerable.Range(1,30).Select(i=>"Field"+i),"cached_utc","local_fields"];
-        var requests=new List<int>();
-        using var page=new ArticlesPanel((offset,size,_)=> {
-            requests.Add(offset);
-            var rows=Enumerable.Range(offset,Math.Min(size,235-offset)).Select(i=>columns.Select((_,col)=>col==0?i.ToString("D8"):col==32?full:col==1?null:"значение "+i).ToArray()).ToArray();
-            return Task.FromResult(new ArticleTablePage(235,offset,columns,rows));
-        },default,_=>Task.CompletedTask,()=>true);
-        page.Size=new(1500,800);page.CreateControl();await page.RefreshAsync();
-        if(page._grid.RowCount!=235||page._grid.ColumnCount!=33)throw new InvalidOperationException("Article catalog hides rows or fields.");
-        await page.LoadPageAsync(200,page._generation,default);
-        page._grid.CurrentCell=page._grid[32,234];page.ShowCell();
-        if(page._value.Text!=full||page.Row(234)?[0]!="00000234"||page.Row(234)?[1] is not null||!requests.Contains(200))
-            throw new InvalidOperationException("Full article value, NULL, leading zero or final row was lost.");
+        foreach(int returnedRows in new[]{100,17}) {
+            var requests=new List<int>();
+            using var page=new ArticlesPanel((offset,size,_)=> {
+                requests.Add(offset);
+                var rows=Enumerable.Range(offset,Math.Min(Math.Min(size,returnedRows),235-offset)).Select(i=>columns.Select((_,col)=>col==0?i.ToString("D8"):col==32?full:col==1?null:"значение "+i).ToArray()).ToArray();
+                return Task.FromResult(new ArticleTablePage(235,offset,columns,rows));
+            },default,_=>Task.CompletedTask,()=>true);
+            page.Size=new(1500,800);page.CreateControl();await page.RefreshAsync();
+            if(page._grid.RowCount!=235||page._grid.ColumnCount!=33)throw new InvalidOperationException("Article catalog hides rows or fields.");
+            await page.LoadPageAsync(200,page._generation,default);
+            await page.LoadPageAsync(234,page._generation,default);
+            page._grid.CurrentCell=page._grid[32,234];page.ShowCell();
+            if(page._value.Text!=full||page.Row(234)?[0]!="00000234"||page.Row(234)?[1] is not null||!requests.Contains(234))
+                throw new InvalidOperationException("Full article value, NULL, leading zero or final row was lost.");
+        }
+        var late=new TaskCompletionSource<ArticleTablePage>(TaskCreationOptions.RunContinuationsAsynchronously);int calls=0;
+        using var fresh=new ArticlesPanel((_,_,_)=>++calls==1?late.Task:Task.FromResult(new ArticleTablePage(1,0,["ProductCode"],[["00000001"]])),default,_=>Task.CompletedTask,()=>true);
+        fresh.Size=new(1500,800);Task old=fresh.RefreshAsync();await fresh.RefreshAsync();
+        late.SetResult(new(2,0,["ProductCode"],[["old-one"],["old-two"]]));await old;
+        if(fresh._grid.RowCount!=1||fresh.Row(0)?[0]!="00000001")throw new InvalidOperationException("An obsolete article response replaced a refreshed catalog.");
     }
     protected override void Dispose(bool disposing){if(disposing){++_generation;_read?.Cancel();_read?.Dispose();}base.Dispose(disposing);}
 }

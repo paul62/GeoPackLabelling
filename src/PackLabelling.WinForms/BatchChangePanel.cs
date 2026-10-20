@@ -29,7 +29,7 @@ internal sealed class BatchChangePanel : UserControl {
     public void ShowRequest(BatchChangeRequest request) {
         ++_version;Request=request;_candidate=null;_invalid=false;_busy=false;_row.Visible=false;_row.Rows.Clear();
         _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\nКод линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}\r\nНайти партию в ERP и сменить продукт?";
-        _yes.Text="ДА";_yes.Enabled=true;_no.Text="НЕТ";Visible=true;
+        _yes.Text="ДА";_yes.Enabled=true;_no.Enabled=true;_no.Text="НЕТ";Visible=true;
     }
     public void Observe(UiSnapshot? snapshot,bool online) {
         if(Request is null || _invalid)return;
@@ -39,7 +39,7 @@ internal sealed class BatchChangePanel : UserControl {
     }
     private async Task AcceptAsync() {
         var request=Request;if(_busy||_invalid||request is null)return;
-        long version=_version;_busy=true;_yes.Enabled=false;bool confirming=_candidate is not null;
+        long version=_version;_busy=true;_yes.Enabled=false;bool confirming=_candidate is not null;_no.Enabled=!confirming;
         _message.Text=confirming?"Сохранение выбранной партии…":"Поиск в ERP: "+request.LineProductCode+"…";
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),confirming?CommandKind.ConfirmBatchProduct:CommandKind.LookupBatchProduct,BatchChange:request,SelectionToken:_candidate?.Token),_stop);
@@ -54,7 +54,7 @@ internal sealed class BatchChangePanel : UserControl {
             _yes.Text="ВЫБРАТЬ";_no.Text="ОТМЕНА";
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
           catch(Exception ex){if(!IsDisposed&&version==_version&&!_invalid){_candidate=null;_row.Rows.Clear();_row.Visible=false;_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}
-        finally{if(!IsDisposed&&version==_version){_busy=false;_yes.Enabled=!_invalid;}}
+        finally{if(!IsDisposed&&version==_version){_busy=false;_yes.Enabled=!_invalid;_no.Enabled=true;}}
     }
     private void Clear(){++_version;Request=null;_candidate=null;_busy=false;Visible=false;}
     protected override void OnLayout(LayoutEventArgs e) {
