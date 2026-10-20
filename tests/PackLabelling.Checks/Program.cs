@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Windows printer queues persist without requiring an IP or port",EquipmentSettingsChecks.WindowsPrinterQueue),
     ("Connection settings validate all devices, numeric IPs, ports and station identity",EquipmentSettingsChecks.Validation),
     ("Connection settings persist without hot-switching and apply on restart",EquipmentSettingsChecks.PersistenceAndRestart),
     ("Running, busy, prepared and automatic equipment cannot change addresses",EquipmentSettingsChecks.ActiveEquipmentGuards),

@@ -16,6 +16,34 @@ internal static class EquipmentSettingsChecks {
     }
     public static EquipmentConnectionSettings Values(EquipmentOptions options,int line=17)=>EquipmentConnections.Normalize(options,
         EquipmentConnections.Current(options) with{LineNumber=line,Devices=EquipmentConnections.Current(options).Devices.Select((d,i)=>d with{IpAddress=$"192.168.{line}.{i+1}"}).ToArray()});
+    public static Task WindowsPrinterQueue() {
+        var options=Options();
+        var legacy=EquipmentConnections.Current(options) with{LineNumber=21};
+        var marker=options.Markers.Single(m=>m.Id==MarkerId.Roll);
+        marker.Transport="WindowsDriver";marker.WindowsPrinterName="PM43 - Roll";marker.WindowsDpi=300;
+        var current=EquipmentConnections.Current(options);
+        var queue=current.Devices.Single(x=>x.Kind==NetworkDeviceKind.WindowsPrinter);
+        Check(queue.Id=="Roll"&&queue.IpAddress=="PM43 - Roll"&&queue.Port==0,
+            "The settings view treated a Windows printer queue as an IP endpoint.");
+        var changed=current with{Devices=current.Devices.Select(d=>d.Kind==NetworkDeviceKind.WindowsPrinter?
+            d with{IpAddress="PM43 - Packing Line"}:d).ToArray()};
+        EquipmentConnections.Apply(options,changed);
+        Check(marker.WindowsPrinterName=="PM43 - Packing Line"&&marker.Host=="192.168.2.10",
+            "Windows print queue changes incorrectly rewrote network addresses.");
+        bool denied=false;
+        try{EquipmentConnections.Normalize(options,changed with{Devices=changed.Devices.Select(d=>
+            d.Kind==NetworkDeviceKind.WindowsPrinter?d with{IpAddress="  ",Port=0}:d).ToArray()});}
+        catch(ArgumentException){denied=true;}
+        Check(denied,"Empty Windows print queue accepted.");
+        // An existing local DB may still contain a legacy TCP/FTP printer address.
+        // When the operator changes transport, preserve the queue declared in config.
+        var restart=Options();restart.Markers[0].Transport="WindowsDriver";
+        restart.Markers[0].WindowsPrinterName="PM43 - Roll";
+        EquipmentConnections.Apply(restart,legacy);
+        Check(restart.Markers[0].WindowsPrinterName=="PM43 - Roll"&&restart.LineNumber==21,
+            "Migrating legacy printer settings overrode the configured Windows queue.");
+        return Task.CompletedTask;
+    }
     public static Task Validation() {
         var options=Options();var values=Values(options);
         void Reject(EquipmentConnectionSettings invalid){bool failed=false;try{EquipmentConnections.Normalize(options,invalid);}catch(ArgumentException){failed=true;}Check(failed,"Invalid settings were accepted.");}
