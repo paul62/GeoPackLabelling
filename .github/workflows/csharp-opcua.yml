@@ -152,7 +152,8 @@ jobs:
             throw 'Expected AppOnly EXE, SHA-256 and build receipt.'
           }
           $notes = "TEST ONLY. SQL Server Express must be installed separately (instance PACKLABELLING). Installer includes application, local DB setup and equipment service. No real PLC/printer commissioning has been performed. Source SHA: $sha. Instructions: docs/app-installer.md."
-          & gh release create $tag @($assets | ForEach-Object FullName) --target $sha --title "TEST: PackLabelling AppOnly installer $($sha.Substring(0,12))" --prerelease --notes $notes
+          $assetPaths = @($assets | ForEach-Object FullName)
+          & gh release create $tag @assetPaths --target $sha --title "TEST: PackLabelling AppOnly installer $($sha.Substring(0,12))" --prerelease --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Failed to publish private test release: $tag" }
           Write-Host ("PASS: GitHub test prerelease tag: " + $tag)
         env:
