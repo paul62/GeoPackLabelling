@@ -52,7 +52,13 @@ public static class EquipmentConnections {
         return ip.ToString();
     }
     public static void Apply(EquipmentOptions options,EquipmentConnectionSettings saved) {
-        var normalized=Normalize(options,saved);
+        var devices=saved.Devices.Select(d=>{
+            var marker=options.Markers.FirstOrDefault(m=>m.Id.ToString()==d.Id);
+            if(marker?.Transport=="WindowsDriver"&&d.Kind==NetworkDeviceKind.Printer)
+                return new DeviceAddress(NetworkDeviceKind.WindowsPrinter,d.Id,marker.WindowsPrinterName,0);
+            return d;
+        }).ToArray();
+        var normalized=Normalize(options,saved with{Devices=devices});
         var urls=options.Plcs.ToDictionary(p=>p.Id,p=> {
             var device=normalized.Devices.Single(d=>d.Kind==NetworkDeviceKind.Plc&&d.Id==p.Id);
             var uri=new UriBuilder(string.IsNullOrWhiteSpace(p.EndpointUrl)?"opc.tcp://127.0.0.1:4840":p.EndpointUrl){Host=device.IpAddress,Port=device.Port};

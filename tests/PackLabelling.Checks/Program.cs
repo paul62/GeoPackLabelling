@@ -61,6 +61,7 @@ var cases=new (string,Func<Task>)[] {
     ("Stopped and frozen PLC programs block writes",HeartbeatChecks.WorkerStopAndFreeze),
     ("An idle printed job becomes uncertain on restart",IdlePrintRestart),
     ("The anonymized MXL retains cells, merges and anchors",LabelChecks.SourceLayout),
+    ("Windows driver prints a frozen PNG without PRN encoding",LabelChecks.WindowsDriverPng),
     ("Malformed and oversized MXL inputs are rejected",LabelChecks.InvalidInput),
     ("Printer language, dpi and required data are explicit",LabelChecks.RequiredData),
     ("QR and EAN decode from the final print raster",LabelChecks.BarcodeRoundTrip),

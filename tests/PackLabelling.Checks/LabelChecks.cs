@@ -45,6 +45,26 @@ internal static class LabelChecks {
         p.Language="Fingerprint";Fails(()=>new MxlConverter().Convert(d,p,new Dictionary<string,string>()),"Не заполнены");
         p.Barcodes.Remove("QRкод1");Fails(()=>p.ValidateNames(d),"QRкод1");return Task.CompletedTask;
     }
+    public static Task WindowsDriverPng() {
+        var profile=Profile();profile.Language="WindowsDriver";
+        var result=new MxlConverter().Convert(MxlDocument.Load(Source()),profile,Values());
+        Check(result.Prn.Length>24 && result.Prn.AsSpan().SequenceEqual(result.Png),"WindowsDriver sent printer-language PRN instead of archived PNG.");
+        Check(result.Prn.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}),"WindowsDriver did not produce PNG.");
+        Check(Decode(result.Raster,BarcodeFormat.QR_CODE)==Values()["УникКод"],"QR lost readability in Windows driver raster.");
+        Check(Decode(result.Raster,BarcodeFormat.EAN_13)==Values()["EAN13"],"EAN-13 lost readability in Windows driver raster.");
+        var job=new PrintJob(Guid.NewGuid(),"driver-test",MarkerId.Roll,
+            new(UnitKind.Roll,"000001",new("100241","Test","Batch",new(2026,10,20)),5,0),1,JobStage.Queued,DateTimeOffset.UtcNow);
+        var frozen=PrintArtifact.Create(job,new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,
+            profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray()));
+        frozen.Validate(job);
+        var tampered=frozen with{Prn=(byte[])frozen.Prn.Clone()};
+        tampered.Prn[30]^=1;
+        bool rejected=false;try{tampered.Validate(job);}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"WindowsDriver archive accepted a changed spool PNG.");
+        var noPreview=new MxlConverter().Convert(MxlDocument.Load(Source()),profile,Values(),includePreview:false);
+        Check(noPreview.Png.Length==0&&noPreview.Prn.Length>24,"WindowsDriver without preview did not retain printable PNG.");
+        return Task.CompletedTask;
+    }
     public static Task BarcodeRoundTrip() {
         foreach(int dpi in new[]{203,300,406}) {
             LabelConversion r;

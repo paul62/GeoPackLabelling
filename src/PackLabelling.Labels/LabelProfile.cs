@@ -23,7 +23,7 @@ public sealed class LabelProfile {
         if(Language is not ("Fingerprint" or "ZSim" or "WindowsDriver"))throw new InvalidDataException("Выберите язык: Fingerprint, ZSim или WindowsDriver.");
         if(Rotation is not (0 or 90 or 180 or 270))throw new InvalidDataException("Поворот должен быть 0, 90, 180 или 270.");
         double physicalWidth=Rotation is 90 or 270?HeightMm:WidthMm;
-        if(physicalWidth>104)throw new InvalidDataException("Ширина поперёк головки PM43 не должна превышать 104 мм. Для макета 150×100 задайте поворот 90°.");
+        if(Language!="WindowsDriver" && physicalWidth>104)throw new InvalidDataException("Ширина поперёк головки PM43 не должна превышать 104 мм. Для макета 150×100 задайте поворот 90°.");
         if(!float.IsFinite(MinimumFontPoints) || MinimumFontPoints is < 4 or > 12)
             throw new InvalidDataException("Минимальный кегль должен быть 4..12 pt.");
         if((long)Math.Round(WidthMm*Dpi/25.4)*Math.Round(HeightMm*Dpi/25.4)>8000000)
