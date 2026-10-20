@@ -62,16 +62,26 @@ public sealed class EquipmentOptions {
         if (!Simulation) OpcUa.Validate();
         if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Authority,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical OPC UA server must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
-        if(!Simulation && Markers.GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
-            throw new ArgumentException("A physical printer must have one serial queue.");
+        if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver").GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
+            throw new ArgumentException("A physical network printer must have one serial queue.");
+        if(!Simulation && Markers.Where(m=>m.Transport=="WindowsDriver").GroupBy(m=>m.WindowsPrinterName,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
+            throw new ArgumentException("One Windows printer queue cannot be shared by multiple marker workers.");
         foreach (var m in Markers) {
             if(m.MaxPrintAttempts is <1 or >5 || m.PrintRetryDelayMs is <100 or >30000)throw new ArgumentException("Некорректное число попыток печати или задержка повтора.");
-            if(m.Port<1||m.Port>65535||m.SendTimeoutMs<100)throw new ArgumentException("Invalid printer port/timeout.");
-            if (!Simulation && (string.IsNullOrWhiteSpace(m.Host) || m.Host.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.TemplateFile)))
+            if(m.SendTimeoutMs is <100 or >120000)throw new ArgumentException("Invalid printer timeout.");
+            if(m.Transport=="WindowsDriver") {
+                if(string.IsNullOrWhiteSpace(m.WindowsPrinterName)||m.WindowsPrinterName.Length>256||
+                    m.WindowsPrinterName.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
+                    m.WindowsDpi is not (203 or 300 or 406))
+                    throw new ArgumentException("Для WindowsDriver задайте очередь WindowsPrinterName и её DPI (203/300/406).");
+            } else if(m.Port<1||m.Port>65535)throw new ArgumentException("Invalid printer port.");
+            if (!Simulation && ((m.Transport!="WindowsDriver" && (string.IsNullOrWhiteSpace(m.Host)||m.Host.Contains("REPLACE"))) || string.IsNullOrWhiteSpace(m.TemplateFile)))
                 throw new ArgumentException($"Configure printer and template for {m.Id}.");
             if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
                 throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");
-            if (m.Transport is not ("Ftp" or "Tcp")) throw new ArgumentException("Transport must be Ftp or Tcp.");
+            if (m.Transport is not ("Ftp" or "Tcp" or "WindowsDriver")) throw new ArgumentException("Transport must be Ftp, Tcp or WindowsDriver.");
+            if(m.Transport=="WindowsDriver"&&!Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Для печати через драйвер Windows требуется .mxl макет.");
             if(!Simulation && Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(m.MxlProfileFile))
                 throw new ArgumentException("Configure MxlProfileFile for "+m.Id+".");
         }
@@ -240,6 +250,8 @@ public sealed class MarkerOptions {
     public string ApplicatorPlcId { get; set; } = "";
     public string Host { get; set; } = "";
     public string Transport { get; set; } = "Ftp";
+    public string WindowsPrinterName { get; set; } = "";
+    public int WindowsDpi { get; set; } = 300;
     public int Port { get; set; } = 21;
     public string? RemotePath { get; set; }
     public string? UserEnvironment { get; set; }

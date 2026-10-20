@@ -4,6 +4,8 @@ namespace PackLabelling.Core;
 
 public sealed record PreparedPrint(byte[] Prn,byte[]? Png=null,int Width=0,int Height=0,int Dpi=0,int Rotation=0,
     string Language="Raw",string[]? Warnings=null);
+// Legacy member Prn holds opaque archived print payload. For WindowsDriver it is a
+// PNG image and no PRN is created. The legacy SQL column is kept for migration safety.
 public sealed record PrintArtifact(LabelPreviewInfo Info,byte[] Prn,byte[]? Png) {
     public bool SameAs(PrintArtifact other)=>System.Text.Json.JsonSerializer.Serialize(Info,WireJson.Options)==System.Text.Json.JsonSerializer.Serialize(other.Info,WireJson.Options)
         && Prn.AsSpan().SequenceEqual(other.Prn) && (Png is null?other.Png is null:other.Png is not null&&Png.AsSpan().SequenceEqual(other.Png));
@@ -18,6 +20,8 @@ public sealed record PrintArtifact(LabelPreviewInfo Info,byte[] Prn,byte[]? Png)
             Info.Dpi is not (203 or 300 or 406) || Info.Rotation is not (0 or 90 or 180 or 270)))
             throw new InvalidDataException("Повреждено сохранённое изображение задания.");
         if(Png is null && Info.PngSha256 is not null)throw new InvalidDataException("Нет изображения сохранённого задания.");
+        if(Info.Language=="WindowsDriver" && (Png is null || !Prn.AsSpan().SequenceEqual(Png) || Info.PrnSha256!=Info.PngSha256))
+            throw new InvalidDataException("Архив WindowsDriver должен содержать один проверенный PNG для печати и просмотра.");
         if(job is not null && (Info.JobId!=job.Id || Info.Marker!=job.Marker || Info.Sequence!=job.Sequence ||
             Info.UnitSha256!=LabelIdentity.UnitHash(job.Unit)))throw new InvalidDataException("Изображение относится к другому заданию или данным изделия.");
     }

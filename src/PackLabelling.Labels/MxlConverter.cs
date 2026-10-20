@@ -68,7 +68,10 @@ public sealed class MxlConverter {
             }
         }
         var raster=Rotate(ToRaster(bitmap),profile.Rotation);ct.ThrowIfCancellationRequested();
-        return new(PrinterRaster.Encode(raster,profile.Language),includePreview?ToPng(raster):[],raster,warnings.Order(StringComparer.Ordinal).ToArray(),physicalScale);
+        byte[] png=includePreview||profile.Language=="WindowsDriver"?ToPng(raster):[];
+        // WindowsDriver sends a verified PNG to GDI; it never invokes printer-language encoding.
+        byte[] payload=profile.Language=="WindowsDriver"?png:PrinterRaster.Encode(raster,profile.Language);
+        return new(payload,includePreview?png:[],raster,warnings.Order(StringComparer.Ordinal).ToArray(),physicalScale);
     }
 
     private static string CellText(MxlDocument document,LabelProfile profile,MxlCell cell,IReadOnlyDictionary<string,string> values) {

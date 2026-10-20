@@ -17,7 +17,9 @@ public static class EquipmentConnections {
         options.Plcs.Select(p=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,
             Uri.TryCreate(p.EndpointUrl,UriKind.Absolute,out var u)?u.Host.Trim('[',']'):"",
             Uri.TryCreate(p.EndpointUrl,UriKind.Absolute,out var endpoint)&&endpoint.Port>0?endpoint.Port:4840))
-        .Concat(options.Markers.Select(m=>new DeviceAddress(NetworkDeviceKind.Printer,m.Id.ToString(),m.Host,m.Port)))
+        .Concat(options.Markers.Select(m=>m.Transport=="WindowsDriver"?
+            new DeviceAddress(NetworkDeviceKind.WindowsPrinter,m.Id.ToString(),m.WindowsPrinterName,0):
+            new DeviceAddress(NetworkDeviceKind.Printer,m.Id.ToString(),m.Host,m.Port)))
         .OrderBy(d=>d.Kind).ThenBy(d=>d.Id,StringComparer.Ordinal).ToArray());
     public static EquipmentConnectionSettings Normalize(EquipmentOptions options,EquipmentConnectionSettings values) {
         if(values.LineNumber is <1 or >999999)throw new ArgumentException("Укажите номер линии от 1 до 999999.");
@@ -25,12 +27,21 @@ public static class EquipmentConnections {
         if(values.Devices is null || values.Devices.Length!=known.Count || values.Devices.Any(d=>d is null) ||
             values.Devices.Select(d=>(d.Kind,d.Id)).Distinct().Count()!=known.Count || values.Devices.Any(d=>!known.Contains((d.Kind,d.Id))))
             throw new ArgumentException("Нужно указать все настроенные ПЛК и принтеры ровно по одному разу. Список устройств изменился — обновите окно.");
-        var devices=values.Devices.Select(d=>d with{IpAddress=RequireIp(d.IpAddress),Port=d.Port is >=1 and <=65535?d.Port:throw new ArgumentException("Порт должен быть от 1 до 65535.")})
+        var devices=values.Devices.Select(d=>d.Kind==NetworkDeviceKind.WindowsPrinter?
+            d with{IpAddress=RequireQueueName(d.IpAddress),Port=0}:
+            d with{IpAddress=RequireIp(d.IpAddress),Port=d.Port is >=1 and <=65535?d.Port:throw new ArgumentException("Порт должен быть от 1 до 65535.")})
             .OrderBy(d=>d.Kind).ThenBy(d=>d.Id,StringComparer.Ordinal).ToArray();
         if(!options.Simulation && (devices.Where(d=>d.Kind==NetworkDeviceKind.Plc).GroupBy(d=>(d.IpAddress,d.Port)).Any(g=>g.Count()>1) ||
-            devices.Where(d=>d.Kind==NetworkDeviceKind.Printer).GroupBy(d=>d.IpAddress,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1)))
+            devices.Where(d=>d.Kind==NetworkDeviceKind.Printer).GroupBy(d=>d.IpAddress,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1) ||
+            devices.Where(d=>d.Kind==NetworkDeviceKind.WindowsPrinter).GroupBy(d=>d.IpAddress,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1)))
             throw new ArgumentException("Один физический ПЛК или принтер должен обслуживаться одним обработчиком. Адреса устройств повторяются.");
         return new(values.LineNumber,devices);
+    }
+    private static string RequireQueueName(string? value) {
+        value=value?.Trim()??"";
+        if(value.Length is <1 or >256 || value.Contains("REPLACE",StringComparison.OrdinalIgnoreCase) ||
+            value.Any(char.IsControl))throw new ArgumentException("Укажите установленное имя очереди принтера Windows.");
+        return value;
     }
     private static string RequireIp(string value) {
         value=value?.Trim()??"";
@@ -51,8 +62,10 @@ public static class EquipmentConnections {
         // Validate every value before changing any live option. Called only during service startup.
         foreach(var p in options.Plcs)p.EndpointUrl=urls[p.Id];
         foreach(var m in options.Markers) {
-            var device=normalized.Devices.Single(d=>d.Kind==NetworkDeviceKind.Printer&&d.Id==m.Id.ToString());
-            m.Host=device.IpAddress;m.Port=device.Port;
+            var kind=m.Transport=="WindowsDriver"?NetworkDeviceKind.WindowsPrinter:NetworkDeviceKind.Printer;
+            var device=normalized.Devices.Single(d=>d.Kind==kind&&d.Id==m.Id.ToString());
+            if(kind==NetworkDeviceKind.WindowsPrinter)m.WindowsPrinterName=device.IpAddress;
+            else {m.Host=device.IpAddress;m.Port=device.Port;}
         }
         options.LineNumber=normalized.LineNumber;
     }

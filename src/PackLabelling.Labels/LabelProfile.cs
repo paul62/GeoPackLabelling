@@ -20,7 +20,7 @@ public sealed class LabelProfile {
             WidthMm is < 10 or > 500 || HeightMm is < 10 or > 500 || MarginMm<1 || MarginMm*2>=Math.Min(WidthMm,HeightMm))
             throw new InvalidDataException("Задайте размеры макета 10..500 мм и поля не меньше 1 мм.");
         if(Dpi is not (203 or 300 or 406))throw new InvalidDataException("Укажите фактическое разрешение PM43: 203, 300 или 406 dpi.");
-        if(Language is not ("Fingerprint" or "ZSim"))throw new InvalidDataException("Выберите язык PM43: Fingerprint или ZSim.");
+        if(Language is not ("Fingerprint" or "ZSim" or "WindowsDriver"))throw new InvalidDataException("Выберите язык: Fingerprint, ZSim или WindowsDriver.");
         if(Rotation is not (0 or 90 or 180 or 270))throw new InvalidDataException("Поворот должен быть 0, 90, 180 или 270.");
         double physicalWidth=Rotation is 90 or 270?HeightMm:WidthMm;
         if(physicalWidth>104)throw new InvalidDataException("Ширина поперёк головки PM43 не должна превышать 104 мм. Для макета 150×100 задайте поворот 90°.");

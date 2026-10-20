@@ -18,10 +18,17 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             templateFile=roll?mapped.RollMxl:mapped.PalletMxl;profileFile=roll?mapped.RollProfile:mapped.PalletProfile;
             if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Для привязки макета ERP требуется MXL и профиль.");
         }
-        if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return new(await _raw.RenderAsync(job,ct));
+        if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase)) {
+            if(marker.Transport=="WindowsDriver")throw new InvalidDataException("WindowsDriver принимает только макеты .mxl, не .prn.");
+            return new(await _raw.RenderAsync(job,ct));
+        }
         string template=Inside(templateFile),profilePath=Inside(profileFile);
         byte[] bytes=await ReadAsync(template,5*1024*1024,ct),profileBytes=await ReadAsync(profilePath,65536,ct);
         var profile=JsonSerializer.Deserialize<LabelProfile>(profileBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Empty MXL profile.");
+        if(marker.Transport=="WindowsDriver") {
+            if(profile.Language!="WindowsDriver")throw new InvalidDataException("Для WindowsDriver выберите Language=WindowsDriver в профиле MXL.");
+            if(profile.Dpi!=marker.WindowsDpi)throw new InvalidDataException("Разрешение профиля MXL должно совпадать с WindowsDpi принтера.");
+        } else if(profile.Language=="WindowsDriver")throw new InvalidDataException("PNG макет WindowsDriver нельзя передавать на FTP/TCP.");
         var values=new Dictionary<string,string>(StringComparer.Ordinal);
         if(job.Unit.LabelFields is not null)foreach(var pair in job.Unit.LabelFields)values.Add(pair.Key,pair.Value);
         var common=new Dictionary<string,string> {

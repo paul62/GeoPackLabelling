@@ -71,7 +71,12 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
         options.Simulation?()=>simulated[p.Id]:()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
     var bus=new PlcBus(plcWorkers,state);
     var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter(simulated[m.ApplicatorPlcId].PrintCompleted):
-        m.Transport=="Ftp"?new FtpPrinterTransport(m):new TcpPrinterTransport(m),repository)).ToArray();
+        m.Transport switch {
+            "Ftp"=>new FtpPrinterTransport(m),
+            "Tcp"=>new TcpPrinterTransport(m),
+            "WindowsDriver"=>new WindowsGdiPrinterTransport(m),
+            _=>throw new InvalidDataException("Unknown printer transport.")
+        },repository)).ToArray();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,localRepository);
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,localRepository)};
