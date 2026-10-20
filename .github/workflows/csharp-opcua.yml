@@ -120,6 +120,8 @@ jobs:
     needs: [build-and-check, databases]
     if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[build-app-installer]') }}
     runs-on: windows-latest
+    permissions:
+      contents: write
     timeout-minutes: 45
     defaults:
       run:
@@ -140,13 +142,21 @@ jobs:
         run: ./scripts/build-app-installer.ps1
       - name: Verify installer and missing-SQL safety
         run: ./scripts/check-app-installer.ps1
-      - name: Upload AppOnly installer for test
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: PackLabelling-AppOnly-Setup-x64
-          path: artifacts/Installer-AppOnly
-          if-no-files-found: error
-          retention-days: 30
+      - name: Publish private test prerelease outside Actions artifact quota
+        run: |
+          $sha = '${{ github.event.pull_request.head.sha }}'
+          if ($sha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid source branch commit for test release.' }
+          $tag = 'app-only-test-' + $sha.Substring(0,12)
+          $assets = @(Get-ChildItem 'artifacts/Installer-AppOnly' -File | Sort-Object Name)
+          if ($assets.Count -ne 3 -or @($assets | Where-Object Name -Like '*-AppOnly-Setup-x64.exe').Count -ne 1) {
+            throw 'Expected AppOnly EXE, SHA-256 and build receipt.'
+          }
+          $notes = "TEST ONLY. SQL Server Express must be installed separately (instance PACKLABELLING). Installer includes application, local DB setup and equipment service. No real PLC/printer commissioning has been performed. Source SHA: $sha. Instructions: docs/app-installer.md."
+          & gh release create $tag @($assets | ForEach-Object FullName) --target $sha --title "TEST: PackLabelling AppOnly installer $($sha.Substring(0,12))" --prerelease --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw "Failed to publish private test release: $tag" }
+          Write-Host ("PASS: GitHub test prerelease tag: " + $tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   express-setup:
     if: ${{ !contains(github.event.head_commit.message, '[no-installer]') && !contains(github.event.pull_request.title, '[no-installer]') }}
