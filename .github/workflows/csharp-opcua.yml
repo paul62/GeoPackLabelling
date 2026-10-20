@@ -115,6 +115,39 @@ jobs:
           PACKLABELLING_TEST_LOCAL_SQL_CONNECTION: Server=localhost,14330;Database=packlabelling_local_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
+  app-installer:
+    # Explicit AppOnly build is isolated from the older embedded-SQL installer.
+    needs: [build-and-check, databases]
+    if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[build-app-installer]') }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: .
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish app binaries without SQL Server media
+        run: ./scripts/publish-windows.ps1
+      - name: Obtain NSIS installer compiler
+        run: choco install nsis --yes --no-progress --limit-output
+      - name: Build AppOnly single-file setup
+        run: ./scripts/build-app-installer.ps1
+      - name: Verify installer and missing-SQL safety
+        run: ./scripts/check-app-installer.ps1
+      - name: Upload AppOnly installer for test
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PackLabelling-AppOnly-Setup-x64
+          path: artifacts/Installer-AppOnly
+          if-no-files-found: error
+          retention-days: 30
+
   express-setup:
     if: ${{ !contains(github.event.head_commit.message, '[no-installer]') && !contains(github.event.pull_request.title, '[no-installer]') }}
     needs: [build-and-check]
