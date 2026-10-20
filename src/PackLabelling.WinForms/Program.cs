@@ -9,7 +9,12 @@ internal static class Program {
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
         string pipe="PackLabelling.Equipment";
         for(int i=0;i<args.Length;i++)if(args[i]=="--pipe"&&i+1<args.Length)pipe=args[++i];
-        using var form=new MainForm(pipe);
+#if FORM_TEST_ONLY
+        const bool formTest=true; // This distribution cannot connect to an equipment service.
+#else
+        bool formTest=args.Contains("--form-demo",StringComparer.OrdinalIgnoreCase);
+#endif
+        using var form=new MainForm(pipe,formTest);
         int check=Array.IndexOf(args,"--check-layout");
         if(check>=0) {
             if(check+1>=args.Length)throw new ArgumentException("Supply a screenshot path.");
@@ -38,4 +43,5 @@ internal static class Program {
         Application.Run(form);
     }
 }
+
 

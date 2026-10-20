@@ -1,7 +1,9 @@
 using System.IO.Pipes;
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
-internal sealed class EquipmentClient(string pipeName) : IDisposable {
+internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDisposable {
+    private readonly FormDemoData? _formTest=formTest?new():null;
+    public bool IsFormTest=>_formTest is not null;
     private readonly SemaphoreSlim _gate=new(1,1);
     private NamedPipeClientStream? _pipe;
     public event Action<UiSnapshot>? SnapshotReceived;
@@ -23,6 +25,11 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
         PreviewReceived?.Invoke();return image;
     }
     public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
+        if(_formTest is not null) {
+            ct.ThrowIfCancellationRequested();var reply=_formTest.Handle(request);
+            if(!_online){_online=true;ConnectionChanged?.Invoke(true);}
+            SnapshotReceived?.Invoke(reply.Snapshot);return reply;
+        }
         // A periodic snapshot must not time out while an ERP request owns the pipe.
         await _gate.WaitAsync(ct);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -46,6 +53,16 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
         } finally{_gate.Release();}
     }
     public async Task PollAsync(CancellationToken ct) {
+        if(_formTest is not null) {
+            while(!ct.IsCancellationRequested) {
+                try {
+                    var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
+                    foreach(var preview in reply.Snapshot.Previews??[])if(!_images.ContainsKey(preview.JobId))await GetPreviewAsync(preview.JobId,ct);
+                    await Task.Delay(250,ct);
+                } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
+            }
+            return;
+        }
         int retry=500;
         while(!ct.IsCancellationRequested) {
             try {
@@ -67,5 +84,6 @@ internal sealed class EquipmentClient(string pipeName) : IDisposable {
     }
     public void Dispose(){_pipe?.Dispose();}
 }
+
 
 

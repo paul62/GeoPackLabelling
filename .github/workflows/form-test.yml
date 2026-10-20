@@ -1,0 +1,34 @@
+name: Form test only
+on:
+  push:
+    branches: [feature/tabbed-ui-labeldata-qr-service]
+    paths: [src/PackLabelling.WinForms/**, src/PackLabelling.Contracts/**, scripts/publish-form-test.ps1, scripts/check-form-test.ps1, scripts/release-form-test.ps1, docs/form-test.md, .github/workflows/form-test.yml]
+permissions:
+  contents: read
+concurrency:
+  group: form-test-only
+  cancel-in-progress: true
+jobs:
+  form:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build only the self-contained form
+        run: ./scripts/publish-form-test.ps1
+      - name: Check standalone form and prove no service connection
+        run: ./scripts/check-form-test.ps1
+      - name: Publish checked form ZIP without installers or SQL media
+        run: ./scripts/release-form-test.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
