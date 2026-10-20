@@ -351,6 +351,49 @@ VALUES('00002222',51,'2026-10-18',N'Нужный продукт'),('00003333',52
             Check(after.Revision==saved.Revision&&after.Values.LineNumber==saved.Values.LineNumber&&after.Values.Devices.SequenceEqual(saved.Values.Devices),"Repeat setup reset the saved line configuration.");
             Check(await local.NextSequenceAsync(default)>before&&(await local.ReadHistoryAsync(default)).Length==history,"The settings migration changed history or reset the sequence.");
         })}).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[]{("Local article catalog exposes every row and column without truncation",async()=> {
+            string admin=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!;
+            string full="{\"note\":\""+new string('Ж',16000)+" END\"}";
+            await using var c=new SqlConnection(admin);await c.OpenAsync();
+            using(var schema=new SqlCommand("ALTER TABLE dbo.LabelData ADD ExtraCatalogField nvarchar(max) NULL",c))await schema.ExecuteNonQueryAsync();
+            try {
+                using(var insert=new SqlCommand(@"DECLARE @i int=0;
+WHILE @i<235 BEGIN
+ INSERT dbo.LabelData(ProductCode,cached_utc,local_fields,ExtraCatalogField)
+ VALUES(RIGHT('00000000'+CONVERT(varchar(8),@i),8),DATEADD(day,-100,SYSUTCDATETIME()),@fields,CASE WHEN @i=234 THEN @extra ELSE NULL END);
+ SET @i=@i+1;
+END",c)) {
+                    insert.Parameters.Add("@fields",System.Data.SqlDbType.NVarChar,-1).Value=full;
+                    insert.Parameters.Add("@extra",System.Data.SqlDbType.NVarChar,-1).Value=new string('Я',5000)+" END";
+                    await insert.ExecuteNonQueryAsync();
+                }
+                var first=await local.ListArticlesAsync(0,100,default);
+                var schemaColumns=new List<string>();
+                using(var q=new SqlCommand("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.LabelData') ORDER BY column_id",c)) {
+                    await using var r=await q.ExecuteReaderAsync();while(await r.ReadAsync())schemaColumns.Add(r.GetString(0));
+                }
+                Check(first.Columns.SequenceEqual(schemaColumns)&&first.Columns.Length==33,"Catalog omitted ERP, local or additional database columns.");
+                int code=Array.IndexOf(first.Columns,"ProductCode"),fields=Array.IndexOf(first.Columns,"local_fields"),extra=Array.IndexOf(first.Columns,"ExtraCatalogField"),template=Array.IndexOf(first.Columns,"LabelTemplate");
+                var all=new List<string?[]>();
+                for(int offset=0;offset<first.Total;) {
+                    var page=offset==0?first:await local.ListArticlesAsync(offset,100,default);
+                    Check(page.Total==first.Total&&page.Offset==offset&&page.Columns.SequenceEqual(first.Columns),"Catalog lost its total or schema across rows beyond the first 100.");
+                    Check(page.Rows.Length>0,"Catalog did not advance through a large row payload.");
+                    all.AddRange(page.Rows);offset+=page.Rows.Length;
+                }
+                var commands=new OperatorCommands(new RuntimeState(new EquipmentOptions()),local,[],catalog:local);
+                var reply=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:0,PageSize:100),default);
+                Check(reply.Accepted&&reply.Articles?.Total==first.Total&&JsonSerializer.SerializeToUtf8Bytes(reply,WireJson.Options).Length<=PipeWire.MaximumFrame,"Wide local article rows broke the IPC frame or were hidden.");
+                Check(all.Count==first.Total&&all.Select(r=>r[code]).Distinct().Count()==all.Count,"Catalog skipped or duplicated local rows.");
+                var last=all.Single(r=>r[code]=="00000234");
+                Check(last[fields]==full&&last[extra]==new string('Я',5000)+" END"&&last[template] is null,"Full Unicode values, NULL or incomplete expired rows were lost.");
+                Check(all.Any(r=>r[code]=="00000000"),"Catalog dropped leading zeroes or filtered an unselected local article.");
+                await Fails<ArgumentOutOfRangeException>(()=>local.ListArticlesAsync(-1,100,default));
+            } finally {
+                using var cleanup=new SqlCommand("DELETE dbo.LabelData WHERE ProductCode BETWEEN N'00000000' AND N'00000234'; ALTER TABLE dbo.LabelData DROP COLUMN ExtraCatalogField;",c);
+                await cleanup.ExecuteNonQueryAsync();
+            }
+        })}).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
             catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }
@@ -413,5 +456,6 @@ ALTER ROLE packlabelling_runtime ADD MEMBER packlabelling_ci_app;",c);await gran
         public Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> codes,int limit,ReferenceDemand demand,CancellationToken ct)=>inner.ReadReferencesAsync(codes,limit,demand,ct);
     }
 }
+
 
 

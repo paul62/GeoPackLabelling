@@ -29,6 +29,7 @@ internal static class Program {
                     form.ClientSize=new(1600,900);
                     if(form.ClientSize!=new Size(1600,900))throw new InvalidOperationException("1600x900 check size was not applied.");
                     string small=form.CheckLayout();
+                    await form.CheckTabPagesAsync(output);
                     File.WriteAllText(output+".json","["+full+","+small+"]");
                 } catch(Exception ex){Environment.ExitCode=1;File.WriteAllText(output+".error.txt",ex.ToString());}
                 finally{form.Close();}
@@ -37,3 +38,4 @@ internal static class Program {
         Application.Run(form);
     }
 }
+

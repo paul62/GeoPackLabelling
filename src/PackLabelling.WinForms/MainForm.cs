@@ -6,7 +6,7 @@ internal sealed class MainForm : Form {
     private readonly EquipmentClient _client;
     private readonly CancellationTokenSource _stop=new();
     private UiSnapshot? _snapshot;
-    private bool _online,_sending,_ready,_batchDialogActive;
+    private bool _online,_sending,_ready,_historyLoading;
     private int _selectedTab;
     private long _journalVersion=-1;
     private JournalEntry[] _rows=[];
@@ -41,25 +41,46 @@ internal sealed class MainForm : Form {
     private readonly DataGridView _historyGrid=new();
     private readonly Label _serviceState=Theme.Label("СЕРВИС · МОНИТОРИНГ ПЛК",24);
     private readonly FlowLayoutPanel _serviceList=new(){AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
-    private readonly LabelPreview[] _details=[new(UnitKind.Roll),new(UnitKind.Pallet),new(UnitKind.Pallet)];
-    private readonly NetworkSettingsDialog _settings;
+    private readonly PreviewsPanel _previews;
+    private readonly BatchChangePanel _batch;
+    private readonly NetworkSettingsPanel _settings;
+    private readonly Panel _historyPage=new(){Name="HistoryPage",BackColor=Theme.Canvas},_servicePage=new(){Name="ServicePage",BackColor=Theme.Canvas};
+    private readonly Label _historyHeading=Theme.Label("ИСТОРИЯ ПЕЧАТИ",24);
+    private readonly Button _historyOpen=Theme.Button("ПРОСМОТР");
+    private PrintHistoryRow[] _history=[];
+    private readonly Panel _notice=new(){BackColor=Theme.Widget,Visible=false};
+    private readonly TextBox _noticeText=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(20),BackColor=Theme.Widget,BorderStyle=BorderStyle.None};
+    private readonly Button _dismissNotice=Theme.Button("ПОНЯТНО");
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
     private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&(s.RollRecoveries?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
     private bool CanPause=>_online&&!_sending&&_snapshot?.Running==true;
 
     public MainForm(string pipeName) {
         _client=new(pipeName);
-        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot is {Running:false}&&_snapshot.Marking is {RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply));
-        _settings=new NetworkSettingsDialog(_client,_stop.Token){TopLevel=false,FormBorderStyle=FormBorderStyle.None};
+        _batch=new BatchChangePanel(_client,_stop.Token);
+        _previews=new PreviewsPanel(_client);
+        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot is {Running:false}&&_snapshot.Marking is {RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply),_batch);
+        _settings=new NetworkSettingsPanel(_client,_stop.Token);
+        _batch.Dismissed+=()=>PerformLayout();_batch.Confirmed+=()=>SetTab(0);
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
-        Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface]);
-        _tabSurface.Controls.AddRange([_articles,_historyGrid,_serviceState,_serviceList,_settings,.._details]);
-        _settings.Show();
+        Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface,_notice]);
+        _tabSurface.Controls.AddRange([_articles,_previews,_historyPage,_settings,_servicePage]);
+        _historyPage.Controls.AddRange([_historyHeading,_historyGrid,_historyOpen]);
+        _servicePage.Controls.AddRange([_serviceState,_serviceList]);
+        _notice.Controls.AddRange([_noticeText,_dismissNotice]);
+        _dismissNotice.Click+=(_,_)=>{_notice.Visible=false;PerformLayout();};
         _historyGrid.ReadOnly=true;_historyGrid.AllowUserToAddRows=false;_historyGrid.RowHeadersVisible=false;
         _historyGrid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_historyGrid.BackgroundColor=Theme.Widget;
-        foreach(var name in new[]{"Время","Зона","Событие","Состояние"})_historyGrid.Columns.Add(name,name);
+        _historyGrid.Name="PrintHistory";_historyGrid.Font=Theme.Font(18);_historyGrid.RowTemplate.Height=44;_historyGrid.ColumnHeadersHeight=48;
+        _historyGrid.VirtualMode=true;_historyGrid.AllowUserToDeleteRows=false;_historyGrid.MultiSelect=false;_historyGrid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        foreach(var name in new[]{"Время","Маркиратор","Изделие","Этап","Синхронизация","Задание"})_historyGrid.Columns.Add(name,name);
+        _historyGrid.CellValueNeeded+=(_,e)=>{if(e.RowIndex>=_history.Length)return;var row=_history[e.RowIndex];
+            e.Value=e.ColumnIndex switch {0=>row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),1=>DisplayNames.Marker(row.Marker),2=>row.UnitNumber,3=>DisplayNames.Stage(row.Stage),4=>row.Synchronized switch{true=>"Передано",false=>"Ожидает",_=>"—"},5=>row.Id.ToString(),_=>""};};
+        _historyGrid.SelectionChanged+=(_,_)=>UpdateHistoryButton();
+        _historyOpen.Click+=async(_,_)=>await OpenHistoryPreviewAsync();
+        _historyGrid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await OpenHistoryPreviewAsync();};
         _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc]);
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
@@ -92,7 +113,7 @@ internal sealed class MainForm : Form {
         _rollDisabled.Click+=async(_,_)=>await SendAsync(CommandKind.SetMarking,unitKind:UnitKind.Roll,enabled:_rollDisabled.Checked);
         _palletDisabled.Click+=async(_,_)=>await SendAsync(CommandKind.SetMarking,unitKind:UnitKind.Pallet,enabled:_palletDisabled.Checked);
         foreach(var marker in _markers)marker.Command=async(id,kind)=>await SendAsync(kind,id);
-        foreach(var preview in new[]{_rollPreview,_palletPreview})preview.Click+=(_,_)=>{if(preview.Preview is {} image)TouchDialogs.ShowImage(this,image);};
+        foreach(var preview in new[]{_rollPreview,_palletPreview})preview.Click+=(_,_)=>{if(preview.Preview is {} image)ShowImage(image);};
         _client.SnapshotReceived+=snapshot=>OnUi(()=>{_snapshot=snapshot;Render();});
         _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
@@ -103,15 +124,29 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
-        foreach(var control in new Control[]{_articles,_historyGrid,_serviceState,_serviceList,_settings}.Concat(_details))control.Visible=false;
+        foreach(var control in new Control[]{_product,_roll,_pallet,_journal})control.Visible=selected==0;
         _tabSurface.Visible=selected!=0;
-        switch(selected){case 0:break;case 1:_articles.Visible=true;break;case 2:foreach(var preview in _details)preview.Visible=true;break;case 3:_historyGrid.Visible=true;break;case 4:_settings.Visible=true;break;case 5:_serviceState.Visible=true;_serviceList.Visible=true;break;}
+        var pages=new Control[]{_articles,_previews,_historyPage,_settings,_servicePage};
+        for(int i=0;i<pages.Length;i++)pages[i].Visible=selected==i+1;
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
         if(_ready)PerformLayout();
     }
     private async Task OpenTabAsync(int index) {
         SetTab(index);
         if(index==1)await _articles.RefreshAsync();
+        if(index==4)await _settings.ActivateAsync();
+        if(index==5&&_snapshot is {} snapshot)UpdateService(snapshot);
+    }
+    private void ShowImage(LabelPreviewImage image){_previews.ShowImage(image);SetTab(2);}
+    private void ShowNotice(string message){_noticeText.Text=message;_notice.Visible=true;_notice.BringToFront();PerformLayout();}
+    private void UpdateHistoryButton()=>_historyOpen.Enabled=_online&&!_historyLoading&&_historyGrid.CurrentCell is {} cell&&cell.RowIndex<_history.Length;
+    private async Task OpenHistoryPreviewAsync() {
+        if(_historyLoading||!_online||_historyGrid.CurrentCell is not {} cell||cell.RowIndex>=_history.Length)return;
+        var row=_history[cell.RowIndex];_historyLoading=true;UpdateHistoryButton();
+        try {var image=await _client.GetPreviewAsync(row.Id,_stop.Token);if(!IsDisposed)ShowImage(image);}
+        catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
+        catch(Exception ex){if(!IsDisposed)ShowNotice(ex.Message);}
+        finally{if(!IsDisposed){_historyLoading=false;UpdateHistoryButton();}}
     }
     private void OnUi(Action action) {
         if(IsDisposed||Disposing||!IsHandleCreated)return;
@@ -162,15 +197,15 @@ internal sealed class MainForm : Form {
         _newQr.SetBounds(12,64,actionWidth,56);
         _manualApplied.SetBounds(24+actionWidth,64,actionWidth,56);
         _status.SetBounds(0,statusTop,w,40);
-        _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92));
+        int noticeHeight=_notice.Visible&&_selectedTab!=0?142:0;
+        _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92-noticeHeight));
         var page=_tabSurface.ClientRectangle;
-        _articles.SetBounds(0,0,page.Width,page.Height);
-        _historyGrid.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
-        _settings.SetBounds(12,12,Math.Max(1,page.Width-24),Math.Max(1,page.Height-24));
-        int detailWidth=Math.Max(1,(page.Width-48)/3);
-        for(int i=0;i<_details.Length;i++)_details[i].SetBounds(12+i*(detailWidth+12),18,detailWidth,Math.Max(1,page.Height-36));
+        foreach(var view in new Control[]{_articles,_previews,_historyPage,_settings,_servicePage})view.SetBounds(0,0,page.Width,page.Height);
+        _historyHeading.SetBounds(12,8,Math.Max(1,page.Width-292),48);_historyOpen.SetBounds(page.Width-268,8,256,56);
+        _historyGrid.SetBounds(12,76,Math.Max(1,page.Width-24),Math.Max(1,page.Height-88));
         _serviceState.SetBounds(20,12,Math.Max(1,page.Width-40),48);
         _serviceList.SetBounds(20,70,Math.Max(1,page.Width-40),Math.Max(1,page.Height-90));
+        if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
         int[] stops=[9,244,440,680,900,1140,1494,1911];
         for(int i=0;i<7;i++){int x=stops[i]*w/1920;int right=stops[i+1]*w/1920;_statusLabels[i].SetBounds(x+gap,0,Math.Max(1,right-x-2*gap),40);}
     }
@@ -179,7 +214,7 @@ internal sealed class MainForm : Form {
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
-        _articles.RefreshPermissions();
+        _articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
         _startMarking.Enabled=CanStart;_pauseMarking.Enabled=CanPause;
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null || s?.RollRecoveries?.Length!=1)_manualConfirmation=null;
@@ -230,15 +265,18 @@ internal sealed class MainForm : Form {
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
         RenderPreview(_palletPreview,s,side,s.Pallet);
-        RenderPreview(_details[0],s,MarkerId.Roll,s.Roll);
-        RenderPreview(_details[1],s,MarkerId.PalletSide1,s.Pallet);
-        RenderPreview(_details[2],s,MarkerId.PalletSide2,s.Pallet);
         UpdateJournal();UpdateService(s);
-        if(!_batchDialogActive && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
+        if(!_history.SequenceEqual(s.History)) {
+            Guid? selected=_historyGrid.CurrentCell is {} old&&old.RowIndex<_history.Length?_history[old.RowIndex].Id:null;
+            _history=s.History;_historyGrid.RowCount=_history.Length;_historyGrid.Invalidate();
+            int index=selected is {} id?Array.FindIndex(_history,x=>x.Id==id):-1;
+            if(index>=0)_historyGrid.CurrentCell=_historyGrid[0,index];UpdateHistoryButton();
+        }
+        if(_batch.Request is null && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
             string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}";
             if(!_batchPrompts.Add(key))continue;
             if(_batchPrompts.Count>200)_batchPrompts.Clear();
-            BeginInvoke(()=>{if(!IsDisposed && Enabled && !_batchDialogActive && _snapshot?.BatchChanges?.Contains(change)==true)ShowBatchChange(change);});
+            BeginInvoke(()=>{if(!IsDisposed && Enabled && _batch.Request is null && _snapshot?.BatchChanges?.Contains(change)==true){_batch.ShowRequest(change);_ = OpenTabAsync(1);}});
             break;
         }
     }
@@ -282,11 +320,6 @@ internal sealed class MainForm : Form {
             }
         } finally {_serviceList.ResumeLayout();}
     }
-    private void ShowBatchChange(BatchChangeRequest change) {
-        if(_batchDialogActive)return;_batchDialogActive=true;
-        try{TouchDialogs.ChangeBatch(this,change,_client,_stop.Token);}
-        finally{_batchDialogActive=false;if(!IsDisposed)Render();}
-    }
     private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
         var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
         if(!_online||unit is null||info is null||info.UnitSha256!=LabelIdentity.UnitHash(unit)){control.ShowPreview(null);return;}
@@ -300,14 +333,14 @@ internal sealed class MainForm : Form {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;
         _journalVersion=latest;_rows=_snapshot.Journal;int scroll=Math.Max(0,_grid.FirstDisplayedScrollingRowIndex);_grid.RowCount=_rows.Length;
         if(scroll>0&&scroll<_grid.RowCount)_grid.FirstDisplayedScrollingRowIndex=scroll;_grid.Invalidate();
-        _historyGrid.Rows.Clear();foreach(var row in _rows)_historyGrid.Rows.Add(row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),row.Zone,row.Message,row.State);
+
     }
     private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null,Guid? jobId=null) {
         if(!_online||_sending)return;_sending=true;Render();
         try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState,JobId:jobId),_stop.Token);
-            if(!reply.Accepted&&!IsDisposed)TouchDialogs.Message(this,reply.Message,"Команда не принята");}
+            if(!reply.Accepted&&!IsDisposed)ShowNotice(reply.Message);}
         catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }
-        catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)TouchDialogs.Message(this,"Связь со службой прервана. Проверьте журнал перед повтором команды.","Нет связи");}
+        catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)ShowNotice("Связь со службой прервана. Проверьте журнал перед повтором команды.");}
         finally{if(!IsDisposed){_sending=false;Render();}}
     }
     // Render the actual child controls at their layout bounds. A CI desktop can clamp a top-level
@@ -361,9 +394,27 @@ internal sealed class MainForm : Form {
             throw new InvalidOperationException("Widget levels must share colors and marker cards must be lighter.");
         return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletDisabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
+    internal async Task CheckTabPagesAsync(string screenshot) {
+        int windows=Application.OpenForms.Count;
+        try {
+            for(int tab=0;tab<_tabs.Length;tab++) {
+                await OpenTabAsync(tab);await Task.Delay(100);PerformLayout();
+                if(Application.OpenForms.Count!=windows||Controls.Cast<Control>().SelectMany(Descendants).Any(c=>c is Form))
+                    throw new InvalidOperationException("A navigation section opened another window.");
+                if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
+                if(tab==4)_settings.CheckLayout();
+                using var image=RenderLayout();image.Save(screenshot+".tab-"+tab+".png",System.Drawing.Imaging.ImageFormat.Png);
+            }
+            await ArticlesPanel.CheckVirtualCatalogAsync();
+        } finally {SetTab(0);}
+        static IEnumerable<Control> Descendants(Control root) {
+            yield return root;foreach(Control child in root.Controls)foreach(var item in Descendants(child))yield return item;
+        }
+    }
     protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
+
 
 
 

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Data;
+using System.Text.Json;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 
@@ -9,22 +10,29 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
     public async Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct) {
         if(offset<0 || pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
         await using var c=await OpenAsync(ct);
-        await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM dbo.LabelData");
+        await using var tx=(Microsoft.Data.SqlClient.SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM dbo.LabelData",tx);
         long total=Convert.ToInt64(await totalQuery.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
-        await using var query=Command(c,"SELECT * FROM dbo.LabelData ORDER BY [ProductCode] OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY");
+        await using var query=Command(c,"SELECT * FROM dbo.LabelData ORDER BY [ProductCode] OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY",tx);
         query.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
         query.Parameters.Add("@size",SqlDbType.Int).Value=pageSize;
         await using var r=await query.ExecuteReaderAsync(ct);
         string[] columns=Enumerable.Range(0,r.FieldCount).Select(r.GetName).ToArray();
-        var rows=new List<string?[]>();
+        var rows=new List<string?[]>();int payloadBytes=0;
+        const int payloadLimit=PipeWire.MaximumFrame/2; // Reserve the other half for status and the envelope.
         while(await r.ReadAsync(ct)) {
             var values=new string?[r.FieldCount];
             for(int i=0;i<values.Length;i++)values[i]=r.IsDBNull(i)?null:r.GetValue(i) switch {
                 DateTime date=>date.ToString("yyyy-MM-dd HH:mm:ss.fffffff",CultureInfo.InvariantCulture),
+                byte[] binary=>Convert.ToHexString(binary),
                 object value=>Convert.ToString(value,CultureInfo.InvariantCulture)
             };
-            rows.Add(values);
+            int rowBytes=JsonSerializer.SerializeToUtf8Bytes(values,WireJson.Options).Length+1;
+            if(rowBytes>payloadLimit)throw new InvalidDataException("Одна строка артикулов превышает допустимый размер IPC; значение не было усечено.");
+            if(rows.Count>0&&payloadBytes+rowBytes>payloadLimit)break;
+            payloadBytes+=rowBytes;rows.Add(values);
         }
+        await r.DisposeAsync();await tx.CommitAsync(ct);
         return new(total,offset,columns,rows.ToArray());
     }
 
@@ -64,3 +72,4 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         await q.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
     }
 }
+
