@@ -41,7 +41,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
             _inputs.Clear();_outputs.Clear();_inputNames=inputs;_outputNames=outputs;
             foreach(string name in inputs){var label=Theme.Label(name,18);_inputs.Add(label);Controls.Add(label);}
             foreach(string name in outputs) {
-                var label=Theme.Label(name,19),state=Theme.Label("—",18,true);var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(18);
+                var label=Theme.Label(name,19);var state=Theme.Label("—",18,true);var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(18);
                 string captured=name;
                 command.Click+=async(_,_)=> {
                     var view=_view;var signal=view?.Outputs.FirstOrDefault(x=>x.Name==captured);
