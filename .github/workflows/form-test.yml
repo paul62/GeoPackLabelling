@@ -29,13 +29,17 @@ jobs:
       - name: Check standalone form and prove no service connection
         run: |
           ./scripts/check-form-test.ps1
-          $bitmap=[Drawing.Bitmap]::new((Join-Path (Get-Location) 'artifacts/FormTestChecks/form.png'))
-          $header=$bitmap.Clone([Drawing.Rectangle]::new(0,0,$bitmap.Width,80),[Drawing.Imaging.PixelFormat]::Format32bppArgb)
-          $stream=[IO.MemoryStream]::new()
-          try {$header.Save($stream,[Drawing.Imaging.ImageFormat]::Png);$encoded=[Convert]::ToBase64String($stream.ToArray());for($i=0;$i -lt $encoded.Length;$i+=6000){Write-Host ('TAB_HEADER_PNG_PART='+$encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i)))}} finally {$stream.Dispose();$header.Dispose();$bitmap.Dispose()}
-          $service=[Drawing.Bitmap]::new((Join-Path (Get-Location) 'artifacts/FormTestChecks/form.png.tab-5.png'))
-          $stream=[IO.MemoryStream]::new()
-          try {$service.Save($stream,[Drawing.Imaging.ImageFormat]::Png);$encoded=[Convert]::ToBase64String($stream.ToArray());for($i=0;$i -lt $encoded.Length;$i+=6000){Write-Host ('SERVICE_PNG_PART='+$encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i)))}} finally {$stream.Dispose();$service.Dispose()}
+          $previewDirectory=Join-Path (Get-Location) 'artifacts/FormPreviews'
+          New-Item -ItemType Directory -Force $previewDirectory | Out-Null
+          $names=@('01-marking','02-articles','03-preview','04-history','05-settings','06-service')
+          for($tab=0;$tab -lt $names.Count;$tab++){
+            $source=Join-Path (Get-Location) ('artifacts/FormTestChecks/form.png.1920x1000.tab-'+$tab+'.png')
+            $image=[Drawing.Bitmap]::new($source)
+            try{if($image.Width -ne 1920 -or $image.Height -ne 1000){throw 'Unexpected preview size.'}}finally{$image.Dispose()}
+            Copy-Item $source (Join-Path $previewDirectory ($names[$tab]+'.png'))
+            $encoded=[Convert]::ToBase64String([IO.File]::ReadAllBytes($source))
+            for($i=0;$i -lt $encoded.Length;$i+=6000){Write-Host ('SCREEN_'+$tab+'_PNG_PART='+$encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i)))}
+          }
       - name: Publish checked form ZIP without installers or SQL media
         run: ./scripts/release-form-test.ps1
         env:

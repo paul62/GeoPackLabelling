@@ -31,6 +31,7 @@ internal static class Program {
                     await Task.Delay(250);
                     string full=form.CheckLayout();
                     using(var bitmap=form.RenderLayout()){bitmap.Save(output,System.Drawing.Imaging.ImageFormat.Png);}
+                    await form.CheckTabPagesAsync(output+".1920x1000");
                     form.ClientSize=new(1600,900);
                     if(form.ClientSize!=new Size(1600,900))throw new InvalidOperationException("1600x900 check size was not applied.");
                     string small=form.CheckLayout();
