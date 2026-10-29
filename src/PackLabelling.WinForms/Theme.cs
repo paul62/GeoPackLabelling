@@ -71,13 +71,15 @@ internal sealed class NavigationTab : Button {
     internal bool Selected {get=>_selected;set{if(_selected==value)return;_selected=value;Invalidate();}}
     public NavigationTab(string text) {
         Text=text;Font=Theme.Font(22);FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
-        UseVisualStyleBackColor=false;Cursor=Cursors.Hand;AccessibleRole=AccessibleRole.PageTab;
-        SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
+        UseVisualStyleBackColor=false;BackColor=Theme.Header;Cursor=Cursors.Hand;AccessibleRole=AccessibleRole.PageTab;
+        SetStyle(ControlStyles.UserPaint|ControlStyles.Opaque|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
     }
     protected override void OnMouseEnter(EventArgs e){_hover=true;Invalidate();base.OnMouseEnter(e);}
     protected override void OnMouseLeave(EventArgs e){_hover=false;Invalidate();base.OnMouseLeave(e);}
     protected override void OnPaintBackground(PaintEventArgs e){e.Graphics.Clear(Parent?.BackColor??Theme.Header);}
     protected override void OnPaint(PaintEventArgs e) {
+        // Paint the entire rectangle before the rounded shape, including native button corners.
+        e.Graphics.Clear(Parent?.BackColor??Theme.Header);
         if(Width<16||Height<16)return;
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=new GraphicsPath();
@@ -93,3 +95,4 @@ internal sealed class NavigationTab : Button {
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-8,-8));
     }
 }
+

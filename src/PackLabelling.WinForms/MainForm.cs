@@ -39,8 +39,9 @@ internal sealed class MainForm : Form {
     private readonly Panel _tabSurface=new(){BackColor=Theme.Canvas};
     private readonly ArticlesPanel _articles;
     private readonly DataGridView _historyGrid=new();
-    private readonly Label _serviceState=Theme.Label("СЕРВИС · МОНИТОРИНГ ПЛК",24);
-    private readonly FlowLayoutPanel _serviceList=new(){AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+    private readonly Label _serviceState=Theme.Label("СЕРВИС · УПРАВЛЕНИЕ ОБОРУДОВАНИЕМ",24);
+    private readonly TableLayoutPanel _serviceList=new(){AutoScroll=false,ColumnCount=3,RowCount=1,GrowStyle=TableLayoutPanelGrowStyle.FixedSize,BackColor=Theme.Canvas};
+    private readonly ServiceEquipmentCard[] _serviceCards=[new("РУЛОН"),new("ПОДДОН 1"),new("ПОДДОН 2")];
     private readonly PreviewsPanel _previews;
     private readonly BatchChangePanel _batch;
     private readonly NetworkSettingsPanel _settings;
@@ -69,6 +70,12 @@ internal sealed class MainForm : Form {
         _tabSurface.Controls.AddRange([_articles,_previews,_historyPage,_settings,_servicePage]);
         _historyPage.Controls.AddRange([_historyHeading,_historyGrid,_historyOpen]);
         _servicePage.Controls.AddRange([_serviceState,_serviceList]);
+        _serviceList.RowStyles.Add(new(SizeType.Percent,100));
+        for(int i=0;i<_serviceCards.Length;i++) {
+            _serviceList.ColumnStyles.Add(new(SizeType.Percent,100f/3));
+            var card=_serviceCards[i];card.Dock=DockStyle.Fill;card.Margin=new(3);_serviceList.Controls.Add(card,i,0);
+            card.OutputRequested=(plc,output,active)=>SendAsync(CommandKind.SetServiceOutput,plcId:plc,outputName:output,outputState:active);
+        }
         _notice.Controls.AddRange([_noticeText,_dismissNotice]);
         _dismissNotice.Click+=(_,_)=>{_notice.Visible=false;PerformLayout();};
         _historyGrid.ReadOnly=true;_historyGrid.AllowUserToAddRows=false;_historyGrid.RowHeadersVisible=false;
@@ -203,8 +210,8 @@ internal sealed class MainForm : Form {
         foreach(var view in new Control[]{_articles,_previews,_historyPage,_settings,_servicePage})view.SetBounds(0,0,page.Width,page.Height);
         _historyHeading.SetBounds(12,8,Math.Max(1,page.Width-292),48);_historyOpen.SetBounds(page.Width-268,8,256,56);
         _historyGrid.SetBounds(12,76,Math.Max(1,page.Width-24),Math.Max(1,page.Height-88));
-        _serviceState.SetBounds(20,12,Math.Max(1,page.Width-40),48);
-        _serviceList.SetBounds(20,70,Math.Max(1,page.Width-40),Math.Max(1,page.Height-90));
+        _serviceState.SetBounds(12,6,Math.Max(1,page.Width-24),40);
+        _serviceList.SetBounds(6,52,Math.Max(1,page.Width-12),Math.Max(1,page.Height-58));
         if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
         int[] stops=[9,244,440,680,900,1140,1494,1911];
         for(int i=0;i<7;i++){int x=stops[i]*w/1920;int right=stops[i+1]*w/1920;_statusLabels[i].SetBounds(x+gap,0,Math.Max(1,right-x-2*gap),40);}
@@ -282,43 +289,15 @@ internal sealed class MainForm : Form {
     }
     private void UpdateService(UiSnapshot s) {
         if(_selectedTab!=5)return;
-        _serviceList.SuspendLayout();
-        try {
-            foreach(Control old in _serviceList.Controls.Cast<Control>().ToArray())old.Dispose();
-            _serviceList.Controls.Clear();
-            foreach(var plc in s.Plcs) {
-                var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc.Id);
-                string status=!_online||!plc.Connected||plc.Execution is PlcExecutionState.NoConnection or PlcExecutionState.HeartbeatLost
-                    ?"НЕТ СВЯЗИ":plc.CanCommand?"РАБОТА":"ОСТАНОВ";
-                var group=new Panel{Width=Math.Max(500,_serviceList.ClientSize.Width-28),Height=74+38*(io?.Inputs.Length??0)+60*(io?.Outputs.Length??0),BackColor=Theme.Widget,Margin=new Padding(3,3,3,12)};
-                var header=Theme.Label(plc.Id+"  "+status,22);
-                header.ForeColor=status=="РАБОТА"?Theme.Green:status=="ОСТАНОВ"?Color.Orange:Theme.Red;
-                header.SetBounds(12,4,group.Width-24,40);group.Controls.Add(header);
-                var service=Theme.Label("Сервисный режим ПЛК: "+(io?.ServiceModeActive==true?"ВКЛ":"ВЫКЛ"),17);
-                service.SetBounds(12,42,group.Width-24,28);group.Controls.Add(service);
-                int y=74;
-                foreach(var input in io?.Inputs??[]) {
-                    var line=Theme.Label("ВХОД  "+input.Name+"     "+(input.Active?"ВКЛ":"ВЫКЛ"),18);
-                    line.ForeColor=input.Active?Theme.Green:Theme.Ink;
-                    line.SetBounds(18,y,group.Width-36,34);group.Controls.Add(line);y+=38;
-                }
-                foreach(var output in io?.Outputs??[]) {
-                    string name=output.Name,id=plc.Id;
-                    bool desired=!output.Active;
-                    var line=Theme.Label("ВЫХОД  "+name+"     "+(output.Active?"ВКЛ":"ВЫКЛ"),18);
-                    line.ForeColor=output.Active?Theme.Green:Theme.Ink;
-                    line.SetBounds(18,y,group.Width-260,50);group.Controls.Add(line);
-                    var button=Theme.Button(desired?"ВКЛЮЧИТЬ":"ВЫКЛЮЧИТЬ");
-                    button.SetBounds(group.Width-230,y,208,48);
-                    button.Enabled=_online&&!_sending&&!s.Running&&plc.CanCommand&&io?.ServiceModeActive==true&&
-                        s.Markers.All(m=>!m.Busy&&!m.CanApply)&&
-                        s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
-                    button.Click+=async(_,_)=>await SendAsync(CommandKind.SetServiceOutput,plcId:id,outputName:name,outputState:desired);
-                    group.Controls.Add(button);y+=60;
-                }
-                _serviceList.Controls.Add(group);
-            }
-        } finally {_serviceList.ResumeLayout();}
+        PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
+        for(int i=0;i<roles.Length;i++) {
+            var plc=s.Plcs.SingleOrDefault(p=>p.Role==roles[i]);
+            var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc?.Id);
+            bool canWrite=_online&&!_sending&&!s.Running&&plc?.CanCommand==true&&io?.ServiceModeActive==true&&
+                s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&
+                s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
+            _serviceCards[i].SetView(plc,io,_online,canWrite);
+        }
     }
     private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
         var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
@@ -403,6 +382,12 @@ internal sealed class MainForm : Form {
                     throw new InvalidOperationException("A navigation section opened another window.");
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
                 if(tab==4)_settings.CheckLayout();
+                if(tab==5) {
+                    _serviceList.PerformLayout();
+                    if(_serviceList.AutoScroll||_serviceList.VerticalScroll.Visible||_serviceList.HorizontalScroll.Visible||_serviceList.Controls.Count!=3)
+                        throw new InvalidOperationException("Service equipment must occupy three columns without scrolling.");
+                    foreach(var card in _serviceCards){card.CheckLayout();if(!_serviceList.ClientRectangle.Contains(card.Bounds))throw new InvalidOperationException("Service equipment column is clipped.");}
+                }
                 using var image=RenderLayout();image.Save(screenshot+".tab-"+tab+".png",System.Drawing.Imaging.ImageFormat.Png);
             }
             await ArticlesPanel.CheckVirtualCatalogAsync();
@@ -415,6 +400,7 @@ internal sealed class MainForm : Form {
     protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
+
 
 
 

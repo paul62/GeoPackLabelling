@@ -27,8 +27,17 @@ jobs:
       - name: Build only the self-contained form
         run: ./scripts/publish-form-test.ps1
       - name: Check standalone form and prove no service connection
-        run: ./scripts/check-form-test.ps1
+        run: |
+          ./scripts/check-form-test.ps1
+          $bitmap=[Drawing.Bitmap]::new((Join-Path (Get-Location) 'artifacts/FormTestChecks/form.png'))
+          $header=$bitmap.Clone([Drawing.Rectangle]::new(0,0,$bitmap.Width,80),[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+          $stream=[IO.MemoryStream]::new()
+          try {$header.Save($stream,[Drawing.Imaging.ImageFormat]::Png);$encoded=[Convert]::ToBase64String($stream.ToArray());for($i=0;$i -lt $encoded.Length;$i+=6000){Write-Host ('TAB_HEADER_PNG_PART='+$encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i)))}} finally {$stream.Dispose();$header.Dispose();$bitmap.Dispose()}
+          $service=[Drawing.Bitmap]::new((Join-Path (Get-Location) 'artifacts/FormTestChecks/form.png.tab-5.png'))
+          $stream=[IO.MemoryStream]::new()
+          try {$service.Save($stream,[Drawing.Imaging.ImageFormat]::Png);$encoded=[Convert]::ToBase64String($stream.ToArray());for($i=0;$i -lt $encoded.Length;$i+=6000){Write-Host ('SERVICE_PNG_PART='+$encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i)))}} finally {$stream.Dispose();$service.Dispose()}
       - name: Publish checked form ZIP without installers or SQL media
         run: ./scripts/release-form-test.ps1
         env:
           GH_TOKEN: ${{ github.token }}
+
