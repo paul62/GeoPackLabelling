@@ -1,0 +1,285 @@
+"""Small scan interpreter for the exact SCL subset used by FB_LABELLER.
+
+Executes the ACTUAL generated FB body, not a second copy of its state machine.
+Not a Siemens compiler or CPU/OPC simulator. It cannot validate TIA compatibility,
+CPU scheduling, memory consistency, I/O electrical behavior or pneumatic safety.
+"""
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace as Record
+import re
+
+
+class Ton:
+    def __init__(self):
+        self.start = None
+        self.Q = False
+
+    def call(self, now, IN, PT):
+        if not IN:
+            self.start, self.Q = None, False
+        else:
+            if self.start is None:
+                self.start = now
+            self.Q = now - self.start >= PT
+
+
+TOKEN = re.compile(r"WSTRING#'(?:[^']|'')*'|(?:UDINT|USINT|UINT|DINT|DWORD)#(?:16#[0-9A-Fa-f]+|\d+)|"
+                   r"#[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|[A-Za-z_]\w*|\d+|:=|<>|<=|>=|[();,:=<>+\-]")
+
+
+class Parser:
+    def __init__(self, text):
+        self.tokens = TOKEN.findall(re.sub(r'//[^\n]*', '', text))
+        self.pos = 0
+
+    def peek(self, offset=0):
+        return self.tokens[self.pos + offset] if self.pos + offset < len(self.tokens) else ''
+
+    def pop(self, expected=None):
+        value = self.peek()
+        if not value or (expected is not None and value != expected):
+            raise ValueError((expected, value, self.tokens[max(0, self.pos-8):self.pos+8]))
+        self.pos += 1
+        return value
+
+    def expression(self, minimum=0):
+        token = self.pop()
+        if token == 'NOT':
+            left = ('not', self.expression(70))
+        elif token == '(':
+            left = self.expression()
+            self.pop(')')
+        elif self.peek() == '(':
+            self.pop('(')
+            arg = self.expression()
+            self.pop(')')
+            left = ('convert', token, arg)
+        elif token.startswith('#'):
+            left = ('var', token[1:])
+        elif token in ['TRUE', 'FALSE']:
+            left = ('literal', token == 'TRUE')
+        elif token.startswith('WSTRING#'):
+            left = ('literal', token.split("'", 1)[1][:-1])
+        elif '#' in token:
+            value = token.split('#', 1)[1]
+            left = ('literal', int(value[3:], 16) if value.startswith('16#') else int(value))
+        else:
+            left = ('literal', int(token))
+        precedence = {'OR': 10, 'XOR': 20, 'AND': 30, '=': 40, '<>': 40,
+                      '<': 40, '>': 40, '<=': 40, '>=': 40, '+': 50, '-': 50, 'MOD': 60}
+        while self.peek() in precedence and precedence[self.peek()] >= minimum:
+            operator = self.pop()
+            right = self.expression(precedence[operator] + 1)
+            left = ('binary', operator, left, right)
+        return left
+
+    def statements(self, stops=(), case_labels=False):
+        result = []
+        while self.peek() and self.peek() not in stops:
+            if case_labels and (self.peek(1) == ':' or self.peek(1) == ','):
+                break
+            token = self.pop()
+            if token == 'IF':
+                branches = []
+                condition = self.expression()
+                self.pop('THEN')
+                branches.append((condition, self.statements(['ELSIF', 'ELSE', 'END_IF'])))
+                while self.peek() == 'ELSIF':
+                    self.pop()
+                    condition = self.expression()
+                    self.pop('THEN')
+                    branches.append((condition, self.statements(['ELSIF', 'ELSE', 'END_IF'])))
+                fallback = []
+                if self.peek() == 'ELSE':
+                    self.pop()
+                    fallback = self.statements(['END_IF'])
+                self.pop('END_IF')
+                self.pop(';')
+                result.append(('if', branches, fallback))
+            elif token == 'CASE':
+                condition = self.expression()
+                self.pop('OF')
+                branches = []
+                while self.peek() not in ['ELSE', 'END_CASE']:
+                    labels = [self.expression()]
+                    while self.peek() == ',':
+                        self.pop()
+                        labels.append(self.expression())
+                    self.pop(':')
+                    branches.append((labels, self.statements(['ELSE', 'END_CASE'], case_labels=True)))
+                fallback = []
+                if self.peek() == 'ELSE':
+                    self.pop()
+                    fallback = self.statements(['END_CASE'])
+                self.pop('END_CASE')
+                self.pop(';')
+                result.append(('case', condition, branches, fallback))
+            elif token.startswith('#'):
+                if self.peek() == ':=':
+                    self.pop()
+                    expr = self.expression()
+                    self.pop(';')
+                    result.append(('assign', token[1:], expr))
+                else:
+                    self.pop('(')
+                    args = {}
+                    while self.peek() != ')':
+                        name = self.pop()
+                        self.pop(':=')
+                        args[name] = self.expression()
+                        if self.peek() != ')':
+                            self.pop(',')
+                    self.pop(')')
+                    self.pop(';')
+                    result.append(('timer', token[1:], args))
+            else:
+                raise ValueError('Unsupported statement: ' + token)
+        return result
+
+
+class Scan:
+    def __init__(self, folder=None):
+        folder = folder or Path(__file__).resolve().parents[1]
+        self.source = (folder / '02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')
+        types = (folder / '01_Types.scl').read_text(encoding='utf-8-sig')
+        self.types = {}
+        self.now = 0
+        for name, body in re.findall(r'TYPE "(\w+)".*?STRUCT(.*?)END_STRUCT;', types, re.S):
+            self.types[name] = body
+        self.variables = {}
+        declaration = self.source.split('\nBEGIN\n', 1)[0]
+        self.temporary = []
+        for kind, block in re.findall(r'\b(VAR_INPUT|VAR_OUTPUT|VAR_TEMP|VAR)\s*\n(.*?)END_VAR', declaration, re.S):
+            for name, type_name, default in self.declarations(block):
+                self.variables[name] = self.initial(type_name, default)
+                if kind == 'VAR_TEMP':
+                    self.temporary.append((name, type_name, default))
+        parser = Parser(self.source.split('\nBEGIN\n', 1)[1].split('END_FUNCTION_BLOCK')[0])
+        self.code = parser.statements()
+        assert parser.pos == len(parser.tokens)
+
+    @staticmethod
+    def declarations(body):
+        body = re.sub(r'//[^\n]*', '', body)
+        return re.findall(r'(\w+)\s*:\s*("\w+"|\w+(?:\[\d+\])?)\s*(?::=\s*([^;]+))?;', body)
+
+    def initial(self, type_name, default=''):
+        if type_name.startswith('"'):
+            return Record(**{name: self.initial(typ, value)
+                             for name, typ, value in self.declarations(self.types[type_name.strip('"')])})
+        if type_name == 'TON_TIME':
+            return Ton()
+        if default:
+            return self.evaluate(Parser(default).expression())
+        if type_name == 'Bool':
+            return False
+        return '' if type_name.startswith('WString') else 0
+
+    def get(self, path):
+        parts = path.split('.')
+        value = self.variables[parts[0]]
+        for part in parts[1:]:
+            value = getattr(value, part)
+        return value
+
+    def set(self, path, value):
+        parts = path.split('.')
+        if len(parts) == 1:
+            self.variables[path] = deepcopy(value)
+        else:
+            parent = self.get('.'.join(parts[:-1]))
+            setattr(parent, parts[-1], deepcopy(value))
+
+    def evaluate(self, expr):
+        kind = expr[0]
+        if kind == 'literal':
+            return expr[1]
+        if kind == 'var':
+            return self.get(expr[1])
+        if kind == 'not':
+            return not self.evaluate(expr[1])
+        if kind == 'convert':
+            assert expr[1] in ['DWORD_TO_UDINT', 'UDINT_TO_DWORD', 'DINT_TO_TIME']
+            return self.evaluate(expr[2])
+        op, a, b = expr[1], self.evaluate(expr[2]), self.evaluate(expr[3])
+        return {'OR': lambda: a or b, 'AND': lambda: a and b, 'XOR': lambda: a ^ b,
+                '=': lambda: a == b, '<>': lambda: a != b, '<': lambda: a < b,
+                '>': lambda: a > b, '<=': lambda: a <= b, '>=': lambda: a >= b,
+                '+': lambda: a + b, '-': lambda: a - b, 'MOD': lambda: a % b}[op]()
+
+    def execute(self, statements):
+        for node in statements:
+            if node[0] == 'assign':
+                self.set(node[1], self.evaluate(node[2]))
+            elif node[0] == 'timer':
+                self.get(node[1]).call(self.now, **{k: self.evaluate(v) for k, v in node[2].items()})
+            elif node[0] == 'if':
+                body = node[2]
+                for condition, branch in node[1]:
+                    if self.evaluate(condition):
+                        body = branch
+                        break
+                self.execute(body)
+            elif node[0] == 'case':
+                value, body = self.evaluate(node[1]), node[3]
+                for labels, branch in node[2]:
+                    if value in [self.evaluate(label) for label in labels]:
+                        body = branch
+                        break
+                self.execute(body)
+
+    def scan(self, elapsed=10):
+        self.now += elapsed
+        for name, typ, value in self.temporary:
+            self.variables[name] = self.initial(typ, value)
+        self.execute(self.code)
+        out = self.get('DEVICE_OUT')
+        assert not (out.ForwardValve and out.BackValve), 'Conflicting valve commands'
+        if out.Fault:
+            assert not any([out.Blow, out.Vacuum, out.ForwardValve, out.BackValve,
+                            out.PrintPermit, out.AppliedPulse]), 'Fault left an output active'
+        assert self.get('HMI_STS.ReadRevision') % 2 == 0
+        assert self.get('HMI_DIAG.ReadRevision') == self.get('HMI_STS.ReadRevision')
+        return self
+
+    def wait(self, ms):
+        for _ in range(ms // 10 + 1):
+            self.scan()
+        return self
+
+    def command(self, code, job=1, epoch=None, revision=None, token=None):
+        cmd = self.get('HMI_CMD')
+        cmd.CommandRevision = (cmd.CommandRevision + (cmd.CommandRevision % 2) + 2) % 2**32 if revision is None else revision
+        cmd.CommandCode, cmd.JobSequence = code, job
+        cmd.RunEpoch = self.get('EpochCounter') if epoch is None else epoch
+        cmd.ContractToken = cmd.CommandRevision ^ 0x504C0003 if token is None else token
+        return self.scan()
+
+    @property
+    def inputs(self):
+        return self.get('DEVICE_IN')
+
+    @property
+    def status(self):
+        return self.get('HMI_STS')
+
+    @property
+    def diag(self):
+        return self.get('HMI_DIAG')
+
+
+def started():
+    plc = Scan()
+    plc.set('Enable', True)
+    plc.inputs.MachinePermit = True
+    plc.inputs.ApplyPermit = True
+    plc.inputs.PrinterReady = True
+    plc.inputs.Home = True
+    plc.set('FirstScan', True)
+    plc.scan()
+    assert plc.status.FaultCode == 12
+    plc.set('FirstScan', False)
+    plc.command(3)
+    assert plc.status.CycleState == 0
+    return plc

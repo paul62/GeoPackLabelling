@@ -1,0 +1,402 @@
+"""Behavior checks running generated FB SCL through the limited scan interpreter."""
+from pathlib import Path
+import csv
+import io
+import json
+import unittest
+from scl_scan import Scan, started
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def printing():
+    p = started().command(1).wait(120)
+    assert p.status.CycleState == 10 and p.status.PrintPermitSequence == 1
+    return p
+
+
+def holding():
+    p = printing()
+    p.inputs.PrintFinished = p.inputs.LabelPresent = True
+    p.scan()
+    assert p.status.CycleState == 20 and p.status.PrintedSequence == 1
+    return p
+
+
+def moving():
+    p = holding().command(2)
+    p.inputs.Home = False
+    p.scan()
+    assert p.status.CycleState == 30
+    return p
+
+
+def returning():
+    p = moving()
+    p.inputs.PadContact = True
+    p.scan()
+    assert p.status.CycleState == 40
+    return p
+
+
+class LabellerChecks(unittest.TestCase):
+    def fault(self, plc, code):
+        self.assertEqual(plc.status.CycleState, 250)
+        self.assertEqual(plc.status.FaultCode, code)
+
+    def test_complete_cycle_and_single_success_pulse(self):
+        p = returning()
+        self.assertTrue(p.get('DEVICE_OUT.BackValve'))
+        self.assertFalse(p.get('DEVICE_OUT.Vacuum'))
+        self.assertFalse(p.get('DEVICE_OUT.ForwardValve'))
+        p.inputs.LabelPresent = p.inputs.PadContact = False
+        p.wait(320)
+        self.assertEqual(p.status.AppliedSequence, 0)
+        p.inputs.Home = True
+        p.scan()
+        self.assertEqual(p.status.AppliedSequence, 1)
+        self.assertEqual(p.diag.CompletedCount, 1)
+        self.assertTrue(p.get('DEVICE_OUT.AppliedPulse'))
+        p.scan()
+        self.assertFalse(p.get('DEVICE_OUT.AppliedPulse'))
+        p.command(2)
+        self.assertEqual(p.diag.CommandResult, 2)
+        self.assertEqual(p.diag.CompletedCount, 1)
+        self.assertEqual(p.status.CycleState, 0)
+
+    def test_preparation_requires_separate_apply(self):
+        p = holding().wait(1000)
+        self.assertTrue(p.get('DEVICE_OUT.Vacuum'))
+        self.assertFalse(p.get('DEVICE_OUT.Blow'))
+        self.assertFalse(p.get('DEVICE_OUT.ForwardValve'))
+        self.assertEqual(p.status.AppliedSequence, 0)
+
+    def test_wait_for_apply_has_a_bounded_timeout(self):
+        p = started()
+        p.get('HMI_SET').SetRevision = 4
+        p.get('HMI_SET').AwaitApplyTimeout_ms = 1000
+        p.scan().command(1).wait(120)
+        p.inputs.PrintFinished = p.inputs.LabelPresent = True
+        p.scan()
+        self.fault(p.wait(1050), 18)
+        self.assertEqual(p.status.AppliedSequence, 0)
+
+    def test_first_fault_is_latched_until_a_safe_reset(self):
+        p = moving()
+        p.inputs.LabelPresent = False
+        self.fault(p.scan(), 7)
+        count = p.diag.FaultCount
+        p.inputs.MachinePermit = False
+        p.wait(50)
+        self.fault(p, 7)
+        self.assertEqual(p.diag.FaultCount, count)
+
+    def test_apply_arriving_after_deadline_cannot_bypass_timeout(self):
+        p = started()
+        p.get('HMI_SET').SetRevision = 4
+        p.get('HMI_SET').AwaitApplyTimeout_ms = 1000
+        p.scan().command(1).wait(120)
+        p.inputs.PrintFinished = p.inputs.LabelPresent = True
+        p.scan().scan()
+        p.now += 1050
+        self.fault(p.command(2), 18)
+        self.assertEqual(p.diag.CommandResult, 25)
+
+    def test_prepare_sensor_interlocks(self):
+        for field, value, code in [('LabelPresent', True, 1), ('PadContact', True, 2),
+            ('Home', False, 3), ('LowerLimit', True, 4), ('PrintFinished', True, 13), ('PrinterReady', False, 17)]:
+            with self.subTest(field=field):
+                p = started()
+                setattr(p.inputs, field, value)
+                self.fault(p.command(1), code)
+                self.assertEqual(p.status.PrintPermitSequence, 0)
+                self.assertEqual(p.diag.CommandResult, 25)
+
+    def test_blow_lead_before_print_permission(self):
+        p = started().command(1)
+        self.assertEqual(p.status.CycleState, 5)
+        self.assertTrue(p.get('DEVICE_OUT.Blow'))
+        self.assertEqual(p.status.PrintPermitSequence, 0)
+        p.wait(60)
+        self.assertEqual(p.status.PrintPermitSequence, 0)
+        p.wait(60)
+        self.assertEqual(p.status.PrintPermitSequence, 1)
+
+    def test_print_finished_high_during_air_is_fault(self):
+        p = started().command(1)
+        p.inputs.PrintFinished = True
+        self.fault(p.scan(), 13)
+
+    def test_label_without_endofprint_is_not_print_confirmation(self):
+        p = printing()
+        p.inputs.LabelPresent = True
+        self.fault(p.wait(15050), 5)
+        self.assertEqual(p.status.PrintedSequence, 0)
+
+    def test_endofprint_without_label_times_out(self):
+        p = printing()
+        p.inputs.PrintFinished = True
+        self.fault(p.wait(1050), 6)
+        self.assertEqual(p.status.PrintedSequence, 0)
+
+    def test_label_lost_while_holding(self):
+        p = holding()
+        p.inputs.LabelPresent = False
+        self.fault(p.scan(), 7)
+
+    def test_lower_limit_and_label_loss_during_forward(self):
+        for field, value, code in [('LowerLimit', True, 4), ('LabelPresent', False, 7)]:
+            with self.subTest(field=field):
+                p = moving()
+                setattr(p.inputs, field, value)
+                self.fault(p.scan(), code)
+                self.assertEqual(p.status.AppliedSequence, 0)
+
+    def test_forward_timeout(self):
+        self.fault(moving().wait(5050), 8)
+
+    def test_contact_at_home_is_contradictory(self):
+        p = holding().command(2)
+        p.inputs.PadContact = True
+        self.fault(p.scan(), 14)
+
+    def test_label_release_timeout(self):
+        self.fault(returning().wait(350), 9)
+
+    def test_return_timeout(self):
+        p = returning()
+        p.inputs.LabelPresent = p.inputs.PadContact = False
+        self.fault(p.wait(5050), 10)
+
+    def test_early_home_does_not_bypass_release_delay(self):
+        p = returning()
+        p.inputs.LabelPresent = p.inputs.PadContact = False
+        p.inputs.Home = True
+        p.scan()
+        self.assertEqual(p.status.AppliedSequence, 0)
+        p.wait(320)
+        self.assertEqual(p.status.AppliedSequence, 1)
+
+    def test_apply_with_wrong_job_or_no_machine_apply_permit(self):
+        p = holding().command(2, job=2)
+        self.assertEqual(p.status.CycleState, 20)
+        self.assertEqual(p.diag.CommandResult, 22)
+        p.inputs.ApplyPermit = False
+        p.command(2)
+        self.assertEqual(p.status.CycleState, 20)
+        self.assertEqual(p.diag.CommandResult, 23)
+
+    def test_machine_and_enable_loss(self):
+        p = moving()
+        p.inputs.MachinePermit = False
+        self.fault(p.scan(), 11)
+        q = holding()
+        q.set('Enable', False)
+        self.fault(q.scan(), 11)
+
+    def test_apply_permit_must_remain_true_while_moving(self):
+        p = moving()
+        p.inputs.ApplyPermit = False
+        self.fault(p.scan(), 19)
+
+    def test_old_and_duplicate_jobs_cannot_reprint(self):
+        p = printing().command(1)
+        self.assertEqual(p.diag.CommandResult, 2)
+        self.assertEqual(p.status.CycleState, 10)
+        p = started().command(1, job=5)
+        p.inputs.MachinePermit = False
+        p.scan()
+        p.inputs.MachinePermit = True
+        p.command(3)
+        p.command(1, job=4)
+        self.assertEqual(p.diag.CommandResult, 21)
+        self.assertEqual(p.status.CycleState, 0)
+
+    def test_partial_command_is_not_executed(self):
+        p = started()
+        cmd = p.get('HMI_CMD')
+        cmd.CommandRevision = 3
+        cmd.JobSequence, cmd.CommandCode, cmd.RunEpoch = 1, 1, 1
+        cmd.ContractToken = 4 ^ 0x504C0003
+        p.wait(100)
+        self.assertEqual(p.status.CycleState, 0)
+        cmd.CommandRevision = 4
+        p.scan()
+        self.assertEqual(p.status.CycleState, 5)
+
+    def test_bad_token_and_epoch_are_rejected_once(self):
+        for args, result in [({'token': 0}, 10), ({'epoch': 100}, 12)]:
+            with self.subTest(args=args):
+                p = started().command(1, **args)
+                self.assertEqual(p.diag.CommandResult, result)
+                self.assertEqual(p.diag.RejectedCount, 1)
+                p.wait(100)
+                self.assertEqual(p.diag.RejectedCount, 1)
+                self.assertEqual(p.status.CycleState, 0)
+
+    def test_line_command_not_accepted_by_applicator(self):
+        p = started().command(4)
+        self.assertEqual(p.diag.CommandResult, 14)
+
+    def test_stop_run_absorbs_old_command_and_never_resumes_motion(self):
+        old = moving()
+        new = Scan()
+        for name in ['EpochCounter', 'HighestJob', 'ActiveJob', 'PrintedJob', 'AppliedJob', 'CompletedCount']:
+            new.set(name, old.get(name))
+        new.set('HMI_CMD', old.get('HMI_CMD'))
+        new.set('DEVICE_IN', old.inputs)
+        new.set('Enable', True)
+        new.set('FirstScan', True)
+        new.scan()
+        self.fault(new, 12)
+        self.assertEqual(new.status.RunEpoch, 2)
+        self.assertEqual(new.status.PrintedSequence, 1)
+        new.set('FirstScan', False)
+        new.inputs.Home = True
+        new.inputs.LabelPresent = new.inputs.PrintFinished = False
+        new.command(3).command(1, epoch=1)
+        self.assertEqual(new.diag.CommandResult, 12)
+        self.assertEqual(new.status.CycleState, 0)
+        new.command(1)
+        self.assertEqual(new.diag.CommandResult, 2)
+        self.assertEqual(new.status.CycleState, 0)
+
+    def test_no_firstscan_never_enables_program_running(self):
+        p = Scan()
+        p.set('Enable', True)
+        p.scan()
+        self.assertFalse(p.status.ProgramRunning)
+        self.assertEqual(p.status.RunEpoch, 0)
+
+    def test_epoch_cannot_wrap_and_reuse_old_run(self):
+        p = Scan()
+        p.set('EpochCounter', 2**32 - 1)
+        p.set('FirstScan', True)
+        p.scan()
+        self.fault(p, 23)
+        self.assertTrue(p.diag.EpochExhausted)
+        self.assertFalse(p.status.ProgramRunning)
+
+    def test_revision_wrap_and_even_status_publication(self):
+        p = started()
+        p.set('LastRevision', 2**32 - 2)
+        p.command(1, revision=0)
+        self.assertEqual(p.status.CycleState, 5)
+        p.set('HMI_STS.ReadRevision', 2**32 - 2)
+        p.set('HeartbeatClock', True)
+        p.scan()
+        self.assertEqual(p.status.ReadRevision, 0)
+
+    def test_idle_status_revision_does_not_change_every_scan(self):
+        p = started().scan()
+        revision = p.status.ReadRevision
+        p.wait(100)
+        self.assertEqual(p.status.ReadRevision, revision)
+        p.set('HeartbeatClock', True)
+        p.scan()
+        self.assertEqual(p.status.Heartbeat, 1)
+        p.scan()
+        self.assertEqual(p.status.Heartbeat, 1)
+
+    def test_invalid_settings_not_applied_and_cycle_settings_frozen(self):
+        p = printing()
+        settings = p.get('HMI_SET')
+        settings.SetRevision, settings.PrintTimeout_ms = 4, 100
+        p.scan()
+        self.assertTrue(p.diag.SettingsPending)
+        self.assertEqual(p.get('ActiveSet.PrintTimeout_ms'), 15000)
+        p = started()
+        p.get('HMI_SET').SetRevision = 4
+        p.get('HMI_SET').ReturnTimeout_ms = 10
+        p.scan()
+        self.assertTrue(p.diag.SettingsRejected)
+        self.assertEqual(p.diag.SettingsAppliedRevision, 2)
+
+    def test_service_key_midcycle_aborts(self):
+        p = holding()
+        p.inputs.ServicePermit = True
+        self.fault(p.scan(), 22)
+
+    def test_manual_stale_request_requires_release_before_arming(self):
+        p = started()
+        p.inputs.ServicePermit = True
+        p.get('HMI_CMD').ManualVacuum = True
+        p.scan()
+        self.assertFalse(p.status.ServiceModeActive)
+        self.assertFalse(p.get('DEVICE_OUT.Vacuum'))
+        p.get('HMI_CMD').ManualVacuum = False
+        p.scan()
+        self.assertTrue(p.status.ServiceModeActive)
+        p.get('HMI_CMD').ManualVacuum = True
+        p.scan()
+        self.assertTrue(p.get('DEVICE_OUT.Vacuum'))
+        self.assertFalse(p.status.VacuumActive)  # Readback must not echo command.
+        p.inputs.VacuumOutputReadback = True
+        p.scan()
+        self.assertTrue(p.status.VacuumActive)
+
+    def test_manual_mutual_exclusion_timeout_and_key_removal(self):
+        for fields, code in [(['ManualForward', 'ManualBack'], 20), (['ManualBlow', 'ManualVacuum'], 20)]:
+            with self.subTest(fields=fields):
+                p = started()
+                p.inputs.ServicePermit = True
+                p.scan()
+                for field in fields:
+                    setattr(p.get('HMI_CMD'), field, True)
+                self.fault(p.scan(), code)
+        p = started()
+        p.inputs.ServicePermit = True
+        p.scan()
+        p.get('HMI_CMD').ManualBlow = True
+        self.fault(p.wait(5050), 21)
+        p = started()
+        p.inputs.ServicePermit = True
+        p.scan()
+        p.get('HMI_CMD').ManualVacuum = True
+        p.scan()
+        p.inputs.ServicePermit = False
+        p.scan()
+        self.assertFalse(p.get('DEVICE_OUT.Vacuum'))
+
+    def test_optional_pc_watchdog_requires_two_changes_then_faults_on_loss(self):
+        p = started()
+        p.get('HMI_SET').SetRevision = 4
+        p.get('HMI_SET').PcWatchdogEnabled = True
+        p.scan()
+        self.fault(p, 16)
+        p.get('HMI_CMD').PcHeartbeat = 1
+        p.scan()
+        self.assertFalse(p.diag.PcHeartbeatHealthy)
+        p.get('HMI_CMD').PcHeartbeat = 2
+        p.scan()
+        self.assertTrue(p.diag.PcHeartbeatHealthy)
+        p.command(3)
+        self.assertEqual(p.status.CycleState, 0)
+        self.fault(p.wait(3050), 16)
+
+    def test_unsafe_reset_does_not_clear_fault(self):
+        p = started()
+        p.inputs.MachinePermit = False
+        p.scan()
+        p.inputs.MachinePermit = True
+        p.inputs.LabelPresent = True
+        p.command(3)
+        self.fault(p, 11)
+        self.assertEqual(p.diag.CommandResult, 24)
+
+    def test_mapping_contains_all_thirty_v3_nodes_with_correct_types(self):
+        config = json.loads((ROOT / 'applicator-plc.example.json').read_text(encoding='utf-8'))
+        self.assertEqual(len(config['Nodes']), 30)
+        rows = list(csv.DictReader(io.StringIO((ROOT / 'opcua-scalar-map.tsv').read_text(encoding='utf-8-sig')), delimiter='\t'))
+        mapped = {row['C# Nodes key']: row for row in rows if row['C# Nodes key']}
+        self.assertEqual(set(config['Nodes']), set(mapped))
+        self.assertEqual(mapped['ProductCode']['SCL type'], 'WString[64]')
+        self.assertEqual(mapped['CommandCode']['OPC UA type'], 'Byte')
+        for row in rows:
+            self.assertNotIn('STRUCT', row['OPC UA type'])
+        self.assertEqual(config['ServiceIo']['Outputs'][0]['Name'], 'Поддув')
+        self.assertFalse(Scan().get('HMI_SET.PcWatchdogEnabled'))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

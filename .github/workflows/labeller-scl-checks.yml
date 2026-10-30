@@ -1,0 +1,25 @@
+name: Labeller SCL source checks (not TIA compilation)
+on:
+  push:
+    paths:
+      - plc/labeller-s71200-v44/**
+      - .github/workflows/labeller-scl-checks.yml
+  pull_request:
+    paths:
+      - plc/labeller-s71200-v44/**
+      - .github/workflows/labeller-scl-checks.yml
+permissions:
+  contents: read
+jobs:
+  source-behavior:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check generated SCL and scalar map are current
+        run: |
+          python3 plc/labeller-s71200-v44/build_package.py
+          git diff --exit-code -- plc/labeller-s71200-v44
+      - name: Run limited SCL scan behavior checks (not a Siemens compiler)
+        run: python3 plc/labeller-s71200-v44/checks/check_labeller.py

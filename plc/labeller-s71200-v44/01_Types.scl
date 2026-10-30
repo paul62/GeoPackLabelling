@@ -1,0 +1,136 @@
+// PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
+// OPC UA V4.4: expose scalar members, NOT a whole UDT value.
+TYPE "UDT_LABELLER_HMI_SET"
+VERSION : 1.0
+   STRUCT
+      SetRevision : UDInt := UDINT#2; // Writer: odd -> payload -> new even revision.
+      BlowLead_ms : DInt := DINT#100;
+      PrintTimeout_ms : DInt := DINT#15000;
+      LabelArrivalTimeout_ms : DInt := DINT#1000;
+      AwaitApplyTimeout_ms : DInt := DINT#180000;
+      ForwardTimeout_ms : DInt := DINT#5000;
+      ReturnTimeout_ms : DInt := DINT#5000;
+      LabelReleaseDelay_ms : DInt := DINT#300;
+      ManualMaxOn_ms : DInt := DINT#5000;
+      PcWatchdogEnabled : Bool := FALSE; // Existing C# v3 does NOT send PcHeartbeat.
+      PcWatchdogTimeout_ms : DInt := DINT#3000;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_HMI_CMD"
+VERSION : 1.0
+   STRUCT
+      ContractToken : UDInt; // Committed CommandRevision XOR 16#504C0003.
+      CommandRevision : UDInt; // Existing C# v3 transaction commit.
+      JobSequence : UDInt;
+      CommandCode : USInt; // 1 prepare, 2 apply, 3 reset. 4/5/6 are line commands.
+      RequestSequence : UDInt;
+      RunEpoch : UDInt;
+      PcHeartbeat : UDInt; // Optional FUTURE PC->PLC watchdog, separate from PLC Heartbeat.
+      ManualBlow : Bool;
+      ManualVacuum : Bool;
+      ManualForward : Bool;
+      ManualBack : Bool;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_HMI_STS"
+VERSION : 1.0
+   STRUCT
+      ContractVersion : UDInt;
+      ReadRevision : UDInt;
+      RequestSequence : UDInt;
+      Request : Bool;
+      Ready : Bool;
+      LabelReady : Bool;
+      Fault : Bool;
+      UnitNumber : UDInt;
+      PrintedSequence : UDInt;
+      AppliedSequence : UDInt;
+      ProgramRunning : Bool;
+      Heartbeat : UDInt;
+      RunEpoch : UDInt;
+      ProductCode : WString[64]; // Empty for an applicator; scalar String in OPC UA.
+      ApplyRequest : Bool;
+      ApplyRequestSequence : UDInt;
+      PrintPermitSequence : UDInt;
+      CycleState : USInt; // 0 / 5 / 10 / 20 / 30 / 40 / 250: C# contract v3.
+      FaultCode : UInt;
+      HomePosition : Bool;
+      PadContact : Bool;
+      LowerPosition : Bool;
+      PrintFinished : Bool;
+      LabelPresent : Bool;
+      Busy : Bool;
+      ActiveJobSequence : UDInt;
+      MachinePermit : Bool;
+      ApplyPermit : Bool;
+      PrinterReady : Bool;
+      ServiceModeActive : Bool;
+      BlowActive : Bool; // Readback of Q image supplied through DEVICE_IN, not a valve sensor.
+      VacuumActive : Bool;
+      ForwardActive : Bool;
+      BackActive : Bool;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_HMI_DIAG"
+VERSION : 1.0
+   STRUCT
+      InterfaceVersion : UDInt;
+      ReadRevision : UDInt; // Same snapshot revision as HMI_STS.
+      FaultState : USInt;
+      FaultJobSequence : UDInt;
+      FaultCount : UDInt;
+      CompletedCount : UDInt;
+      LastCommandRevision : UDInt;
+      AcceptedCommandRevision : UDInt;
+      LastCommandCode : USInt;
+      LastCommandJob : UDInt;
+      CommandResult : UInt; // 1 accepted, 2 duplicate; rejection codes in README.
+      RejectedCount : UDInt;
+      SettingsAppliedRevision : UDInt;
+      SettingsPending : Bool;
+      SettingsRejected : Bool;
+      SettingsValid : Bool;
+      PcWatchdogEnabled : Bool;
+      PcHeartbeatHealthy : Bool;
+      ServiceArmed : Bool;
+      RestartRequiredReset : Bool;
+      EpochExhausted : Bool;
+      HighestJobSequence : UDInt;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_INPUTS"
+VERSION : 1.0
+   STRUCT
+      MachinePermit : Bool; // Normalized physical permissive. Not an OPC writable bit.
+      ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
+      ServicePermit : Bool; // Local physical service selector / machine service authorization.
+      PrinterReady : Bool;
+      Home : Bool;
+      LabelPresent : Bool;
+      PadContact : Bool;
+      LowerLimit : Bool;
+      PrintFinished : Bool; // Physical printer EndOfPrint, NOT Windows spooler completion.
+      BlowOutputReadback : Bool; // Actual PLC Q process image, mapped by caller.
+      VacuumOutputReadback : Bool;
+      ForwardOutputReadback : Bool;
+      BackOutputReadback : Bool;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_OUTPUTS"
+VERSION : 1.0
+   STRUCT
+      Blow : Bool;
+      Vacuum : Bool;
+      ForwardValve : Bool;
+      BackValve : Bool;
+      PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
+      AppliedPulse : Bool; // One scan only. Use AppliedSequence over OPC UA.
+      Ready : Bool;
+      Fault : Bool;
+   END_STRUCT;
+END_TYPE
