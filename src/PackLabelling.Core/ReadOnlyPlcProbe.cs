@@ -36,6 +36,11 @@ public static class ReadOnlyPlcProbe {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
         using var abort=deadline.Token.Register(transport.Abort);
-        return await operation(deadline.Token).WaitAsync(deadline.Token);
+        try {return await operation(deadline.Token).WaitAsync(deadline.Token);}
+        catch(OperationCanceledException) {
+            // WaitAsync's cancellation continuation can run before the registered
+            // Abort callback. Do not let registration disposal suppress the abort.
+            transport.Abort();throw;
+        }
     }
 }

@@ -412,7 +412,7 @@ END",c)) {
                 await Fails<InvalidOperationException>(async()=>{await SqlConnectionDiagnostics.ReadLocalAsync(readOnly,"wrong-station",default);});
                 var admin=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!;
                 await using var c=new SqlConnection(admin);await c.OpenAsync();
-                using(var remove=new SqlCommand("DELETE marking.station_settings WHERE id=1",c))await remove.ExecuteNonQueryAsync();
+                using(var remove=new SqlCommand("SET XACT_ABORT ON; BEGIN TRANSACTION; DELETE marking.equipment_settings WHERE id=1; DELETE marking.station_settings WHERE id=1; COMMIT;",c))await remove.ExecuteNonQueryAsync();
                 try {
                     await Fails<InvalidDataException>(async()=>{await SqlConnectionDiagnostics.ReadLocalAsync(readOnly,"ci-station",default);});
                     using var count=new SqlCommand("SELECT COUNT(*) FROM marking.station_settings",c);
@@ -420,6 +420,14 @@ END",c)) {
                 } finally {
                     using var restore=new SqlCommand("INSERT marking.station_settings(id,station_id,schema_version) VALUES(1,N'ci-station',1)",c);
                     await restore.ExecuteNonQueryAsync();
+                    if(report.Settings is {} saved) {
+                        using var restoreSettings=new SqlCommand("INSERT marking.equipment_settings(id,line_number,devices_json,revision,updated_utc) VALUES(1,@line,@devices,@revision,@updated)",c);
+                        restoreSettings.Parameters.AddWithValue("line",saved.Values.LineNumber);
+                        restoreSettings.Parameters.AddWithValue("devices",JsonSerializer.Serialize(saved.Values.Devices,WireJson.Options));
+                        restoreSettings.Parameters.AddWithValue("revision",saved.Revision);
+                        restoreSettings.Parameters.AddWithValue("updated",saved.UpdatedUtc.UtcDateTime);
+                        await restoreSettings.ExecuteNonQueryAsync();
+                    }
                 }
             })
         }).ToArray();
