@@ -1,0 +1,59 @@
+﻿# Portable DB/PLC connection bench. Called only after Windows and SQL CI jobs pass.
+$ErrorActionPreference='Stop'
+$repo=$env:GITHUB_REPOSITORY
+$source=$env:PACKLABELLING_SOURCE_SHA
+if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
+$actual=& git rev-parse HEAD
+if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
+& git diff --exit-code -- src scripts sql docs
+if($LASTEXITCODE -ne 0){throw 'Tracked source changed during build.'}
+function Assert-CurrentSource {
+    $head=& gh api "repos/$repo/git/ref/heads/feature/tabbed-ui-labeldata-qr-service" --jq '.object.sha'
+    if($LASTEXITCODE -ne 0 -or $head -cne $source){throw 'Source branch changed before publication.'}
+}
+Assert-CurrentSource
+$date=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow,'Russian Standard Time')
+$tag='connection-test-'+$date.ToString('yyyyMMdd')+'-'+$source.Substring(0,12)
+$name='PackLabelling-ConnectionTest-'+$source.Substring(0,12)+'-Windows-x64.zip'
+$package=(Resolve-Path 'artifacts/Windows-x64').Path
+$info=Get-Content (Join-Path $package 'build-info.json') -Raw | ConvertFrom-Json
+$config=Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
+if($info.Commit -cne $source -or !$info.SelfContained -or !$config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
+if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
+foreach($required in @('Check-Connections.cmd','Check-Local-Database.cmd','CONNECT-DB-PLC.md','Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.Plc.example.json')) {
+    if(!(Test-Path (Join-Path $package $required))){throw ('Missing connection component: '+$required)}
+}
+Compress-Archive -Path (Join-Path $package '*') -DestinationPath $name -CompressionLevel Optimal
+$archive=(Resolve-Path $name).Path
+$hash=$name+'.sha256'
+[IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
+$receipt='connection-build.json'
+[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$true;ConnectionModeReadOnly=$true;PhysicalHardwareTested=$false} |
+    ConvertTo-Json | Set-Content $receipt -Encoding utf8
+$existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
+if($LASTEXITCODE -eq 0) {
+    $release=$existing | ConvertFrom-Json
+    if(!$release.isDraft -or $release.targetCommitish -cne $source){throw 'Refusing to replace a published/different release.'}
+} else {
+    & gh release create $tag --repo $repo --target $source --draft --prerelease --title ('DB and PLC connection bench '+$date.ToString('dd.MM.yyyy')) --notes-file docs/connection-test.md
+    if($LASTEXITCODE -ne 0){throw 'Draft creation failed.'}
+}
+& gh release upload $tag $archive $hash $receipt --repo $repo --clobber
+if($LASTEXITCODE -ne 0){throw 'Connection ZIP upload failed; draft preserved.'}
+$verify=Join-Path (Get-Location) 'verify-connection-release'
+& gh release download $tag --repo $repo --dir $verify
+if($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $verify $name) -Algorithm SHA256).Hash -cne (Get-FileHash $archive -Algorithm SHA256).Hash){throw 'Downloaded ZIP checksum differs.'}
+$unpacked=Join-Path (Get-Location) 'verify-connection-files'
+Expand-Archive -LiteralPath (Join-Path $verify $name) -DestinationPath $unpacked
+$entries=Get-Content (Join-Path $unpacked 'SHA256SUMS.txt')
+foreach($entry in $entries) {
+    $parts=$entry -split '  ',2
+    if($parts.Count -ne 2 -or $parts[0] -cnotmatch '^[0-9a-f]{64}$' -or $parts[1] -match '(^/|(^|/)\.\.(/|$)|:)' -or
+       (Get-FileHash (Join-Path $unpacked $parts[1]) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $parts[0]){throw 'Invalid ZIP manifest or changed downloaded file.'}
+}
+if(@(Get-ChildItem $unpacked -File -Recurse).Count -ne $entries.Count+1){throw 'Unlisted package files.'}
+Write-Host 'PASS: downloaded connection ZIP and every internal file checksum verified.'
+Assert-CurrentSource
+& gh release edit $tag --repo $repo --draft=false --prerelease --latest=false
+if($LASTEXITCODE -ne 0){throw 'Publication failed; draft preserved.'}
+Write-Host "Published https://github.com/$repo/releases/tag/$tag"

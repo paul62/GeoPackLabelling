@@ -18,6 +18,10 @@ string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirecto
 var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
 options.LocalSqlConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_LOCAL_SQL_CONNECTION")??options.LocalSqlConnectionString;
+if(args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)) {
+    Environment.ExitCode=await ConnectionProbe.RunAsync(options,args);
+    return;
+}
 if(args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase)) {
     int index=Array.FindIndex(args,a=>a.Equals("--probe-plc",StringComparison.OrdinalIgnoreCase));
     if(index+1>=args.Length||args[index+1].StartsWith("--"))throw new ArgumentException("Укажите id после --probe-plc.");
@@ -80,7 +84,7 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,localRepository);
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,localRepository)};
-    if(!options.Simulation && localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled),options,state));
+    if(!options.Simulation && localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     hosted.Add(new PipeServer(options,commands,state));

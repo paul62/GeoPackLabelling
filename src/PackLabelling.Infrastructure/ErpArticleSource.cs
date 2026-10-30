@@ -7,7 +7,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource {
     private readonly string _table=QuoteTable(tableName);
-    private static string QuoteTable(string table) {
+    internal static string QuoteTable(string table) {
         if(!System.Text.RegularExpressions.Regex.IsMatch(table,@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}\z"))
             throw new ArgumentException("ErpArticles.TableName: требуется имя schema.table без SQL-выражений.");
         return string.Join(".",table.Split('.').Select(part=>"["+part+"]"));

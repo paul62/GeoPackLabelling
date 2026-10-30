@@ -1,4 +1,4 @@
-param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Windows-x64'))
+﻿param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Windows-x64'),[string]$SourceCommit=$env:GITHUB_SHA)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $output = [IO.Path]::GetFullPath($OutputDirectory)
@@ -19,7 +19,7 @@ try {
         Copy-Item (Join-Path 'design' $file) (Join-Path $output "design/$file")
     }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
-    foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1')) {
+    foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1', 'check-connections.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
     Copy-Item docs/windows-package.md (Join-Path $output 'README.md')
@@ -28,9 +28,12 @@ try {
     Copy-Item validation-report.json (Join-Path $output 'validation-report.json')
     Copy-Item scripts/start-demo.cmd (Join-Path $output 'Start-Demo.cmd')
     Copy-Item scripts/setup-local-db.cmd (Join-Path $output 'Setup-Local-Database.cmd')
+    Copy-Item scripts/check-connections.cmd (Join-Path $output 'Check-Connections.cmd')
+    Copy-Item scripts/check-local-database.cmd (Join-Path $output 'Check-Local-Database.cmd')
+    Copy-Item docs/connection-test.md (Join-Path $output 'CONNECT-DB-PLC.md')
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
-        Commit = $env:GITHUB_SHA; CreatedUtc = [DateTime]::UtcNow.ToString('o')
+        Commit = $SourceCommit; CreatedUtc = [DateTime]::UtcNow.ToString('o')
         WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'Portable bench package; no installer or SQL media'
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {

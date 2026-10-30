@@ -4,6 +4,9 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Connection probe confirms RUN without writing commands or service outputs",ConnectionProbeChecks.RunningWithoutWrites),
+    ("Connection probe cannot pass with stale heartbeat, final STOP or restart",ConnectionProbeChecks.StoppedOrStaleCannotPass),
+    ("Connection probe aborts blocked I/O",ConnectionProbeChecks.BlockedReadIsAborted),
     ("Windows printer queues persist without requiring an IP or port",EquipmentSettingsChecks.WindowsPrinterQueue),
     ("Connection settings validate all devices, numeric IPs, ports and station identity",EquipmentSettingsChecks.Validation),
     ("Connection settings persist without hot-switching and apply on restart",EquipmentSettingsChecks.PersistenceAndRestart),

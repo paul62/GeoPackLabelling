@@ -115,6 +115,34 @@ jobs:
           PACKLABELLING_TEST_LOCAL_SQL_CONNECTION: Server=localhost,14330;Database=packlabelling_local_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
+  connection-bench:
+    needs: [build-and-check, databases]
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/tabbed-ui-labeldata-qr-service' && contains(github.event.pull_request.title, '[connection-test]') }}
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish complete Windows connection bench from exact branch head
+        run: ./scripts/publish-windows.ps1 -SourceCommit '${{ github.event.pull_request.head.sha }}'
+      - name: Verify standalone EXEs and read-only diagnostic mode
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Publish verified ZIP without installer or SQL media
+        run: ./scripts/release-connection-test.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKLABELLING_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+
   app-installer:
     # Explicit AppOnly build is isolated from the older embedded-SQL installer.
     needs: [build-and-check, databases]

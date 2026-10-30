@@ -394,6 +394,35 @@ END",c)) {
                 await cleanup.ExecuteNonQueryAsync();
             }
         })}).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[]{
+            ("Remote connection check uses the configured ERP table/view and validates its columns",async()=> {
+                await using var c=new SqlConnection(ms);await c.OpenAsync();
+                using(var view=new SqlCommand("CREATE OR ALTER VIEW dbo.ConnectionProbeErp AS SELECT * FROM dbo.BF_LabelData",c))await view.ExecuteNonQueryAsync();
+                Check(await new MsSqlRemoteStore(ms,false,true,"dbo.ConnectionProbeErp").PingAsync(default),"Configured ERP view was rejected.");
+                Check(!await new MsSqlRemoteStore(ms,false,true,"dbo.ConnectionProbeMissing").PingAsync(default),"Missing configured ERP source fell back to BF_LabelData.");
+                using(var view=new SqlCommand("CREATE OR ALTER VIEW dbo.ConnectionProbeBad AS SELECT ProductCode FROM dbo.BF_LabelData",c))await view.ExecuteNonQueryAsync();
+                await Fails<SqlException>(async()=>{await new MsSqlRemoteStore(ms,false,true,"dbo.ConnectionProbeBad").PingAsync(default);});
+                bool invalid=false;try{_ = new MsSqlRemoteStore(ms,false,true,"dbo.X; DROP TABLE dbo.BF_LabelData");}catch(ArgumentException){invalid=true;}
+                Check(invalid,"ERP identifier was not validated.");
+            }),
+            ("Local connection diagnostics are SELECT-only and never initialize a missing station",async()=> {
+                var readOnly=new SqlConnectionStringBuilder(pg){UserID="packlabelling_ci_readonly",Password="CI_readonly_only_2026!"}.ConnectionString;
+                var report=await SqlConnectionDiagnostics.ReadLocalAsync(readOnly,"ci-station",default);
+                Check(report.ArticleColumns>=32,"Diagnostic missed local article fields.");
+                await Fails<InvalidOperationException>(async()=>{await SqlConnectionDiagnostics.ReadLocalAsync(readOnly,"wrong-station",default);});
+                var admin=Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!;
+                await using var c=new SqlConnection(admin);await c.OpenAsync();
+                using(var remove=new SqlCommand("DELETE marking.station_settings WHERE id=1",c))await remove.ExecuteNonQueryAsync();
+                try {
+                    await Fails<InvalidDataException>(async()=>{await SqlConnectionDiagnostics.ReadLocalAsync(readOnly,"ci-station",default);});
+                    using var count=new SqlCommand("SELECT COUNT(*) FROM marking.station_settings",c);
+                    Check(Convert.ToInt32(await count.ExecuteScalarAsync())==0,"Diagnostic initialized station identity.");
+                } finally {
+                    using var restore=new SqlCommand("INSERT marking.station_settings(id,station_id,schema_version) VALUES(1,N'ci-station',1)",c);
+                    await restore.ExecuteNonQueryAsync();
+                }
+            })
+        }).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
             catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }
@@ -432,6 +461,12 @@ END",c)) {
             await using var grant=new SqlCommand(@"IF SUSER_ID(N'packlabelling_ci_app') IS NULL CREATE LOGIN packlabelling_ci_app WITH PASSWORD='CI_application_only_2026!',CHECK_POLICY=OFF;
 IF DATABASE_PRINCIPAL_ID(N'packlabelling_ci_app') IS NULL CREATE USER packlabelling_ci_app FOR LOGIN packlabelling_ci_app;
 ALTER ROLE packlabelling_runtime ADD MEMBER packlabelling_ci_app;",c);await grant.ExecuteNonQueryAsync();
+            using var readerGrant=new SqlCommand(@"IF SUSER_ID(N'packlabelling_ci_readonly') IS NULL CREATE LOGIN packlabelling_ci_readonly WITH PASSWORD='CI_readonly_only_2026!',CHECK_POLICY=OFF;
+IF DATABASE_PRINCIPAL_ID(N'packlabelling_ci_readonly') IS NULL CREATE USER packlabelling_ci_readonly FOR LOGIN packlabelling_ci_readonly;
+GRANT SELECT ON SCHEMA::marking TO packlabelling_ci_readonly;
+GRANT SELECT ON OBJECT::dbo.LabelData TO packlabelling_ci_readonly;
+GRANT VIEW DEFINITION ON OBJECT::marking.job_sequence TO packlabelling_ci_readonly;",c);
+            await readerGrant.ExecuteNonQueryAsync();
         }
         await using(var c=new SqlConnection(ms)) {
             await c.OpenAsync();

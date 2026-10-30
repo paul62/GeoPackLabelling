@@ -7,7 +7,8 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 // Reads the existing MS SQL catalogue and accepts versioned replicas from each PC.
-public sealed class MsSqlRemoteStore(string connectionString,bool readLabelFields=false,bool erpArticles=false) : IRemoteProductionStore {
+public sealed class MsSqlRemoteStore(string connectionString,bool readLabelFields=false,bool erpArticles=false,string erpTableName="dbo.BF_LabelData") : IRemoteProductionStore {
+    private readonly string _erpTable=ErpArticleSource.QuoteTable(erpTableName);
     private string LabelFieldColumn=>readLabelFields?"u.LabelFieldsJson":"CAST(NULL AS nvarchar(max))";
     private async Task<SqlConnection> OpenAsync(CancellationToken ct) {
         var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
@@ -21,9 +22,19 @@ public sealed class MsSqlRemoteStore(string connectionString,bool readLabelField
     public async Task<bool> PingAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         using var q=Command(c,@"SELECT CASE WHEN OBJECT_ID(N'marking.StationPrintJobs',N'U') IS NOT NULL
-"+(erpArticles?" AND OBJECT_ID(N'dbo.BF_LabelData',N'U') IS NOT NULL":" AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL")+
+"+(erpArticles?" AND OBJECT_ID(@erpTable) IS NOT NULL":" AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL")+
             (!erpArticles&&readLabelFields?" AND COL_LENGTH(N'marking.Units',N'LabelFieldsJson') IS NOT NULL":"")+" THEN 1 ELSE 0 END");
-        return Convert.ToInt32(await q.ExecuteScalarAsync(ct))==1;
+        if(erpArticles)q.Parameters.Add("@erpTable",SqlDbType.NVarChar,300).Value=_erpTable;
+        if(Convert.ToInt32(await q.ExecuteScalarAsync(ct))!=1)return false;
+        using(var target=Command(c,"SELECT TOP(0) Id,StationId,RequestKey,Marker,UnitJson,JobSequence,Stage,SourceRevision,CreatedUtc,UpdatedUtc,SentUtc,PrintedUtc,AppliedUtc,Error,QrCode,ManualApplied,ReplicatedUtc FROM marking.StationPrintJobs")) {
+            await using var reader=await target.ExecuteReaderAsync(ct);
+        }
+        if(erpArticles) {
+            // Verify the configured table/view and SELECT rights, not a hard-coded default.
+            using var source=Command(c,"SELECT TOP(0) "+ErpArticleColumns.SqlList+" FROM "+_erpTable);
+            await using var reader=await source.ExecuteReaderAsync(ct);
+        }
+        return true;
     }
     public async Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> productCodes,int unitLimitPerProduct,ReferenceDemand demand,CancellationToken ct) {
         if(erpArticles)return new([],[],DateTimeOffset.UtcNow);

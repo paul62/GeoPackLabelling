@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 param([string]$PackageDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Windows-x64'))
 $ErrorActionPreference = 'Stop'
 $package = (Resolve-Path $PackageDirectory).Path
@@ -20,6 +20,20 @@ try {
     foreach ($relative in @('validation-report.json','Setup-Local-Database.cmd','START-TEST.html','START-TEST.md','Service/appsettings.Probe.example.json','scripts/setup-sql-express.ps1','scripts/setup-local-db.ps1','scripts/install-sql-express.ps1','scripts/backup-local-db.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql','docs/local-database-setup.md')) {
         if (!(Test-Path (Join-Path $package $relative))) { throw ('Missing Express setup component: ' + $relative) }
     }
+    foreach($relative in @('Check-Connections.cmd','Check-Local-Database.cmd','CONNECT-DB-PLC.md','scripts/check-connections.ps1','Service/appsettings.ConnectionCheck.Plc.example.json')) {
+        if(!(Test-Path (Join-Path $package $relative))){throw ('Missing connection-test component: '+$relative)}
+    }
+    $connectionReport=Join-Path ([IO.Path]::GetTempPath()) ('PackLabelling-connection-'+[guid]::NewGuid().ToString('N')+'.json')
+    $sourceHash=(Get-FileHash (Join-Path $package 'Service/appsettings.json') -Algorithm SHA256).Hash
+    try {
+        & (Join-Path $package 'Service/PackLabelling.Service.exe') --check-connections --config (Join-Path $package 'Service/appsettings.json') --skip-plc --skip-remote --connection-report $connectionReport
+        if($LASTEXITCODE -ne 1){throw 'Connection check must fail with an unconfigured local SQL, not start the host.'}
+        $connection=Get-Content -LiteralPath $connectionReport -Raw | ConvertFrom-Json
+        if($connection.Passed -or !$connection.ReadOnly -or $connection.CommandsWritten -ne 0 -or $connection.PrinterJobsSent -ne 0 -or !$connection.ProductionSettingsUnchanged){throw 'Invalid read-only diagnostic receipt.'}
+        if(@($connection.Checks | Where-Object {$_.Component -eq 'LOCAL_SQL' -and !$_.Passed}).Count -ne 1){throw 'Local SQL failure was not reported.'}
+        if((Get-FileHash (Join-Path $package 'Service/appsettings.json') -Algorithm SHA256).Hash -cne $sourceHash){throw 'Diagnostics changed production configuration.'}
+        Write-Host 'PASS: published connection-check EXE reports missing local SQL and never enters the equipment host.'
+    } finally {if(Test-Path -LiteralPath $connectionReport){Remove-Item -LiteralPath $connectionReport}}
     $converter = Join-Path $package 'LabelConvert/PackLabelling.LabelConvert.exe'
     & $converter --help
     if ($LASTEXITCODE -ne 0) { throw 'Published converter help failed.' }

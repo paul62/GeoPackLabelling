@@ -1,0 +1,64 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+
+namespace PackLabelling.Infrastructure;
+
+public sealed record LocalSqlConnectionReport(long ArticleRows,int ArticleColumns,StoredEquipmentSettings? Settings);
+
+// Deliberately bypasses LocalSqlRepository.OpenAsync: that method can INSERT a
+// station identity. A connection test must never initialize or reassign a database.
+public static class SqlConnectionDiagnostics {
+    public static async Task<LocalSqlConnectionReport> ReadLocalAsync(string connectionString,string stationId,CancellationToken ct) {
+        new EquipmentOptions{StationId=stationId}.ValidateStationIdentity();
+        await using var validateHost=new LocalSqlRepository(connectionString,stationId,48);
+        var builder=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3,PersistSecurityInfo=false,
+            ApplicationName="PackLabelling.ConnectionCheck",MultipleActiveResultSets=false};
+        await using var connection=new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(ct);
+        using(var schema=new SqlCommand(@"SELECT CASE WHEN
+OBJECT_ID(N'marking.station_settings',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.equipment_settings',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.product_cache',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.unit_cache',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL AND
+OBJECT_ID(N'dbo.LabelData',N'U') IS NOT NULL AND
+EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
+THEN 1 ELSE 0 END",connection){CommandTimeout=5}) {
+            if(Convert.ToInt32(await schema.ExecuteScalarAsync(ct))!=1)
+                throw new InvalidDataException("Локальная схема отсутствует/неполна. Выполните Setup-Local-Database.cmd.");
+        }
+        using(var identity=new SqlCommand("SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1",connection){CommandTimeout=5}) {
+            string? stored=await identity.ExecuteScalarAsync(ct) as string;
+            if(stored is null)throw new InvalidDataException("Станция не инициализирована. Выполните Setup-Local-Database.cmd; диагностика не создаёт StationId.");
+            if(stored!=stationId)throw new InvalidOperationException("StationId конфигурации не совпадает с локальной БД. Диагностика не меняет владельца БД.");
+        }
+        int columns;
+        using(var fields=new SqlCommand("SELECT TOP(0) * FROM dbo.LabelData",connection){CommandTimeout=5}) {
+            await using var reader=await fields.ExecuteReaderAsync(ct);
+            var names=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string[] expected=ErpArticleColumns.All.Select(x=>x.Name).Concat(["cached_utc","local_fields"]).ToArray();
+            string[] missing=expected.Where(x=>!names.Contains(x)).ToArray();
+            if(missing.Length>0)throw new InvalidDataException("В dbo.LabelData отсутствуют поля: "+string.Join(", ",missing));
+            columns=reader.FieldCount;
+        }
+        long rows;
+        using(var count=new SqlCommand("SELECT COUNT_BIG(*) FROM dbo.LabelData",connection){CommandTimeout=5})
+            rows=Convert.ToInt64(await count.ExecuteScalarAsync(ct));
+        StoredEquipmentSettings? saved=null;
+        using(var settings=new SqlCommand("SELECT line_number,devices_json,revision,updated_utc FROM marking.equipment_settings WHERE id=1",connection){CommandTimeout=5}) {
+            await using var reader=await settings.ExecuteReaderAsync(ct);
+            if(await reader.ReadAsync(ct)) {
+                var devices=JsonSerializer.Deserialize<DeviceAddress[]>(reader.GetString(1),WireJson.Options)
+                    ??throw new InvalidDataException("В БД повреждены адреса оборудования.");
+                saved=new(reader.GetInt64(2),new(reader.GetInt32(0),devices),
+                    new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(3),DateTimeKind.Utc)));
+            }
+        }
+        return new(rows,columns,saved);
+    }
+}
