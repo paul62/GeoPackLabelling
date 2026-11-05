@@ -34,6 +34,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Check Windows configuration ACLs
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-local-config.ps1
+      - name: Check license classification guard
+        run: python -B scripts/check-license-classification.py
       - name: Restore
         run: dotnet restore PackLabelling.slnx
       - name: Build
