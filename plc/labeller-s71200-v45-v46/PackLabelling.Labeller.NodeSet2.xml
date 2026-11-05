@@ -1,0 +1,816 @@
+<?xml version='1.0' encoding='utf-8'?>
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" LastModified="2026-10-30T00:00:00Z">
+  <NamespaceUris>
+    <Uri>urn:packlabelling:labeller:udt:1</Uri>
+  </NamespaceUris>
+  <Models>
+    <Model ModelUri="urn:packlabelling:labeller:udt:1" Version="1.0.0" PublicationDate="2026-10-30T00:00:00Z">
+      <RequiredModel ModelUri="http://opcfoundation.org/UA/" />
+    </Model>
+  </Models>
+  <UAObject NodeId="ns=1;i=5000" BrowseName="1:Labeller">
+    <DisplayName>Labeller</DisplayName>
+    <References>
+      <Reference ReferenceType="i=35" IsForward="false">i=85</Reference>
+      <Reference ReferenceType="i=40">i=61</Reference>
+      <Reference ReferenceType="i=35">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=35">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=35">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=35">ns=1;i=2004</Reference>
+    </References>
+  </UAObject>
+  <UADataType NodeId="ns=1;i=1001" BrowseName="1:UDT_LABELLER_HMI_SET">
+    <DisplayName>UDT_LABELLER_HMI_SET</DisplayName>
+    <References>
+      <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+      <Reference ReferenceType="i=38">ns=1;i=1501</Reference>
+    </References>
+    <Definition Name="1:UDT_LABELLER_HMI_SET">
+      <Field Name="SetRevision" DataType="i=7" />
+      <Field Name="BlowLead_ms" DataType="i=6" />
+      <Field Name="PrintTimeout_ms" DataType="i=6" />
+      <Field Name="LabelArrivalTimeout_ms" DataType="i=6" />
+      <Field Name="AwaitApplyTimeout_ms" DataType="i=6" />
+      <Field Name="ForwardTimeout_ms" DataType="i=6" />
+      <Field Name="ReturnTimeout_ms" DataType="i=6" />
+      <Field Name="LabelReleaseDelay_ms" DataType="i=6" />
+      <Field Name="ManualMaxOn_ms" DataType="i=6" />
+      <Field Name="PcWatchdogEnabled" DataType="i=1" />
+      <Field Name="PcWatchdogTimeout_ms" DataType="i=6" />
+    </Definition>
+  </UADataType>
+  <UAObject NodeId="ns=1;i=1501" BrowseName="0:Default Binary">
+    <DisplayName>Default Binary</DisplayName>
+    <References>
+      <Reference ReferenceType="i=38" IsForward="false">ns=1;i=1001</Reference>
+      <Reference ReferenceType="i=40">i=76</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=2001" BrowseName="1:HMI_SET" DataType="ns=1;i=1001" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=5000">
+    <DisplayName>HMI_SET</DisplayName>
+    <References>
+      <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10000</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10001</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10002</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10003</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10004</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10005</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10006</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10007</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10008</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10009</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10010</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10000" BrowseName="1:SetRevision" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>SetRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10001" BrowseName="1:BlowLead_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>BlowLead_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10002" BrowseName="1:PrintTimeout_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>PrintTimeout_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10003" BrowseName="1:LabelArrivalTimeout_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>LabelArrivalTimeout_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10004" BrowseName="1:AwaitApplyTimeout_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>AwaitApplyTimeout_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10005" BrowseName="1:ForwardTimeout_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>ForwardTimeout_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10006" BrowseName="1:ReturnTimeout_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>ReturnTimeout_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10007" BrowseName="1:LabelReleaseDelay_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>LabelReleaseDelay_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10008" BrowseName="1:ManualMaxOn_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>ManualMaxOn_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10009" BrowseName="1:PcWatchdogEnabled" DataType="i=1" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>PcWatchdogEnabled</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10010" BrowseName="1:PcWatchdogTimeout_ms" DataType="i=6" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2001">
+    <DisplayName>PcWatchdogTimeout_ms</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2001</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UADataType NodeId="ns=1;i=1002" BrowseName="1:UDT_LABELLER_HMI_CMD">
+    <DisplayName>UDT_LABELLER_HMI_CMD</DisplayName>
+    <References>
+      <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+      <Reference ReferenceType="i=38">ns=1;i=1502</Reference>
+    </References>
+    <Definition Name="1:UDT_LABELLER_HMI_CMD">
+      <Field Name="ContractToken" DataType="i=7" />
+      <Field Name="CommandRevision" DataType="i=7" />
+      <Field Name="JobSequence" DataType="i=7" />
+      <Field Name="CommandCode" DataType="i=3" />
+      <Field Name="RequestSequence" DataType="i=7" />
+      <Field Name="RunEpoch" DataType="i=7" />
+      <Field Name="PcHeartbeat" DataType="i=7" />
+      <Field Name="ManualBlow" DataType="i=1" />
+      <Field Name="ManualVacuum" DataType="i=1" />
+      <Field Name="ManualForward" DataType="i=1" />
+      <Field Name="ManualBack" DataType="i=1" />
+    </Definition>
+  </UADataType>
+  <UAObject NodeId="ns=1;i=1502" BrowseName="0:Default Binary">
+    <DisplayName>Default Binary</DisplayName>
+    <References>
+      <Reference ReferenceType="i=38" IsForward="false">ns=1;i=1002</Reference>
+      <Reference ReferenceType="i=40">i=76</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=2002" BrowseName="1:HMI_CMD" DataType="ns=1;i=1002" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=5000">
+    <DisplayName>HMI_CMD</DisplayName>
+    <References>
+      <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10100</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10101</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10102</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10103</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10104</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10105</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10106</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10107</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10108</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10109</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10110</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10100" BrowseName="1:ContractToken" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>ContractToken</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10101" BrowseName="1:CommandRevision" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>CommandRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10102" BrowseName="1:JobSequence" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>JobSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10103" BrowseName="1:CommandCode" DataType="i=3" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>CommandCode</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10104" BrowseName="1:RequestSequence" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>RequestSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10105" BrowseName="1:RunEpoch" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>RunEpoch</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10106" BrowseName="1:PcHeartbeat" DataType="i=7" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>PcHeartbeat</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10107" BrowseName="1:ManualBlow" DataType="i=1" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>ManualBlow</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10108" BrowseName="1:ManualVacuum" DataType="i=1" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>ManualVacuum</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10109" BrowseName="1:ManualForward" DataType="i=1" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>ManualForward</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10110" BrowseName="1:ManualBack" DataType="i=1" ValueRank="-1" AccessLevel="3" UserAccessLevel="3" ParentNodeId="ns=1;i=2002">
+    <DisplayName>ManualBack</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2002</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UADataType NodeId="ns=1;i=1003" BrowseName="1:UDT_LABELLER_HMI_STS">
+    <DisplayName>UDT_LABELLER_HMI_STS</DisplayName>
+    <References>
+      <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+      <Reference ReferenceType="i=38">ns=1;i=1503</Reference>
+    </References>
+    <Definition Name="1:UDT_LABELLER_HMI_STS">
+      <Field Name="ContractVersion" DataType="i=7" />
+      <Field Name="ReadRevision" DataType="i=7" />
+      <Field Name="RequestSequence" DataType="i=7" />
+      <Field Name="Request" DataType="i=1" />
+      <Field Name="Ready" DataType="i=1" />
+      <Field Name="LabelReady" DataType="i=1" />
+      <Field Name="Fault" DataType="i=1" />
+      <Field Name="UnitNumber" DataType="i=7" />
+      <Field Name="PrintedSequence" DataType="i=7" />
+      <Field Name="AppliedSequence" DataType="i=7" />
+      <Field Name="ProgramRunning" DataType="i=1" />
+      <Field Name="Heartbeat" DataType="i=7" />
+      <Field Name="RunEpoch" DataType="i=7" />
+      <Field Name="ProductCode" DataType="i=12" />
+      <Field Name="ApplyRequest" DataType="i=1" />
+      <Field Name="ApplyRequestSequence" DataType="i=7" />
+      <Field Name="PrintPermitSequence" DataType="i=7" />
+      <Field Name="CycleState" DataType="i=3" />
+      <Field Name="FaultCode" DataType="i=5" />
+      <Field Name="HomePosition" DataType="i=1" />
+      <Field Name="PadContact" DataType="i=1" />
+      <Field Name="LowerPosition" DataType="i=1" />
+      <Field Name="PrintFinished" DataType="i=1" />
+      <Field Name="LabelPresent" DataType="i=1" />
+      <Field Name="Busy" DataType="i=1" />
+      <Field Name="ActiveJobSequence" DataType="i=7" />
+      <Field Name="MachinePermit" DataType="i=1" />
+      <Field Name="ApplyPermit" DataType="i=1" />
+      <Field Name="PrinterReady" DataType="i=1" />
+      <Field Name="ServiceModeActive" DataType="i=1" />
+      <Field Name="BlowActive" DataType="i=1" />
+      <Field Name="VacuumActive" DataType="i=1" />
+      <Field Name="ForwardActive" DataType="i=1" />
+      <Field Name="BackActive" DataType="i=1" />
+    </Definition>
+  </UADataType>
+  <UAObject NodeId="ns=1;i=1503" BrowseName="0:Default Binary">
+    <DisplayName>Default Binary</DisplayName>
+    <References>
+      <Reference ReferenceType="i=38" IsForward="false">ns=1;i=1003</Reference>
+      <Reference ReferenceType="i=40">i=76</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=2003" BrowseName="1:HMI_STS" DataType="ns=1;i=1003" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=5000">
+    <DisplayName>HMI_STS</DisplayName>
+    <References>
+      <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10200</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10201</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10202</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10203</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10204</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10205</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10206</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10207</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10208</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10209</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10210</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10211</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10212</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10213</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10214</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10215</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10216</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10217</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10218</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10219</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10220</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10221</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10222</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10223</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10224</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10225</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10226</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10227</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10228</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10229</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10230</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10231</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10232</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10233</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10200" BrowseName="1:ContractVersion" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ContractVersion</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10201" BrowseName="1:ReadRevision" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ReadRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10202" BrowseName="1:RequestSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>RequestSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10203" BrowseName="1:Request" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>Request</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10204" BrowseName="1:Ready" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>Ready</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10205" BrowseName="1:LabelReady" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>LabelReady</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10206" BrowseName="1:Fault" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>Fault</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10207" BrowseName="1:UnitNumber" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>UnitNumber</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10208" BrowseName="1:PrintedSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>PrintedSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10209" BrowseName="1:AppliedSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>AppliedSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10210" BrowseName="1:ProgramRunning" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ProgramRunning</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10211" BrowseName="1:Heartbeat" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>Heartbeat</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10212" BrowseName="1:RunEpoch" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>RunEpoch</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10213" BrowseName="1:ProductCode" DataType="i=12" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ProductCode</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10214" BrowseName="1:ApplyRequest" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ApplyRequest</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10215" BrowseName="1:ApplyRequestSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ApplyRequestSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10216" BrowseName="1:PrintPermitSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>PrintPermitSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10217" BrowseName="1:CycleState" DataType="i=3" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>CycleState</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10218" BrowseName="1:FaultCode" DataType="i=5" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>FaultCode</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10219" BrowseName="1:HomePosition" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>HomePosition</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10220" BrowseName="1:PadContact" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>PadContact</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10221" BrowseName="1:LowerPosition" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>LowerPosition</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10222" BrowseName="1:PrintFinished" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>PrintFinished</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10223" BrowseName="1:LabelPresent" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>LabelPresent</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10224" BrowseName="1:Busy" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>Busy</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10225" BrowseName="1:ActiveJobSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ActiveJobSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10226" BrowseName="1:MachinePermit" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>MachinePermit</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10227" BrowseName="1:ApplyPermit" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ApplyPermit</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10228" BrowseName="1:PrinterReady" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>PrinterReady</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10229" BrowseName="1:ServiceModeActive" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ServiceModeActive</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10230" BrowseName="1:BlowActive" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>BlowActive</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10231" BrowseName="1:VacuumActive" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>VacuumActive</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10232" BrowseName="1:ForwardActive" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>ForwardActive</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10233" BrowseName="1:BackActive" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2003">
+    <DisplayName>BackActive</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2003</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UADataType NodeId="ns=1;i=1004" BrowseName="1:UDT_LABELLER_HMI_DIAG">
+    <DisplayName>UDT_LABELLER_HMI_DIAG</DisplayName>
+    <References>
+      <Reference ReferenceType="i=45" IsForward="false">i=22</Reference>
+      <Reference ReferenceType="i=38">ns=1;i=1504</Reference>
+    </References>
+    <Definition Name="1:UDT_LABELLER_HMI_DIAG">
+      <Field Name="InterfaceVersion" DataType="i=7" />
+      <Field Name="ReadRevision" DataType="i=7" />
+      <Field Name="FaultState" DataType="i=3" />
+      <Field Name="FaultJobSequence" DataType="i=7" />
+      <Field Name="FaultCount" DataType="i=7" />
+      <Field Name="CompletedCount" DataType="i=7" />
+      <Field Name="LastCommandRevision" DataType="i=7" />
+      <Field Name="AcceptedCommandRevision" DataType="i=7" />
+      <Field Name="LastCommandCode" DataType="i=3" />
+      <Field Name="LastCommandJob" DataType="i=7" />
+      <Field Name="CommandResult" DataType="i=5" />
+      <Field Name="RejectedCount" DataType="i=7" />
+      <Field Name="SettingsAppliedRevision" DataType="i=7" />
+      <Field Name="SettingsPending" DataType="i=1" />
+      <Field Name="SettingsRejected" DataType="i=1" />
+      <Field Name="SettingsValid" DataType="i=1" />
+      <Field Name="PcWatchdogEnabled" DataType="i=1" />
+      <Field Name="PcHeartbeatHealthy" DataType="i=1" />
+      <Field Name="ServiceArmed" DataType="i=1" />
+      <Field Name="RestartRequiredReset" DataType="i=1" />
+      <Field Name="EpochExhausted" DataType="i=1" />
+      <Field Name="HighestJobSequence" DataType="i=7" />
+    </Definition>
+  </UADataType>
+  <UAObject NodeId="ns=1;i=1504" BrowseName="0:Default Binary">
+    <DisplayName>Default Binary</DisplayName>
+    <References>
+      <Reference ReferenceType="i=38" IsForward="false">ns=1;i=1004</Reference>
+      <Reference ReferenceType="i=40">i=76</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=2004" BrowseName="1:HMI_DIAG" DataType="ns=1;i=1004" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=5000">
+    <DisplayName>HMI_DIAG</DisplayName>
+    <References>
+      <Reference ReferenceType="i=35" IsForward="false">ns=1;i=5000</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10300</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10301</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10302</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10303</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10304</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10305</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10306</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10307</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10308</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10309</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10310</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10311</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10312</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10313</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10314</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10315</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10316</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10317</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10318</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10319</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10320</Reference>
+      <Reference ReferenceType="i=47">ns=1;i=10321</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10300" BrowseName="1:InterfaceVersion" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>InterfaceVersion</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10301" BrowseName="1:ReadRevision" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>ReadRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10302" BrowseName="1:FaultState" DataType="i=3" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>FaultState</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10303" BrowseName="1:FaultJobSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>FaultJobSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10304" BrowseName="1:FaultCount" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>FaultCount</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10305" BrowseName="1:CompletedCount" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>CompletedCount</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10306" BrowseName="1:LastCommandRevision" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>LastCommandRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10307" BrowseName="1:AcceptedCommandRevision" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>AcceptedCommandRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10308" BrowseName="1:LastCommandCode" DataType="i=3" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>LastCommandCode</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10309" BrowseName="1:LastCommandJob" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>LastCommandJob</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10310" BrowseName="1:CommandResult" DataType="i=5" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>CommandResult</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10311" BrowseName="1:RejectedCount" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>RejectedCount</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10312" BrowseName="1:SettingsAppliedRevision" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>SettingsAppliedRevision</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10313" BrowseName="1:SettingsPending" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>SettingsPending</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10314" BrowseName="1:SettingsRejected" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>SettingsRejected</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10315" BrowseName="1:SettingsValid" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>SettingsValid</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10316" BrowseName="1:PcWatchdogEnabled" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>PcWatchdogEnabled</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10317" BrowseName="1:PcHeartbeatHealthy" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>PcHeartbeatHealthy</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10318" BrowseName="1:ServiceArmed" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>ServiceArmed</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10319" BrowseName="1:RestartRequiredReset" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>RestartRequiredReset</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10320" BrowseName="1:EpochExhausted" DataType="i=1" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>EpochExhausted</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=10321" BrowseName="1:HighestJobSequence" DataType="i=7" ValueRank="-1" AccessLevel="1" UserAccessLevel="1" ParentNodeId="ns=1;i=2004">
+    <DisplayName>HighestJobSequence</DisplayName>
+    <References>
+      <Reference ReferenceType="i=47" IsForward="false">ns=1;i=2004</Reference>
+      <Reference ReferenceType="i=40">i=63</Reference>
+    </References>
+  </UAVariable>
+</UANodeSet>

@@ -10,6 +10,7 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
     private readonly OpcUaClientOptions _clientOptions;
     private readonly OpcUaClientContext _context;
     private readonly OpcUaPlcProtocol _protocol;
+    private OpcUaStructuredProtocol? _structuredProtocol;
     private readonly object _gate=new();
     private ISession? _session;
     private DiscoveryClient? _discovery;
@@ -44,13 +45,22 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
             ct.ThrowIfCancellationRequested();
             session.OperationTimeout=_options.IoTimeoutMs;
             session.KeepAliveInterval=2000;
-            var addresses=_options.Nodes.All().Select(n=>n.Node).Concat(_options.ServiceIo.AllNodes()).Distinct();
+            var addresses=_options.CycleNodes().Select(n=>n.Node).Concat(_options.ServiceIo.AllNodes()).Distinct();
             var nodeIds=addresses.ToDictionary(a=>a,a=>ResolveNode(a,session.NamespaceUris));
+            OpcUaStructuredProtocol? structured=null;
+            if(_options.ExchangeMode=="StructuredUdt") {
+                var codec=await OpcUaUdtModelReader.ReadAsync(session,_options.StructuredNodes,nodeIds,ct);
+                structured=new(_options,this,codec);
+            }
             lock(_gate) {
                 if(_aborted)throw new OperationCanceledException("OPC UA transport aborted.",ct);
-                _nodeIds=nodeIds;_session=session;
+                _nodeIds=nodeIds;_session=session;_structuredProtocol=structured;
             }
-        } catch { session.Dispose();throw; }
+            if(structured is not null)await structured.ValidateInitialValuesAsync(ct);
+        } catch {
+            lock(_gate) {if(ReferenceEquals(_session,session)){_session=null;_structuredProtocol=null;}}
+            session.Dispose();throw;
+        }
     }
 
     public static EndpointDescription SelectEndpoint(IEnumerable<EndpointDescription> endpoints,string url) {
@@ -81,9 +91,17 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
     private (ISession Session,Dictionary<OpcUaNodeAddress,NodeId> Nodes) Connection() {
         lock(_gate)return (_session??throw new IOException("OPC UA session is not connected."),_nodeIds);
     }
-    public Task<PlcFrame> ReadAsync(CancellationToken ct)=>_protocol.ReadAsync(ct);
-    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>_protocol.WriteAsync(command,ct);
-    public Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>_protocol.SetServiceOutputAsync(name,active,ct);
+    private OpcUaStructuredProtocol Structured() {
+        lock(_gate)return _structuredProtocol??throw new InvalidOperationException("A connected StructuredUdt applicator is required.");
+    }
+    public Task<PlcFrame> ReadAsync(CancellationToken ct)=>_options.ExchangeMode=="StructuredUdt"?Structured().ReadAsync(ct):_protocol.ReadAsync(ct);
+    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>_options.ExchangeMode=="StructuredUdt"?Structured().WriteAsync(command,ct):_protocol.WriteAsync(command,ct);
+    public Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>_options.ExchangeMode=="StructuredUdt"?Structured().SetServiceOutputAsync(name,active,ct):_protocol.SetServiceOutputAsync(name,active,ct);
+    // Explicit APIs; ordinary startup and connection diagnostics never write HMI_SET.
+    public Task<LabellerUdtValue> ReadLabellerSettingsAsync(CancellationToken ct)=>Structured().ReadSettingsAsync(ct);
+    public Task<LabellerUdtValue> ReadLabellerDiagnosticsAsync(CancellationToken ct)=>Structured().ReadDiagnosticsAsync(ct);
+    public Task<uint> WriteLabellerSettingsAsync(LabellerUdtValue value,uint expectedRevision,uint expectedRunEpoch,CancellationToken ct)
+        =>Structured().WriteSettingsAsync(value,expectedRevision,expectedRunEpoch,ct);
 
     async Task<DataValue[]> IOpcUaNodeAccess.ReadAsync(IReadOnlyList<OpcUaNodeAddress> nodes,CancellationToken ct) {
         var(session,ids)=Connection();
@@ -100,13 +118,13 @@ public sealed class OpcUaTransport : IPlcTransport,IOpcUaNodeAccess {
 
     public void Abort() {
         ISession? session;DiscoveryClient? discovery;
-        lock(_gate) { _aborted=true;session=_session;_session=null;discovery=_discovery;_discovery=null; }
+        lock(_gate) { _aborted=true;session=_session;_session=null;_structuredProtocol=null;discovery=_discovery;_discovery=null; }
         try { discovery?.Dispose(); } catch(Exception) { }
         try { session?.Dispose(); } catch(Exception) { }
     }
     public async ValueTask DisposeAsync() {
         ISession? session;DiscoveryClient? discovery;
-        lock(_gate) { _aborted=true;session=_session;_session=null;discovery=_discovery;_discovery=null; }
+        lock(_gate) { _aborted=true;session=_session;_session=null;_structuredProtocol=null;discovery=_discovery;_discovery=null; }
         discovery?.Dispose();
         if(session is null)return;
         try { using var timeout=new CancellationTokenSource(1000);await session.CloseAsync(1000,true,timeout.Token); }

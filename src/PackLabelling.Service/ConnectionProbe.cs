@@ -81,13 +81,14 @@ internal static class ConnectionProbe {
                         EquipmentConnections.Apply(one,new(saved!.LineNumber,[address]));fromDatabase=true;
                     }
                     plc.ValidateOpcUa();options.OpcUa.Validate();
+                    Console.WriteLine(plc.Id+": ExchangeMode="+plc.ExchangeMode);
                     var context=await OpcUaClientContext.CreateAsync(options.OpcUa,cancel.Token);
                     Console.WriteLine("Сертификат клиента: "+context.PublicCertificatePath);
                     await using var transport=new OpcUaTransport(plc,options.OpcUa,context);
                     var result=await ReadOnlyPlcProbe.RunAsync(transport,plc,TimeSpan.FromSeconds(seconds),cancel.Token,
                         progress:frame=>Console.WriteLine($"{plc.Id}: {frame.Execution}; heartbeat={frame.Heartbeat}; epoch={frame.RunEpoch}; cycle={frame.Cycle}; alarm={(ushort)frame.FaultCode}"));
                     Add(new("PLC:"+plc.Id,result.RunConfirmed,false,
-                        result.RunConfirmed?"OPC UA и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
+                        result.RunConfirmed?"OPC UA ("+plc.ExchangeMode+") и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
                         "OPC UA читался, но RUN не подтверждён к окончанию проверки.",result));
                 } catch(Exception ex) {Add(new("PLC:"+plc.Id,false,false,SafeMessage(ex,options)));}
             }

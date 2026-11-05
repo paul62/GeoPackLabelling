@@ -99,6 +99,9 @@ public sealed class PlcOptions {
     public string? UserEnvironment { get; set; }
     public string? PasswordEnvironment { get; set; }
     public OpcUaNodes Nodes { get; set; } = new();
+    // Opt in per applicator. Line PLCs and FW4.4 keep the existing scalar contract.
+    public string ExchangeMode {get;set;}="Scalar";
+    public LabellerUdtNodes StructuredNodes {get;set;}=new();
     public PlcServiceIoOptions ServiceIo {get;set;}=new();
     public int PollMs { get; set; } = 200;
     public int IoTimeoutMs { get; set; } = 3000;
@@ -125,7 +128,10 @@ public sealed class PlcOptions {
         if(Authentication is not ("UserName" or "Anonymous"))throw new ArgumentException("OPC UA authentication must be UserName or Anonymous.");
         if(Authentication=="UserName"&&(string.IsNullOrWhiteSpace(UserEnvironment)||string.IsNullOrWhiteSpace(PasswordEnvironment)))
             throw new ArgumentException($"Configure credential environment names for PLC {Id}.");
-        var nodes=Nodes.All().ToArray();
+        if(ExchangeMode is not ("Scalar" or "StructuredUdt"))throw new ArgumentException("ExchangeMode must be Scalar or StructuredUdt.");
+        if(ExchangeMode=="StructuredUdt" && Role is PlcRole.RollLine or PlcRole.PalletLine)
+            throw new ArgumentException("StructuredUdt is the labeller contract, not the line PLC contract.");
+        var nodes=CycleNodes().ToArray();
         foreach(var(name,node) in nodes) {
             if(string.IsNullOrWhiteSpace(node.NamespaceUri)||string.IsNullOrWhiteSpace(node.Identifier)||
                 node.NamespaceUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||node.Identifier.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
@@ -134,6 +140,24 @@ public sealed class PlcOptions {
         }
         if(nodes.Select(n=>n.Node).Distinct().Count()!=nodes.Length)throw new ArgumentException($"OPC UA status/command nodes overlap: {Id}.");
         ServiceIo.Validate(Id,nodes.Select(n=>n.Node).ToHashSet());
+    }
+    public IEnumerable<(string Name,OpcUaNodeAddress Node)> CycleNodes()=>ExchangeMode=="StructuredUdt"?StructuredNodes.All():Nodes.All();
+}
+
+public sealed class LabellerUdtNodes {
+    public OpcUaNodeAddress HmiSet {get;set;}=new();
+    public OpcUaNodeAddress HmiCmd {get;set;}=new();
+    public OpcUaNodeAddress HmiSts {get;set;}=new();
+    public OpcUaNodeAddress HmiDiag {get;set;}=new();
+    public OpcUaNodeAddress SetRevision {get;set;}=new();
+    public OpcUaNodeAddress CommandRevision {get;set;}=new();
+    public OpcUaNodeAddress StatusReadRevision {get;set;}=new();
+    public OpcUaNodeAddress DiagReadRevision {get;set;}=new();
+    public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
+        yield return(nameof(HmiSet),HmiSet);yield return(nameof(HmiCmd),HmiCmd);
+        yield return(nameof(HmiSts),HmiSts);yield return(nameof(HmiDiag),HmiDiag);
+        yield return(nameof(SetRevision),SetRevision);yield return(nameof(CommandRevision),CommandRevision);
+        yield return(nameof(StatusReadRevision),StatusReadRevision);yield return(nameof(DiagReadRevision),DiagReadRevision);
     }
 }
 

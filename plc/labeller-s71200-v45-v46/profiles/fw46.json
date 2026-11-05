@@ -1,0 +1,21 @@
+{
+  "ProfileKind": "TIA engineering profile; NOT appsettings",
+  "CpuFamily": "S7-1200 classic",
+  "Firmware": "4.6",
+  "MinimumTiaPortal": 18,
+  "SclSource": "../Labeller_S71200_V45_V46.scl",
+  "SclSha256": "2a6a2f969be7d65d731bad4edbb33fc206a968a3266d65b52b41d9d7e4dfd20f",
+  "ControlLogic": "same for FW4.5 and FW4.6",
+  "NodeSet": "../PackLabelling.Labeller.NodeSet2.xml",
+  "NamespaceUri": "urn:packlabelling:labeller:udt:1",
+  "OpcUaPort": 4840,
+  "SecurityPolicy": "Basic256Sha256",
+  "SecurityMode": "SignAndEncrypt",
+  "Authentication": "UserName",
+  "RuntimeLicense": "SIMATIC OPC UA S7-1200 Basic",
+  "LegacyClientConfiguration": "../applicator-plc.scalar-v3.example.json",
+  "StructuredClientConfiguration": "../applicator-plc.structured-v3.example.json",
+  "TiaCompiled": false,
+  "HardwareTested": false,
+  "NodeSetTiaImported": false
+}

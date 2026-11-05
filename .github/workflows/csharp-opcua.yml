@@ -3,10 +3,10 @@ name: CSharp OPC UA
 on:
   push:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, plc/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .gitattributes, .github/workflows/csharp-opcua.yml]
   pull_request:
     branches: [main]
-    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .github/workflows/csharp-opcua.yml]
+    paths: [src/**, tests/**, samples/**, sql/**, scripts/**, docs/**, plc/**, design/**, installer/**, README.md, release.json, Directory.Build.props, global.json, PackLabelling.slnx, .gitattributes, .github/workflows/csharp-opcua.yml]
 
 concurrency:
   group: csharp-opcua-${{ github.event.pull_request.number || github.ref }}
@@ -109,6 +109,13 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: 10.0.x
+      - name: Verify bundled PLC sources and FW4.5/FW4.6 profiles (not TIA compilation)
+        run: |
+          python3 -B plc/labeller-s71200-v44/build_package.py
+          python3 -B plc/labeller-s71200-v45-v46/build_package.py
+          git diff --exit-code -- plc/labeller-s71200-v44 plc/labeller-s71200-v45-v46
+          python3 -B plc/labeller-s71200-v44/checks/check_labeller.py
+          python3 -B plc/labeller-s71200-v45-v46/checks/check_profiles.py
       - name: Run checks with local SQL Server Express and remote SQL Server 2019
         run: dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integration
         env:

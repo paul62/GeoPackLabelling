@@ -45,7 +45,7 @@ public sealed class OpcUaPlcProtocol(PlcOptions options,IOpcUaNodeAccess access)
         throw new IOException("OPC UA status changed during reading or ReadRevision stayed odd.");
     }
 
-    private async Task<PlcFrame> ReadServiceIoAsync(PlcFrame frame,CancellationToken ct) {
+    internal async Task<PlcFrame> ReadServiceIoAsync(PlcFrame frame,CancellationToken ct) {
         var io=options.ServiceIo;
         if(io.ServiceModeNode is null&&io.Inputs.Count==0&&io.Outputs.Count==0)return frame;
         var addresses=new List<OpcUaNodeAddress>();

@@ -30,8 +30,8 @@
 
 ## 3. Подготовить один ПЛК
 
-1. Взять SCL для фактической прошивки и скомпилировать в TIA. Для V4.4 в ZIP есть `plc\labeller-s71200-v44\Labeller_S71200_V44.scl` и README. Настроить FirstScan, Clock_2Hz, Retain, непрерывный вызов блока и физические сигналы.
-2. На CPU V4.4 опубликовать скалярные поля четырёх UDT через пользовательский OPC UA Server Interface. Для текущего клиента нужны **все 30 узлов v3**, включая контракт/ревизии/heartbeat/RunEpoch. Для V4.5/V4.6 тот же скалярный режим клиента также подходит; целые UDT/ExtensionObject этому тесту не нужны.
+1. Выбрать SCL по фактической прошивке CPU из таблицы ниже и скомпилировать в TIA. Настроить FirstScan, Clock_2Hz, Retain, непрерывный вызов блока и физические сигналы. Импортировать только один полный SCL, соответствующий выбранному варианту.
+2. На CPU V4.4 опубликовать скалярные поля четырёх UDT через пользовательский OPC UA Server Interface: нужны **все 30 узлов v3**, включая контракт/ревизии/heartbeat/RunEpoch. Для V4.5/V4.6 доступен тот же `Scalar` либо новый `StructuredUdt` — четыре целых UDT и четыре скалярных alias ревизий по `docs/opcua-structured-client.md`.
 3. В ВМ выбрать сетевой адаптер, который видит подсеть ПЛК. Для VMware обычно используется Bridged с правильным физическим адаптером. Выдать ВМ свободный IP подходящей подсети. Не назначать адрес ПЛК второму устройству.
 4. Проверить порт:
 
@@ -40,6 +40,18 @@ Test-NetConnection -ComputerName 'IP_ПЛК' -Port 4840
 ```
 
 Доступный TCP-порт ещё не подтверждает OPC UA, правильные теги и RUN.
+
+В полном ZIP включены все три варианта:
+
+| Прошивка S7-1200 | Источник для импорта | Инструкция | Минимальная TIA |
+| --- | --- | --- | --- |
+| V4.4 | `plc/labeller-s71200-v44/Labeller_S71200_V44.scl` | `plc/labeller-s71200-v44/README.md`, `docs/opcua-s71200-v44-step-by-step.md` | V16 |
+| V4.5 | `plc/labeller-s71200-v45-v46/Labeller_S71200_V45_V46.scl` | `plc/labeller-s71200-v45-v46/README.md`, профиль `profiles/fw45.json` в том же каталоге | V17 |
+| V4.6 | тот же общий источник V4.5/V4.6 | та же инструкция, профиль `profiles/fw46.json` | V18 |
+
+Для режима **Scalar** на всех трёх прошивках публикуются 30 скалярных узлов v3. Карта для V4.5/V4.6 — `plc/labeller-s71200-v45-v46/opcua-scalar-map.tsv`; пример одного элемента Plcs — `applicator-plc.scalar-v3.example.json`. Для `StructuredUdt` используйте `applicator-plc.structured-v3.example.json`. Эти фрагменты не заменяют полный файл настройки диагностики. Профили fw45/fw46 предназначены для инженера TIA и также не являются appsettings.
+
+NodeSet XML и контракт четырёх UDT включены для структурированного обмена. Новый C#-клиент кодирует ExtensionObject в режиме `StructuredUdt`; пример полного файла диагностики — `Service/appsettings.ConnectionCheck.Udt.example.json`. Для Scalar импорт модели целых UDT не требуется. Исходники проверены программными тестами; компиляция в TIA, импорт модели в SiOME/TIA и испытания на реальном CPU ещё необходимы.
 
 5. Скопировать `Service\appsettings.ConnectionCheck.Plc.example.json` в `Service\LocalConfig\appsettings.PlcBench.json`. В примере один ПЛК с id `roll-app`, роль `RollApplicator`. Указать настоящий EndpointUrl, NamespaceUri и Identifier всех 30 узлов, полученные Browse в UaExpert. Строки REPLACE специально нерабочие; программа не угадывает Siemens NodeId.
 6. NamespaceUri взять из NamespaceArray сервера. В Identifier оставить только `s=...`, `i=...`, `g=...` или `b=...`, без `ns=3;`. Адрес ПК и endpoint ПЛК не являются NamespaceUri.

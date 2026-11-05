@@ -20,9 +20,27 @@ try {
     foreach ($relative in @('validation-report.json','Setup-Local-Database.cmd','START-TEST.html','START-TEST.md','Service/appsettings.Probe.example.json','scripts/setup-sql-express.ps1','scripts/setup-local-db.ps1','scripts/install-sql-express.ps1','scripts/backup-local-db.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql','docs/local-database-setup.md')) {
         if (!(Test-Path (Join-Path $package $relative))) { throw ('Missing Express setup component: ' + $relative) }
     }
-    foreach($relative in @('Check-Connections.cmd','Check-Local-Database.cmd','CONNECT-DB-PLC.md','scripts/check-connections.ps1','Service/appsettings.ConnectionCheck.Plc.example.json')) {
+    foreach($relative in @('Check-Connections.cmd','Check-Local-Database.cmd','CONNECT-DB-PLC.md','scripts/check-connections.ps1','Service/appsettings.ConnectionCheck.Plc.example.json','Service/appsettings.ConnectionCheck.Udt.example.json','docs/opcua-structured-client.md')) {
         if(!(Test-Path (Join-Path $package $relative))){throw ('Missing connection-test component: '+$relative)}
     }
+    $plcFolder = Join-Path $package 'plc/labeller-s71200-v45-v46'
+    foreach($relative in @('plc/labeller-s71200-v44/Labeller_S71200_V44.scl','plc/labeller-s71200-v44/README.md','docs/opcua-s71200-v44-step-by-step.md',
+        'plc/labeller-s71200-v45-v46/Labeller_S71200_V45_V46.scl','plc/labeller-s71200-v45-v46/README.md',
+        'plc/labeller-s71200-v45-v46/CYCLE-AND-WIRING.md','plc/labeller-s71200-v45-v46/opcua-scalar-map.tsv',
+        'plc/labeller-s71200-v45-v46/applicator-plc.scalar-v3.example.json','plc/labeller-s71200-v45-v46/opcua-structured-map.tsv',
+        'plc/labeller-s71200-v45-v46/applicator-plc.structured-v3.example.json',
+        'plc/labeller-s71200-v45-v46/udt-contract.json','plc/labeller-s71200-v45-v46/PackLabelling.Labeller.NodeSet2.xml',
+        'plc/labeller-s71200-v45-v46/profiles/fw45.json','plc/labeller-s71200-v45-v46/profiles/fw46.json')) {
+        if(!(Test-Path (Join-Path $package $relative))){throw ('Missing PLC firmware component: '+$relative)}
+    }
+    foreach($version in @('4.5','4.6')) {
+        $profile = Get-Content (Join-Path $plcFolder ('profiles/fw'+$version.Replace('.','')+'.json')) -Raw | ConvertFrom-Json
+        $sclHash = (Get-FileHash (Join-Path $plcFolder 'Labeller_S71200_V45_V46.scl') -Algorithm SHA256).Hash.ToLowerInvariant()
+        if($profile.Firmware -cne $version -or $profile.SclSha256 -cne $sclHash -or $profile.TiaCompiled -or $profile.HardwareTested) {
+            throw ('Invalid/unverified PLC engineering profile: '+$version)
+        }
+    }
+    Write-Host 'PASS: PLC FW4.4/FW4.5/FW4.6 sources, engineering profiles and OPC UA instructions included.'
     $connectionReport=Join-Path ([IO.Path]::GetTempPath()) ('PackLabelling-connection-'+[guid]::NewGuid().ToString('N')+'.json')
     $sourceHash=(Get-FileHash (Join-Path $package 'Service/appsettings.json') -Algorithm SHA256).Hash
     try {

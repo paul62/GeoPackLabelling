@@ -5,7 +5,7 @@ $source=$env:PACKLABELLING_SOURCE_SHA
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
-& git diff --exit-code -- src scripts sql docs
+& git diff --exit-code -- src scripts sql docs plc .github/workflows
 if($LASTEXITCODE -ne 0){throw 'Tracked source changed during build.'}
 function Assert-CurrentSource {
     $head=& gh api "repos/$repo/git/ref/heads/feature/tabbed-ui-labeldata-qr-service" --jq '.object.sha'
@@ -20,7 +20,10 @@ $info=Get-Content (Join-Path $package 'build-info.json') -Raw | ConvertFrom-Json
 $config=Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
 if($info.Commit -cne $source -or !$info.SelfContained -or !$config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
 if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
-foreach($required in @('Check-Connections.cmd','Check-Local-Database.cmd','CONNECT-DB-PLC.md','Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.Plc.example.json')) {
+foreach($required in @('Check-Connections.cmd','Check-Local-Database.cmd','CONNECT-DB-PLC.md','Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.Plc.example.json',
+    'plc/labeller-s71200-v44/Labeller_S71200_V44.scl','plc/labeller-s71200-v45-v46/Labeller_S71200_V45_V46.scl',
+    'plc/labeller-s71200-v45-v46/README.md','plc/labeller-s71200-v45-v46/profiles/fw45.json','plc/labeller-s71200-v45-v46/profiles/fw46.json',
+    'Service/appsettings.ConnectionCheck.Udt.example.json','docs/opcua-structured-client.md')) {
     if(!(Test-Path (Join-Path $package $required))){throw ('Missing connection component: '+$required)}
 }
 Compress-Archive -Path (Join-Path $package '*') -DestinationPath $name -CompressionLevel Optimal
@@ -28,7 +31,7 @@ $archive=(Resolve-Path $name).Path
 $hash=$name+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
 $receipt='connection-build.json'
-[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$true;ConnectionModeReadOnly=$true;PhysicalHardwareTested=$false} |
+[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$true;ConnectionModeReadOnly=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('Scalar','StructuredUdt');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
 if($LASTEXITCODE -eq 0) {

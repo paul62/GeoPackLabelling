@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../plc/labeller-s71200-v45-v46/udt-contract.json" LogicalName="PackLabelling.LabellerUdtContract.json" />
     <ProjectReference Include="../PackLabelling.Core/PackLabelling.Core.csproj" />
     <ProjectReference Include="../PackLabelling.Labels/PackLabelling.Labels.csproj" />
     <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="1.5.378.182" />
