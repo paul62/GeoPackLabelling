@@ -39,7 +39,10 @@ internal static class PrintBench {
             if(transport=="Tcp"&&profile.Language is not ("Fingerprint" or "ZSim"))throw new ArgumentException("Для TCP выберите Fingerprint или ZSim в соответствии с языком принтера.");
             var data=JsonSerializer.Deserialize<Dictionary<string,string>>(await Small(Required("--data"),65536),json)??throw new InvalidDataException("Пустые тестовые данные.");
             var rendered=new MxlConverter().Convert(document,profile,data);
-            if(transport=="WindowsDriver"&&rendered.Prn.Length!=0)throw new InvalidDataException("WindowsDriver must render only PNG.");
+            // LabelConversion.Prn is the transport payload: WindowsDriver deliberately
+            // returns the same PNG here so the regular archived-print path can use it.
+            if(transport=="WindowsDriver"&&(rendered.Png.Length==0||!rendered.Prn.AsSpan().SequenceEqual(rendered.Png)))
+                throw new InvalidDataException("WindowsDriver payload must match its PNG preview.");
             string directory=Path.GetFullPath(values.GetValueOrDefault("--output-directory","TestPrint"));Directory.CreateDirectory(directory);
             Guid id=Guid.NewGuid();string stem=Path.Combine(directory,"test-"+id.ToString("N"));
             await using(var file=new FileStream(stem+".png",FileMode.CreateNew,FileAccess.Write,FileShare.None))await file.WriteAsync(rendered.Png);

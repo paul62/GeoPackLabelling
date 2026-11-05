@@ -1,4 +1,4 @@
-﻿# Portable DB/PLC connection bench. Called only after Windows and SQL CI jobs pass.
+# Portable DB/PLC connection bench. Called only after Windows and SQL CI jobs pass.
 $ErrorActionPreference='Stop'
 $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
@@ -35,7 +35,7 @@ $archive=(Resolve-Path $name).Path
 $hash=$name+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
 $receipt='connection-build.json'
-[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$true;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;OpenSourcePackageInventory=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7','OpcUa/Scalar','OpcUa/StructuredUdt');TiaCompiled=$false;PhysicalHardwareTested=$false} |
+[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$true;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7','OpcUa/Scalar','OpcUa/StructuredUdt');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
 if($LASTEXITCODE -eq 0) {
