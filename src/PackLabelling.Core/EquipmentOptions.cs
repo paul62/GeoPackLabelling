@@ -60,8 +60,8 @@ public sealed class EquipmentOptions {
             CacheMaxAgeHours is < 1 or > 8760||CacheUnitLimitPerProduct is < 1 or > 100000||OfflineProductCodes.Count>32)
             throw new ArgumentException("Invalid database synchronization/cache settings.");
         if (!Simulation&&Plcs.Any(p=>p.Protocol=="OpcUa")) OpcUa.Validate();
-        if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Authority,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
-            throw new ArgumentException("A physical OPC UA server must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
+        if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Host,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
+            throw new ArgumentException("A physical PLC must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
         if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver").GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical network printer must have one serial queue.");
         if(!Simulation && Markers.Where(m=>m.Transport=="WindowsDriver").GroupBy(m=>m.WindowsPrinterName,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))

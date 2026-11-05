@@ -2,7 +2,8 @@ using System.Buffers.Binary;
 using Opc.Ua;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
-using S7.Net;
+using S7Plc = S7.Net.Plc;
+using S7CpuType = S7.Net.CpuType;
 
 namespace PackLabelling.Infrastructure;
 
@@ -101,11 +102,11 @@ public sealed class S7Transport : IPlcTransport,IOpcUaNodeAccess {
     public ValueTask DisposeAsync(){Abort();_bytes.Dispose();return ValueTask.CompletedTask;}
 
     private sealed class S7NetBytes : IS7ByteAccess {
-        private readonly Plc _client;
+        private readonly S7Plc _client;
         private readonly int _db;
         public S7NetBytes(PlcOptions options) {
             var uri=new Uri(options.EndpointUrl);_db=options.S7.DbNumber;
-            _client=new(options.S7.Cpu=="S71200"?CpuType.S71200:CpuType.S71500,uri.Host.Trim('[',']'),uri.Port,options.S7.Rack,options.S7.Slot){
+            _client=new(options.S7.Cpu=="S71200"?S7CpuType.S71200:S7CpuType.S71500,uri.Host.Trim('[',']'),uri.Port,options.S7.Rack,options.S7.Slot){
                 ReadTimeout=options.IoTimeoutMs,WriteTimeout=options.IoTimeoutMs};
         }
         public Task OpenAsync(CancellationToken ct)=>_client.OpenAsync(ct);

@@ -75,7 +75,7 @@ def build():
     publication+=''.join(f'      #HMI_STS.{f} := {v};\n' for f,v in values.items())
     publication+='      #HMI_DIAG.InterfaceVersion := UDINT#3;\n      #HMI_DIAG.EpochExhausted := #EpochExhausted;\n      #HMI_DIAG.ReadRevision := #Committed;\n      #HMI_STS.ReadRevision := #Committed;\n'
     line=line[:start]+publication+line[stop:]
-    (ROOT/'FB_Line_S7.scl').write_text('// Import the common UDTs first. Call this bridge once per scan; bind all four HMI roots to DB_LABELLER_S7.\n'+line,encoding='utf-8-sig')
+    (ROOT/'FB_Line_S7.scl').write_text('// Import the common UDTs first. Call this bridge once per scan; bind all four HMI roots to DB_LABELLER_S7.\n'+line.rstrip()+'\n',encoding='utf-8-sig')
     print('Generated S7 standard DB, native UDT map, applicator source and line bridge:',[(s['Name'],s['Offset'],s['Size']) for s in structures])
 
 if __name__=='__main__':build()

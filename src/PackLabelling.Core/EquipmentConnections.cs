@@ -31,7 +31,7 @@ public static class EquipmentConnections {
             d with{IpAddress=RequireQueueName(d.IpAddress),Port=0}:
             d with{IpAddress=RequireIp(d.IpAddress),Port=d.Port is >=1 and <=65535?d.Port:throw new ArgumentException("Порт должен быть от 1 до 65535.")})
             .OrderBy(d=>d.Kind).ThenBy(d=>d.Id,StringComparer.Ordinal).ToArray();
-        if(!options.Simulation && (devices.Where(d=>d.Kind==NetworkDeviceKind.Plc).GroupBy(d=>(d.IpAddress,d.Port)).Any(g=>g.Count()>1) ||
+        if(!options.Simulation && (devices.Where(d=>d.Kind==NetworkDeviceKind.Plc).GroupBy(d=>d.IpAddress,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1) ||
             devices.Where(d=>d.Kind==NetworkDeviceKind.Printer).GroupBy(d=>d.IpAddress,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1) ||
             devices.Where(d=>d.Kind==NetworkDeviceKind.WindowsPrinter).GroupBy(d=>d.IpAddress,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1)))
             throw new ArgumentException("Один физический ПЛК или принтер должен обслуживаться одним обработчиком. Адреса устройств повторяются.");
