@@ -20,7 +20,7 @@ internal static class StructuredUdtChecks {
         using var stream=typeof(LabellerUdtCodec).Assembly.GetManifestResourceStream("PackLabelling.LabellerUdtContract.json")!;
         return JsonDocument.Parse(stream);
     }
-    private static LabellerUdtValue Default(string name) {
+    internal static LabellerUdtValue Default(string name) {
         using var contract=Contract();var structure=contract.RootElement.GetProperty("Structures").EnumerateArray().Single(s=>s.GetProperty("Name").GetString()==name);
         var fields=structure.GetProperty("Fields").EnumerateArray().ToDictionary(f=>f.GetProperty("Name").GetString()!,f=>(object)(f.GetProperty("UaType").GetString() switch {
             "Boolean"=>(object)false,"Byte"=>(byte)0,"UInt16"=>(ushort)0,"Int32"=>0,"UInt32"=>0u,"String"=>"",_=>throw new Exception()

@@ -4,6 +4,18 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Windows printer catalog comes from service identity and survives IPC without truncation",WindowsPrinterChecks.ServiceCatalogRoundTrip),
+    ("A blocked spooler enumeration never holds the production command gate",WindowsPrinterChecks.EnumerationDoesNotBlockCommands),
+    ("A failed printer list is read-only and never starts printing",WindowsPrinterChecks.CatalogFailureIsReadOnly),
+    ("S7 native big endian layout and packed BOOLs match an independent vector",S7Checks.NativeWire),
+    ("Pinned S7.Net+ reads, writes and bit commands work over a loopback S7 socket",S7WireChecks.RoundTrip),
+    ("S7 malformed UDTs and WSTRING headers are rejected",S7Checks.MalformedNative),
+    ("S7 connection reads only and commands preserve the v3 transaction",S7Checks.ReadOnlyAndCommands),
+    ("S7 wrong DBs and failed writes never initialize or retry",S7Checks.WrongHeaderAndFailures),
+    ("S7 blocked I/O explicitly aborts the transport",S7Checks.BlockedReadAborts),
+    ("S7 manual writes preserve adjacent bits and reject status writes",S7Checks.ManualBitsAndWriteBoundary),
+    ("S7 line commands and whole settings use the same versioned DB",S7Checks.LineCommandsAndSettings),
+    ("Saved local SQL device addresses preserve S7 protocol and DB",S7Checks.SavedSettingsAndValidation),
     ("UDT codec preserves four structures and an independent UA binary vector",StructuredUdtChecks.WireCodec),
     ("UDT codec rejects bad quality, encoding, sizes and field types",StructuredUdtChecks.InvalidPayloads),
     ("UDT server definitions require exact fields, types and permissions",StructuredUdtChecks.DefinitionValidation),

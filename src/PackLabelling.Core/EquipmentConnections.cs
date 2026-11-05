@@ -16,7 +16,7 @@ public static class EquipmentConnections {
     public static EquipmentConnectionSettings Current(EquipmentOptions options)=>new(options.LineNumber,
         options.Plcs.Select(p=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,
             Uri.TryCreate(p.EndpointUrl,UriKind.Absolute,out var u)?u.Host.Trim('[',']'):"",
-            Uri.TryCreate(p.EndpointUrl,UriKind.Absolute,out var endpoint)&&endpoint.Port>0?endpoint.Port:4840))
+            Uri.TryCreate(p.EndpointUrl,UriKind.Absolute,out var endpoint)&&endpoint.Port>0?endpoint.Port:p.Protocol=="S7"?102:4840))
         .Concat(options.Markers.Select(m=>m.Transport=="WindowsDriver"?
             new DeviceAddress(NetworkDeviceKind.WindowsPrinter,m.Id.ToString(),m.WindowsPrinterName,0):
             new DeviceAddress(NetworkDeviceKind.Printer,m.Id.ToString(),m.Host,m.Port)))
@@ -61,8 +61,9 @@ public static class EquipmentConnections {
         var normalized=Normalize(options,saved with{Devices=devices});
         var urls=options.Plcs.ToDictionary(p=>p.Id,p=> {
             var device=normalized.Devices.Single(d=>d.Kind==NetworkDeviceKind.Plc&&d.Id==p.Id);
-            var uri=new UriBuilder(string.IsNullOrWhiteSpace(p.EndpointUrl)?"opc.tcp://127.0.0.1:4840":p.EndpointUrl){Host=device.IpAddress,Port=device.Port};
-            if(!uri.Scheme.Equals("opc.tcp",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Для ПЛК нужен адрес opc.tcp.");
+            var scheme=p.Protocol=="S7"?"s7":"opc.tcp";
+            var uri=new UriBuilder(string.IsNullOrWhiteSpace(p.EndpointUrl)?scheme+"://127.0.0.1:"+(p.Protocol=="S7"?102:4840):p.EndpointUrl){Host=device.IpAddress,Port=device.Port};
+            if(!uri.Scheme.Equals(scheme,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Протокол адреса ПЛК не совпадает с настройкой Protocol.");
             return uri.Uri.AbsoluteUri;
         });
         // Validate every value before changing any live option. Called only during service startup.

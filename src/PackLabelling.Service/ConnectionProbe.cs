@@ -44,7 +44,7 @@ internal static class ConnectionProbe {
         void Add(Check check) {
             checks.Add(check);Console.WriteLine($"{(check.Skipped?"SKIP":check.Passed?"PASS":"FAIL")} {check.Component}: {check.Message}");
         }
-        Console.WriteLine("ПРОВЕРКА ПОДКЛЮЧЕНИЙ: чтение SQL/OPC UA. Печать, запись команд, создание БД и инициализация StationId не выполняются.");
+        Console.WriteLine("ПРОВЕРКА ПОДКЛЮЧЕНИЙ: чтение SQL/ПЛК. Печать, запись команд, создание БД и инициализация StationId не выполняются.");
         Console.WriteLine("Значение Simulation рабочего приложения не изменяется.");
         using var cancel=new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel=(_,eventArgs)=>{eventArgs.Cancel=true;cancel.Cancel();};
@@ -68,7 +68,7 @@ internal static class ConnectionProbe {
                 Add(new("REMOTE_SQL",true,false,options.ErpArticles.Enabled?"Доступны ERP "+options.ErpArticles.TableName+" и таблица результатов.":"Доступна схема удалённого производственного учёта."));
             } catch(Exception ex) {Add(new("REMOTE_SQL",false,false,SafeMessage(ex,options)));}
 
-            if(skipPlc)Add(new("OPC_UA",true,true,"Пропущено по --skip-plc."));
+            if(skipPlc)Add(new("PLC",true,true,"Пропущено по --skip-plc."));
             else if(options.Plcs.Count==0)Add(new("OPC_UA",false,false,"Не настроено ни одного ПЛК."));
             else foreach(var plc in options.Plcs) {
                 try {
@@ -80,16 +80,21 @@ internal static class ConnectionProbe {
                         var one=new EquipmentOptions{Simulation=false,Plcs=[plc],Markers=[]};
                         EquipmentConnections.Apply(one,new(saved!.LineNumber,[address]));fromDatabase=true;
                     }
-                    plc.ValidateOpcUa();options.OpcUa.Validate();
-                    Console.WriteLine(plc.Id+": ExchangeMode="+plc.ExchangeMode);
-                    var context=await OpcUaClientContext.CreateAsync(options.OpcUa,cancel.Token);
-                    Console.WriteLine("Сертификат клиента: "+context.PublicCertificatePath);
-                    await using var transport=new OpcUaTransport(plc,options.OpcUa,context);
+                    plc.ValidateConnection();
+                    Console.WriteLine(plc.Id+": Protocol="+plc.Protocol+(plc.Protocol=="OpcUa"?"; ExchangeMode="+plc.ExchangeMode:"; native UDT / PUT-GET"));
+                    IPlcTransport selected;
+                    if(plc.Protocol=="S7")selected=new S7Transport(plc);
+                    else {
+                        options.OpcUa.Validate();var context=await OpcUaClientContext.CreateAsync(options.OpcUa,cancel.Token);
+                        Console.WriteLine("Сертификат клиента: "+context.PublicCertificatePath);
+                        selected=new OpcUaTransport(plc,options.OpcUa,context);
+                    }
+                    await using var transport=selected;
                     var result=await ReadOnlyPlcProbe.RunAsync(transport,plc,TimeSpan.FromSeconds(seconds),cancel.Token,
                         progress:frame=>Console.WriteLine($"{plc.Id}: {frame.Execution}; heartbeat={frame.Heartbeat}; epoch={frame.RunEpoch}; cycle={frame.Cycle}; alarm={(ushort)frame.FaultCode}"));
                     Add(new("PLC:"+plc.Id,result.RunConfirmed,false,
-                        result.RunConfirmed?"OPC UA ("+plc.ExchangeMode+") и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
-                        "OPC UA читался, но RUN не подтверждён к окончанию проверки.",result));
+                        result.RunConfirmed?plc.Protocol+" ("+(plc.Protocol=="S7"?"native UDT":plc.ExchangeMode)+") и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
+                        plc.Protocol+" читался, но RUN не подтверждён к окончанию проверки.",result));
                 } catch(Exception ex) {Add(new("PLC:"+plc.Id,false,false,SafeMessage(ex,options)));}
             }
         } finally {Console.CancelKeyPress-=onCancel;}

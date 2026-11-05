@@ -1,4 +1,4 @@
-name: CSharp OPC UA
+name: CSharp S7 and OPC UA
 
 on:
   push:
@@ -113,9 +113,11 @@ jobs:
         run: |
           python3 -B plc/labeller-s71200-v44/build_package.py
           python3 -B plc/labeller-s71200-v45-v46/build_package.py
-          git diff --exit-code -- plc/labeller-s71200-v44 plc/labeller-s71200-v45-v46
+          python3 -B plc/labeller-s7/build_package.py
+          git diff --exit-code -- plc/labeller-s71200-v44 plc/labeller-s71200-v45-v46 plc/labeller-s7
           python3 -B plc/labeller-s71200-v44/checks/check_labeller.py
           python3 -B plc/labeller-s71200-v45-v46/checks/check_profiles.py
+          python3 -B plc/labeller-s7/checks/check_s7.py
       - name: Run checks with local SQL Server Express and remote SQL Server 2019
         run: dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integration
         env:
@@ -124,7 +126,7 @@ jobs:
 
   connection-bench:
     needs: [build-and-check, databases]
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/tabbed-ui-labeldata-qr-service' && contains(github.event.pull_request.title, '[connection-test]') }}
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/no-cost-s7' && contains(github.event.pull_request.title, '[s7-test]') }}
     runs-on: windows-latest
     permissions:
       contents: write
@@ -140,7 +142,7 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: 10.0.x
-      - name: Publish complete Windows connection bench from exact branch head
+      - name: Publish complete Windows S7 and standalone print bench from exact branch head
         run: ./scripts/publish-windows.ps1 -SourceCommit '${{ github.event.pull_request.head.sha }}'
       - name: Verify standalone EXEs and read-only diagnostic mode
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1

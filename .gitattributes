@@ -1,3 +1,4 @@
 # Keep generated PLC sources and their SHA-256 engineering profiles identical on Windows/Linux.
 plc/labeller-s71200-v44/** text eol=lf
 plc/labeller-s71200-v45-v46/** text eol=lf
+plc/labeller-s7/** text eol=lf

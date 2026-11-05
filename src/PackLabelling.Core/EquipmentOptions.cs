@@ -51,7 +51,7 @@ public sealed class EquipmentOptions {
         foreach (var p in Plcs) {
             if(!Enum.IsDefined(p.Role)||string.IsNullOrWhiteSpace(p.Id))throw new ArgumentException("Invalid PLC id/role.");
             p.ValidateTiming();
-            if (!Simulation) p.ValidateOpcUa();
+            if (!Simulation) p.ValidateConnection();
         }
         if (!Simulation && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("SQL connection string required.");
         if (!Simulation && string.IsNullOrWhiteSpace(LocalSqlConnectionString)) throw new ArgumentException("Local SQL Server Express connection string required.");
@@ -59,7 +59,7 @@ public sealed class EquipmentOptions {
         if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||
             CacheMaxAgeHours is < 1 or > 8760||CacheUnitLimitPerProduct is < 1 or > 100000||OfflineProductCodes.Count>32)
             throw new ArgumentException("Invalid database synchronization/cache settings.");
-        if (!Simulation) OpcUa.Validate();
+        if (!Simulation&&Plcs.Any(p=>p.Protocol=="OpcUa")) OpcUa.Validate();
         if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Authority,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical OPC UA server must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
         if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver").GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
@@ -95,6 +95,8 @@ public sealed class PlcOptions {
     public string Id { get; set; } = "";
     public PlcRole Role { get; set; }
     public string EndpointUrl { get; set; } = "";
+    public string Protocol {get;set;}="OpcUa";
+    public S7ConnectionOptions S7 {get;set;}=new();
     public string Authentication { get; set; } = "UserName";
     public string? UserEnvironment { get; set; }
     public string? PasswordEnvironment { get; set; }
@@ -141,7 +143,25 @@ public sealed class PlcOptions {
         if(nodes.Select(n=>n.Node).Distinct().Count()!=nodes.Length)throw new ArgumentException($"OPC UA status/command nodes overlap: {Id}.");
         ServiceIo.Validate(Id,nodes.Select(n=>n.Node).ToHashSet());
     }
+    public void ValidateConnection() {
+        if(Protocol=="OpcUa")ValidateOpcUa();
+        else if(Protocol=="S7") {
+            ValidateTiming();
+            if(!Uri.TryCreate(EndpointUrl,UriKind.Absolute,out var url)||url.Scheme!="s7"||url.Port is <1 or >65535||
+                url.UserInfo.Length!=0||url.Query.Length!=0||url.Fragment.Length!=0||url.AbsolutePath is not ("" or "/")||
+                !System.Net.IPAddress.TryParse(url.Host.Trim('[',']'),out var address)||
+                address.Equals(System.Net.IPAddress.Any)||address.Equals(System.Net.IPAddress.IPv6Any)||
+                S7.Cpu is not ("S71200" or "S71500")||S7.Rack is <0 or >7||S7.Slot is <0 or >31||S7.DbNumber is <1 or >65535)
+                throw new ArgumentException("Configure S7 numeric endpoint s7://IP:102, CPU, rack/slot and standard DB number.");
+        } else throw new ArgumentException("PLC Protocol must be S7 or OpcUa.");
+    }
     public IEnumerable<(string Name,OpcUaNodeAddress Node)> CycleNodes()=>ExchangeMode=="StructuredUdt"?StructuredNodes.All():Nodes.All();
+}
+public sealed class S7ConnectionOptions {
+    public string Cpu {get;set;}="S71200";
+    public short Rack {get;set;}
+    public short Slot {get;set;}
+    public int DbNumber {get;set;}=100;
 }
 
 public sealed class LabellerUdtNodes {

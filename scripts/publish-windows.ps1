@@ -10,6 +10,8 @@ try {
         & dotnet publish "src/PackLabelling.$name" -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -p:PublishSingleFile=false -o (Join-Path $output $name)
         if ($LASTEXITCODE -ne 0) { throw "$name publish failed" }
     }
+    & python -B scripts/collect-licenses.py --output (Join-Path $output 'ThirdPartyLicenses')
+    if ($LASTEXITCODE -ne 0) { throw 'Unreviewed package licenses block this distribution.' }
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse
     Copy-Item sql (Join-Path $output 'sql') -Recurse
     Copy-Item docs (Join-Path $output 'docs') -Recurse
@@ -31,6 +33,9 @@ try {
     Copy-Item scripts/check-connections.cmd (Join-Path $output 'Check-Connections.cmd')
     Copy-Item scripts/check-local-database.cmd (Join-Path $output 'Check-Local-Database.cmd')
     Copy-Item docs/connection-test.md (Join-Path $output 'CONNECT-DB-PLC.md')
+    Copy-Item docs/s7-bench.md (Join-Path $output 'START-S7.md')
+    Copy-Item docs/standalone-print-test.md (Join-Path $output 'PRINT-TEST.md')
+    Copy-Item docs/windows-service-printer-setup.md (Join-Path $output 'WINDOWS-PRINTER-SETUP.md')
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
         Commit = $SourceCommit; CreatedUtc = [DateTime]::UtcNow.ToString('o')

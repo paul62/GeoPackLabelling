@@ -29,8 +29,9 @@ internal sealed class FormDemoData {
         _plcs=roles.Select(p=>new PlcView(p.Item1,p.Item2,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running,10,1,1)).ToArray();
         _io=_plcs.Skip(2).Select(p=>new PlcServiceIoView(p.Id,true,[new("Дома",true),new("Этикетка",false),new("Подушка",false),new("Нижнее положение",false)],
             [new("Поддув",false),new("Вакуум",false),new("Вперёд",false),new("Назад",false)])).ToArray();
-        _settings=new(1,[.._plcs.Select((p,i)=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,"192.0.2."+(10+i),4840)),
-            ..Enum.GetValues<MarkerId>().Select((m,i)=>new DeviceAddress(NetworkDeviceKind.Printer,m.ToString(),"192.0.2."+(30+i),9100))]);
+        _settings=new(1,[.._plcs.Select((p,i)=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,"192.0.2."+(10+i),102)),
+            new(NetworkDeviceKind.WindowsPrinter,"Roll","PM43 — Рулон",0),
+            new(NetworkDeviceKind.Printer,"PalletSide1","192.0.2.31",9100),new(NetworkDeviceKind.Printer,"PalletSide2","192.0.2.32",9100)]);
         foreach(var marker in Enum.GetValues<MarkerId>())Prepare(marker,JobStage.Applied);
         Log("Форма","Автономный тест интерфейса. Все данные и команды имитируются.");
     }
@@ -51,6 +52,8 @@ internal sealed class FormDemoData {
                         return new(request.Id,true,"Тестовый макет",SnapshotCore(),Preview:image);
                     case CommandKind.GetEquipmentSettings:
                         return new(request.Id,true,"",SnapshotCore(),EquipmentSettings:SettingsView());
+                    case CommandKind.ListWindowsPrinters:
+                        return new(request.Id,true,"",SnapshotCore(),WindowsPrinters:new(["PM43 — Рулон","PM43 — Поддон 1","PM43 — Поддон 2"],"Тестовая служба"));
                     case CommandKind.SaveEquipmentSettings:
                         if(_running||_markers.Any(m=>m.CanApply))throw new InvalidOperationException("Включите паузу и завершите подготовленные отпечатки.");
                         if(request.ExpectedSettingsRevision!=_settingsRevision)throw new InvalidOperationException("Нажмите ОБНОВИТЬ и повторите изменение.");

@@ -1,0 +1,66 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using PackLabelling.Contracts;
+using PackLabelling.Infrastructure;
+
+// Small loopback wire stub, not a Siemens emulator. Exercises the pinned S7.Net+ client.
+internal static class S7WireChecks {
+    public static async Task RoundTrip() {
+        var memory=new S7Checks.Memory();using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+        try {
+            var accepted=listener.AcceptTcpClientAsync(deadline.Token).AsTask();
+            var options=S7Checks.Options();options.EndpointUrl="s7://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port;
+            var server=Serve(accepted,memory,deadline.Token);
+            await using(var transport=new S7Transport(options)) {
+                await transport.ConnectAsync(deadline.Token);var frame=await transport.ReadAsync(deadline.Token);
+                if(frame.ProductCode!="Артикул-123"||frame.RunEpoch!=7||!frame.ProgramRunning)throw new Exception("S7.Net+ wire read differs from native DB.");
+                await transport.WriteAsync(new(PlcCommandCode.Apply,42,15,7),deadline.Token);
+                await transport.SetServiceOutputAsync("Вакуум",true,deadline.Token);
+                var cmd=memory.Value("HMI_CMD");
+                if(cmd.Get<uint>("CommandRevision")!=8||cmd.Get<uint>("JobSequence")!=42||!cmd.Get<bool>("ManualVacuum")||memory.BitWrites!=1||
+                    !memory.Writes.Select(w=>w.Offset).SequenceEqual([74,70,74]))throw new Exception("S7.Net+ wire command/bit write differs.");
+            }
+            await server.WaitAsync(deadline.Token);
+        } finally {deadline.Cancel();listener.Stop();}
+    }
+    private static async Task Serve(Task<TcpClient> accepted,S7Checks.Memory memory,CancellationToken ct) {
+        using var client=await accepted;await using var stream=client.GetStream();
+        var connect=await Packet(stream,ct);connect[5]=0xD0;await stream.WriteAsync(connect,ct);
+        var setup=await Packet(stream,ct);
+        await stream.WriteAsync(Reply(setup,[0xF0,0,0,1,0,1,0,0xF0],[]),ct); // 240-byte PDU
+        while(true) {
+            byte[] request;
+            try{request=await Packet(stream,ct);}catch(EndOfStreamException){return;}
+            if(request.Length<31)throw new IOException("Short S7 test request.");
+            byte function=request[17],kind=request[22];
+            int count=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(23)),db=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(25));
+            int bitAddress=request[28]<<16|request[29]<<8|request[30];int offset=bitAddress/8;
+            if(db!=100||request[27]!=0x84)throw new IOException("S7 test client accessed a non-DB area.");
+            byte[] data;
+            if(function==4) {
+                byte[] bytes=await memory.ReadAsync(offset,count,ct);data=new byte[4+bytes.Length];
+                data[0]=0xFF;data[1]=4;BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(2),(ushort)(bytes.Length*8));bytes.CopyTo(data,4);
+            } else if(function==5) {
+                int payload=7+10+BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(13))+4;
+                if(kind==1)await memory.WriteBitAsync(offset,bitAddress%8,request[payload]!=0,ct);
+                else await memory.WriteAsync(offset,request.AsSpan(payload,count).ToArray(),ct);
+                data=[0xFF];
+            } else throw new IOException("Unexpected S7 test function.");
+            await stream.WriteAsync(Reply(request,[function,1],data),ct);
+        }
+    }
+    private static byte[] Reply(byte[] request,byte[] parameters,byte[] data) {
+        var reply=new byte[7+12+parameters.Length+data.Length];reply[0]=3;
+        BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(2),(ushort)reply.Length);reply[4]=2;reply[5]=0xF0;reply[6]=0x80;
+        reply[7]=0x32;reply[8]=3;reply[11]=request[11];reply[12]=request[12];
+        BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(13),(ushort)parameters.Length);BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(15),(ushort)data.Length);
+        parameters.CopyTo(reply,19);data.CopyTo(reply,19+parameters.Length);return reply;
+    }
+    private static async Task<byte[]> Packet(NetworkStream stream,CancellationToken ct) {
+        byte[] header=new byte[4];await stream.ReadExactlyAsync(header,ct);int size=BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(2));
+        if(header[0]!=3||size<7||size>4096)throw new IOException("Invalid test TPKT.");
+        byte[] packet=new byte[size];header.CopyTo(packet,0);await stream.ReadExactlyAsync(packet.AsMemory(4),ct);return packet;
+    }
+}

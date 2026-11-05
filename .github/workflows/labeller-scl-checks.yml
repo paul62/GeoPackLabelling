@@ -4,11 +4,13 @@ on:
     paths:
       - plc/labeller-s71200-v44/**
       - plc/labeller-s71200-v45-v46/**
+      - plc/labeller-s7/**
       - .github/workflows/labeller-scl-checks.yml
   pull_request:
     paths:
       - plc/labeller-s71200-v44/**
       - plc/labeller-s71200-v45-v46/**
+      - plc/labeller-s7/**
       - .github/workflows/labeller-scl-checks.yml
 permissions:
   contents: read
@@ -23,8 +25,11 @@ jobs:
         run: |
           python3 plc/labeller-s71200-v44/build_package.py
           python3 plc/labeller-s71200-v45-v46/build_package.py
-          git diff --exit-code -- plc/labeller-s71200-v44 plc/labeller-s71200-v45-v46
+          python3 plc/labeller-s7/build_package.py
+          git diff --exit-code -- plc/labeller-s71200-v44 plc/labeller-s71200-v45-v46 plc/labeller-s7
       - name: Run limited SCL scan behavior checks (not a Siemens compiler)
         run: python3 plc/labeller-s71200-v44/checks/check_labeller.py
       - name: Check FW4.5 and FW4.6 profiles and structured OPC UA model
         run: python3 plc/labeller-s71200-v45-v46/checks/check_profiles.py
+      - name: Check native S7 DB and line bridge behavior (not TIA compilation)
+        run: python3 plc/labeller-s7/checks/check_s7.py

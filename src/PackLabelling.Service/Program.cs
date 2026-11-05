@@ -12,6 +12,10 @@ try { RunServiceAsync(args).GetAwaiter().GetResult(); }
 finally { instance.ReleaseMutex(); }
 
 static async Task RunServiceAsync(string[] args) {
+if(args.Contains("--print-test",StringComparer.OrdinalIgnoreCase)) {
+    Environment.ExitCode=await PrintBench.RunAsync(args);
+    return;
+}
 string config="appsettings.json";
 for(int i=0;i<args.Length;i++)if(args[i]=="--config"&&i+1<args.Length)config=args[++i];
 string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirectory,config);
@@ -63,7 +67,7 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
     IPrintArtifactStore artifacts=options.Simulation?new MemoryPrintArtifactStore():localRepository!;
     IPreparedPrintRenderer preparing=options.Simulation?new DemoMxlRenderer(AppContext.BaseDirectory):new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
-    var opcUaContext=options.Simulation?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
+    var opcUaContext=options.Simulation||!options.Plcs.Any(p=>p.Protocol=="OpcUa")?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
     var simulated=new Dictionary<string,SimulationPlc>();
     if(options.Simulation)foreach(var p in options.Plcs) {
         var line=p;
@@ -72,7 +76,7 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
             .All(m=>simulated[m.ApplicatorPlcId].Prepared));
     }
     var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
-        options.Simulation?()=>simulated[p.Id]:()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
+        options.Simulation?()=>simulated[p.Id]:p.Protocol=="S7"?()=>new S7Transport(p):()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
     var bus=new PlcBus(plcWorkers,state);
     var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter(simulated[m.ApplicatorPlcId].PrintCompleted):
         m.Transport switch {
@@ -82,7 +86,7 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
             _=>throw new InvalidDataException("Unknown printer transport.")
         },repository)).ToArray();
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
-    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,localRepository);
+    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,localRepository,new WindowsPrinterCatalog());
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,localRepository)};
     if(!options.Simulation && localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);

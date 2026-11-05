@@ -74,7 +74,10 @@ public sealed class OpcUaStructuredProtocol(PlcOptions options,IOpcUaNodeAccess 
         throw new IOException($"{name}: unstable/incomplete revision.");
     }
     public async Task WriteAsync(PlcCommand command,CancellationToken ct) {
-        if(command.Code is not (PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset)||command.JobSequence==0||command.ExpectedRunEpoch==0)
+        bool line=options.Role is PlcRole.RollLine or PlcRole.PalletLine;
+        bool validCode=line?command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject or PlcCommandCode.Prepared:
+            command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset;
+        if(!validCode||command.JobSequence==0||command.ExpectedRunEpoch==0)
             throw new ArgumentException("Labeller command requires v3 code, nonzero job and confirmed RUN epoch.");
         await _gate.WaitAsync(ct);
         try {
