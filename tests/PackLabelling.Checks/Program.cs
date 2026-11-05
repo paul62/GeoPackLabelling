@@ -13,6 +13,7 @@ var cases=new (string,Func<Task>)[] {
     ("Whole CMD writes preserve manual/heartbeat fields and odd revision",StructuredUdtChecks.CommandCommitAndPreservation),
     ("UDT failed, asynchronous or cancelled phases never continue",StructuredUdtChecks.FailedPhases),
     ("UDT commands require a valid job, code and RUN epoch",StructuredUdtChecks.InvalidCommands),
+    ("Concurrent UDT commands cannot interleave transaction phases",StructuredUdtChecks.TransactionSerialization),
     ("UDT settings use guarded versioned transactions",StructuredUdtChecks.SettingsTransactionAndGuards),
     ("UDT connection is read-only and manual service never replays commands",StructuredUdtChecks.InitialReadsAndService),
     ("UDT mode is opt-in for applicators; scalar clients keep defaults",StructuredUdtChecks.Configuration),

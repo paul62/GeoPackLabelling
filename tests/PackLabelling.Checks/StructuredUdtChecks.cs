@@ -7,7 +7,7 @@ using PackLabelling.Infrastructure;
 internal static class StructuredUdtChecks {
     private static void Check(bool condition,string message) {if(!condition)throw new Exception(message);}
     private static async Task Fails(Func<Task> action) {
-        try {await action();}catch(Exception ex) when(ex is IOException or ArgumentException or InvalidOperationException) {return;}
+        try {await action();}catch(Exception ex) when(ex is IOException or InvalidDataException or ArgumentException or InvalidOperationException) {return;}
         throw new Exception("Expected UDT operation to be rejected.");
     }
     private static DataValue V(object value,uint quality=StatusCodes.Good)=>new(new Variant(value),new StatusCode(quality));
@@ -147,6 +147,19 @@ internal static class StructuredUdtChecks {
             await Fails(()=>protocol.WriteAsync(command,default));
         Check(fake.ReadCount==0&&fake.Writes.Count==0,"Invalid UDT command reached PLC.");
     }
+    public static async Task TransactionSerialization() {
+        var(_,codec)=Model();var fake=new Nodes{BlockPhase=2};
+        Writable(fake,codec,Default("HMI_CMD"),"CommandRevision");
+        Writable(fake,codec,Default("HMI_CMD").With(("CommandRevision",8u)),"CommandRevision");
+        var protocol=new OpcUaStructuredProtocol(Options(),fake,codec);
+        var first=protocol.WriteAsync(new(PlcCommandCode.Apply,11,ExpectedRunEpoch:7),default);
+        await fake.PhaseEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var second=protocol.WriteAsync(new(PlcCommandCode.Apply,22,ExpectedRunEpoch:7),default);
+        Check(fake.ReadCount==3&&fake.Writes.Count==2,"Concurrent UDT commands interleaved during a transaction.");
+        fake.ReleasePhase.SetResult();await Task.WhenAll(first,second).WaitAsync(TimeSpan.FromSeconds(2));
+        Check(fake.Writes.Count==6&&codec.Decode("HMI_CMD",V(fake.Writes[1][0].Value)).Get<uint>("JobSequence")==11&&
+            codec.Decode("HMI_CMD",V(fake.Writes[4][0].Value)).Get<uint>("JobSequence")==22,"Serialized UDT command payloads mixed.");
+    }
     public static async Task SettingsTransactionAndGuards() {
         var(_,codec)=Model();var settings=Default("HMI_SET");
         var fake=new Nodes();State(fake,codec);Writable(fake,codec,Default("HMI_CMD"),"CommandRevision");Writable(fake,codec,settings,"SetRevision");
@@ -161,6 +174,12 @@ internal static class StructuredUdtChecks {
         await Fails(()=>new OpcUaStructuredProtocol(Options(),stale,codec).WriteSettingsAsync(settings,2,7,default));Check(stale.Writes.Count==0,"Stale SET overwrote PLC.");
         var invalid=new Nodes();await Fails(()=>new OpcUaStructuredProtocol(Options(),invalid,codec).WriteSettingsAsync(settings.With(("PcWatchdogEnabled",true)),2,7,default));
         Check(invalid.ReadCount==0&&invalid.Writes.Count==0,"Unsupported PC watchdog was enabled.");
+        foreach(int phase in new[]{1,2,3}) {
+            var partial=new Nodes{FailurePhase=phase,FailureStatus=StatusCodes.BadNotWritable};
+            State(partial,codec);Writable(partial,codec,Default("HMI_CMD"),"CommandRevision");Writable(partial,codec,settings,"SetRevision");
+            await Fails(()=>new OpcUaStructuredProtocol(Options(),partial,codec).WriteSettingsAsync(settings,2,7,default));
+            Check(partial.Writes.Count==phase,"A failed SET phase continued to a later commit.");
+        }
     }
     public static async Task InitialReadsAndService() {
         var(_,codec)=Model();var fake=new Nodes();Writable(fake,codec,Default("HMI_SET"),"SetRevision");Writable(fake,codec,Default("HMI_CMD"),"CommandRevision");State(fake,codec);
@@ -183,10 +202,14 @@ internal static class StructuredUdtChecks {
         public int ReadCount,FailurePhase;
         public uint FailureStatus;
         public CancellationTokenSource? CancelAfterWrite;
+        public int BlockPhase;
+        public TaskCompletionSource PhaseEntered {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleasePhase {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<DataValue[]> ReadAsync(IReadOnlyList<OpcUaNodeAddress> nodes,CancellationToken ct) {ct.ThrowIfCancellationRequested();ReadCount++;return Task.FromResult(Reads.Dequeue());}
-        public Task<StatusCode[]> WriteAsync(IReadOnlyList<OpcUaWrite> values,CancellationToken ct) {
+        public async Task<StatusCode[]> WriteAsync(IReadOnlyList<OpcUaWrite> values,CancellationToken ct) {
             ct.ThrowIfCancellationRequested();Writes.Add(values.ToArray());CancelAfterWrite?.Cancel();
-            return Task.FromResult(Enumerable.Repeat(new StatusCode(Writes.Count==FailurePhase?FailureStatus:StatusCodes.Good),values.Count).ToArray());
+            if(Writes.Count==BlockPhase) {PhaseEntered.SetResult();await ReleasePhase.Task.WaitAsync(ct);}
+            return Enumerable.Repeat(new StatusCode(Writes.Count==FailurePhase?FailureStatus:StatusCodes.Good),values.Count).ToArray();
         }
     }
 }

@@ -36,7 +36,9 @@ public sealed class LabellerUdtCodec {
     public LabellerUdtCodec(NamespaceTable namespaces,IEnumerable<LabellerUdtBinding> bindings) {
         _namespaces=namespaces;
         _bindings=bindings.ToDictionary(x=>x.Name,StringComparer.Ordinal);
-        if(_bindings.Count!=4||Schema.Keys.Any(x=>!_bindings.ContainsKey(x)))throw new InvalidDataException("All four labeller UDT bindings are required.");
+        if(_bindings.Count!=4||Schema.Keys.Any(x=>!_bindings.ContainsKey(x))||
+            _bindings.Values.Select(x=>x.DataTypeId).Distinct().Count()!=4||_bindings.Values.Select(x=>x.BinaryEncodingId).Distinct().Count()!=4)
+            throw new InvalidDataException("Four distinct labeller UDT types and binary encodings are required.");
     }
     private static IReadOnlyDictionary<string,Structure> LoadSchema() {
         using var stream=typeof(LabellerUdtCodec).Assembly.GetManifestResourceStream("PackLabelling.LabellerUdtContract.json")

@@ -121,17 +121,21 @@ internal static class ApplicatorCycleChecks {
     }
     public static async Task PrintRetries() {
         await using(var f=new Fixture()) {
+            // This checks retry eligibility/counts, not sub-second scheduler latency on a loaded Windows runner.
+            f.Settings.PrepareAckTimeoutMs=1000;f.Settings.PrintedTimeoutMs=1000;f.Settings.ApplyTimeoutMs=1500;
             f.Settings.Markers[0].MaxPrintAttempts=2;f.Settings.Markers[0].PrintRetryDelayMs=100;f.Plcs[MarkerId.Roll].NoLabelFailures=1;await f.Start();
             Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"retry",f.Roll,out var done),"Queue rejected.");await done.WaitAsync(TimeSpan.FromSeconds(4));
             Check(f.Printers[MarkerId.Roll].Calls==2&&f.Repository.Jobs.Count(j=>j.Stage==JobStage.Uncertain)==1&&f.Repository.Jobs.Count(j=>j.Stage==JobStage.Applied)==1,"Retry did not preserve a separate audit of both physical print attempts.");
         }
         await using(var f=new Fixture()) {
+            f.Settings.PrepareAckTimeoutMs=1000;f.Settings.PrintedTimeoutMs=1000;f.Settings.ApplyTimeoutMs=1500;
             f.Settings.Markers[0].MaxPrintAttempts=2;f.Printers[MarkerId.Roll].Fail=true;await f.Start();
             f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"network",f.Roll,out var done);
             try{await done;throw new Exception("Network failure accepted.");}catch(PrintDeliveryException){}
             Check(f.Printers[MarkerId.Roll].Calls==1,"Uncertain transport result triggered automatic reprint.");
         }
         await using(var f=new Fixture()) {
+            f.Settings.PrepareAckTimeoutMs=1000;f.Settings.PrintedTimeoutMs=1000;f.Settings.ApplyTimeoutMs=1500;
             f.Settings.Markers[0].MaxPrintAttempts=2;f.Settings.Markers[0].PrintRetryDelayMs=100;f.Plcs[MarkerId.Roll].NoLabelFailures=5;await f.Start();
             f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"exhausted",f.Roll,out var done);
             try{await done;throw new Exception("Retry limit ignored.");}catch(PlcFaultException){}
