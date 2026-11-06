@@ -72,11 +72,12 @@ public sealed class SimulationPrinter(Action? completed=null) : IPrinterTranspor
 public sealed class SimulationRenderer : IPrintRenderer {
     public Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.FromResult(System.Text.Encoding.UTF8.GetBytes(job.Unit.Number));}
 }
-public sealed class SimulationRepository : IProductionRepository {
+public sealed class SimulationRepository : IProductionRepository,IRollRecoveryStore {
     private readonly object _gate=new();
     private uint _sequence;
     private readonly Dictionary<string,RequestRecord> _requests=[];
     private readonly Dictionary<(string,MarkerId),PrintJob> _jobs=[];
+    private readonly HashSet<Guid> _printed=[];
     public Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         if(code!="100241")throw new KeyNotFoundException("В имитации есть продукт 100241.");
@@ -97,7 +98,7 @@ public sealed class SimulationRepository : IProductionRepository {
         ct.ThrowIfCancellationRequested();lock(_gate){if(!_jobs.TryGetValue((key,marker),out var job))_jobs[(key,marker)]=job=new(Guid.NewGuid(),key,marker,unit,++_sequence,JobStage.Queued,DateTimeOffset.UtcNow);return Task.FromResult(job);}
     }
     public Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct) {
-        ct.ThrowIfCancellationRequested();lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;_jobs[key]=_jobs[key] with{Stage=stage};}return Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;if(stage==JobStage.Printed)_printed.Add(id);_jobs[key]=_jobs[key] with{Stage=stage};}return Task.CompletedTask;
     }
     public Task<uint> NextSequenceAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(++_sequence);}
     public Task RecoverAsync(CancellationToken ct) {
@@ -105,6 +106,20 @@ public sealed class SimulationRepository : IProductionRepository {
             foreach(var k in _jobs.Where(p=>p.Value.Stage is JobStage.Sending or JobStage.Sent or JobStage.Printed).Select(p=>p.Key).ToArray())_jobs[k]=_jobs[k] with{Stage=JobStage.Uncertain};
             foreach(var k in _requests.Where(p=>p.Value.Stage==RequestStage.Running).Select(p=>p.Key).ToArray())_requests[k]=_requests[k] with{Stage=RequestStage.Uncertain};
         }return Task.CompletedTask;
+    }
+    public Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct) {
+        lock(_gate)return Task.FromResult(_jobs.Values.GroupBy(j=>j.RetryRoot??j.Id).Where(g=>!g.Any(j=>j.Stage==JobStage.Applied)&&g.Any(j=>_printed.Contains(j.Id)))
+            .Select(g=>g.MaxBy(j=>j.Sequence)!).Where(j=>j.Stage==JobStage.Uncertain).Select(j=>new RollRecoveryView(j.Id,j.Unit.Number,j.Unit.Product.Code,j.Unit.LabelFields?.GetValueOrDefault("УникКод"),null,j.CreatedUtc,j.Marker,j.ApplicationAttempt)).ToArray());
+    }
+    public Task ConfirmManualRollAppliedAsync(Guid id,CancellationToken ct) {
+        lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;var job=_jobs[key];if(job.Stage!=JobStage.Uncertain)throw new InvalidOperationException("Not pending.");_jobs[key]=job with{Stage=JobStage.Applied};}return Task.CompletedTask;
+    }
+    public Task<PrintJob> CreateApplicationRetryAsync(Guid id,CancellationToken ct) {
+        lock(_gate){var prior=_jobs.Values.Single(j=>j.Id==id);var root=prior.RetryRoot??prior.Id;
+            if(prior.Stage!=JobStage.Uncertain||_jobs.Values.Any(j=>(j.RetryRoot??j.Id)==root&&(j.Stage==JobStage.Applied||j.ApplicationAttempt>prior.ApplicationAttempt)))throw new InvalidOperationException("Already retried or applied.");
+            string key="retry/"+root.ToString("N")+"/"+(prior.ApplicationAttempt+1);
+            var job=new PrintJob(Guid.NewGuid(),key,prior.Marker,prior.Unit,++_sequence,JobStage.Queued,DateTimeOffset.UtcNow,root,prior.ApplicationAttempt+1);_jobs[(key,job.Marker)]=job;return Task.FromResult(job);
+        }
     }
     public Task<bool> PingAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.FromResult(true);}
     public PrintJob[] Jobs {get{lock(_gate)return _jobs.Values.ToArray();}}

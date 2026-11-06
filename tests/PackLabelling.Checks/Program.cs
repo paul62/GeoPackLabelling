@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Application retries keep the original code and stop after two attempts",ApplicationRecoveryChecks.TwoAttempts),
+    ("Both pallet applicators use independent retry counters",ApplicationRecoveryChecks.PalletSides),
     ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
     ("S7 stable revisions are checked before decoding torn strings",S7ProtocolChecks.RevisionsAndTornStrings),
     ("S7 status contract and physical service readback are verified",S7ProtocolChecks.StatusContractAndServiceReadback),
@@ -246,7 +248,7 @@ sealed class FakePlc : IPlcTransport {
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
-    public int NoLabelFailures;
+    public int NoLabelFailures,ApplyFailures;
     public FakePlc? Second;
     private uint _announced;
     private bool _fault;
@@ -277,7 +279,7 @@ sealed class FakePlc : IPlcTransport {
         await Operation(ct);
         if(c.ExpectedRunEpoch!=Epoch)throw new IOException("Injected epoch mismatch.");
         if(c.Code==PlcCommandCode.AnnouncePrint){_announced=c.JobSequence;}
-        if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);_applied=c.JobSequence;_label=false;}
+        if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);if(ApplyFailures>0){ApplyFailures--;_fault=true;_faultCode=ApplicatorFault.LabelLost;}else _applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Reset){_label=false;_announced=0;_fault=false;_faultCode=ApplicatorFault.None;}
         if(c.Code==PlcCommandCode.Prepared)Interlocked.Increment(ref Preparations);
         if(c.Code==PlcCommandCode.Complete){Interlocked.Increment(ref Completions);Request=false;}
@@ -298,7 +300,7 @@ sealed class Fixture : IAsyncDisposable {
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
-    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false) {
+    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false) {
         var o=new EquipmentOptions{PrintedTimeoutMs=250,ApplyTimeoutMs=500,PrepareAckTimeoutMs=200};Settings=o;
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
@@ -313,7 +315,7 @@ sealed class Fixture : IAsyncDisposable {
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {
             var print=new PrintWorker(m,Printers[m.Id],Repository);_workers.Add(print);
-            var marker=new MarkerWorker(m,o,State,Repository,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus);_workers.Add(marker);Markers[m.Id]=marker;
+            var marker=new MarkerWorker(m,o,State,Repository,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus,recoveries?Repository:null);_workers.Add(marker);Markers[m.Id]=marker;
         }
         if(includeLines)_workers.AddRange(PlcAreas.Expand(o.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,o,State,Repository,Markers.Values,bus)));
     }

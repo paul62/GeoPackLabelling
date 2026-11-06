@@ -83,9 +83,10 @@ for(int i=0;i<args.Length;i++) {
             "WindowsDriver"=>new WindowsGdiPrinterTransport(m),
             _=>throw new InvalidDataException("Unknown printer transport.")
         },repository)).ToArray();
-    var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,localRepository)).ToArray();
-    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,localRepository,new WindowsPrinterCatalog());
-    var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,localRepository)};
+    IRollRecoveryStore? recoveryStore=options.Simulation?repository as IRollRecoveryStore:localRepository;
+    var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,recoveryStore)).ToArray();
+    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,recoveryStore,new WindowsPrinterCatalog());
+    var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,recoveryStore)};
     if(!options.Simulation && localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));

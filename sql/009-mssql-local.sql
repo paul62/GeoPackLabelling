@@ -42,7 +42,7 @@ IF COL_LENGTH(N'marking.print_jobs',N'retry_root') IS NULL
 IF COL_LENGTH(N'marking.print_jobs',N'application_attempt') IS NULL
  ALTER TABLE marking.print_jobs ADD application_attempt int NOT NULL CONSTRAINT DF_application_attempt DEFAULT(1);
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_application_attempt')
- CREATE UNIQUE INDEX ix_application_attempt ON marking.print_jobs(retry_root,application_attempt) WHERE retry_root IS NOT NULL;
+ EXEC(N'CREATE UNIQUE INDEX ix_application_attempt ON marking.print_jobs(retry_root,application_attempt) WHERE retry_root IS NOT NULL');
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_pending')
  CREATE INDEX ix_print_jobs_pending ON marking.print_jobs(updated_utc,id) INCLUDE(revision,synced_revision);
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_history')
