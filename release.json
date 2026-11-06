@@ -1,5 +1,5 @@
 {
-  "tag": "v0.2.0",
-  "title": "PackLabelling v0.2.0 — подготовка и наклеивание, контракт OPC UA v3",
-  "prerelease": true
+  "tag": "v0.3.0",
+  "title": "PackLabelling v0.3.0 — S7, печать и локальная SQL Server Express",
+  "prerelease": false
 }

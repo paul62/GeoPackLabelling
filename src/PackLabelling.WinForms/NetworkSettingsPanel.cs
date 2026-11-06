@@ -13,7 +13,7 @@ internal sealed class NetworkSettingsPanel : UserControl {
     private readonly Label _caption=Theme.Label("Номер линии",22);
     private readonly TextBox _line=new(){Font=Theme.Font(26),MaxLength=6};
     private readonly DataGridView _devices=new();
-    private readonly Label _message=Theme.Label("Загрузка настроек из локальной БД…",20);
+    private readonly Label _message=Theme.Label("Загрузка…",20);
     private readonly Button _save=Theme.Button("Сохранить"),_reload=Theme.Button("Обновить");
     private readonly Button _printers=Theme.Button("Принтеры");
     private readonly Label _printerStatus=Theme.Label("",20);
@@ -58,7 +58,7 @@ internal sealed class NetworkSettingsPanel : UserControl {
             _devices.Rows[row].Tag=device;
             if(device.Kind==NetworkDeviceKind.WindowsPrinter)_devices.Rows[row].Cells[2].ReadOnly=true;
         }
-        _message.Text=view.Message??"Номер линии и адреса хранятся в локальной БД. После сохранения перезапустите службу оборудования.";
+        _message.Text=view.Message??"";
         _message.ForeColor=view.CanSave&&!view.RestartRequired?Theme.Ink:Color.DarkOrange;
         UpdatePrinterCells();
     }
@@ -88,7 +88,7 @@ internal sealed class NetworkSettingsPanel : UserControl {
             _printerNames=reply.WindowsPrinters.Names;UpdatePrinterCells();
             bool missing=_devices.Rows.Cast<DataGridViewRow>().Any(r=>r.Tag is DeviceAddress {Kind:NetworkDeviceKind.WindowsPrinter}&&
                 Convert.ToString(r.Cells[1].Value) is {Length:>0} name&&!_printerNames.Contains(name,StringComparer.OrdinalIgnoreCase));
-            _printerStatus.Text=missing?"Выбранная очередь отсутствует в списке службы; имя сохранено.":
+            _printerStatus.Text=missing?"Выбранная очередь недоступна.":
                 $"Очередей: {_printerNames.Length} · {reply.WindowsPrinters.Account}";
             _printerStatus.ForeColor=missing?Color.DarkOrange:Theme.Ink;
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }
@@ -97,7 +97,7 @@ internal sealed class NetworkSettingsPanel : UserControl {
     }
     public Task ActivateAsync()=>_loaded?Task.CompletedTask:LoadAsync();
     private async Task LoadAsync() {
-        if(_busy)return;_busy=true;UpdateEnabled();_message.Text="Чтение настроек из локальной БД…";
+        if(_busy)return;_busy=true;UpdateEnabled();_message.Text="Загрузка…";
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.GetEquipmentSettings),_stop.Token);
             if(IsDisposed||_stop.IsCancellationRequested)return;
@@ -122,7 +122,7 @@ internal sealed class NetworkSettingsPanel : UserControl {
                     throw new InvalidDataException("Укажите числовой порт для устройства: "+row.Cells[0].Value);
                 devices.Add(original with{IpAddress=Convert.ToString(row.Cells[1].Value,CultureInfo.InvariantCulture)??"",Port=original.Kind==NetworkDeviceKind.WindowsPrinter?0:port});
             }
-            _busy=true;UpdateEnabled();_message.Text="Сохранение настроек в локальной БД…";
+            _busy=true;UpdateEnabled();_message.Text="Сохранение…";
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SaveEquipmentSettings,EquipmentSettings:new(number,devices.ToArray()),ExpectedSettingsRevision:view.Revision),_stop.Token);
             if(IsDisposed||_stop.IsCancellationRequested)return;
             if(!reply.Accepted||reply.EquipmentSettings is null)throw new InvalidDataException(reply.Message);

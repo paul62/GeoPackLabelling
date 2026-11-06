@@ -14,32 +14,31 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Unreviewed package licenses block this distribution.' }
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse
     Copy-Item sql (Join-Path $output 'sql') -Recurse
-    Copy-Item docs (Join-Path $output 'docs') -Recurse
-    Copy-Item plc (Join-Path $output 'plc') -Recurse
-    New-Item -ItemType Directory (Join-Path $output 'design') | Out-Null
-    foreach ($file in @('mxl-roll-preview-300.png', 'main-form-plc-style.png', 'main-form-plc-style.svg', 'main-form-plc-style-v5.png', 'main-form-plc-style-v5.svg', 'main-form-plc-style-v6.png', 'main-form-plc-style-v6.svg', 'main-form-plc-style-v7.png', 'main-form-plc-style-v7.svg')) {
-        Copy-Item (Join-Path 'design' $file) (Join-Path $output "design/$file")
+    New-Item -ItemType Directory (Join-Path $output 'docs') | Out-Null
+    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md')) {
+        Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
+    Copy-Item plc (Join-Path $output 'plc') -Recurse
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
     foreach ($file in @('start-demo.ps1', 'install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1', 'check-connections.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
-    Copy-Item docs/windows-package.md (Join-Path $output 'README.md')
-    Copy-Item docs/bench-deployment.md (Join-Path $output 'START-TEST.md')
-    Copy-Item docs/bench-deployment.html (Join-Path $output 'START-TEST.html')
-    Copy-Item validation-report.json (Join-Path $output 'validation-report.json')
+    Copy-Item README.md (Join-Path $output 'README.md')
+    Copy-Item docs/s7-bench.md (Join-Path $output 'START-S7.md')
+    Copy-Item docs/s7-bench.md (Join-Path $output 'START-TEST.md')
+    Copy-Item docs/standalone-print-test.md (Join-Path $output 'PRINT-TEST.md')
+    Copy-Item docs/windows-service-printer-setup.md (Join-Path $output 'WINDOWS-PRINTER-SETUP.md')
+    Copy-Item docs/windows-startup.md (Join-Path $output 'WINDOWS-STARTUP.md')
     Copy-Item scripts/start-demo.cmd (Join-Path $output 'Start-Demo.cmd')
+    Copy-Item scripts/start-application.cmd (Join-Path $output 'Start-PackLabelling.cmd')
+    Copy-Item scripts/start-application.ps1 (Join-Path $output 'scripts/start-application.ps1')
     Copy-Item scripts/setup-local-db.cmd (Join-Path $output 'Setup-Local-Database.cmd')
     Copy-Item scripts/check-connections.cmd (Join-Path $output 'Check-Connections.cmd')
     Copy-Item scripts/check-local-database.cmd (Join-Path $output 'Check-Local-Database.cmd')
-    Copy-Item docs/connection-test.md (Join-Path $output 'CONNECT-DB-PLC.md')
-    Copy-Item docs/s7-bench.md (Join-Path $output 'START-S7.md')
-    Copy-Item docs/standalone-print-test.md (Join-Path $output 'PRINT-TEST.md')
-    Copy-Item docs/windows-service-printer-setup.md (Join-Path $output 'WINDOWS-PRINTER-SETUP.md')
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
         Commit = $SourceCommit; CreatedUtc = [DateTime]::UtcNow.ToString('o')
-        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'Portable bench package; no installer or SQL media'
+        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'PackLabelling v0.3.0; S7 only; no installer or SQL media'
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($output.Length + 1).Replace('\', '/')

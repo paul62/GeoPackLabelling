@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using Opc.Ua;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Infrastructure;
@@ -9,18 +8,18 @@ internal static class S7Checks {
     private static async Task Fails(Func<Task> action){try{await action();}catch(Exception e) when(e is IOException or InvalidDataException or ArgumentException or InvalidOperationException or OperationCanceledException){return;}throw new Exception("Expected S7 failure.");}
     internal static PlcOptions Options()=>new(){Id="s7-app",Role=PlcRole.RollApplicator,Protocol="S7",EndpointUrl="s7://127.0.0.1:102",IoTimeoutMs=1000,S7=new(){DbNumber=100}};
     public static Task NativeWire() {
-        foreach(string name in LabellerUdtCodec.Names){var v=StructuredUdtChecks.Default(name);var decoded=S7NativeCodec.Decode(name,S7NativeCodec.Encode(v));Check(v.Fields.All(x=>Equals(x.Value,decoded.Fields[x.Key])),"S7 native value changed field type/content.");}
-        var cmd=StructuredUdtChecks.Default("HMI_CMD").With(("ContractToken",0x01020304u),("CommandRevision",7u),("JobSequence",42u),("CommandCode",(byte)2),
+        foreach(string name in S7NativeCodec.Structures.Select(s=>s.Name)){var v=S7TestData.Default(name);var decoded=S7NativeCodec.Decode(name,S7NativeCodec.Encode(v));Check(v.Fields.All(x=>Equals(x.Value,decoded.Fields[x.Key])),"S7 native value changed field type/content.");}
+        var cmd=S7TestData.Default("HMI_CMD").With(("ContractToken",0x01020304u),("CommandRevision",7u),("JobSequence",42u),("CommandCode",(byte)2),
             ("RequestSequence",9u),("RunEpoch",11u),("PcHeartbeat",13u),("ManualBlow",true),("ManualForward",true));
         Check(S7NativeCodec.Encode(cmd).SequenceEqual(Convert.FromHexString("01020304000000070000002A0200000000090000000B0000000D0500")),"S7 big endian, word alignment or packed BOOLs differ from the fixed reference vector.");
         Check(S7NativeCodec.Structures.Select(s=>s.Size).SequenceEqual([42,28,190,52])&&S7NativeCodec.Structures.Select(s=>s.Offset).SequenceEqual([28,70,98,288]),"Native DB layout changed without a new contract.");
         Check(S7NativeCodec.ExpectedHeader().AsSpan(0,4).SequenceEqual(Convert.FromHexString("504C5337")),"S7 native header endianness changed.");return Task.CompletedTask;
     }
     public static async Task MalformedNative() {
-        var bad=S7NativeCodec.Encode(StructuredUdtChecks.Default("HMI_STS"));var shape=S7NativeCodec.Shape("HMI_STS");int offset=shape.Fields.Single(f=>f.Name=="ProductCode").Offset;
+        var bad=S7NativeCodec.Encode(S7TestData.Default("HMI_STS"));var shape=S7NativeCodec.Shape("HMI_STS");int offset=shape.Fields.Single(f=>f.Name=="ProductCode").Offset;
         bad[offset]=0;bad[offset+1]=63;await Fails(()=>{S7NativeCodec.Decode("HMI_STS",bad);return Task.CompletedTask;});
         await Fails(()=>{S7NativeCodec.Decode("HMI_CMD",new byte[27]);return Task.CompletedTask;});
-        await Fails(()=>{S7NativeCodec.Encode(StructuredUdtChecks.Default("HMI_CMD").With(("JobSequence",1)));return Task.CompletedTask;});
+        await Fails(()=>{S7NativeCodec.Encode(S7TestData.Default("HMI_CMD").With(("JobSequence",1)));return Task.CompletedTask;});
     }
     public static async Task ReadOnlyAndCommands() {
         var bytes=new Memory();await using var plc=new S7Transport(Options(),bytes);await plc.ConnectAsync(default);
@@ -44,11 +43,10 @@ internal static class S7Checks {
         await Fails(()=>plc.ReadAsync(default).WaitAsync(TimeSpan.FromSeconds(2)));Check(bytes.Aborted&&bytes.Writes.Count==0,"Blocked S7 I/O was not aborted.");
     }
     public static async Task ManualBitsAndWriteBoundary() {
-        var bytes=new Memory();bytes.Set(StructuredUdtChecks.Default("HMI_CMD").With(("ManualBlow",true),("ManualBack",true)));
+        var bytes=new Memory();bytes.Set(S7TestData.Default("HMI_STS").With(("ServiceModeActive",true)));bytes.Set(S7TestData.Default("HMI_CMD").With(("ManualBlow",true),("ManualBack",true)));
         await using var plc=new S7Transport(Options(),bytes);await plc.ConnectAsync(default);await plc.SetServiceOutputAsync("Вакуум",true,default);
         Check(bytes.BitWrites==1&&bytes.Writes.Count==0&&bytes.Value("HMI_CMD").Get<bool>("ManualBlow")&&bytes.Value("HMI_CMD").Get<bool>("ManualBack")&&bytes.Value("HMI_CMD").Get<bool>("ManualVacuum"),"S7 manual service overwrote adjacent bits or replayed a command.");
-        var raw=(IOpcUaNodeAccess)plc;
-        await Fails(()=>raw.WriteAsync([new(new(){NamespaceUri="urn:packlabelling:s7-native:internal",Identifier="s=HMI_STS.ProgramRunning"},true)],default));
+        await Fails(()=>plc.SetServiceOutputAsync("HMI_STS.ProgramRunning",true,default));
         Check(bytes.BitWrites==1&&bytes.Writes.Count==0,"Native write escaped SET/CMD boundary.");
     }
     public static async Task LineCommandsAndSettings() {
@@ -69,13 +67,14 @@ internal static class S7Checks {
     }
     internal sealed class Memory : IS7ByteAccess {
         public byte[] Data {get;}=new byte[340];public bool Aborted,BlockRead;public int ReadCount,BitWrites,FailWrite;
+        public Func<int,int,byte[]?>? ReadOverride;public Action? AfterWrite;
         public List<(int Offset,byte[] Bytes)> Writes {get;}=[];
-        public Memory(){S7NativeCodec.ExpectedHeader().CopyTo(Data,0);foreach(string name in LabellerUdtCodec.Names)Set(StructuredUdtChecks.Default(name));}
+        public Memory(){S7NativeCodec.ExpectedHeader().CopyTo(Data,0);foreach(string name in S7NativeCodec.Structures.Select(s=>s.Name))Set(S7TestData.Default(name));}
         public void Set(LabellerUdtValue value)=>S7NativeCodec.Encode(value).CopyTo(Data,S7NativeCodec.Shape(value.Name).Offset);
         public LabellerUdtValue Value(string name){var s=S7NativeCodec.Shape(name);return S7NativeCodec.Decode(name,Data.AsSpan(s.Offset,s.Size).ToArray());}
         public Task OpenAsync(CancellationToken ct)=>Task.CompletedTask;
-        public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct){ct.ThrowIfCancellationRequested();ReadCount++;return BlockRead?new TaskCompletionSource<byte[]>().Task:Task.FromResult(Data.AsSpan(offset,count).ToArray());}
-        public Task WriteAsync(int offset,byte[] bytes,CancellationToken ct){ct.ThrowIfCancellationRequested();Writes.Add((offset,bytes.ToArray()));if(Writes.Count==FailWrite)throw new IOException("Injected partial S7 write.");bytes.CopyTo(Data,offset);return Task.CompletedTask;}
+        public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct){ct.ThrowIfCancellationRequested();ReadCount++;return BlockRead?new TaskCompletionSource<byte[]>().Task:Task.FromResult(ReadOverride?.Invoke(offset,count)??Data.AsSpan(offset,count).ToArray());}
+        public Task WriteAsync(int offset,byte[] bytes,CancellationToken ct){ct.ThrowIfCancellationRequested();Writes.Add((offset,bytes.ToArray()));if(Writes.Count==FailWrite)throw new IOException("Injected partial S7 write.");bytes.CopyTo(Data,offset);AfterWrite?.Invoke();return Task.CompletedTask;}
         public Task WriteBitAsync(int offset,int bit,bool value,CancellationToken ct){ct.ThrowIfCancellationRequested();BitWrites++;Data[offset]=(byte)(value?Data[offset]|1<<bit:Data[offset]&~(1<<bit));return Task.CompletedTask;}
         public void Abort()=>Aborted=true;public void Dispose(){}
     }

@@ -1,5 +1,5 @@
-// PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
-// OPC UA V4.4: expose scalar members, NOT a whole UDT value.
+﻿// PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
+// Standard DB: verify offsets in the S7 contract before commissioning.
 TYPE "UDT_LABELLER_HMI_SET"
 VERSION : 1.0
    STRUCT
@@ -50,7 +50,7 @@ VERSION : 1.0
       ProgramRunning : Bool;
       Heartbeat : UDInt;
       RunEpoch : UDInt;
-      ProductCode : WString[64]; // Empty for an applicator; scalar String in OPC UA.
+      ProductCode : WString[64]; // WSTRING[64] in the standard S7 DB.
       ApplyRequest : Bool;
       ApplyRequestSequence : UDInt;
       PrintPermitSequence : UDInt;
@@ -105,7 +105,7 @@ END_TYPE
 TYPE "UDT_LABELLER_INPUTS"
 VERSION : 1.0
    STRUCT
-      MachinePermit : Bool; // Normalized physical permissive. Not an OPC writable bit.
+      MachinePermit : Bool; // Normalized physical permissive. Assigned from local machine inputs.
       ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
       ServicePermit : Bool; // Local physical service selector / machine service authorization.
       PrinterReady : Bool;
@@ -129,7 +129,7 @@ VERSION : 1.0
       ForwardValve : Bool;
       BackValve : Bool;
       PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
-      AppliedPulse : Bool; // One scan only. Use AppliedSequence over OPC UA.
+      AppliedPulse : Bool; // One scan only. Read AppliedSequence through S7.
       Ready : Bool;
       Fault : Bool;
    END_STRUCT;

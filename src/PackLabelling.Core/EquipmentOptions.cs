@@ -26,7 +26,6 @@ public sealed class EquipmentOptions {
     public int ApplyRequestTimeoutMs {get;set;}=120000;
     public ApplicatorParameters ApplicatorCycle {get;set;}=new();
     public int ApplyTimeoutMs { get; set; } = 15000;
-    public OpcUaClientOptions OpcUa { get; set; } = new();
     public List<PlcOptions> Plcs { get; set; } = [];
     public List<MarkerOptions> Markers { get; set; } = [];
 
@@ -59,7 +58,6 @@ public sealed class EquipmentOptions {
         if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||
             CacheMaxAgeHours is < 1 or > 8760||CacheUnitLimitPerProduct is < 1 or > 100000||OfflineProductCodes.Count>32)
             throw new ArgumentException("Invalid database synchronization/cache settings.");
-        if (!Simulation&&Plcs.Any(p=>p.Protocol=="OpcUa")) OpcUa.Validate();
         if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Host,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical PLC must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
         if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver").GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
@@ -95,16 +93,8 @@ public sealed class PlcOptions {
     public string Id { get; set; } = "";
     public PlcRole Role { get; set; }
     public string EndpointUrl { get; set; } = "";
-    public string Protocol {get;set;}="OpcUa";
+    public string Protocol {get;set;}="S7";
     public S7ConnectionOptions S7 {get;set;}=new();
-    public string Authentication { get; set; } = "UserName";
-    public string? UserEnvironment { get; set; }
-    public string? PasswordEnvironment { get; set; }
-    public OpcUaNodes Nodes { get; set; } = new();
-    // Opt in per applicator. Line PLCs and FW4.4 keep the existing scalar contract.
-    public string ExchangeMode {get;set;}="Scalar";
-    public LabellerUdtNodes StructuredNodes {get;set;}=new();
-    public PlcServiceIoOptions ServiceIo {get;set;}=new();
     public int PollMs { get; set; } = 200;
     public int IoTimeoutMs { get; set; } = 3000;
     public int ConnectTimeoutMs { get; set; } = 15000;
@@ -120,32 +110,8 @@ public sealed class PlcOptions {
             throw new ArgumentException("Invalid PLC timing/epoch: heartbeat timeout must allow three polls and cover the I/O timeout.");
     }
 
-    public void ValidateOpcUa() {
-        ValidateTiming();
-        if(!Uri.TryCreate(EndpointUrl,UriKind.Absolute,out var endpoint)||endpoint.Scheme!="opc.tcp"||
-            string.IsNullOrWhiteSpace(endpoint.Host)||endpoint.Port is < 1 or > 65535||
-            endpoint.UserInfo.Length!=0||endpoint.Query.Length!=0||endpoint.Fragment.Length!=0||
-            EndpointUrl.Contains("REPLACE",StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"Configure opc.tcp endpoint with an explicit port for PLC {Id}.");
-        if(Authentication is not ("UserName" or "Anonymous"))throw new ArgumentException("OPC UA authentication must be UserName or Anonymous.");
-        if(Authentication=="UserName"&&(string.IsNullOrWhiteSpace(UserEnvironment)||string.IsNullOrWhiteSpace(PasswordEnvironment)))
-            throw new ArgumentException($"Configure credential environment names for PLC {Id}.");
-        if(ExchangeMode is not ("Scalar" or "StructuredUdt"))throw new ArgumentException("ExchangeMode must be Scalar or StructuredUdt.");
-        if(ExchangeMode=="StructuredUdt" && Role is PlcRole.RollLine or PlcRole.PalletLine)
-            throw new ArgumentException("StructuredUdt is the labeller contract, not the line PLC contract.");
-        var nodes=CycleNodes().ToArray();
-        foreach(var(name,node) in nodes) {
-            if(string.IsNullOrWhiteSpace(node.NamespaceUri)||string.IsNullOrWhiteSpace(node.Identifier)||
-                node.NamespaceUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||node.Identifier.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
-                !(node.Identifier.StartsWith("s=")||node.Identifier.StartsWith("i=")||node.Identifier.StartsWith("g=")||node.Identifier.StartsWith("b=")))
-                throw new ArgumentException($"Configure NamespaceUri and identifier (s=/i=/g=/b=) for {Id}/{name}.");
-        }
-        if(nodes.Select(n=>n.Node).Distinct().Count()!=nodes.Length)throw new ArgumentException($"OPC UA status/command nodes overlap: {Id}.");
-        ServiceIo.Validate(Id,nodes.Select(n=>n.Node).ToHashSet());
-    }
     public void ValidateConnection() {
-        if(Protocol=="OpcUa")ValidateOpcUa();
-        else if(Protocol=="S7") {
+        if(Protocol=="S7") {
             ValidateTiming();
             if(!Uri.TryCreate(EndpointUrl,UriKind.Absolute,out var url)||url.Scheme!="s7"||url.Port is <1 or >65535||
                 url.UserInfo.Length!=0||url.Query.Length!=0||url.Fragment.Length!=0||url.AbsolutePath is not ("" or "/")||
@@ -153,9 +119,8 @@ public sealed class PlcOptions {
                 address.Equals(System.Net.IPAddress.Any)||address.Equals(System.Net.IPAddress.IPv6Any)||
                 S7.Cpu is not ("S71200" or "S71500")||S7.Rack is <0 or >7||S7.Slot is <0 or >31||S7.DbNumber is <1 or >65535)
                 throw new ArgumentException("Configure S7 numeric endpoint s7://IP:102, CPU, rack/slot and standard DB number.");
-        } else throw new ArgumentException("PLC Protocol must be S7 or OpcUa.");
+        } else throw new ArgumentException("Поддерживается только Protocol=S7.");
     }
-    public IEnumerable<(string Name,OpcUaNodeAddress Node)> CycleNodes()=>ExchangeMode=="StructuredUdt"?StructuredNodes.All():Nodes.All();
 }
 public sealed class S7ConnectionOptions {
     public string Cpu {get;set;}="S71200";
@@ -164,131 +129,6 @@ public sealed class S7ConnectionOptions {
     public int DbNumber {get;set;}=100;
 }
 
-public sealed class LabellerUdtNodes {
-    public OpcUaNodeAddress HmiSet {get;set;}=new();
-    public OpcUaNodeAddress HmiCmd {get;set;}=new();
-    public OpcUaNodeAddress HmiSts {get;set;}=new();
-    public OpcUaNodeAddress HmiDiag {get;set;}=new();
-    public OpcUaNodeAddress SetRevision {get;set;}=new();
-    public OpcUaNodeAddress CommandRevision {get;set;}=new();
-    public OpcUaNodeAddress StatusReadRevision {get;set;}=new();
-    public OpcUaNodeAddress DiagReadRevision {get;set;}=new();
-    public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
-        yield return(nameof(HmiSet),HmiSet);yield return(nameof(HmiCmd),HmiCmd);
-        yield return(nameof(HmiSts),HmiSts);yield return(nameof(HmiDiag),HmiDiag);
-        yield return(nameof(SetRevision),SetRevision);yield return(nameof(CommandRevision),CommandRevision);
-        yield return(nameof(StatusReadRevision),StatusReadRevision);yield return(nameof(DiagReadRevision),DiagReadRevision);
-    }
-}
-
-// Service writes target PLC-owned command variables, never raw process outputs.
-public sealed class PlcServiceIoOptions {
-    public OpcUaNodeAddress? ServiceModeNode {get;set;}
-    public List<PlcServiceInput> Inputs {get;set;}=[];
-    public List<PlcServiceOutput> Outputs {get;set;}=[];
-    public IEnumerable<OpcUaNodeAddress> AllNodes() {
-        if(ServiceModeNode is not null)yield return ServiceModeNode;
-        foreach(var input in Inputs)yield return input.Node;
-        foreach(var output in Outputs){yield return output.ReadbackNode;yield return output.CommandNode;}
-    }
-    public void Validate(string plcId,HashSet<OpcUaNodeAddress> cycleNodes) {
-        if(Inputs.Count>64||Outputs.Count>32)throw new ArgumentException("Слишком много сервисных входов/выходов: "+plcId);
-        var names=Inputs.Select(x=>x.Name).Concat(Outputs.Select(x=>x.Name)).ToArray();
-        if(names.Any(x=>string.IsNullOrWhiteSpace(x)||x.Length>64)||names.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=names.Length)
-            throw new ArgumentException("Повторяющиеся или некорректные имена сервисных сигналов: "+plcId);
-        if(Outputs.Count>0&&ServiceModeNode is null)throw new ArgumentException("Сервисные выходы требуют подтверждения сервисного режима ПЛК: "+plcId);
-        foreach(var addr in AllNodes())if(string.IsNullOrWhiteSpace(addr.NamespaceUri)||addr.NamespaceUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
-            string.IsNullOrWhiteSpace(addr.Identifier)||addr.Identifier.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
-            !(addr.Identifier.StartsWith("s=")||addr.Identifier.StartsWith("i=")||addr.Identifier.StartsWith("g=")||addr.Identifier.StartsWith("b=")))
-                throw new ArgumentException("Настройте OPC UA адрес сервисного сигнала: "+plcId);
-        var commandNodes=Outputs.Select(x=>x.CommandNode).ToArray();
-        if(commandNodes.Distinct().Count()!=commandNodes.Length||commandNodes.Any(x=>cycleNodes.Contains(x)||
-            x==ServiceModeNode||Inputs.Any(i=>i.Node==x)||Outputs.Any(o=>o.ReadbackNode==x)))
-            throw new ArgumentException("Сервисные команды должны иметь отдельные PLC NodeId: "+plcId);
-    }
-}
-public sealed class PlcServiceInput {
-    public string Name {get;set;}="";
-    public OpcUaNodeAddress Node {get;set;}=new();
-}
-public sealed class PlcServiceOutput {
-    public string Name {get;set;}="";
-    public OpcUaNodeAddress ReadbackNode {get;set;}=new();
-    public OpcUaNodeAddress CommandNode {get;set;}=new();
-}
-
-public sealed class OpcUaClientOptions {
-    public string PkiDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PackLabelling","OpcUa","pki");
-    public string ApplicationUri { get; set; } = "";
-    public int SessionTimeoutMs { get; set; } = 60000;
-    public void Validate() {
-        if(string.IsNullOrWhiteSpace(PkiDirectory)||SessionTimeoutMs<10000)throw new ArgumentException("Invalid OPC UA PKI/session configuration.");
-        if(ApplicationUri.Length!=0&&(!Uri.TryCreate(ApplicationUri,UriKind.Absolute,out _)||ApplicationUri.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("Invalid OPC UA application URI.");
-    }
-}
-
-// Namespace indexes may change after a PLC download. Resolve the URI on each new session.
-public sealed record OpcUaNodeAddress {
-    public string NamespaceUri { get; init; } = "";
-    public string Identifier { get; init; } = "";
-}
-public sealed class OpcUaNodes {
-    public OpcUaNodeAddress CommandContractToken {get;set;}=new();
-    public OpcUaNodeAddress ProductCode {get;set;}=new();
-    public OpcUaNodeAddress ApplyRequest {get;set;}=new();
-    public OpcUaNodeAddress ApplyRequestSequence {get;set;}=new();
-    public OpcUaNodeAddress PrintPermitSequence {get;set;}=new();
-    public OpcUaNodeAddress CycleState {get;set;}=new();
-    public OpcUaNodeAddress FaultCode {get;set;}=new();
-    public OpcUaNodeAddress HomePosition {get;set;}=new();
-    public OpcUaNodeAddress PadContact {get;set;}=new();
-    public OpcUaNodeAddress LowerPosition {get;set;}=new();
-    public OpcUaNodeAddress PrintFinished {get;set;}=new();
-    public OpcUaNodeAddress LabelPresent {get;set;}=new();
-    public OpcUaNodeAddress ContractVersion {get;set;}=new();
-    public OpcUaNodeAddress ProgramRunning { get; set; } = new();
-    public OpcUaNodeAddress Heartbeat { get; set; } = new();
-    public OpcUaNodeAddress RunEpoch { get; set; } = new();
-    public OpcUaNodeAddress ReadRevision { get; set; } = new();
-    public OpcUaNodeAddress RequestSequence { get; set; } = new();
-    public OpcUaNodeAddress Request { get; set; } = new();
-    public OpcUaNodeAddress Ready { get; set; } = new();
-    public OpcUaNodeAddress LabelReady { get; set; } = new();
-    public OpcUaNodeAddress Fault { get; set; } = new();
-    public OpcUaNodeAddress UnitNumber { get; set; } = new();
-    public OpcUaNodeAddress PrintedSequence { get; set; } = new();
-    public OpcUaNodeAddress AppliedSequence { get; set; } = new();
-    public OpcUaNodeAddress CommandRevision { get; set; } = new();
-    public OpcUaNodeAddress JobSequence { get; set; } = new();
-    public OpcUaNodeAddress CommandCode { get; set; } = new();
-    public OpcUaNodeAddress CommandRequestSequence { get; set; } = new();
-    public OpcUaNodeAddress CommandRunEpoch { get; set; } = new();
-
-    public IEnumerable<(string Name,OpcUaNodeAddress Node)> All() {
-        yield return(nameof(CommandContractToken),CommandContractToken);
-        yield return(nameof(ProductCode),ProductCode);
-        yield return(nameof(ApplyRequest),ApplyRequest);
-        yield return(nameof(ApplyRequestSequence),ApplyRequestSequence);
-        yield return(nameof(PrintPermitSequence),PrintPermitSequence);
-        yield return(nameof(CycleState),CycleState);
-        yield return(nameof(FaultCode),FaultCode);
-        yield return(nameof(HomePosition),HomePosition);
-        yield return(nameof(PadContact),PadContact);
-        yield return(nameof(LowerPosition),LowerPosition);
-        yield return(nameof(PrintFinished),PrintFinished);
-        yield return(nameof(LabelPresent),LabelPresent);
-        yield return(nameof(ContractVersion),ContractVersion);
-        yield return(nameof(ProgramRunning),ProgramRunning);yield return(nameof(Heartbeat),Heartbeat);yield return(nameof(RunEpoch),RunEpoch);
-        yield return(nameof(ReadRevision),ReadRevision);yield return(nameof(RequestSequence),RequestSequence);
-        yield return(nameof(Request),Request);yield return(nameof(Ready),Ready);yield return(nameof(LabelReady),LabelReady);
-        yield return(nameof(Fault),Fault);yield return(nameof(UnitNumber),UnitNumber);
-        yield return(nameof(PrintedSequence),PrintedSequence);yield return(nameof(AppliedSequence),AppliedSequence);
-        yield return(nameof(CommandRevision),CommandRevision);yield return(nameof(JobSequence),JobSequence);
-        yield return(nameof(CommandCode),CommandCode);yield return(nameof(CommandRequestSequence),CommandRequestSequence);
-        yield return(nameof(CommandRunEpoch),CommandRunEpoch);
-    }
-}
 public sealed class MarkerOptions {
     public MarkerId Id { get; set; }
     public string ApplicatorPlcId { get; set; } = "";

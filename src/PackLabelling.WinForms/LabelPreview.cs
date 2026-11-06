@@ -6,7 +6,7 @@ namespace PackLabelling.WinForms;
 internal sealed class LabelPreview : Control {
     private LabelPreviewImage? _preview;
     private Bitmap? _image;
-    private string _message="Предпросмотр появится при подготовке задания";
+    private string _message="Нет изображения";
     private long _generation;
     private readonly UnitKind _kind;
     public LabelPreview(UnitKind kind){_kind=kind;DoubleBuffered=true;BackColor=Color.White;}
@@ -16,7 +16,7 @@ internal sealed class LabelPreview : Control {
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public LabelPreviewImage? Preview=>_preview;
     public async void ShowPreview(LabelPreviewImage? preview,string? message=null) {
-        message??="Предпросмотр появится при подготовке задания";
+        message??="Нет изображения";
         if(_preview?.Info.JobId==preview?.Info.JobId && _preview?.Info.PngSha256==preview?.Info.PngSha256 && _message==message)return;
         long generation=++_generation;_preview=preview;_message=message;
         _image?.Dispose();_image=null;Invalidate();
@@ -42,7 +42,7 @@ internal sealed class LabelPreview : Control {
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;
         using var font=Theme.Font(16);using var ink=new SolidBrush(Theme.Muted);
-        string caption=_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber} · задание {_preview.Info.Sequence}"+(_preview.Info.Dpi>0?$" · {_preview.Info.Dpi} dpi":"");
+        string caption=_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber}";
         if(_preview?.Info.Warnings.Length>0)caption+=" · есть замечания";
         if(!Compact)g.DrawString(caption,font,ink,new RectangleF(8,4,Math.Max(1,Width-16),42));
         AccessibleDescription=caption;

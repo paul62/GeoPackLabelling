@@ -71,7 +71,7 @@ $password = Read-Host 'Пароль SQL-логина (не менее 20 сим�
 .\scripts\setup-local-db.ps1 -StationId roll-pallet-pc-01 -SourceConfig 'C:\Config\appsettings.Production.json' -EnableSqlAuthentication
 ```
 
-Проверьте LocalSqlConnectionString, StationId, удалённую ConnectionString, ERP-параметры, реальные OPC UA NodeId/сертификаты и профили PM43. После стендовых проверок задайте Simulation=false.
+Проверьте LocalSqlConnectionString, StationId, удалённую ConnectionString, ERP-параметры, реальные S7 IP/порт, CPU, Rack/Slot и номера DB и профили PM43. После стендовых проверок задайте Simulation=false.
 
 Для запуска в консоли:
 
@@ -110,7 +110,7 @@ $password = Read-Host 'Пароль SQL-логина (не менее 20 сим�
 .\scripts\backup-local-db.ps1 -BackupFile 'D:\PackLabellingBackup\PackLabelling-20261017.bak'
 ```
 
-Скрипт делает COPY_ONLY BACKUP с CHECKSUM и RESTORE VERIFYONLY, не перезаписывает существующий файл. Для расписания используйте планировщик Windows с административной учётной записью SQL; логин приложения резервными копиями не управляет. Периодически проверяйте восстановление в отдельной БД. Отдельно сохраняйте защищённую конфигурацию, OPC UA PKI и макеты. Размер PNG/PRN нужно контролировать; достигнутый лимит Express блокирует новые записи и печать.
+Скрипт делает COPY_ONLY BACKUP с CHECKSUM и RESTORE VERIFYONLY, не перезаписывает существующий файл. Для расписания используйте планировщик Windows с административной учётной записью SQL; логин приложения резервными копиями не управляет. Периодически проверяйте восстановление в отдельной БД. Отдельно сохраняйте защищённую конфигурацию, макеты. Размер PNG/PRN нужно контролировать; достигнутый лимит Express блокирует новые записи и печать.
 
 ## Переход со старого PostgreSQL-стенда
 

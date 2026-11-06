@@ -10,7 +10,7 @@ internal static class EquipmentSettingsChecks {
     }
     public static EquipmentOptions Options(bool simulation=true) {
         var options=new EquipmentOptions{Simulation=simulation,StationId="settings-check",LineNumber=3,ConnectionString="private-remote-credentials"};
-        foreach(var role in Enum.GetValues<PlcRole>())options.Plcs.Add(new(){Id=role.ToString(),Role=role,EndpointUrl=$"opc.tcp://192.168.1.{10+(int)role}:4840/station/area",UserEnvironment="private-ua-user",PasswordEnvironment="private-ua-password"});
+        foreach(var role in Enum.GetValues<PlcRole>())options.Plcs.Add(new(){Id=role.ToString(),Role=role,EndpointUrl=$"s7://192.168.1.{10+(int)role}:102",S7=new(){DbNumber=100+(int)role}});
         foreach(var marker in Enum.GetValues<MarkerId>())options.Markers.Add(new(){Id=marker,Host=$"192.168.2.{10+(int)marker}",Port=9100,ApplicatorPlcId=(marker==MarkerId.Roll?PlcRole.RollApplicator:marker==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator).ToString()});
         return options;
     }
@@ -58,10 +58,10 @@ internal static class EquipmentSettingsChecks {
         Reject(values with{Devices=values.Devices.Select(d=>d.Kind==NetworkDeviceKind.Plc?d with{IpAddress="192.168.99.1"}:d).ToArray()});
         Reject(values with{Devices=values.Devices.Select(d=>d.Kind==NetworkDeviceKind.Printer?d with{IpAddress="192.168.99.2"}:d).ToArray()});
         var ipv6=values with{Devices=values.Devices.Select((d,i)=>i==0?d with{IpAddress="2001:db8::1"}:d).ToArray()};
-        var nodes=options.Plcs[0].Nodes;var security=options.OpcUa;string identity=options.StationId;
+        var connections=options.Plcs.Select(p=>p.S7).ToArray();string identity=options.StationId;
         EquipmentConnections.Apply(options,ipv6);
         Check(options.LineNumber==17&&EquipmentConnections.Current(options).Devices.SequenceEqual(ipv6.Devices),"Saved addresses/ports were not applied atomically at startup.");
-        Check(ReferenceEquals(nodes,options.Plcs[0].Nodes)&&ReferenceEquals(security,options.OpcUa)&&options.StationId==identity&&options.Plcs.All(p=>new Uri(p.EndpointUrl).AbsolutePath=="/station/area"&&p.PasswordEnvironment=="private-ua-password"),"Applying IPs changed station identity, node IDs, paths or security.");
+        Check(options.StationId==identity&&options.Plcs.Select(p=>p.S7).SequenceEqual(connections)&&options.Plcs.All(p=>new Uri(p.EndpointUrl).Scheme=="s7"),"Applying IPs changed station identity or S7 CPU/DB settings.");
         return Task.CompletedTask;
     }
     public static async Task PersistenceAndRestart() {

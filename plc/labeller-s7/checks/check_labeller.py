@@ -384,17 +384,10 @@ class LabellerChecks(unittest.TestCase):
         self.fault(p, 11)
         self.assertEqual(p.diag.CommandResult, 24)
 
-    def test_mapping_contains_all_thirty_v3_nodes_with_correct_types(self):
-        config = json.loads((ROOT / 'applicator-plc.example.json').read_text(encoding='utf-8'))
-        self.assertEqual(len(config['Nodes']), 30)
-        rows = list(csv.DictReader(io.StringIO((ROOT / 'opcua-scalar-map.tsv').read_text(encoding='utf-8-sig')), delimiter='\t'))
-        mapped = {row['C# Nodes key']: row for row in rows if row['C# Nodes key']}
-        self.assertEqual(set(config['Nodes']), set(mapped))
-        self.assertEqual(mapped['ProductCode']['SCL type'], 'WString[64]')
-        self.assertEqual(mapped['CommandCode']['OPC UA type'], 'Byte')
-        for row in rows:
-            self.assertNotIn('STRUCT', row['OPC UA type'])
-        self.assertEqual(config['ServiceIo']['Outputs'][0]['Name'], 'Поддув')
+    def test_native_mapping_covers_the_four_udts(self):
+        contract=json.loads((ROOT/'s7-contract.json').read_text())
+        self.assertEqual([s['Name'] for s in contract['Structures']],['HMI_SET','HMI_CMD','HMI_STS','HMI_DIAG'])
+        self.assertEqual(contract['TotalBytes'],340)
         self.assertFalse(Scan().get('HMI_SET.PcWatchdogEnabled'))
 
 

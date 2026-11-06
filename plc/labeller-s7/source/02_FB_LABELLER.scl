@@ -1,5 +1,4 @@
-// Build template. Import 02_FB_LABELLER.scl or the combined source, not this file.
-FUNCTION_BLOCK "FB_LABELLER"
+﻿FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0
    VAR_INPUT
@@ -132,7 +131,7 @@ BEGIN
    #PreviousClock := #HeartbeatClock;
 
    // Apply settings only while idle/faulted with every requested output off.
-   // Multi-field OPC writes: SetRevision odd -> payload -> new even revision.
+   // Multi-field S7 writes: SetRevision odd -> payload -> new even revision.
    IF ((#Step = USINT#0) OR (#Step = USINT#250)) AND NOT #AnyManual AND
       ((NOT #HaveSettings) OR (#HMI_SET.SetRevision <> #ActiveSet.SetRevision)) AND
       ((#HMI_SET.SetRevision MOD UDINT#2) = UDINT#0) THEN
@@ -450,5 +449,80 @@ BEGIN
    #NextDiag.RestartRequiredReset := #RestartLock;
    #NextDiag.EpochExhausted := #EpochExhausted;
    #NextDiag.HighestJobSequence := #HighestJob;
-   // PUBLICATION_BODY is generated from the UDT member lists by build_package.py.
+   #Changed :=
+      (#HMI_STS.ContractVersion <> #NextStatus.ContractVersion) OR
+      (#HMI_STS.RequestSequence <> #NextStatus.RequestSequence) OR
+      (#HMI_STS.Request <> #NextStatus.Request) OR
+      (#HMI_STS.Ready <> #NextStatus.Ready) OR
+      (#HMI_STS.LabelReady <> #NextStatus.LabelReady) OR
+      (#HMI_STS.Fault <> #NextStatus.Fault) OR
+      (#HMI_STS.UnitNumber <> #NextStatus.UnitNumber) OR
+      (#HMI_STS.PrintedSequence <> #NextStatus.PrintedSequence) OR
+      (#HMI_STS.AppliedSequence <> #NextStatus.AppliedSequence) OR
+      (#HMI_STS.ProgramRunning <> #NextStatus.ProgramRunning) OR
+      (#HMI_STS.Heartbeat <> #NextStatus.Heartbeat) OR
+      (#HMI_STS.RunEpoch <> #NextStatus.RunEpoch) OR
+      (#HMI_STS.ProductCode <> #NextStatus.ProductCode) OR
+      (#HMI_STS.ApplyRequest <> #NextStatus.ApplyRequest) OR
+      (#HMI_STS.ApplyRequestSequence <> #NextStatus.ApplyRequestSequence) OR
+      (#HMI_STS.PrintPermitSequence <> #NextStatus.PrintPermitSequence) OR
+      (#HMI_STS.CycleState <> #NextStatus.CycleState) OR
+      (#HMI_STS.FaultCode <> #NextStatus.FaultCode) OR
+      (#HMI_STS.HomePosition <> #NextStatus.HomePosition) OR
+      (#HMI_STS.PadContact <> #NextStatus.PadContact) OR
+      (#HMI_STS.LowerPosition <> #NextStatus.LowerPosition) OR
+      (#HMI_STS.PrintFinished <> #NextStatus.PrintFinished) OR
+      (#HMI_STS.LabelPresent <> #NextStatus.LabelPresent) OR
+      (#HMI_STS.Busy <> #NextStatus.Busy) OR
+      (#HMI_STS.ActiveJobSequence <> #NextStatus.ActiveJobSequence) OR
+      (#HMI_STS.MachinePermit <> #NextStatus.MachinePermit) OR
+      (#HMI_STS.ApplyPermit <> #NextStatus.ApplyPermit) OR
+      (#HMI_STS.PrinterReady <> #NextStatus.PrinterReady) OR
+      (#HMI_STS.ServiceModeActive <> #NextStatus.ServiceModeActive) OR
+      (#HMI_STS.BlowActive <> #NextStatus.BlowActive) OR
+      (#HMI_STS.VacuumActive <> #NextStatus.VacuumActive) OR
+      (#HMI_STS.ForwardActive <> #NextStatus.ForwardActive) OR
+      (#HMI_STS.BackActive <> #NextStatus.BackActive) OR
+      (#HMI_DIAG.InterfaceVersion <> #NextDiag.InterfaceVersion) OR
+      (#HMI_DIAG.FaultState <> #NextDiag.FaultState) OR
+      (#HMI_DIAG.FaultJobSequence <> #NextDiag.FaultJobSequence) OR
+      (#HMI_DIAG.FaultCount <> #NextDiag.FaultCount) OR
+      (#HMI_DIAG.CompletedCount <> #NextDiag.CompletedCount) OR
+      (#HMI_DIAG.LastCommandRevision <> #NextDiag.LastCommandRevision) OR
+      (#HMI_DIAG.AcceptedCommandRevision <> #NextDiag.AcceptedCommandRevision) OR
+      (#HMI_DIAG.LastCommandCode <> #NextDiag.LastCommandCode) OR
+      (#HMI_DIAG.LastCommandJob <> #NextDiag.LastCommandJob) OR
+      (#HMI_DIAG.CommandResult <> #NextDiag.CommandResult) OR
+      (#HMI_DIAG.RejectedCount <> #NextDiag.RejectedCount) OR
+      (#HMI_DIAG.SettingsAppliedRevision <> #NextDiag.SettingsAppliedRevision) OR
+      (#HMI_DIAG.SettingsPending <> #NextDiag.SettingsPending) OR
+      (#HMI_DIAG.SettingsRejected <> #NextDiag.SettingsRejected) OR
+      (#HMI_DIAG.SettingsValid <> #NextDiag.SettingsValid) OR
+      (#HMI_DIAG.PcWatchdogEnabled <> #NextDiag.PcWatchdogEnabled) OR
+      (#HMI_DIAG.PcHeartbeatHealthy <> #NextDiag.PcHeartbeatHealthy) OR
+      (#HMI_DIAG.ServiceArmed <> #NextDiag.ServiceArmed) OR
+      (#HMI_DIAG.RestartRequiredReset <> #NextDiag.RestartRequiredReset) OR
+      (#HMI_DIAG.EpochExhausted <> #NextDiag.EpochExhausted) OR
+      (#HMI_DIAG.HighestJobSequence <> #NextDiag.HighestJobSequence) OR
+      ((#HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0);
+   IF #Changed THEN
+      #ReadBase := #HMI_STS.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
+         ELSE #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #OddRevision := #ReadBase + UDINT#1;
+      IF #OddRevision = UDINT#4294967295 THEN #EvenRevision := UDINT#0;
+      ELSE #EvenRevision := #OddRevision + UDINT#1;
+      END_IF;
+      #HMI_STS.ReadRevision := #OddRevision;
+      #HMI_DIAG.ReadRevision := #OddRevision;
+      #NextStatus.ReadRevision := #OddRevision;
+      #NextDiag.ReadRevision := #OddRevision;
+      #HMI_STS := #NextStatus;
+      #HMI_DIAG := #NextDiag;
+      #HMI_DIAG.ReadRevision := #EvenRevision;
+      #HMI_STS.ReadRevision := #EvenRevision;
+   END_IF;
 END_FUNCTION_BLOCK

@@ -29,7 +29,6 @@ if(args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)) {
 if(args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase)) {
     int index=Array.FindIndex(args,a=>a.Equals("--probe-plc",StringComparison.OrdinalIgnoreCase));
     if(index+1>=args.Length||args[index+1].StartsWith("--"))throw new ArgumentException("Укажите id после --probe-plc.");
-    if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase))throw new ArgumentException("Используйте --init-opcua и --probe-plc отдельно.");
     int duration=300;
     int durationIndex=Array.FindIndex(args,a=>a.Equals("--probe-seconds",StringComparison.OrdinalIgnoreCase));
     if(durationIndex>=0&&(durationIndex+1>=args.Length||!int.TryParse(args[durationIndex+1],out duration)))
@@ -37,11 +36,11 @@ if(args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase)) {
     await PlcProbe.RunAsync(options,args[index+1],duration);
     return;
 }
-if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
-    var certificateContext=await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
-    Console.WriteLine("OPC UA client certificate: "+certificateContext.PublicCertificatePath);
-    return;
+for(int i=0;i<args.Length;i++) {
+    if(args[i]!="--config"||i+1>=args.Length)throw new ArgumentException("Неизвестный параметр запуска: "+args[i]);
+    i++;
 }
+
 {
     if(!string.IsNullOrWhiteSpace(options.LocalSqlConnectionString))options.ValidateStationIdentity();
     await using var localRepository=string.IsNullOrWhiteSpace(options.LocalSqlConnectionString)?null:new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
@@ -67,7 +66,6 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
     IPrintArtifactStore artifacts=options.Simulation?new MemoryPrintArtifactStore():localRepository!;
     IPreparedPrintRenderer preparing=options.Simulation?new DemoMxlRenderer(AppContext.BaseDirectory):new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
-    var opcUaContext=options.Simulation||!options.Plcs.Any(p=>p.Protocol=="OpcUa")?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
     var simulated=new Dictionary<string,SimulationPlc>();
     if(options.Simulation)foreach(var p in options.Plcs) {
         var line=p;
@@ -76,7 +74,7 @@ if(args.Contains("--init-opcua",StringComparer.OrdinalIgnoreCase)) {
             .All(m=>simulated[m.ApplicatorPlcId].Prepared));
     }
     var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
-        options.Simulation?()=>simulated[p.Id]:p.Protocol=="S7"?()=>new S7Transport(p):()=>new OpcUaTransport(p,options.OpcUa,opcUaContext!),state)).ToArray();
+        options.Simulation?()=>simulated[p.Id]:()=>new S7Transport(p),state)).ToArray();
     var bus=new PlcBus(plcWorkers,state);
     var printers=options.Markers.Select(m=>new PrintWorker(m,options.Simulation?new SimulationPrinter(simulated[m.ApplicatorPlcId].PrintCompleted):
         m.Transport switch {

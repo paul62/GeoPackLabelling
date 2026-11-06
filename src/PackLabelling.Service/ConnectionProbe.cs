@@ -31,7 +31,7 @@ internal static class ConnectionProbe {
         if(plcConfig is not null) {
             var overlay=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(Path.GetFullPath(plcConfig)),WireJson.Options)
                 ??throw new InvalidDataException("Пустая конфигурация ПЛК.");
-            options.Plcs=overlay.Plcs;options.OpcUa=overlay.OpcUa;
+            options.Plcs=overlay.Plcs;
             // SQL credentials, StationId and ERP table always come from the main protected configuration.
         }
         if(plcId is not null)options.Plcs=[options.Plcs.SingleOrDefault(p=>p.Id==plcId)
@@ -69,7 +69,7 @@ internal static class ConnectionProbe {
             } catch(Exception ex) {Add(new("REMOTE_SQL",false,false,SafeMessage(ex,options)));}
 
             if(skipPlc)Add(new("PLC",true,true,"Пропущено по --skip-plc."));
-            else if(options.Plcs.Count==0)Add(new("OPC_UA",false,false,"Не настроено ни одного ПЛК."));
+            else if(options.Plcs.Count==0)Add(new("PLC",false,false,"Не настроено ни одного ПЛК."));
             else foreach(var plc in options.Plcs) {
                 try {
                     cancel.Token.ThrowIfCancellationRequested();
@@ -81,19 +81,12 @@ internal static class ConnectionProbe {
                         EquipmentConnections.Apply(one,new(saved!.LineNumber,[address]));fromDatabase=true;
                     }
                     plc.ValidateConnection();
-                    Console.WriteLine(plc.Id+": Protocol="+plc.Protocol+(plc.Protocol=="OpcUa"?"; ExchangeMode="+plc.ExchangeMode:"; native UDT / PUT-GET"));
-                    IPlcTransport selected;
-                    if(plc.Protocol=="S7")selected=new S7Transport(plc);
-                    else {
-                        options.OpcUa.Validate();var context=await OpcUaClientContext.CreateAsync(options.OpcUa,cancel.Token);
-                        Console.WriteLine("Сертификат клиента: "+context.PublicCertificatePath);
-                        selected=new OpcUaTransport(plc,options.OpcUa,context);
-                    }
-                    await using var transport=selected;
+                    Console.WriteLine(plc.Id+": S7 / PUT-GET");
+                    await using var transport=new S7Transport(plc);
                     var result=await ReadOnlyPlcProbe.RunAsync(transport,plc,TimeSpan.FromSeconds(seconds),cancel.Token,
                         progress:frame=>Console.WriteLine($"{plc.Id}: {frame.Execution}; heartbeat={frame.Heartbeat}; epoch={frame.RunEpoch}; cycle={frame.Cycle}; alarm={(ushort)frame.FaultCode}"));
                     Add(new("PLC:"+plc.Id,result.RunConfirmed,false,
-                        result.RunConfirmed?plc.Protocol+" ("+(plc.Protocol=="S7"?"native UDT":plc.ExchangeMode)+") и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
+                        result.RunConfirmed?"S7 и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
                         plc.Protocol+" читался, но RUN не подтверждён к окончанию проверки.",result));
                 } catch(Exception ex) {Add(new("PLC:"+plc.Id,false,false,SafeMessage(ex,options)));}
             }
@@ -115,7 +108,6 @@ internal static class ConnectionProbe {
             try {string password=new SqlConnectionStringBuilder(value).Password;if(password.Length>0)secrets.Add(password);}catch(ArgumentException) { }
             if(value.Length>0)secrets.Add(value);
         }
-        foreach(var plc in options.Plcs)if(plc.PasswordEnvironment is {Length:>0} name&&Environment.GetEnvironmentVariable(name) is {Length:>0} password)secrets.Add(password);
         foreach(string secret in secrets.OrderByDescending(x=>x.Length))message=message.Replace(secret,"[скрыто]",StringComparison.Ordinal);
         return message.Length>2000?message[..2000]:message;
     }

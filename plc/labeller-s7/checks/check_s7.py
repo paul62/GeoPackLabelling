@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
-BASE=ROOT.parent/'labeller-s71200-v44'
-sys.path.insert(0,str(BASE/'checks'))
+BASE=ROOT/'source'
+sys.path.insert(0,str(ROOT/'checks'))
 from scl_scan import Scan
 
 class Line(Scan):
@@ -43,7 +43,7 @@ class Checks(unittest.TestCase):
         fb=(BASE/'02_FB_LABELLER.scl').read_text(encoding='utf-8-sig').strip()
         self.assertIn(fb,source)
         self.assertIn('DATA_BLOCK "DB_LABELLER_S7"\n{ S7_Optimized_Access := \'FALSE\' }',source)
-        self.assertNotIn('DATA_BLOCK "DB_LABELLER_OPC"',source)
+
     def test_line_run_heartbeat_and_common_publication(self):
         p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,3)
         self.assertEqual(p.diag.InterfaceVersion,3)

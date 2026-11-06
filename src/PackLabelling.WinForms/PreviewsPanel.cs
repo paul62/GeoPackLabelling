@@ -18,7 +18,7 @@ internal sealed class PreviewsPanel : UserControl {
     public void ShowImage(LabelPreviewImage image) {
         _selected=image;_focused.ShowPreview(image);
         _heading.Text=$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}";
-        _notes.Text=$"Задание: {image.Info.JobId}\r\nPRN SHA-256: {image.Info.PrnSha256}\r\n"+string.Join("\r\n",image.Info.Warnings);
+        _notes.Text=string.Join("\r\n",image.Info.Warnings);
         UpdateMode();
     }
     public void UpdateSnapshot(UiSnapshot? snapshot,bool online) {
@@ -32,7 +32,7 @@ internal sealed class PreviewsPanel : UserControl {
     private void UpdateMode() {
         bool focused=_selected is not null;
         foreach(var view in _gallery)view.Visible=!focused;
-        _focused.Visible=focused;_back.Visible=focused;_notes.Visible=focused;
+        _focused.Visible=focused;_back.Visible=focused;_notes.Visible=focused&&!string.IsNullOrWhiteSpace(_notes.Text);
         if(!focused)_heading.Text="ПРОСМОТР · РУЛОН / ПОДДОН 1 / ПОДДОН 2";
         PerformLayout();
     }
@@ -41,7 +41,7 @@ internal sealed class PreviewsPanel : UserControl {
         _heading.SetBounds(12,8,Math.Max(1,Width-292),48);_back.SetBounds(Width-268,8,256,56);
         int width=Math.Max(1,(Width-48)/3);
         for(int i=0;i<_gallery.Length;i++)_gallery[i].SetBounds(12+i*(width+12),76,width,Math.Max(1,Height-88));
-        _focused.SetBounds(12,76,Math.Max(1,Width-24),Math.Max(1,Height-202));
+        _focused.SetBounds(12,76,Math.Max(1,Width-24),Math.Max(1,Height-(_notes.Visible?202:88)));
         _notes.SetBounds(12,Math.Max(100,Height-114),Math.Max(1,Width-24),102);
     }
 }

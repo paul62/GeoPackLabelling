@@ -1,6 +1,6 @@
-﻿// PackLabelling S7-1200 V4.4/V4.5/V4.6. Classic S7/PUT-GET. OPC UA server is not used.
+﻿// PackLabelling S7-1200 V4.4/V4.5/V4.6. S7/PUT-GET.
 // PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
-// OPC UA V4.4: expose scalar members, NOT a whole UDT value.
+// Standard DB: verify offsets in the S7 contract before commissioning.
 TYPE "UDT_LABELLER_HMI_SET"
 VERSION : 1.0
    STRUCT
@@ -51,7 +51,7 @@ VERSION : 1.0
       ProgramRunning : Bool;
       Heartbeat : UDInt;
       RunEpoch : UDInt;
-      ProductCode : WString[64]; // Empty for an applicator; scalar String in OPC UA.
+      ProductCode : WString[64]; // WSTRING[64] in the standard S7 DB.
       ApplyRequest : Bool;
       ApplyRequestSequence : UDInt;
       PrintPermitSequence : UDInt;
@@ -106,7 +106,7 @@ END_TYPE
 TYPE "UDT_LABELLER_INPUTS"
 VERSION : 1.0
    STRUCT
-      MachinePermit : Bool; // Normalized physical permissive. Not an OPC writable bit.
+      MachinePermit : Bool; // Normalized physical permissive. Assigned from local machine inputs.
       ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
       ServicePermit : Bool; // Local physical service selector / machine service authorization.
       PrinterReady : Bool;
@@ -130,7 +130,7 @@ VERSION : 1.0
       ForwardValve : Bool;
       BackValve : Bool;
       PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
-      AppliedPulse : Bool; // One scan only. Use AppliedSequence over OPC UA.
+      AppliedPulse : Bool; // One scan only. Read AppliedSequence through S7.
       Ready : Bool;
       Fault : Bool;
    END_STRUCT;
@@ -269,7 +269,7 @@ BEGIN
    #PreviousClock := #HeartbeatClock;
 
    // Apply settings only while idle/faulted with every requested output off.
-   // Multi-field OPC writes: SetRevision odd -> payload -> new even revision.
+   // Multi-field S7 writes: SetRevision odd -> payload -> new even revision.
    IF ((#Step = USINT#0) OR (#Step = USINT#250)) AND NOT #AnyManual AND
       ((NOT #HaveSettings) OR (#HMI_SET.SetRevision <> #ActiveSet.SetRevision)) AND
       ((#HMI_SET.SetRevision MOD UDINT#2) = UDINT#0) THEN
@@ -665,7 +665,6 @@ BEGIN
    END_IF;
 END_FUNCTION_BLOCK
 
-// Import AFTER the types and FB. No physical I/Q address is assumed in this source.
 DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
 VERSION : 1.0
@@ -705,7 +704,7 @@ END_DATA_BLOCK
 // Call this FC unconditionally ONCE per OB1 scan.
 // Map physical inputs BEFORE, and physical outputs AFTER, this call in OB1.
 // Read actual Q image into Inputs.*OutputReadback before the call (one-scan latency).
-// Do not expose DB_LABELLER_IO or instance internals as writable OPC UA nodes.
+// The PC writes only the dedicated HMI_SET and HMI_CMD interface.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0

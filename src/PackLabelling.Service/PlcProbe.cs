@@ -10,15 +10,14 @@ internal static class PlcProbe {
         if(seconds is < 1 or > 86400)throw new ArgumentException("--probe-seconds должен быть от 1 до 86400.");
         var plc=options.Plcs.SingleOrDefault(p=>p.Id==id)??throw new ArgumentException("ПЛК не найден в конфигурации: "+id);
         plc.ValidateConnection();
-        var context=plc.Protocol=="S7"?null:await OpcUaClientContext.CreateAsync(options.OpcUa,CancellationToken.None);
         var state=new RuntimeState(new EquipmentOptions{Simulation=false,Plcs=[plc],Markers=[]});
-        using var worker=new PlcWorker(plc,plc.Protocol=="S7"?()=>new S7Transport(plc):()=>new OpcUaTransport(plc,options.OpcUa,context!),state);
+        using var worker=new PlcWorker(plc,()=>new S7Transport(plc),state);
         using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         ConsoleCancelEventHandler cancel=(_,e)=>{e.Cancel=true;stop.Cancel();};
         Console.CancelKeyPress+=cancel;
         bool runningObserved=false;
         Console.WriteLine($"Проверка {id}: только чтение {plc.Protocol}; SQL, принтеры и запись команд не запускаются. Ctrl+C — завершение.");
-        Console.WriteLine("Протокол: "+plc.Protocol);if(context is not null)Console.WriteLine("Сертификат клиента: "+context.PublicCertificatePath);
+        Console.WriteLine("Протокол: "+plc.Protocol);
         try {
             await worker.StartAsync(CancellationToken.None);
             PlcView? previous=null;string? previousCycle=null;

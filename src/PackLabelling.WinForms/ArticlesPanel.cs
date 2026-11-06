@@ -7,7 +7,7 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly Func<string,Task> _select;
     private readonly Func<bool> _canSelect;
     private readonly DataGridView _grid=new();
-    private readonly Label _heading=Theme.Label("ЛОКАЛЬНАЯ БАЗА · dbo.LabelData",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ПОЛНОЕ ЗНАЧЕНИЕ ЯЧЕЙКИ",18);
+    private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
     private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_choose=Theme.Button("ВЫБРАТЬ");
     private readonly BatchChangePanel? _batch;
@@ -96,7 +96,7 @@ internal sealed class ArticlesPanel : UserControl {
     private void ShowCell() {
         if(_grid.CurrentCell is not {} cell){_value.Clear();return;}
         var row=Row(cell.RowIndex);
-        _cellCaption.Text=$"ПОЛНОЕ ЗНАЧЕНИЕ · {_columns.ElementAtOrDefault(cell.ColumnIndex)??""} · строка {cell.RowIndex+1:N0}";
+        _cellCaption.Text=$"ЗНАЧЕНИЕ · {_columns.ElementAtOrDefault(cell.ColumnIndex)??""} · строка {cell.RowIndex+1:N0}";
         _value.Text=row is null?_loadError??"Загрузка…":row[cell.ColumnIndex]??"NULL";
         if(row is null)QueuePage(cell.RowIndex);
     }

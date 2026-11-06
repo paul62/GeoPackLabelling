@@ -1,0 +1,72 @@
+using System.Buffers.Binary;
+using PackLabelling.Contracts;
+using PackLabelling.Infrastructure;
+
+internal static class S7ProtocolChecks {
+    private static void Check(bool value,string message){if(!value)throw new Exception(message);}
+    private static async Task Reject(Func<Task> run){try{await run();}catch(Exception e) when(e is IOException or ArgumentException or InvalidOperationException or OperationCanceledException){return;}throw new Exception("Expected S7 rejection.");}
+    public static async Task RevisionsAndTornStrings() {
+        var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
+        bool changed=false;var shape=S7NativeCodec.Shape("HMI_STS");
+        memory.ReadOverride=(offset,count)=>{
+            if(changed||offset!=shape.Offset||count!=shape.Size)return null;
+            changed=true;byte[] torn=memory.Data.AsSpan(offset,count).ToArray();
+            int str=shape.Fields.Single(f=>f.Name=="ProductCode").Offset;torn[str+1]=63;
+            memory.Set(memory.Value("HMI_STS").With(("ReadRevision",4u)));
+            memory.Set(memory.Value("HMI_DIAG").With(("ReadRevision",4u)));return torn;
+        };
+        var frame=await plc.ReadAsync(default);
+        Check(changed&&frame.ProductCode=="Артикул-123"&&!memory.Aborted&&memory.Writes.Count==0,"Torn WSTRING was decoded before validating the revisions.");
+        memory.ReadOverride=null;memory.Set(memory.Value("HMI_STS").With(("ReadRevision",5u)));
+        await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Odd status caused a write.");
+    }
+    public static async Task StatusContractAndServiceReadback() {
+        foreach(var change in new[]{("ContractVersion",(object)2u),("CycleState",(object)(byte)255)}) {
+            var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
+            memory.Set(memory.Value("HMI_STS").With(change));await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Bad S7 status was repaired by the PC.");
+        }
+        var data=new S7Checks.Memory();data.Set(data.Value("HMI_STS").With(("ServiceModeActive",true),("VacuumActive",true),("PadContact",true)));
+        await using var live=new S7Transport(S7Checks.Options(),data);await live.ConnectAsync(default);var frame=await live.ReadAsync(default);
+        Check(frame.ServiceModeActive&&frame.ServiceOutputs.Single(s=>s.Name=="Вакуум").Active&&frame.ServiceInputs.Single(s=>s.Name=="Подушка").Active,"Service did not expose the physical readback from the same snapshot.");
+    }
+    public static async Task SettingsGuardsAndFailures() {
+        foreach(string fault in new[]{"busy","output","manual","epoch","revision","watchdog"}) {
+            var data=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);
+            var settings=await plc.ReadLabellerSettingsAsync(default);
+            if(fault=="busy")data.Set(data.Value("HMI_STS").With(("Busy",true)));
+            if(fault=="output")data.Set(data.Value("HMI_STS").With(("ForwardActive",true)));
+            if(fault=="manual")data.Set(data.Value("HMI_CMD").With(("ManualBack",true)));
+            if(fault=="revision")data.Set(data.Value("HMI_SET").With(("SetRevision",4u)));
+            if(fault=="watchdog")settings=settings.With(("PcWatchdogEnabled",true));
+            await Reject(()=>plc.WriteLabellerSettingsAsync(settings,2,fault=="epoch"?8u:7u,default));
+            Check(data.Writes.Count==0,"Unsafe/stale settings reached the PLC: "+fault);
+        }
+        for(int phase=1;phase<=3;phase++) {
+            var data=new S7Checks.Memory{FailWrite=phase};await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);
+            var settings=await plc.ReadLabellerSettingsAsync(default);await Reject(()=>plc.WriteLabellerSettingsAsync(settings,2,7,default));
+            Check(data.Writes.Count==phase&&data.Aborted,"Settings commit continued after a failed phase.");
+        }
+    }
+    public static async Task CommandGuardsCancellationAndRollover() {
+        foreach(var command in new[]{new PlcCommand(PlcCommandCode.Apply,0,ExpectedRunEpoch:7),new(PlcCommandCode.Apply,42),new(PlcCommandCode.Complete,42,ExpectedRunEpoch:7)}) {
+            var data=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);
+            await Reject(()=>plc.WriteAsync(command,default));Check(data.Writes.Count==0,"Invalid command reached native S7.");
+        }
+        var wrap=new S7Checks.Memory();wrap.Set(wrap.Value("HMI_CMD").With(("CommandRevision",uint.MaxValue-1)));
+        await using(var plc=new S7Transport(S7Checks.Options(),wrap)) {await plc.ConnectAsync(default);await plc.WriteAsync(new(PlcCommandCode.Apply,42,ExpectedRunEpoch:7),default);}
+        Check(BinaryPrimitives.ReadUInt32BigEndian(wrap.Writes[0].Bytes)==uint.MaxValue&&BinaryPrimitives.ReadUInt32BigEndian(wrap.Writes[2].Bytes)==0,"S7 command revision wrap changed.");
+        var cancelled=new S7Checks.Memory();using var stop=new CancellationTokenSource();
+        await using var client=new S7Transport(S7Checks.Options(),cancelled);await client.ConnectAsync(default);
+        cancelled.AfterWrite=()=>stop.Cancel();await Reject(()=>client.WriteAsync(new(PlcCommandCode.Apply,42,ExpectedRunEpoch:7),stop.Token));
+        Check(cancelled.Writes.Count==1&&cancelled.Aborted,"Cancellation committed a partial S7 command.");
+    }
+    public static async Task ManualGuardsAndConfiguration() {
+        var data=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);
+        await Reject(()=>plc.SetServiceOutputAsync("Вакуум",true,default));Check(data.BitWrites==0,"Manual ON was accepted outside service mode.");
+        await plc.SetServiceOutputAsync("Вакуум",false,default);Check(data.BitWrites==1,"Manual OFF could not clear a request.");
+        foreach(string endpoint in new[]{"opc.tcp://127.0.0.1:4840","s7://127.0.0.1:102/path","s7://0.0.0.0:102"}) {
+            var options=S7Checks.Options();options.EndpointUrl=endpoint;await Reject(()=>{options.ValidateConnection();return Task.CompletedTask;});
+        }
+        var old=S7Checks.Options();old.Protocol="OpcUa";await Reject(()=>{old.ValidateConnection();return Task.CompletedTask;});
+    }
+}

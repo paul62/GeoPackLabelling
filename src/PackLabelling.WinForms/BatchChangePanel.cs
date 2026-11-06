@@ -50,7 +50,7 @@ internal sealed class BatchChangePanel : UserControl {
             var candidate=reply.BatchProduct??throw new InvalidDataException("Служба не вернула строку ERP.");
             if(candidate.Request!=request||candidate.Product.Code!=request.LineProductCode)throw new InvalidDataException("Строка ERP не соответствует коду линии.");
             _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
-            _message.Text="Найдена одна строка ERP по коду линии. Подтвердите выбор партии. Приём заданий останется на паузе.";
+            _message.Text="Подтвердите выбор партии.";
             _yes.Text="ВЫБРАТЬ";_no.Text="ОТМЕНА";
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
           catch(Exception ex){if(!IsDisposed&&version==_version&&!_invalid){_candidate=null;_row.Rows.Clear();_row.Visible=false;_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}

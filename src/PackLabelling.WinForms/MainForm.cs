@@ -31,15 +31,14 @@ internal sealed class MainForm : Form {
     private readonly Button _startMarking=Theme.Button("ПУСК"),_pauseMarking=Theme.Button("ПАУЗА");
     private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
     private readonly Label _rollRecoveryMessage=Theme.Label("",18);
-    private readonly Label _rollRecoveryTitle=Theme.Label("НЕУДАЧНОЕ НАКЛЕИВАНИЕ РУЛОННОЙ ЭТИКЕТКИ",19);
-    private readonly Button _newQr=Theme.Button("ПЕЧАТЬ ЭТИКЕТКИ С НОВЫМ КОДОМ");
-    private readonly Button _manualApplied=Theme.Button("ОТМЕНА — ЭТИКЕТКА НАКЛЕЕНА ВРУЧНУЮ");
+    private readonly Label _rollRecoveryTitle=Theme.Label("НЕУДАЧНОЕ НАНЕСЕНИЕ · РУЛОН",19);
+    private readonly Button _manualApplied=Theme.Button("НАКЛЕЕНО ВРУЧНУЮ");
     private readonly ToolTip _recoveryHints=new();
     private Guid? _manualConfirmation;
     private readonly Panel _tabSurface=new(){BackColor=Theme.Canvas};
     private readonly ArticlesPanel _articles;
     private readonly DataGridView _historyGrid=new();
-    private readonly Label _serviceState=Theme.Label("СЕРВИС · УПРАВЛЕНИЕ ОБОРУДОВАНИЕМ",24);
+    private readonly Label _serviceState=Theme.Label("ОБОРУДОВАНИЕ",24);
     private readonly TableLayoutPanel _serviceList=new(){AutoScroll=false,ColumnCount=3,RowCount=1,GrowStyle=TableLayoutPanelGrowStyle.FixedSize,BackColor=Theme.Canvas};
     private readonly ServiceEquipmentCard[] _serviceCards=[new("РУЛОН"),new("ПОДДОН 1"),new("ПОДДОН 2")];
     private readonly PreviewsPanel _previews;
@@ -82,9 +81,9 @@ internal sealed class MainForm : Form {
         _historyGrid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_historyGrid.BackgroundColor=Theme.Widget;
         _historyGrid.Name="PrintHistory";_historyGrid.Font=Theme.Font(18);_historyGrid.RowTemplate.Height=44;_historyGrid.ColumnHeadersHeight=48;
         _historyGrid.VirtualMode=true;_historyGrid.AllowUserToDeleteRows=false;_historyGrid.MultiSelect=false;_historyGrid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
-        foreach(var name in new[]{"Время","Маркиратор","Изделие","Этап","Синхронизация","Задание"})_historyGrid.Columns.Add(name,name);
+        foreach(var name in new[]{"Время","Маркиратор","Изделие","Этап","Синхронизация"})_historyGrid.Columns.Add(name,name);
         _historyGrid.CellValueNeeded+=(_,e)=>{if(e.RowIndex>=_history.Length)return;var row=_history[e.RowIndex];
-            e.Value=e.ColumnIndex switch {0=>row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),1=>DisplayNames.Marker(row.Marker),2=>row.UnitNumber,3=>DisplayNames.Stage(row.Stage),4=>row.Synchronized switch{true=>"Передано",false=>"Ожидает",_=>"—"},5=>row.Id.ToString(),_=>""};};
+            e.Value=e.ColumnIndex switch {0=>row.Time.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"),1=>DisplayNames.Marker(row.Marker),2=>row.UnitNumber,3=>DisplayNames.Stage(row.Stage),4=>row.Synchronized switch{true=>"Передано",false=>"Ожидает",_=>"—"},_=>""};};
         _historyGrid.SelectionChanged+=(_,_)=>UpdateHistoryButton();
         _historyOpen.Click+=async(_,_)=>await OpenHistoryPreviewAsync();
         _historyGrid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await OpenHistoryPreviewAsync();};
@@ -96,9 +95,8 @@ internal sealed class MainForm : Form {
         _journal.Controls.AddRange([_journalTitle,_grid,_startMarking,_pauseMarking,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _startMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Start);
         _pauseMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Pause);
-        _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_newQr,_manualApplied]);
-        _newQr.Enabled=false;_rollRecoveryPanel.Visible=false;
-        _recoveryHints.SetToolTip(_newQr,"Ожидается согласованный алгоритм генерации нового уникального QR. Повтор прежнего кода запрещён.");
+        _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_manualApplied]);
+        _rollRecoveryPanel.Visible=false;
         _recoveryHints.SetToolTip(_manualApplied,"Только после фактического ручного наклеивания напечатанной этикетки.");
         _manualApplied.Click+=async(_,_)=>{
             var recovery=_snapshot?.RollRecoveries?.FirstOrDefault();
@@ -200,9 +198,7 @@ internal sealed class MainForm : Form {
         _rollRecoveryPanel.SetBounds(0,0,usable,130);
         _rollRecoveryTitle.SetBounds(12,4,Math.Max(1,usable-24),27);
         _rollRecoveryMessage.SetBounds(12,30,Math.Max(1,usable-24),27);
-        int actionWidth=Math.Max(150,(usable-36)/2);
-        _newQr.SetBounds(12,64,actionWidth,56);
-        _manualApplied.SetBounds(24+actionWidth,64,actionWidth,56);
+        _manualApplied.SetBounds(12,64,Math.Max(150,usable-24),56);
         _status.SetBounds(0,statusTop,w,40);
         int noticeHeight=_notice.Visible&&_selectedTab!=0?142:0;
         _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92-noticeHeight));
@@ -235,7 +231,7 @@ internal sealed class MainForm : Form {
                 $"Изделие {pending.UnitNumber} · артикул {pending.ProductCode} · QR: {shownQr}";
             _recoveryHints.SetToolTip(_rollRecoveryMessage,qr);
             _manualApplied.Text=_manualConfirmation==pending.JobId?"ПОДТВЕРДИТЬ РУЧНОЕ НАКЛЕИВАНИЕ":
-                "ОТМЕНА — ЭТИКЕТКА НАКЛЕЕНА ВРУЧНУЮ";
+                "НАКЛЕЕНО ВРУЧНУЮ";
             _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.RollRecoveries.Length==1&&s.Configuration?.Blocked!=true&&
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&
                 s.Plcs.Any(p=>p.Role==PlcRole.RollApplicator&&p.CanCommand);
@@ -265,7 +261,7 @@ internal sealed class MainForm : Form {
         RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",s?.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
         if(s is null)return;
         if(s.Configuration?.RestartRequired==true)_statusLabels[1].Text="Перезапуск";
-        _productCaption.Text=s.Article is {} article?$"ПРОДУКТ · {(article.Offline?"ЛОКАЛЬНО":"ERP")} · {article.CachedUtc.ToLocalTime():dd.MM HH:mm}":"ПРОДУКТ";
+        _productCaption.Text="ПРОДУКТ";
         _productName.Text=s.Product.Name;_productValues[0].Text=s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=s.Product.BatchDate.ToString("dd.MM.yyyy");
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null||s.Roll.LengthMetres<=0?"—":$"{s.Roll.LengthMetres:0.###}";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();

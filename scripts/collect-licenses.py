@@ -55,6 +55,8 @@ def main():
     if not packages:raise ValueError('Restore/publish the solution before collecting licenses.')
     records=[];unknown=[]
     for (key,version),(identity,folder) in sorted(packages.items()):
+        if key.startswith('opcfoundation'):
+            raise ValueError('Removed PLC protocol dependency returned: '+identity)
         destination=output/(identity+'-'+version);destination.mkdir(exist_ok=True)
         nuspecs=list(folder.glob('*.nuspec'))
         if len(nuspecs)!=1:raise ValueError('Expected one nuspec for '+identity)

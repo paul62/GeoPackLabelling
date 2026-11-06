@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Prepare','Install','Recover','Remove')][string]$Action,
@@ -209,7 +209,7 @@ try {
         foreach($file in $files){if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file -Force}}
         Remove-Item -LiteralPath $manifest -Force
         Get-ChildItem -LiteralPath $root -Directory -Recurse|Sort-Object {$_.FullName.Length} -Descending|ForEach-Object {if(!(Get-ChildItem -LiteralPath $_.FullName -Force|Select-Object -First 1)){Remove-Item -LiteralPath $_.FullName}}
-        Write-Host 'Program removed. SQL Server Express, all databases, LocalConfig, SQL passwords and OPC UA certificates were retained.'
+        Write-Host 'Program removed. SQL Server Express, all databases, LocalConfig, SQL passwords were retained.'
     }
 } catch {
     Write-Error $_ -ErrorAction Continue

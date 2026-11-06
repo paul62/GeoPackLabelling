@@ -1,7 +1,7 @@
 """Small scan interpreter for the exact SCL subset used by FB_LABELLER.
 
 Executes the ACTUAL generated FB body, not a second copy of its state machine.
-Not a Siemens compiler or CPU/OPC simulator. It cannot validate TIA compatibility,
+Not a Siemens compiler or CPU simulator. It cannot validate TIA compatibility,
 CPU scheduling, memory consistency, I/O electrical behavior or pneumatic safety.
 """
 from copy import deepcopy
@@ -140,7 +140,7 @@ class Parser:
 
 class Scan:
     def __init__(self, folder=None):
-        folder = folder or Path(__file__).resolve().parents[1]
+        folder = folder or Path(__file__).resolve().parents[1]/'source'
         self.source = (folder / '02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')
         types = (folder / '01_Types.scl').read_text(encoding='utf-8-sig')
         self.types = {}
