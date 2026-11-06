@@ -10,6 +10,8 @@ public interface IS7ByteAccess : IDisposable {
     Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct);
     Task WriteAsync(int offset,byte[] bytes,CancellationToken ct);
     Task WriteBitAsync(int offset,int bit,bool value,CancellationToken ct);
+    Task<byte[]> ReadDbAsync(int db,int offset,int count,CancellationToken ct)=>throw new NotSupportedException("S7 multi-DB read is not supported.");
+    Task WriteDbAsync(int db,int offset,byte[] bytes,CancellationToken ct)=>throw new NotSupportedException("S7 multi-DB write is not supported.");
     void Abort();
 }
 
@@ -17,20 +19,34 @@ public sealed class S7Transport : IPlcTransport {
     private readonly PlcOptions _options;
     private readonly IS7ByteAccess _bytes;
     private readonly S7Protocol _protocol;
+    private readonly S7Protocol? _second;
     private readonly CancellationTokenSource _abort=new();
     private int _aborted;
     private bool _connected;
     public S7Transport(PlcOptions options,IS7ByteAccess? access=null) {
         options.ValidateConnection();_options=options;_bytes=access??new S7NetBytes(options);
         _protocol=new(options,ReadBytesAsync,WriteBytesAsync,WriteBitAsync);
+        if(PlcAreas.HasSecond(options)) {
+            int db=options.S7.PalletSide2DbNumber!.Value;
+            _second=new(options,(offset,count,ct)=>{Connected();return IoAsync(token=>_bytes.ReadDbAsync(db,offset,count,token),ct);},
+                (offset,data,ct)=>{Connected();return IoAsync(async token=>{await _bytes.WriteDbAsync(db,offset,data,token);return true;},ct);},
+                (_,_,_,_)=>throw new InvalidOperationException("У области линии нет ручных выходов."));
+        }
     }
     public async Task ConnectAsync(CancellationToken ct) {
         await IoAsync(async token=>{await _bytes.OpenAsync(token);S7NativeCodec.ValidateHeader(await _bytes.ReadAsync(0,28,token));return true;},ct,_options.ConnectTimeoutMs);
         _connected=true;
-        try{await _protocol.ValidateInitialValuesAsync(ct);}catch{Abort();throw;}
+        try {
+            await _protocol.ValidateInitialValuesAsync(ct);
+            if(_second is not null) {
+                S7NativeCodec.ValidateHeader(await IoAsync(token=>_bytes.ReadDbAsync(_options.S7.PalletSide2DbNumber!.Value,0,28,token),ct));
+                await _second.ValidateInitialValuesAsync(ct);
+            }
+        }catch{Abort();throw;}
     }
     public Task<PlcFrame> ReadAsync(CancellationToken ct)=>_protocol.ReadAsync(ct);
-    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>_protocol.WriteAsync(command,ct);
+    public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area switch {0=>_protocol.ReadAsync(ct),1 when _second is not null=>_second.ReadAsync(ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
+    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>command.Area switch {0=>_protocol.WriteAsync(command,ct),1 when _second is not null=>_second.WriteAsync(command,ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
     public Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>_protocol.SetServiceOutputAsync(name,active,ct);
     public Task<LabellerUdtValue> ReadLabellerSettingsAsync(CancellationToken ct)=>_protocol.ReadSettingsAsync(ct);
     public Task<LabellerUdtValue> ReadLabellerDiagnosticsAsync(CancellationToken ct)=>_protocol.ReadDiagnosticsAsync(ct);
@@ -66,6 +82,8 @@ public sealed class S7Transport : IPlcTransport {
         public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct)=>_client.ReadBytesAsync(S7.Net.DataType.DataBlock,_db,offset,count,ct);
         public Task WriteAsync(int offset,byte[] bytes,CancellationToken ct)=>_client.WriteBytesAsync(S7.Net.DataType.DataBlock,_db,offset,bytes,ct);
         public Task WriteBitAsync(int offset,int bit,bool value,CancellationToken ct)=>_client.WriteBitAsync(S7.Net.DataType.DataBlock,_db,offset,bit,value,ct);
+        public Task<byte[]> ReadDbAsync(int db,int offset,int count,CancellationToken ct)=>_client.ReadBytesAsync(S7.Net.DataType.DataBlock,db,offset,count,ct);
+        public Task WriteDbAsync(int db,int offset,byte[] bytes,CancellationToken ct)=>_client.WriteBytesAsync(S7.Net.DataType.DataBlock,db,offset,bytes,ct);
         public void Abort()=>_client.Close();
         public void Dispose()=>((IDisposable)_client).Dispose();
     }

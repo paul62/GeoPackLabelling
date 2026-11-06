@@ -117,7 +117,8 @@ public sealed class PlcOptions {
                 url.UserInfo.Length!=0||url.Query.Length!=0||url.Fragment.Length!=0||url.AbsolutePath is not ("" or "/")||
                 !System.Net.IPAddress.TryParse(url.Host.Trim('[',']'),out var address)||
                 address.Equals(System.Net.IPAddress.Any)||address.Equals(System.Net.IPAddress.IPv6Any)||
-                S7.Cpu is not ("S71200" or "S71500")||S7.Rack is <0 or >7||S7.Slot is <0 or >31||S7.DbNumber is <1 or >65535)
+                S7.Cpu is not ("S71200" or "S71500")||S7.Rack is <0 or >7||S7.Slot is <0 or >31||S7.DbNumber is <1 or >65535||
+                (S7.PalletSide2DbNumber is {} second && (Role!=PlcRole.PalletLine||second is <1 or >65535||second==S7.DbNumber)))
                 throw new ArgumentException("Configure S7 numeric endpoint s7://IP:102, CPU, rack/slot and standard DB number.");
         } else throw new ArgumentException("Поддерживается только Protocol=S7.");
     }
@@ -127,6 +128,7 @@ public sealed class S7ConnectionOptions {
     public short Rack {get;set;}
     public short Slot {get;set;}
     public int DbNumber {get;set;}=100;
+    public int? PalletSide2DbNumber {get;set;}
 }
 
 public sealed class MarkerOptions {

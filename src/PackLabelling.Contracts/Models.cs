@@ -5,10 +5,10 @@ namespace PackLabelling.Contracts;
 
 public enum MarkerId { Roll, PalletSide1, PalletSide2 }
 public enum UnitKind { Roll, Pallet }
-public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator }
+public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator, PalletSide2Line }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication }
 public enum NetworkDeviceKind { Plc, Printer, WindowsPrinter }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
@@ -28,7 +28,7 @@ public sealed record PrintHistoryRow(Guid Id,DateTimeOffset Time,MarkerId Marker
 public sealed record DatabaseSyncView(bool RemoteConnected,long PendingRecords,DateTimeOffset? LastSynchronizedUtc,string? Error);
 public sealed record DiscreteSignal(string Name,bool Active);
 public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,DiscreteSignal[] Inputs,DiscreteSignal[] Outputs);
-public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc);
+public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc,MarkerId Marker=MarkerId.Roll,int Attempts=1);
 public sealed record MarkerView(MarkerId Id, string Title, string Side, string Phase, string Printer, string Applicator,
     bool Busy, bool CanApply, string? Error);
 public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOffset LastSeen, string? Error,

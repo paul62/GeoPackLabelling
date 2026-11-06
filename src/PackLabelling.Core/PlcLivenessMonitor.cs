@@ -4,7 +4,7 @@ namespace PackLabelling.Core;
 
 public sealed record PlcLiveness(PlcExecutionState Execution,long LastHeartbeatTimestamp,DateTimeOffset LastHeartbeatUtc,string? Error);
 
-// A UA session and Good quality do not prove that the PLC application is executing.
+// A connection and readable values do not prove that the PLC application is executing.
 // Two forward counter changes are required after every disconnect, timeout or new epoch.
 public sealed class PlcLivenessMonitor(PlcOptions options,TimeProvider clock) {
     private bool _initialized;

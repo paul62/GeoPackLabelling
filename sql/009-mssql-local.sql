@@ -37,6 +37,12 @@ IF COL_LENGTH(N'marking.print_jobs',N'sent') IS NULL
  ALTER TABLE marking.print_jobs ADD sent bit NOT NULL CONSTRAINT DF_marking_print_jobs_sent_upgrade DEFAULT(0);
 IF COL_LENGTH(N'marking.print_jobs',N'manual_applied') IS NULL
  ALTER TABLE marking.print_jobs ADD manual_applied bit NOT NULL CONSTRAINT DF_marking_print_jobs_manual_applied_upgrade DEFAULT(0);
+IF COL_LENGTH(N'marking.print_jobs',N'retry_root') IS NULL
+ ALTER TABLE marking.print_jobs ADD retry_root uniqueidentifier NULL;
+IF COL_LENGTH(N'marking.print_jobs',N'application_attempt') IS NULL
+ ALTER TABLE marking.print_jobs ADD application_attempt int NOT NULL CONSTRAINT DF_application_attempt DEFAULT(1);
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_application_attempt')
+ CREATE UNIQUE INDEX ix_application_attempt ON marking.print_jobs(retry_root,application_attempt) WHERE retry_root IS NOT NULL;
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_pending')
  CREATE INDEX ix_print_jobs_pending ON marking.print_jobs(updated_utc,id) INCLUDE(revision,synced_revision);
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_history')

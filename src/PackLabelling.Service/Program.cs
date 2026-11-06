@@ -70,8 +70,8 @@ for(int i=0;i<args.Length;i++) {
     if(options.Simulation)foreach(var p in options.Plcs) {
         var line=p;
         simulated[p.Id]=new(p,options.ApplicatorCycle,()=>options.Markers
-            .Where(m=>line.Role==PlcRole.RollLine?m.Id==MarkerId.Roll:m.Id!=MarkerId.Roll)
-            .All(m=>simulated[m.ApplicatorPlcId].Prepared));
+            .Where(m=>m.Id==(line.Role==PlcRole.RollLine?MarkerId.Roll:MarkerId.PalletSide1))
+            .All(m=>simulated[m.ApplicatorPlcId].Prepared),()=>simulated[options.Markers.Single(m=>m.Id==MarkerId.PalletSide2).ApplicatorPlcId].Prepared);
     }
     var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,
         options.Simulation?()=>simulated[p.Id]:()=>new S7Transport(p),state)).ToArray();
@@ -83,12 +83,12 @@ for(int i=0;i<args.Length;i++) {
             "WindowsDriver"=>new WindowsGdiPrinterTransport(m),
             _=>throw new InvalidDataException("Unknown printer transport.")
         },repository)).ToArray();
-    var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus)).ToArray();
+    var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,localRepository)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,localRepository,new WindowsPrinterCatalog());
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,localRepository)};
     if(!options.Simulation && localRepository is not null)hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
-    hosted.AddRange(options.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
+    hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     hosted.Add(new PipeServer(options,commands,state));
     foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>()));
     state.Log("Система",options.Simulation?"Запущена имитация оборудования.":"Служба оборудования запущена.","Пауза");

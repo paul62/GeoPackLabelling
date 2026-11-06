@@ -7,12 +7,14 @@ namespace PackLabelling.Core;
 public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, RuntimeState state) : BackgroundService {
     private sealed record WriteItem(PlcCommand? Command,string? OutputName,bool OutputState,PlcPermit Permit,CancellationToken Token,TaskCompletionSource Completion);
     private readonly PlcLivenessMonitor _liveness=new(options,state.Clock);
+    private readonly PlcLivenessMonitor _secondLiveness=new(options,state.Clock);
+    private string LogicalId(byte area)=>area==0?Id:PlcAreas.HasSecond(options)&&area==1?PlcAreas.SecondId(Id):throw new ArgumentException("Unknown PLC area.");
     private readonly Channel<WriteItem> _commands = Channel.CreateBounded<WriteItem>(new BoundedChannelOptions(32) {
         SingleReader=true, FullMode=BoundedChannelFullMode.Wait
     });
     public string Id => options.Id;
     public async Task WriteAsync(PlcCommand command,CancellationToken ct,PlcPermit? expected=null) {
-        var permit=state.RequirePlc(Id,expected?.Generation,expected?.Frame.RunEpoch);
+        var permit=state.RequirePlc(LogicalId(command.Area),expected?.Generation,expected?.Frame.RunEpoch);
         if(command.ExpectedRunEpoch!=0&&command.ExpectedRunEpoch!=permit.Frame.RunEpoch)
             throw new IOException($"ПЛК {Id}: изменился номер запуска.");
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -36,20 +38,26 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                 await using var transport=factory();
                 try {
                     await IoAsync(ct=>transport.ConnectAsync(ct),transport,stoppingToken,options.ConnectTimeoutMs);
-                    _liveness.Reset();
+                    _liveness.Reset();_secondLiveness.Reset();
                     while(!stoppingToken.IsCancellationRequested) {
                         // Read before EVERY queued command. Old UI snapshots cannot authorize writes.
                         PlcFrame? frame=null;
                         await IoAsync(async ct=>{frame=await transport.ReadAsync(ct);},transport,stoppingToken);
                         var health=_liveness.Observe(frame!);
                         state.Plc(Id,frame,health);
+                        PlcLiveness? secondHealth=null;
+                        if(PlcAreas.HasSecond(options)) {
+                            PlcFrame? second=null;
+                            await IoAsync(async token=>{second=await transport.ReadAreaAsync(1,token);},transport,stoppingToken);
+                            secondHealth=_secondLiveness.Observe(second!);state.Plc(PlcAreas.SecondId(Id),second,secondHealth);
+                        }
                         reconnect=300;
-                        if(health.Execution!=PlcExecutionState.Running) {
+                        if(health.Execution!=PlcExecutionState.Running || (secondHealth is not null&&secondHealth.Execution!=PlcExecutionState.Running)) {
                             FailQueued(new IOException($"ПЛК {Id}: {health.Error}"));
                         } else if(_commands.Reader.TryRead(out var item)) {
                             if(item.Token.IsCancellationRequested) { item.Completion.TrySetCanceled(item.Token); }
                             else {
-                            try {state.RequirePlc(Id,item.Permit.Generation,item.Permit.Frame.RunEpoch);}
+                            try {state.RequirePlc(LogicalId(item.Command?.Area??0),item.Permit.Generation,item.Permit.Frame.RunEpoch);}
                             catch(IOException ex){item.Completion.TrySetException(ex);continue;}
                             try {
                                 using var linked=CancellationTokenSource.CreateLinkedTokenSource(stoppingToken,item.Token);
@@ -58,7 +66,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                                         throw new InvalidOperationException("Сервисный режим ПЛК отключён до команды.");
                                     await IoAsync(ct=>transport.SetServiceOutputAsync(output,item.OutputState,ct),transport,linked.Token);
                                 } else await IoAsync(ct=>transport.WriteAsync(item.Command!,ct),transport,linked.Token);
-                                state.RequirePlc(Id,item.Permit.Generation,item.Permit.Frame.RunEpoch);
+                                state.RequirePlc(LogicalId(item.Command?.Area??0),item.Permit.Generation,item.Permit.Frame.RunEpoch);
                                 item.Completion.TrySetResult();
                             } catch(Exception ex) { item.Completion.TrySetException(ex); throw; }
                             }
@@ -68,7 +76,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                 } catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested) { break; }
                   catch(Exception ex) {
                     bool wasOnline=state.Frame(Id) is not null;
-                    _liveness.Reset();state.Plc(Id,null,error:ex.Message);
+                    _liveness.Reset();_secondLiveness.Reset();state.Plc(Id,null,error:ex.Message);if(PlcAreas.HasSecond(options))state.Plc(PlcAreas.SecondId(Id),null,error:ex.Message);
                     if(wasOnline) state.Log(Id,"Связь потеряна: "+ex.Message,"Ошибка");
                     FailQueued(new IOException("Связь с ПЛК прервана.",ex));
                     await Task.Delay(reconnect,stoppingToken);
@@ -77,7 +85,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
             }
         } catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested) { }
         finally {
-            state.Plc(Id,null,error:"Служба остановлена");
+            state.Plc(Id,null,error:"Служба остановлена");if(PlcAreas.HasSecond(options))state.Plc(PlcAreas.SecondId(Id),null,error:"Служба остановлена");
             _commands.Writer.TryComplete();
             while(_commands.Reader.TryRead(out var item)) item.Completion.TrySetCanceled(stoppingToken);
         }
@@ -101,7 +109,12 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
 }
 public sealed class PlcBus(IEnumerable<PlcWorker> workers,RuntimeState state) {
     private readonly Dictionary<string,PlcWorker> _workers=workers.ToDictionary(w=>w.Id);
-    public Task WriteAsync(string id,PlcCommand command,CancellationToken ct,PlcPermit? permit=null)=>_workers[id].WriteAsync(command,ct,permit);
+    public Task WriteAsync(string id,PlcCommand command,CancellationToken ct,PlcPermit? permit=null) {
+        if(_workers.TryGetValue(id,out var physical))return physical.WriteAsync(command,ct,permit);
+        const string suffix="/side-2";
+        if(id.EndsWith(suffix,StringComparison.Ordinal)&&_workers.TryGetValue(id[..^suffix.Length],out physical))return physical.WriteAsync(command with{Area=1},ct,permit);
+        throw new InvalidOperationException("Неизвестный канал ПЛК: "+id);
+    }
     public Task SetServiceOutputAsync(string id,string output,bool active,CancellationToken ct)=>_workers[id].SetServiceOutputAsync(output,active,ct);
     public async Task WaitAsync(string id,Func<PlcFrame,bool> predicate,int timeoutMs,CancellationToken ct,PlcPermit? permit=null) {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);

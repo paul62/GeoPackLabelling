@@ -4,14 +4,15 @@ using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
 
-public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null) : IPlcTransport {
+public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null,Func<bool>? secondLabelsPrepared=null) : IPlcTransport {
+    private readonly SimulationPlc? _second=PlcAreas.HasSecond(options)?new(PlcAreas.Expand([options]).Last(),parameters,secondLabelsPrepared):null;
     private readonly object _gate=new();
     private readonly ApplicatorCycle _cycle=new(parameters??new());
     private bool _closed,_offered,_applyRequested,_preparedNotice,_label,_printFinished;
     private uint _request=1,_unit=options.Role==PlcRole.RollLine?34827u:1284u,_heartbeat;
     private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_lastScan=DateTimeOffset.UtcNow,_stateAt=DateTimeOffset.UtcNow,_printAt;
     private DateTimeOffset _heartbeatAt=DateTimeOffset.UtcNow;
-    private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine;
+    private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line;
     public bool Prepared {get{lock(_gate)return _cycle.Step==ApplicatorStep.AwaitingApply;}}
     public Task ConnectAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate){_closed=false;_lastScan=DateTimeOffset.UtcNow;}return Task.CompletedTask;}
     private ApplicatorInputs Inputs(DateTimeOffset now) {
@@ -43,7 +44,9 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
         }
     }
     public void PrintCompleted() {lock(_gate){if(_cycle.Step==ApplicatorStep.Printing){_label=true;_printFinished=true;_printAt=DateTimeOffset.UtcNow;}}}
+    public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):area==1&&_second is not null?_second.ReadAsync(ct):throw new ArgumentException("Unknown simulation area.");
     public Task WriteAsync(PlcCommand command,CancellationToken ct) {
+        if(command.Area==1&&_second is not null)return _second.WriteAsync(command with{Area=0},ct);
         ct.ThrowIfCancellationRequested();lock(_gate) {
             if(_closed)throw new IOException("Simulated connection closed.");
             if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");

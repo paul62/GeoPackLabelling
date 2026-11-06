@@ -41,25 +41,29 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.ConfirmManualRollApplied) {
-                if(rollRecovery is null)throw new InvalidOperationException("Локальная база подтверждения не настроена.");
-                var id=r.JobId??throw new ArgumentException("Не указан идентификатор напечатанной этикетки.");
-                if(snapshot.Running || state.AnyBusy || snapshot.Configuration?.Blocked==true ||
-                    snapshot.Markers.Any(x=>x.Busy||x.CanApply))
-                    throw new InvalidOperationException("Ручное подтверждение разрешено только в паузе без незавершённого движения аппликаторов.");
-                var applicator=options?.Markers.SingleOrDefault(x=>x.Id==MarkerId.Roll);
-                if(applicator is null)throw new InvalidOperationException("Рулонный аппликатор не настроен.");
-                var frame=state.Frame(applicator.ApplicatorPlcId);
-                if(frame is null || !frame.HomePosition || frame.PadContact || frame.LowerPosition || frame.LabelPresent)
-                    throw new InvalidOperationException("Проверка датчиков: аппликатор должен быть дома, подушка свободна, этикетка снята.");
-                if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная база недоступна.");
-                var pendingRoll=await rollRecovery.ReadRollRecoveriesAsync(ct);
-                if(pendingRoll.Length!=1 || pendingRoll[0].JobId!=id)
-                    throw new InvalidOperationException("Есть несколько или нет текущих проблемных заданий рулона. Уточните идентификатор задания.");
-                await rollRecovery.ConfirmManualRollAppliedAsync(id,ct);
+            if(r.Kind is CommandKind.ConfirmManualRollApplied or CommandKind.RetryApplication) {
+                if(rollRecovery is null)throw new InvalidOperationException("Локальная база восстановления не настроена.");
+                var id=r.JobId??throw new ArgumentException("Не указано задание.");
+                if(snapshot.Running||state.AnyBusy||snapshot.Configuration?.Blocked==true||snapshot.Markers.Any(m=>m.Busy||m.CanApply)||!snapshot.DatabaseConnected)
+                    throw new InvalidOperationException("Для восстановления включите паузу и завершите движения.");
+                var pending=(await rollRecovery.ReadRollRecoveriesAsync(ct)).SingleOrDefault(x=>x.JobId==id)??throw new InvalidOperationException("Запрос восстановления устарел.");
+                var applicator=options?.Markers.Single(m=>m.Id==pending.Marker)??throw new InvalidOperationException("Аппликатор не настроен.");
+                var frame=state.RequirePlc(applicator.ApplicatorPlcId).Frame;
+                if(!frame.HomePosition||frame.PadContact||frame.LowerPosition||frame.LabelPresent)throw new InvalidOperationException("Аппликатор должен быть дома, подушка свободна.");
+                if(r.Kind==CommandKind.RetryApplication) {
+                    var role=pending.Marker==MarkerId.Roll?PlcRole.RollLine:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
+                    var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==role)??throw new InvalidOperationException("Нет канала линии.");
+                    var current=state.RequirePlc(line.Id).Frame;
+                    if(!current.Request||current.ProductCode!=pending.ProductCode||current.UnitNumber.ToString("D6")!=pending.UnitNumber)
+                        throw new InvalidOperationException("Линия больше не подтверждает это изделие.");
+                    if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id))throw new InvalidOperationException("Маркиратор занят.");
+                    _=task.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                } else {
+                    await rollRecovery.ConfirmManualRollAppliedAsync(id,ct);
+                    state.Marker(pending.Marker,m=>m with{Error=null,CanApply=false,Phase="Наклеено вручную"});
+                }
                 state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
-                state.Log("Рулон","Оператор подтвердил ручное нанесение этикетки задания "+id.ToString("N")+".","Вручную");
-                return new(r.Id,true,"Ручное нанесение зафиксировано; QR будет передан при синхронизации.",state.Snapshot());
+                return new(r.Id,true,"Решение оператора принято.",state.Snapshot());
             } else if(r.Kind==CommandKind.SetServiceOutput) {
                 if(plcBus is null)throw new InvalidOperationException("Диспетчер ПЛК недоступен.");
                 string plc=r.PlcId??throw new ArgumentException("Не указан ПЛК.");

@@ -32,6 +32,7 @@ internal sealed class MainForm : Form {
     private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
     private readonly Label _rollRecoveryMessage=Theme.Label("",18);
     private readonly Label _rollRecoveryTitle=Theme.Label("НЕУДАЧНОЕ НАНЕСЕНИЕ · РУЛОН",19);
+    private readonly Button _retryApplication=Theme.Button("ПОВТОРИТЬ ПОПЫТКИ");
     private readonly Button _manualApplied=Theme.Button("НАКЛЕЕНО ВРУЧНУЮ");
     private readonly ToolTip _recoveryHints=new();
     private Guid? _manualConfirmation;
@@ -95,9 +96,10 @@ internal sealed class MainForm : Form {
         _journal.Controls.AddRange([_journalTitle,_grid,_startMarking,_pauseMarking,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _startMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Start);
         _pauseMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Pause);
-        _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_manualApplied]);
+        _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_retryApplication,_manualApplied]);
         _rollRecoveryPanel.Visible=false;
         _recoveryHints.SetToolTip(_manualApplied,"Только после фактического ручного наклеивания напечатанной этикетки.");
+        _retryApplication.Click+=async(_,_)=>{var pending=_snapshot?.RollRecoveries?.FirstOrDefault();if(pending is not null)await SendAsync(CommandKind.RetryApplication,jobId:pending.JobId);};
         _manualApplied.Click+=async(_,_)=>{
             var recovery=_snapshot?.RollRecoveries?.FirstOrDefault();
             if(recovery is null)return;
@@ -198,7 +200,8 @@ internal sealed class MainForm : Form {
         _rollRecoveryPanel.SetBounds(0,0,usable,130);
         _rollRecoveryTitle.SetBounds(12,4,Math.Max(1,usable-24),27);
         _rollRecoveryMessage.SetBounds(12,30,Math.Max(1,usable-24),27);
-        _manualApplied.SetBounds(12,64,Math.Max(150,usable-24),56);
+        _retryApplication.SetBounds(12,64,Math.Max(150,(usable-36)/2),56);
+        _manualApplied.SetBounds(24+(usable-36)/2,64,Math.Max(150,(usable-36)/2),56);
         _status.SetBounds(0,statusTop,w,40);
         int noticeHeight=_notice.Visible&&_selectedTab!=0?142:0;
         _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92-noticeHeight));
@@ -226,15 +229,15 @@ internal sealed class MainForm : Form {
         if(pending is not null) {
             string qr=string.IsNullOrWhiteSpace(pending.QrCode)?"без QR":pending.QrCode;
             string shownQr=qr.Length>75?qr[..75]+"…":qr;
-            _rollRecoveryMessage.Text=s!.RollRecoveries!.Length>1?
-                "Несколько незавершённых рулонных заданий — ручное подтверждение заблокировано.":
-                $"Изделие {pending.UnitNumber} · артикул {pending.ProductCode} · QR: {shownQr}";
+            _rollRecoveryTitle.Text=DisplayNames.Marker(pending.Marker)+" · ВЫБОР ПОСЛЕ НЕУДАЧИ";
+            _rollRecoveryMessage.Text=$"Изделие {pending.UnitNumber} · попыток {pending.Attempts} · код: {shownQr}";
             _recoveryHints.SetToolTip(_rollRecoveryMessage,qr);
             _manualApplied.Text=_manualConfirmation==pending.JobId?"ПОДТВЕРДИТЬ РУЧНОЕ НАКЛЕИВАНИЕ":
                 "НАКЛЕЕНО ВРУЧНУЮ";
-            _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.RollRecoveries.Length==1&&s.Configuration?.Blocked!=true&&
-                s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&
-                s.Plcs.Any(p=>p.Role==PlcRole.RollApplicator&&p.CanCommand);
+            _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.Configuration?.Blocked!=true&&
+                s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
+                s.Plcs.Any(p=>p.Role==(pending.Marker==MarkerId.Roll?PlcRole.RollApplicator:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator)&&p.CanCommand);
+            _retryApplication.Enabled=_manualApplied.Enabled;
         }
         _statusLabels[0].Text=_client.IsFormTest?"● ТЕСТ ФОРМЫ":"● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
@@ -290,7 +293,7 @@ internal sealed class MainForm : Form {
             var plc=s.Plcs.SingleOrDefault(p=>p.Role==roles[i]);
             var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc?.Id);
             bool canWrite=_online&&!_sending&&!s.Running&&plc?.CanCommand==true&&io?.ServiceModeActive==true&&
-                s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&
+                s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
                 s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite);
         }

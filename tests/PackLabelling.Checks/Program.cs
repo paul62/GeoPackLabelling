@@ -44,8 +44,8 @@ var cases=new (string,Func<Task>)[] {
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
-    ("A lost first pallet label revokes preparation while the second side prints",ApplicatorCycleChecks.PalletLabelLostDuringPreparation),
-    ("Pallet application waits for successful preparation of both sides",ApplicatorCycleChecks.PalletBarrier),
+    ("Pallet positions prepare and apply independently",PalletPositionChecks.IndependentRequests),
+    ("A failed pallet side never commands the other applicator",PalletPositionChecks.FailureIsolation),
     ("A stale apply request cannot move the applicator",ApplicatorCycleChecks.WrongApplySequence),
     ("Printing requires a positive PLC air-assist permit",ApplicatorCycleChecks.MissingPrintPermit),
     ("Only a positive missing-label alarm permits bounded print retries",ApplicatorCycleChecks.PrintRetries),
@@ -130,14 +130,14 @@ static async Task MarkingSwitches() {
 }
 static async Task AutomaticMarkingSwitches() {
     await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);
-    f.LinePlcs[UnitKind.Roll].ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;
+    f.LinePlcs[UnitKind.Roll].ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].Second!.Request=true;f.LinePlcs[UnitKind.Pallet].Second!.ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].Second!.ApplySequence=11;
     f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
     await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1,4000);
     Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
     Check(f.LinePlcs[UnitKind.Pallet].Completions==0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet received a false line acknowledgement.");
     await Eventually(()=>f.State.Snapshot().Marking!.RollCanChange);
     f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);
-    await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Completions==1,4000);
+    await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Completions==1&&f.LinePlcs[UnitKind.Pallet].Second!.Completions==1,4000);
     Check(f.Repository.Jobs.Length==3&&f.Repository.Jobs.All(j=>j.Stage==JobStage.Applied),"Re-enabled pallet did not complete both sides exactly once.");
     Check(f.Printers.Values.All(p=>p.Calls==1)&&f.LinePlcs[UnitKind.Roll].Completions==1&&f.LinePlcs[UnitKind.Roll].Rejections==0,"Switching duplicated output or acknowledged a disabled roll request.");
 }
@@ -246,6 +246,7 @@ sealed class FakePlc : IPlcTransport {
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures;
+    public FakePlc? Second;
     private uint _announced;
     private bool _fault;
     private ApplicatorFault _faultCode;
@@ -269,7 +270,9 @@ sealed class FakePlc : IPlcTransport {
             PrintPermitSequence:IssuePrintPermit?_announced:0,Cycle:_fault?ApplicatorStep.Fault:_label?ApplicatorStep.AwaitingApply:_announced!=0&&_announced!=_applied?ApplicatorStep.Printing:ApplicatorStep.Idle,
             FaultCode:_faultCode,LabelPresent:_label);
     }
+    public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):Second is not null?Second.ReadAsync(ct):throw new ArgumentException("No second area.");
     public async Task WriteAsync(PlcCommand c,CancellationToken ct) {
+        if(c.Area==1&&Second is not null){await Second.WriteAsync(c with{Area=0},ct);return;}
         await Operation(ct);
         if(c.ExpectedRunEpoch!=Epoch)throw new IOException("Injected epoch mismatch.");
         if(c.Code==PlcCommandCode.AnnouncePrint){_announced=c.JobSequence;}
@@ -301,16 +304,17 @@ sealed class Fixture : IAsyncDisposable {
             o.Markers.Add(new(){Id=id,ApplicatorPlcId=id.ToString()});Plcs[id]=new();Printers[id]=new(){Completed=Plcs[id].CompletePrint};
         }
         if(includeLines)foreach(var kind in Enum.GetValues<UnitKind>()) {
-            o.Plcs.Add(new(){Id=kind+"Line",Role=kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine,PollMs=50,IoTimeoutMs=500});
+            o.Plcs.Add(new(){Id=kind+"Line",Role=kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine,S7=new(){PalletSide2DbNumber=kind==UnitKind.Pallet?101:null},PollMs=50,IoTimeoutMs=500});
             LinePlcs[kind]=new(){Request=true,OfferedSequence=1,UnitNumber=kind==UnitKind.Roll?34827u:1284u};
         }
+        if(includeLines)LinePlcs[UnitKind.Pallet].Second=new(){OfferedSequence=11,UnitNumber=1284u};
         State=new(o);var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>p.Role is PlcRole.RollLine or PlcRole.PalletLine?LinePlcs[p.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet]:Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {
             var print=new PrintWorker(m,Printers[m.Id],Repository);_workers.Add(print);
             var marker=new MarkerWorker(m,o,State,Repository,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus);_workers.Add(marker);Markers[m.Id]=marker;
         }
-        if(includeLines)_workers.AddRange(o.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine).Select(p=>new LineWorker(p,o,State,Repository,Markers.Values,bus)));
+        if(includeLines)_workers.AddRange(PlcAreas.Expand(o.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,o,State,Repository,Markers.Values,bus)));
     }
     public async Task Start(){foreach(var w in _workers)await w.StartAsync(default);await WaitReady();}
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}

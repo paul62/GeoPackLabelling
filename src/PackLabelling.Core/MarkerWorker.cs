@@ -4,11 +4,11 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public enum MarkerAction { PrintOnly, PrintAndApply, ApplyLast, Reset }
-public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion);
+public enum MarkerAction { PrintOnly, PrintAndApply, ApplyLast, Reset, RetryApplication }
+public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null);
 
 public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings,RuntimeState state,
-    IProductionRepository repository,IPrintRenderer renderer,PrintWorker printer,PlcBus bus) : BackgroundService {
+    IProductionRepository repository,IPrintRenderer renderer,PrintWorker printer,PlcBus bus,IRollRecoveryStore? recovery=null) : BackgroundService {
     private readonly Channel<MarkerWork> _queue=Channel.CreateBounded<MarkerWork>(new BoundedChannelOptions(1) {SingleReader=true});
     private int _reserved;
     private PrintJob? _lastPrinted;
@@ -19,13 +19,13 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     }
     private PlcPermit? _lastPrintedPermit;
     public MarkerId Id=>options.Id;
-    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false) {
+    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
         if(!state.TryReserveMarker(Id,lineOwned)){Interlocked.Exchange(ref _reserved,0);return false;}
-        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result)))return true;
+        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob)))return true;
         Interlocked.Exchange(ref _reserved,0);
         state.Marker(Id,v=>v with {Busy=false});
         return false;
@@ -78,6 +78,12 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             state.Marker(Id,v=>v with {Phase="Ожидание",Error=null});
             state.Log(Zone,"Команда сброса передана; неопределённые задания не повторяются.","Принято");
             return;
+        }
+        if(work.Action==MarkerAction.RetryApplication) {
+            if(recovery is null||work.FailedJob is null)throw new InvalidOperationException("Нет сохранённого задания повтора.");
+            await ResetForApplicationRetryAsync(permit,ct);
+            var retry=await recovery.CreateApplicationRetryAsync(work.FailedJob.Value,ct);
+            await PrepareRetryAsync(retry,permit,ct);await ApplyAsync(retry,permit,ct);return;
         }
         if(work.Action==MarkerAction.ApplyLast) {
             var pending=_lastPrinted??throw new InvalidOperationException("Нет подтверждённого отпечатка для нанесения.");
@@ -166,6 +172,53 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     }
     private void Phase(string phase,string printerState)=>state.Marker(Id,v=>v with {Phase=phase,Printer=printerState,Error=null});
     private async Task ApplyAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
+        for(int round=0;;round++) {
+            try {await ApplyOnceAsync(job,permit,ct);return;}
+            catch(Exception ex) {
+                bool positive=ex is PlcFaultException {FaultCode:ApplicatorFault.LabelLost or ApplicatorFault.LowerLimit or ApplicatorFault.LabelNotReleased};
+                if(recovery is null)throw;
+                if(positive&&round==0) {
+                    try {
+                        await ResetForApplicationRetryAsync(permit,ct);
+                        job=await recovery.CreateApplicationRetryAsync(job.Id,ct);
+                        await PrepareRetryAsync(job,permit,ct);continue;
+                    } catch(Exception retryError) {state.Log(Zone,retryError.Message,"Проверить аппликатор");}
+                }
+                state.SetRunning(false);
+                state.RollRecoveries(await recovery.ReadRollRecoveriesAsync(ct));
+                throw new ApplicationRecoveryRequiredException("Неудачное нанесение. Подтвердите ручное наклеивание или выберите повтор.",ex);
+            }
+        }
+    }
+    private async Task ResetForApplicationRetryAsync(PlcPermit permit,CancellationToken ct) {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(settings.ApplicatorCycle.ReturnTimeoutMs);
+        while(true) {
+            var frame=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
+            if(frame.HomePosition&&!frame.PadContact&&!frame.LowerPosition&&!frame.LabelPresent&&!frame.PrintFinished) {
+                if(frame.Fault)await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Reset,await repository.NextSequenceAsync(ct)),ct,permit);
+                await WaitResetAsync(permit,ct);return;
+            }
+            await Task.Delay(50,timeout.Token);
+        }
+    }
+    private async Task PrepareRetryAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
+        bool sent=false;
+        try {
+            Phase("Повторная подготовка","Подготовка");var bytes=await renderer.RenderAsync(job,ct);
+            await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence),ct,permit);
+            await bus.WaitAsync(options.ApplicatorPlcId,f=>f.PrintPermitSequence==job.Sequence&&f.Cycle==ApplicatorStep.Printing,settings.PrepareAckTimeoutMs,ct,permit);
+            var frame=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
+            if(!frame.HomePosition||frame.LabelPresent||frame.PadContact||frame.LowerPosition||frame.Fault)throw new IOException("Датчики изменились до повторной печати.");
+            await printer.SendAsync(new(job,bytes),ct);sent=true;
+            await bus.WaitAsync(options.ApplicatorPlcId,f=>f.LabelReady&&f.LabelPresent&&f.PrintedSequence==job.Sequence&&f.Cycle==ApplicatorStep.AwaitingApply,settings.PrintedTimeoutMs,ct,permit);
+            await repository.SetJobStageAsync(job.Id,JobStage.Printed,null,ct);
+            _lastPrinted=job with{Stage=JobStage.Printed};_lastPrintedPermit=permit;
+        } catch(Exception ex) {
+            using var save=new CancellationTokenSource(3000);
+            await repository.SetJobStageAsync(job.Id,JobStage.Uncertain,ex.Message,save.Token);throw;
+        }
+    }
+    private async Task ApplyOnceAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
         try {
             var frame=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
             if(!frame.Ready || frame.Fault || !frame.LabelReady || !frame.LabelPresent || !frame.HomePosition || frame.PadContact || frame.LowerPosition || frame.Cycle!=ApplicatorStep.AwaitingApply || frame.PrintedSequence!=job.Sequence)
@@ -188,3 +241,5 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
 }
 
 
+
+public sealed class ApplicationRecoveryRequiredException(string message,Exception inner):IOException(message,inner);

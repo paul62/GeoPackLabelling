@@ -47,7 +47,11 @@ public sealed class ArchivedPrintRenderer(IPreparedPrintRenderer renderer,IPrint
         state.ClearPreview(job.Marker);
         var artifact=await store.ReadArtifactAsync(job.Id,ct);
         if(artifact is null) {
-            artifact=PrintArtifact.Create(job,await renderer.PrepareAsync(job,ct));
+            if(job.RetryRoot is {} root) {
+                var original=await store.ReadArtifactAsync(root,ct)??throw new InvalidDataException("Нет исходного отпечатка для повтора.");original.Validate();
+                if(original.Info.UnitSha256!=LabelIdentity.UnitHash(job.Unit)||original.Info.Marker!=job.Marker)throw new InvalidDataException("Данные повтора отличаются от исходных.");
+                artifact=PrintArtifact.Create(job,new(original.Prn,original.Png,original.Info.Width,original.Info.Height,original.Info.Dpi,original.Info.Rotation,original.Info.Language,original.Info.Warnings));
+            } else artifact=PrintArtifact.Create(job,await renderer.PrepareAsync(job,ct));
             await store.SaveArtifactAsync(artifact,ct);
         }
         artifact.Validate(job);

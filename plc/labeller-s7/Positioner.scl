@@ -1,0 +1,117 @@
+// Optional positioning axis: two coils, two end sensors, independent line requests.
+TYPE "UDT_POSITIONER_SET"
+VERSION : 1.0
+   STRUCT
+      Enabled : Bool;
+      TravelTimeout_ms : DInt := DINT#5000;
+   END_STRUCT;
+END_TYPE
+TYPE "UDT_POSITIONER_CMD"
+VERSION : 1.0
+   STRUCT
+      WorkRequest : Bool;
+      HomeRequest : Bool;
+      Reset : Bool;
+   END_STRUCT;
+END_TYPE
+TYPE "UDT_POSITIONER_STS"
+VERSION : 1.0
+   STRUCT
+      Home : Bool;
+      Work : Bool;
+      Moving : Bool;
+      Fault : Bool;
+      ApplyPermit : Bool;
+      ForwardValve : Bool;
+      BackValve : Bool;
+   END_STRUCT;
+END_TYPE
+TYPE "UDT_POSITIONER_DIAG"
+VERSION : 1.0
+   STRUCT
+      FaultCode : UInt;
+      State : USInt;
+   END_STRUCT;
+END_TYPE
+FUNCTION_BLOCK "FB_LABELLER_POSITIONER"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+   VAR_INPUT
+      FirstScan : Bool;
+      MachinePermit : Bool;
+      PadHome : Bool;
+      PadMoving : Bool;
+      Printing : Bool;
+      HomeSensor : Bool;
+      WorkSensor : Bool;
+      HMI_SET : "UDT_POSITIONER_SET";
+      HMI_CMD : "UDT_POSITIONER_CMD";
+   END_VAR
+   VAR_OUTPUT
+      HMI_STS : "UDT_POSITIONER_STS";
+      HMI_DIAG : "UDT_POSITIONER_DIAG";
+   END_VAR
+   VAR
+      State : USInt;
+      FaultCode : UInt;
+      Armed : Bool;
+      TravelTimer : TON_TIME;
+   END_VAR
+BEGIN
+   #HMI_STS.ForwardValve := FALSE;
+   #HMI_STS.BackValve := FALSE;
+   IF #FirstScan THEN
+      #State := USINT#250;
+      #FaultCode := UINT#1;
+      #Armed := FALSE;
+   END_IF;
+   IF NOT #HMI_SET.Enabled THEN
+      #State := USINT#0;
+      #FaultCode := UINT#0;
+      #Armed := FALSE;
+   ELSE
+      IF NOT #HMI_CMD.WorkRequest AND NOT #HMI_CMD.HomeRequest THEN #Armed := TRUE; END_IF;
+      IF NOT #MachinePermit THEN
+         #State := USINT#250; #FaultCode := UINT#2; #Armed := FALSE;
+      ELSIF #HomeSensor AND #WorkSensor THEN
+         #State := USINT#250; #FaultCode := UINT#3; #Armed := FALSE;
+      ELSIF #HMI_CMD.WorkRequest AND #HMI_CMD.HomeRequest THEN
+         #State := USINT#250; #FaultCode := UINT#4; #Armed := FALSE;
+      ELSIF (#HMI_SET.TravelTimeout_ms < DINT#100) OR (#HMI_SET.TravelTimeout_ms > DINT#60000) THEN
+         #State := USINT#250; #FaultCode := UINT#5; #Armed := FALSE;
+      ELSIF ((#State = USINT#1) OR (#State = USINT#2)) AND
+         (NOT #PadHome OR #PadMoving OR #Printing) THEN
+         #State := USINT#250; #FaultCode := UINT#6; #Armed := FALSE;
+      ELSE
+         IF #HMI_CMD.Reset AND NOT #FirstScan AND #PadHome AND NOT #PadMoving AND NOT #Printing AND
+            NOT #HMI_CMD.WorkRequest AND NOT #HMI_CMD.HomeRequest AND (#HomeSensor OR #WorkSensor) THEN
+            #State := USINT#0; #FaultCode := UINT#0; #Armed := FALSE;
+         END_IF;
+         IF (#State = USINT#0) AND #Armed AND #PadHome AND NOT #PadMoving AND NOT #Printing AND NOT #HMI_CMD.Reset THEN
+            IF #HMI_CMD.WorkRequest THEN
+               #Armed := FALSE;
+               IF NOT #WorkSensor THEN #State := USINT#1; END_IF;
+            ELSIF #HMI_CMD.HomeRequest THEN
+               #Armed := FALSE;
+               IF NOT #HomeSensor THEN #State := USINT#2; END_IF;
+            END_IF;
+         END_IF;
+         IF (#State = USINT#1) AND #WorkSensor AND NOT #HomeSensor THEN #State := USINT#0; END_IF;
+         IF (#State = USINT#2) AND #HomeSensor AND NOT #WorkSensor THEN #State := USINT#0; END_IF;
+         IF #TravelTimer.Q AND ((#State = USINT#1) OR (#State = USINT#2)) THEN
+            #State := USINT#250; #FaultCode := UINT#7; #Armed := FALSE;
+         END_IF;
+         #HMI_STS.ForwardValve := (#State = USINT#1);
+         #HMI_STS.BackValve := (#State = USINT#2);
+      END_IF;
+   END_IF;
+   #TravelTimer(IN := (#State = USINT#1) OR (#State = USINT#2), PT := DINT_TO_TIME(#HMI_SET.TravelTimeout_ms));
+   #HMI_STS.Home := #HomeSensor AND NOT #WorkSensor;
+   #HMI_STS.Work := #WorkSensor AND NOT #HomeSensor;
+   #HMI_STS.Moving := (#State = USINT#1) OR (#State = USINT#2);
+   #HMI_STS.Fault := (#State = USINT#250);
+   #HMI_STS.ApplyPermit := NOT #HMI_SET.Enabled OR
+      (#MachinePermit AND (#State = USINT#0) AND #HMI_STS.Work AND NOT #HMI_CMD.HomeRequest);
+   #HMI_DIAG.FaultCode := #FaultCode;
+   #HMI_DIAG.State := #State;
+END_FUNCTION_BLOCK

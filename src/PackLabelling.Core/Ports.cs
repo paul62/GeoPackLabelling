@@ -12,15 +12,16 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public DiscreteSignal[] ServiceOutputs {get;init;}=[];
     public bool ServiceModeActive {get;init;}
 }
-public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0);
+public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
-public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default);
+public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1);
 public sealed record PrintPayload(PrintJob Job, byte[] Bytes);
 
 public interface IPlcTransport : IAsyncDisposable {
     Task ConnectAsync(CancellationToken ct);
     Task<PlcFrame> ReadAsync(CancellationToken ct);
+    Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):throw new NotSupportedException("Вторая область линии не настроена.");
     Task WriteAsync(PlcCommand command, CancellationToken ct);
     void Abort();
     Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>throw new NotSupportedException("Сервисные выходы не поддерживаются этим ПЛК.");
@@ -44,6 +45,7 @@ public interface IProductionRepository {
 public interface IRollRecoveryStore {
     Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct);
     Task ConfirmManualRollAppliedAsync(Guid jobId,CancellationToken ct);
+    Task<PrintJob> CreateApplicationRetryAsync(Guid failedJobId,CancellationToken ct)=>throw new NotSupportedException("Хранилище повторов не настроено.");
 }
 public interface IPrintRenderer {
     Task<byte[]> RenderAsync(PrintJob job, CancellationToken ct);

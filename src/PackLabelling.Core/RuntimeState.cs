@@ -12,6 +12,7 @@ public sealed class RuntimeState {
     private string? _configurationError;
     private MarkingMode _marking;
     private readonly Action<MarkingMode>? _saveMarking;
+    private readonly HashSet<MarkerId> _lineMarkers=[];
     private readonly Dictionary<UnitKind,int> _lineOperations=new(){{UnitKind.Roll,0},{UnitKind.Pallet,0}};
     private ProductData _product = new("100241", "Упаковочный материал", "261010-01", new DateOnly(2026,10,10));
     private UnitData? _roll, _pallet;
@@ -44,12 +45,12 @@ public sealed class RuntimeState {
         _marking=marking??new();_saveMarking=saveMarking;
         _options = options;
         Clock=clock??TimeProvider.System;
-        _heartbeatTimeouts=options.Plcs.ToDictionary(p=>p.Id,p=>p.HeartbeatTimeoutMs);
+        _heartbeatTimeouts=PlcAreas.Expand(options.Plcs).ToDictionary(p=>p.Id,p=>p.HeartbeatTimeoutMs);
         _markers = Enum.GetValues<MarkerId>().ToDictionary(id => id, id => new MarkerView(id,
             id == MarkerId.Roll ? "Маркиратор" : id == MarkerId.PalletSide1 ? "Маркиратор 1" : "Маркиратор 2",
             id == MarkerId.Roll ? "" : id == MarkerId.PalletSide1 ? "Сторона 1" : "Сторона 2",
             "Ожидание", options.Simulation?"Готов":"Не проверен", "Нет связи", false, false, null));
-        _plcs = options.Plcs.ToDictionary(p => p.Id, p => new PlcView(p.Id,p.Role,false,DateTimeOffset.MinValue,null));
+        _plcs = PlcAreas.Expand(options.Plcs).ToDictionary(p => p.Id, p => new PlcView(p.Id,p.Role,false,DateTimeOffset.MinValue,null));
     }
     public IDisposable BeginServiceWrite(string plcId,string outputName) {
         lock(_gate) {
@@ -105,16 +106,23 @@ public sealed class RuntimeState {
     public bool TryReserveMarker(MarkerId id,bool lineOwned=false) {
         lock(_gate) {
             var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
-            if(ConfigurationBlocked||_serviceWrites>0||!Enabled(kind)||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&_lineOperations[kind]==0))return false;
+            if(ConfigurationBlocked||_serviceWrites>0||!Enabled(kind)||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&!_lineMarkers.Contains(id)))return false;
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
-    public IDisposable? TryBeginLine(UnitKind kind) {
-        lock(_gate) {if(_serviceWrites>0||!Enabled(kind)||!CanChangeMarking(kind))return null;_lineOperations[kind]++;_revision++;return new LineLease(this,kind);}
+    public IDisposable? TryBeginLine(UnitKind kind,MarkerId? marker=null) {
+        lock(_gate) {
+            if(_serviceWrites>0||ConfigurationBlocked||!Enabled(kind))return null;
+            if(marker is {} id) {
+                if(_lineMarkers.Contains(id)||_markers[id].Busy||_markers[id].CanApply)return null;
+                _lineMarkers.Add(id);
+            } else if(!CanChangeMarking(kind))return null;
+            _lineOperations[kind]++;_revision++;return new LineLease(this,kind,marker);
+        }
     }
-    private sealed class LineLease(RuntimeState owner,UnitKind kind):IDisposable {
+    private sealed class LineLease(RuntimeState owner,UnitKind kind,MarkerId? marker):IDisposable {
         private int _disposed;
-        public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._lineOperations[kind]--;owner._revision++;}}
+        public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._lineOperations[kind]--;if(marker is {} id)owner._lineMarkers.Remove(id);owner._revision++;}}
     }
     public bool Running { get { lock (_gate) {ExpirePlcs();return _running;} } }
     public void SetRunning(bool value) { lock (_gate) {
@@ -132,7 +140,7 @@ public sealed class RuntimeState {
             throw new InvalidOperationException("Запрос смены партии изменился. Повторите поиск по текущему коду линии.");
         var permit=RequirePlc(expected.LineId,generation,epoch);
         var role=expected.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine;
-        if(_plcs[expected.LineId].Role!=role || !permit.Frame.Request || permit.Frame.RequestSequence!=expected.RequestSequence || permit.Frame.ProductCode.Trim()!=expected.LineProductCode)
+        if((_plcs[expected.LineId].Role!=role && !(expected.Kind==UnitKind.Pallet&&_plcs[expected.LineId].Role==PlcRole.PalletSide2Line)) || !permit.Frame.Request || permit.Frame.RequestSequence!=expected.RequestSequence || permit.Frame.ProductCode.Trim()!=expected.LineProductCode)
             throw new InvalidOperationException("Код продукта или запрос линии изменился. Повторите поиск.");
         return permit;
     }}

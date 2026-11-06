@@ -6,7 +6,7 @@ namespace PackLabelling.Core;
 
 public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,RuntimeState state,IProductionRepository repository,
     IEnumerable<MarkerWorker> allMarkers,PlcBus bus) : BackgroundService {
-    private readonly MarkerWorker[] _markers=allMarkers.Where(m=>options.Role==PlcRole.RollLine?m.Id==MarkerId.Roll:m.Id!=MarkerId.Roll).ToArray();
+    private readonly MarkerWorker[] _markers=allMarkers.Where(m=>m.Id==PlcAreas.Marker(options.Role)).ToArray();
     private readonly HashSet<string> _reported=new();
     protected override async Task ExecuteAsync(CancellationToken ct) {
         try {
@@ -32,7 +32,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
     }
     private async Task ProcessAsync(string key,PlcFrame frame,CancellationToken ct) {
         var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
-        using var operation=state.TryBeginLine(kind);
+        using var operation=state.TryBeginLine(kind,PlcAreas.Marker(options.Role));
         if(operation is null)return;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
         if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
@@ -91,7 +91,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 foreach(var marker in _markers)marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try {await repository.SetRequestStageAsync(key,RequestStage.Uncertain,save.Token);}catch(Exception){state.SetDatabase(false);}
-                try {await bus.WriteAsync(options.Id,new(PlcCommandCode.Reject,frame.RequestSequence,frame.RequestSequence),save.Token,permit);}catch(Exception){ }
+                try {if(ex is not ApplicationRecoveryRequiredException)await bus.WriteAsync(options.Id,new(PlcCommandCode.Reject,frame.RequestSequence,frame.RequestSequence),save.Token,permit);}catch(Exception){ }
             }
             if(_reported.Add(key))state.Log(options.Id,ex.Message,completed?"Ожидание подтверждения линии":"Проверить результат");
         }

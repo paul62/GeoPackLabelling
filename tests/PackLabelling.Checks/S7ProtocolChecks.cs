@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using PackLabelling.Contracts;
+using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 internal static class S7ProtocolChecks {

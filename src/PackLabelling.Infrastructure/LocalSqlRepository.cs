@@ -150,7 +150,9 @@ sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN SYSUTCDATETIME() ELSE sent
 printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN SYSUTCDATETIME() ELSE printed_utc END,
 applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END,
 qr_code=CASE WHEN @stage=4 THEN NULLIF(@qr,N'') ELSE qr_code END
-WHERE id=@id AND (stage<>4 OR @stage=4)");
+WHERE id=@id AND (stage<>4 OR @stage=4);
+IF @stage=4 UPDATE marking.requests SET stage=2,updated_utc=SYSUTCDATETIME()
+WHERE request_key=(SELECT COALESCE(r.request_key,p.request_key) FROM marking.print_jobs p LEFT JOIN marking.print_jobs r ON r.id=p.retry_root WHERE p.id=@id);");
         q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("stage",(int)stage);
         q.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=qr is null?DBNull.Value:qr;
         q.Parameters.Add("error",SqlDbType.NVarChar,2000).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
@@ -165,7 +167,7 @@ WHERE id=@id AND (stage<>4 OR @stage=4)");
     public async Task RecoverAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
-        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=6,error='Interrupted service session; check physical result',updated_utc=SYSUTCDATETIME(),revision=revision+1 WHERE stage IN(1,2,3);
+        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=6,error='Interrupted service session; check physical result',updated_utc=SYSUTCDATETIME(),revision=revision+1 WHERE stage IN(1,2,3) OR (stage=0 AND retry_root IS NOT NULL);
 UPDATE marking.requests SET stage=4,updated_utc=SYSUTCDATETIME() WHERE stage=1;",tx);
         await q.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
     }
@@ -181,9 +183,11 @@ THEN 1 ELSE 0 END AS bit)");
     }
     public async Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,@"SELECT TOP(20) id,unit_json,error,printed_utc
-FROM marking.print_jobs WHERE marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL
-ORDER BY created_utc DESC,id DESC");
+        await using var q=Command(c,@"SELECT TOP(20) p.id,p.unit_json,p.error,COALESCE(p.printed_utc,r.printed_utc),p.marker,p.application_attempt
+FROM marking.print_jobs p LEFT JOIN marking.print_jobs r ON r.id=p.retry_root
+WHERE p.stage=6 AND COALESCE(p.printed_utc,r.printed_utc) IS NOT NULL AND p.applied_utc IS NULL
+AND NOT EXISTS(SELECT 1 FROM marking.print_jobs x WHERE COALESCE(x.retry_root,x.id)=COALESCE(p.retry_root,p.id) AND (x.stage=4 OR x.job_sequence>p.job_sequence))
+ORDER BY p.created_utc,p.id");
         await using var reader=await q.ExecuteReaderAsync(ct);
         var rows=new List<RollRecoveryView>();
         while(await reader.ReadAsync(ct)) {
@@ -191,7 +195,7 @@ ORDER BY created_utc DESC,id DESC");
                 ??throw new InvalidDataException("Повреждены данные рулонной этикетки.");
             string? qr=unit.LabelFields?.GetValueOrDefault("УникКод");
             rows.Add(new(reader.GetGuid(0),unit.Number,unit.Product.Code,qr,
-                reader.IsDBNull(2)?null:reader.GetString(2),Utc(reader.GetDateTime(3))));
+                reader.IsDBNull(2)?null:reader.GetString(2),Utc(reader.GetDateTime(3)),(MarkerId)reader.GetInt32(4),reader.GetInt32(5)));
         }
         return rows.ToArray();
     }
@@ -201,8 +205,8 @@ ORDER BY created_utc DESC,id DESC");
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         string requestKey;
         UnitData unit;
-        await using(var query=Command(c,@"SELECT request_key,unit_json FROM marking.print_jobs WITH(UPDLOCK,HOLDLOCK)
-WHERE id=@id AND marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx)) {
+        await using(var query=Command(c,@"SELECT COALESCE((SELECT r.request_key FROM marking.print_jobs r WHERE r.id=p.retry_root),p.request_key),p.unit_json FROM marking.print_jobs p WITH(UPDLOCK,HOLDLOCK)
+WHERE id=@id AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx)) {
             query.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=jobId;
             await using var reader=await query.ExecuteReaderAsync(ct);
             if(!await reader.ReadAsync(ct))throw new InvalidOperationException("Рулонное задание не ожидает подтверждения ручного наклеивания.");
@@ -217,7 +221,7 @@ WHERE id=@id AND marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_ut
         await using(var update=Command(c,@"UPDATE marking.print_jobs SET
  stage=4,applied_utc=SYSUTCDATETIME(),updated_utc=SYSUTCDATETIME(),revision=revision+1,
  qr_code=@qr,manual_applied=1,error=NULL
- WHERE id=@id AND marker=0 AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx)) {
+ WHERE id=@id AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx)) {
             update.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=jobId;
             update.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=string.IsNullOrWhiteSpace(qr)?DBNull.Value:qr;
             if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Состояние рулонного задания изменилось.");
