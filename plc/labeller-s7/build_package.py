@@ -41,6 +41,13 @@ def build():
         if count!=1:raise ValueError('Missing interface header: '+name)
     full='// PackLabelling S7-1200 V4.4/V4.5/V4.6. S7/PUT-GET.\n'+types+'\n'+(ROOT/'source/02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')+'\n'+interface
     (ROOT/'Labeller_S7_V44_V45_V46.scl').write_text(full,encoding='utf-8-sig')
+    one=interface[:interface.index('END_DATA_BLOCK')+len('END_DATA_BLOCK')]
+    areas='// Assign two DIFFERENT DB numbers in TIA; configure DbNumber and PalletSide2DbNumber accordingly.\n'
+    areas+='// Import common UDTs and FB_Line_S7 first. Each area has its own requests and acknowledgments.\n'
+    for side in (1,2):
+        areas+=one.replace('DB_LABELLER_S7','DB_PALLET_SIDE'+str(side))+'\n\n'
+        areas+='DATA_BLOCK "DB_PALLET_LINE_SIDE'+str(side)+'_INSTANCE"\n{ S7_Optimized_Access := \'TRUE\' }\nVERSION : 1.0\n"FB_Line_S7"\nBEGIN\nEND_DATA_BLOCK\n\n'
+    (ROOT/'PalletLineAreas.scl').write_text(areas,encoding='utf-8-sig')
     print('Generated native S7 source and layout:',[(s['Name'],s['Offset'],s['Size']) for s in structures])
 
 if __name__=='__main__':build()

@@ -223,7 +223,7 @@ internal sealed class MainForm : Form {
         _articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
         _startMarking.Enabled=CanStart;_pauseMarking.Enabled=CanPause;
         var pending=s?.RollRecoveries?.FirstOrDefault();
-        if(pending is null || s?.RollRecoveries?.Length!=1)_manualConfirmation=null;
+        if(pending is null)_manualConfirmation=null;
         else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
         _rollRecoveryPanel.Visible=_selectedTab==0&&pending is not null;
         if(pending is not null) {
