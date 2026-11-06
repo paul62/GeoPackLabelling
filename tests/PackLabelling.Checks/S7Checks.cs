@@ -65,7 +65,16 @@ internal static class S7Checks {
         Check(new Uri(options.EndpointUrl).Scheme=="s7"&&new Uri(options.EndpointUrl).Host=="192.168.1.50"&&options.S7.DbNumber==100,"Saved SQL settings changed S7 protocol/DB or failed to apply IP.");
         return Task.CompletedTask;
     }
+    public static async Task SecondAreaIsolation() {
+        var options=Options();options.Role=PlcRole.PalletLine;options.S7.PalletSide2DbNumber=101;
+        var memory=new Memory{SecondDb=new Memory()};memory.SecondDb.Set(memory.SecondDb.Value("HMI_STS").With(("UnitNumber",999u)));
+        await using var plc=new S7Transport(options,memory);await plc.ConnectAsync(default);
+        Check((await plc.ReadAreaAsync(1,default)).UnitNumber==999,"Second pallet area was read from the primary DB.");
+        await plc.WriteAsync(new(PlcCommandCode.Complete,17,17,7,1),default);
+        Check(memory.Writes.Count==0&&memory.SecondDb.Writes.Count==3&&memory.SecondDb.Value("HMI_CMD").Get<uint>("JobSequence")==17,"A side-2 completion changed side 1.");
+    }
     internal sealed class Memory : IS7ByteAccess {
+        public Memory? SecondDb;
         public byte[] Data {get;}=new byte[340];public bool Aborted,BlockRead;public int ReadCount,BitWrites,FailWrite;
         public Func<int,int,byte[]?>? ReadOverride;public Action? AfterWrite;
         public List<(int Offset,byte[] Bytes)> Writes {get;}=[];
@@ -76,6 +85,8 @@ internal static class S7Checks {
         public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct){ct.ThrowIfCancellationRequested();ReadCount++;return BlockRead?new TaskCompletionSource<byte[]>().Task:Task.FromResult(ReadOverride?.Invoke(offset,count)??Data.AsSpan(offset,count).ToArray());}
         public Task WriteAsync(int offset,byte[] bytes,CancellationToken ct){ct.ThrowIfCancellationRequested();Writes.Add((offset,bytes.ToArray()));if(Writes.Count==FailWrite)throw new IOException("Injected partial S7 write.");bytes.CopyTo(Data,offset);AfterWrite?.Invoke();return Task.CompletedTask;}
         public Task WriteBitAsync(int offset,int bit,bool value,CancellationToken ct){ct.ThrowIfCancellationRequested();BitWrites++;Data[offset]=(byte)(value?Data[offset]|1<<bit:Data[offset]&~(1<<bit));return Task.CompletedTask;}
+        public Task<byte[]> ReadDbAsync(int db,int offset,int count,CancellationToken ct)=>db==101&&SecondDb is not null?SecondDb.ReadAsync(offset,count,ct):throw new IOException("Unknown DB.");
+        public Task WriteDbAsync(int db,int offset,byte[] bytes,CancellationToken ct)=>db==101&&SecondDb is not null?SecondDb.WriteAsync(offset,bytes,ct):throw new IOException("Unknown DB.");
         public void Abort()=>Aborted=true;public void Dispose(){}
     }
 }

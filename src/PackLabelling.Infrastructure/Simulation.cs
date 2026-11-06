@@ -83,6 +83,9 @@ public sealed class SimulationRepository : IProductionRepository {
         return Task.FromResult(new ProductData(code,"Упаковочный материал","261010-01",new DateOnly(2026,10,10)));
     }
     public async Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct)=>new(kind,number,await GetProductAsync("100241",ct),kind==UnitKind.Roll?850:0,kind==UnitKind.Pallet?24:0);
+    public Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct) {
+        lock(_gate)return Task.FromResult(_jobs.Values.Where(j=>j.Marker==MarkerId.PalletSide1&&j.Stage==JobStage.Applied&&j.Unit.Number==number&&j.Unit.Product.Code==productCode).OrderByDescending(j=>j.Sequence).FirstOrDefault()?.Unit);
+    }
     public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();lock(_gate){if(!_requests.TryGetValue(key,out var r))_requests[key]=r=new(key,RequestStage.Queued);return Task.FromResult(r);}
     }

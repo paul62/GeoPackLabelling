@@ -30,6 +30,7 @@ public interface IPrinterTransport {
     Task SendAsync(byte[] bytes, Guid jobId, CancellationToken ct);
 }
 public interface IProductionRepository {
+    Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>Task.FromResult<UnitData?>(null);
     Task<ProductData> GetProductAsync(string code, CancellationToken ct);
     Task<UnitData> GetUnitAsync(UnitKind kind, string number, CancellationToken ct);
     Task<RequestRecord> AcceptRequestAsync(string key, CancellationToken ct);

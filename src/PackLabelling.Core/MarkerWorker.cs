@@ -177,8 +177,9 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             catch(Exception ex) {
                 bool positive=ex is PlcFaultException {FaultCode:ApplicatorFault.LabelLost or ApplicatorFault.LowerLimit or ApplicatorFault.LabelNotReleased};
                 if(recovery is null)throw;
-                if(positive&&round==0) {
+                if(positive&&round==0&&state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame.AppliedSequence!=job.Sequence) {
                     try {
+                        RequireRetryUnit(job);
                         await ResetForApplicationRetryAsync(permit,ct);
                         job=await recovery.CreateApplicationRetryAsync(job.Id,ct);
                         await PrepareRetryAsync(job,permit,ct);continue;
@@ -201,9 +202,18 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await Task.Delay(50,timeout.Token);
         }
     }
+    private void RequireRetryUnit(PrintJob job) {
+        var role=Id==MarkerId.Roll?PlcRole.RollLine:Id==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
+        var line=PlcAreas.Expand(settings.Plcs).SingleOrDefault(p=>p.Role==role);
+        if(line is null)return;
+        var frame=state.RequirePlc(line.Id).Frame;
+        if(!frame.Request||!frame.ApplyRequest||frame.ApplyRequestSequence!=frame.RequestSequence||frame.UnitNumber.ToString(line.NumberFormat)!=job.Unit.Number||frame.ProductCode!=job.Unit.Product.Code)
+            throw new IOException("Линия изменила запрос или изделие. Повтор запрещён.");
+    }
     private async Task PrepareRetryAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
         bool sent=false;
         try {
+            RequireRetryUnit(job);
             Phase("Повторная подготовка","Подготовка");var bytes=await renderer.RenderAsync(job,ct);
             await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence),ct,permit);
             await bus.WaitAsync(options.ApplicatorPlcId,f=>f.PrintPermitSequence==job.Sequence&&f.Cycle==ApplicatorStep.Printing,settings.PrepareAckTimeoutMs,ct,permit);

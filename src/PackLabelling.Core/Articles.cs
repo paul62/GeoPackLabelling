@@ -111,6 +111,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         }
         return Task.FromResult(new UnitData(kind,number,article.Product(),length,count){LabelFields=fields.ToImmutable()});
     }
+    public Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>jobs.ReadFrozenPalletAsync(number,productCode,ct);
     public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct)=>jobs.AcceptRequestAsync(key,ct);
     public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>jobs.TryStartRequestAsync(key,ct);
     public Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct)=>jobs.SetRequestStageAsync(key,stage,ct);

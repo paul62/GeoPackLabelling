@@ -431,6 +431,27 @@ END",c)) {
                 }
             })
         }).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[] {
+            ("Application retries preserve frozen code, deduplicate and isolate pallet sides",async()=> {
+                var product=new ProductData("RETRY","Test","B",new(2026,11,6));
+                var fields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>().Add("УникКод","SAME-CODE-001");
+                var unit=new UnitData(UnitKind.Pallet,"004321",product,0,24){LabelFields=fields};
+                var first=await local.GetOrCreateJobAsync("retry-side-one",MarkerId.PalletSide1,unit,default);
+                var other=await local.GetOrCreateJobAsync("retry-side-two",MarkerId.PalletSide2,unit,default);
+                await local.SetJobStageAsync(other.Id,JobStage.Applied,null,default);
+                await local.SetJobStageAsync(first.Id,JobStage.Printed,null,default);await local.SetJobStageAsync(first.Id,JobStage.Uncertain,"known failed apply",default);
+                var retry=await local.CreateApplicationRetryAsync(first.Id,default);
+                Check(retry.ApplicationAttempt==2&&retry.RetryRoot==first.Id&&LabelIdentity.UnitHash(retry.Unit)==LabelIdentity.UnitHash(unit),"Retry changed frozen data or identity.");
+                await Fails<InvalidOperationException>(()=>local.CreateApplicationRetryAsync(first.Id,default));
+                await local.SetJobStageAsync(retry.Id,JobStage.Printed,null,default);await local.SetJobStageAsync(retry.Id,JobStage.Uncertain,"second failed apply",default);
+                var pending=(await local.ReadRollRecoveriesAsync(default)).Single(r=>r.JobId==retry.Id);
+                Check(pending.Marker==MarkerId.PalletSide1&&pending.Attempts==2&&pending.QrCode=="SAME-CODE-001","Operator prompt lost side/count/code.");
+                await local.ConfirmManualRollAppliedAsync(retry.Id,default);
+                Check(!(await local.ReadRollRecoveriesAsync(default)).Any(r=>r.JobId==first.Id||r.JobId==retry.Id),"Resolved retry left the parent pending.");
+                await Fails<InvalidOperationException>(()=>local.CreateApplicationRetryAsync(retry.Id,default));
+            }),
+
+        }).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
             catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }

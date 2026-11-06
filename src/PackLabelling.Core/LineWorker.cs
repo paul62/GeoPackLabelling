@@ -54,7 +54,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             return f is null||f.Fault||!f.Ready||f.LabelReady;
         }))return;
         string number=frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture);
-        var unit=await repository.GetUnitAsync(kind,number,ct);
+        var unit=options.Role==PlcRole.PalletSide2Line?await repository.ReadFrozenPalletAsync(number,state.Snapshot().Product.Code,ct)??throw new ReferenceDataUnavailableException("Первая сторона этого поддона ещё не подтверждена."):await repository.GetUnitAsync(kind,number,ct);
         if(unit.Product.Code!=state.Snapshot().Product.Code)throw new ReferenceDataUnavailableException("Код продукта изделия отличается от выбранного.");
         state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch);
         if(!await repository.TryStartRequestAsync(key,ct))return;

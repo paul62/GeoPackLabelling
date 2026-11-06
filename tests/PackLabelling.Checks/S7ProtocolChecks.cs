@@ -5,7 +5,7 @@ using PackLabelling.Infrastructure;
 
 internal static class S7ProtocolChecks {
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
-    private static async Task Reject(Func<Task> run){try{await run();}catch(Exception e) when(e is IOException or ArgumentException or InvalidOperationException or OperationCanceledException){return;}throw new Exception("Expected S7 rejection.");}
+    private static async Task Reject(Func<Task> run){try{await run();}catch(Exception e) when(e is IOException or InvalidDataException or ArgumentException or InvalidOperationException or OperationCanceledException){return;}throw new Exception("Expected S7 rejection.");}
     public static async Task RevisionsAndTornStrings() {
         var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
         bool changed=false;var shape=S7NativeCodec.Shape("HMI_STS");

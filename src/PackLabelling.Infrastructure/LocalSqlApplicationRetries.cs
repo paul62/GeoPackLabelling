@@ -7,6 +7,12 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed partial class LocalSqlRepository {
+    public async Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct) {
+        await using var c=await OpenAsync(ct);
+        await using var q=Command(c,"SELECT TOP(1) unit_json FROM marking.print_jobs WHERE marker=1 AND stage=4 AND JSON_VALUE(unit_json,'$.number')=@number AND JSON_VALUE(unit_json,'$.product.code')=@product ORDER BY job_sequence DESC");
+        q.Parameters.AddWithValue("number",number);q.Parameters.AddWithValue("product",productCode);
+        return await q.ExecuteScalarAsync(ct) is string json?JsonSerializer.Deserialize<UnitData>(json,WireJson.Options):null;
+    }
     public async Task<PrintJob> CreateApplicationRetryAsync(Guid failedJobId,CancellationToken ct) {
         await using var c=await OpenAsync(ct);await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         Guid root;int attempt;MarkerId marker;string frozen;

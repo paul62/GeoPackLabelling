@@ -7,7 +7,7 @@ using PackLabelling.Infrastructure;
 // Small loopback wire stub, not a Siemens emulator. Exercises the pinned S7.Net+ client.
 internal static class S7WireChecks {
     public static async Task RoundTrip() {
-        var memory=new S7Checks.Memory();using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var memory=new S7Checks.Memory();memory.Set(memory.Value("HMI_STS").With(("ServiceModeActive",true)));using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
         try {
             var accepted=listener.AcceptTcpClientAsync(deadline.Token).AsTask();

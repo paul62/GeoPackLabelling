@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
     ("S7 stable revisions are checked before decoding torn strings",S7ProtocolChecks.RevisionsAndTornStrings),
     ("S7 status contract and physical service readback are verified",S7ProtocolChecks.StatusContractAndServiceReadback),
     ("S7 settings guards and failed phases never commit",S7ProtocolChecks.SettingsGuardsAndFailures),
