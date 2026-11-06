@@ -118,7 +118,7 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
         lock(_gate){var prior=_jobs.Values.Single(j=>j.Id==id);var root=prior.RetryRoot??prior.Id;
             if(prior.Stage!=JobStage.Uncertain||_jobs.Values.Any(j=>(j.RetryRoot??j.Id)==root&&(j.Stage==JobStage.Applied||j.ApplicationAttempt>prior.ApplicationAttempt)))throw new InvalidOperationException("Already retried or applied.");
             string key="retry/"+root.ToString("N")+"/"+(prior.ApplicationAttempt+1);
-            var job=new PrintJob(Guid.NewGuid(),key,prior.Marker,prior.Unit,++_sequence,JobStage.Queued,DateTimeOffset.UtcNow,root,prior.ApplicationAttempt+1);_jobs[(key,job.Marker)]=job;return Task.FromResult(job);
+            var job=new PrintJob(Guid.NewGuid(),key,prior.Marker,prior.Unit,++_sequence,JobStage.Queued,DateTimeOffset.UtcNow,root,prior.ApplicationAttempt+1,prior.OriginalRequestKey??prior.RequestKey);_jobs[(key,job.Marker)]=job;return Task.FromResult(job);
         }
     }
     public Task<bool> PingAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.FromResult(true);}

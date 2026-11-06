@@ -207,6 +207,8 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         var line=PlcAreas.Expand(settings.Plcs).SingleOrDefault(p=>p.Role==role);
         if(line is null)return;
         var frame=state.RequirePlc(line.Id).Frame;
+        string original=job.OriginalRequestKey??job.RequestKey;
+        if(!original.StartsWith("manual/",StringComparison.Ordinal)&&original!=$"{line.Id}/{line.SequenceEpoch}/{frame.RequestSequence}")throw new IOException("Изменился запрос линии. Повтор прежнего задания запрещён.");
         if(!frame.Request||!frame.ApplyRequest||frame.ApplyRequestSequence!=frame.RequestSequence||frame.UnitNumber.ToString(line.NumberFormat)!=job.Unit.Number||frame.ProductCode!=job.Unit.Product.Code)
             throw new IOException("Линия изменила запрос или изделие. Повтор запрещён.");
     }
