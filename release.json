@@ -1,5 +1,5 @@
 {
-  "tag": "v0.3.1",
-  "title": "PackLabelling v0.3.1 — исправление русского вывода в Windows",
+  "tag": "v0.3.2",
+  "title": "PackLabelling v0.3.2 — реальная SQL Server и постоянный доступ к сбросу",
   "prerelease": false
 }

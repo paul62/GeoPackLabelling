@@ -35,8 +35,8 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
         int reconnect=300;
         try {
             while(!stoppingToken.IsCancellationRequested) {
-                await using var transport=factory();
                 try {
+                    await using var transport=factory();
                     await IoAsync(ct=>transport.ConnectAsync(ct),transport,stoppingToken,options.ConnectTimeoutMs);
                     _liveness.Reset();_secondLiveness.Reset();
                     while(!stoppingToken.IsCancellationRequested) {

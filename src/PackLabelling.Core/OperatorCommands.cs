@@ -90,6 +90,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             } else if(r.Kind==CommandKind.Pause) {
                 state.SetRunning(false);state.Log("Система","Приём новых заданий приостановлен.","Пауза");
             } else if(r.Kind==CommandKind.Start) {
+                options?.Validate();
                 if(snapshot.BatchChanges?.Length>0)throw new InvalidOperationException("Смените партию: код продукта линии не совпадает с выбранным.");
                 if(snapshot.RollRecoveries?.Length>0)throw new InvalidOperationException("Рулонные задания с неопределённым результатом требуют подтверждения оператора.");
                 if(!snapshot.DatabaseConnected || snapshot.Plcs.Any(p=>!p.CanCommand))throw new InvalidOperationException("Проверьте локальную локальной SQL БД, данные продукта и подтверждение RUN/heartbeat всех ПЛК.");
@@ -133,6 +134,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
                 if(r.Kind is CommandKind.Print or CommandKind.Apply) {
+                    options?.Validate();
                     var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
                     if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&offered.ProductCode.Trim()!=snapshot.Product.Code.Trim()) {

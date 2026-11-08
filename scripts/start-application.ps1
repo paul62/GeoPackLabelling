@@ -14,7 +14,7 @@ $service=Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue
 if($service) {
     if($service.Status -ne 'Running'){throw 'Start the installed PackLabelling.Equipment service in services.msc.'}
 } elseif(!(Get-Process -Name 'PackLabelling.Service' -ErrorAction SilentlyContinue)) {
-    if(!(Test-Path -LiteralPath $config)){throw 'Run Setup-Local-Database.cmd first. For simulation use Start-Demo.cmd.'}
+    if(!(Test-Path -LiteralPath $config)){throw 'Use the existing Service/LocalConfig configuration or run Setup-Local-Database.cmd for a new station.'}
     Start-Process -FilePath $serviceExe -ArgumentList @('--config',('"'+$config+'"')) -WorkingDirectory (Split-Path $serviceExe)
 }
 Start-Process -FilePath $uiExe -WorkingDirectory (Split-Path $uiExe)

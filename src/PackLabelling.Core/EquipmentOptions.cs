@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public sealed class EquipmentOptions {
-    public bool Simulation { get; set; } = true;
+    public bool Simulation { get; set; }
     public string PipeName { get; set; } = "PackLabelling.Equipment";
     public string? OperatorGroup { get; set; }
     public string ConnectionString { get; set; } = "";
@@ -17,7 +17,7 @@ public sealed class EquipmentOptions {
     public int CacheMaxAgeHours { get; set; } = 48;
     public int CacheUnitLimitPerProduct { get; set; } = 10000;
     public List<string> OfflineProductCodes { get; set; } = [];
-    public string InitialProductCode { get; set; } = "100241";
+    public string InitialProductCode { get; set; } = "";
     public string TemplatesDirectory { get; set; } = "Templates";
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
@@ -29,7 +29,8 @@ public sealed class EquipmentOptions {
     public List<PlcOptions> Plcs { get; set; } = [];
     public List<MarkerOptions> Markers { get; set; } = [];
 
-    public void Validate() {
+    public void Validate()=>Validate(false);
+    public void Validate(bool allowUnconfiguredDevices) {
         if(LineNumber is <0 or >999999)throw new ArgumentException("Номер линии должен быть от 1 до 999999; 0 означает, что номер ещё не задан.");
         ApplicatorCycle.Validate();
         if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
@@ -50,17 +51,17 @@ public sealed class EquipmentOptions {
         foreach (var p in Plcs) {
             if(!Enum.IsDefined(p.Role)||string.IsNullOrWhiteSpace(p.Id))throw new ArgumentException("Invalid PLC id/role.");
             p.ValidateTiming();
-            if (!Simulation) p.ValidateConnection();
+            if (!Simulation && (!allowUnconfiguredDevices || !string.IsNullOrWhiteSpace(p.EndpointUrl))) p.ValidateConnection();
         }
-        if (!Simulation && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("SQL connection string required.");
+        if (!Simulation && ErpArticles.Enabled && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("Для включённой ERP задайте подключение к удалённой SQL Server.");
         if (!Simulation && string.IsNullOrWhiteSpace(LocalSqlConnectionString)) throw new ArgumentException("Local SQL Server Express connection string required.");
         if(!Simulation || !string.IsNullOrWhiteSpace(LocalSqlConnectionString))ValidateStationIdentity();
         if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||
             CacheMaxAgeHours is < 1 or > 8760||CacheUnitLimitPerProduct is < 1 or > 100000||OfflineProductCodes.Count>32)
             throw new ArgumentException("Invalid database synchronization/cache settings.");
-        if(!Simulation && Plcs.GroupBy(p=>new Uri(p.EndpointUrl).Host,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
+        if(!Simulation && Plcs.Where(p=>!string.IsNullOrWhiteSpace(p.EndpointUrl)).GroupBy(p=>new Uri(p.EndpointUrl).Host,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical PLC must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
-        if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver").GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
+        if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver"&&!string.IsNullOrWhiteSpace(m.Host)).GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical network printer must have one serial queue.");
         if(!Simulation && Markers.Where(m=>m.Transport=="WindowsDriver").GroupBy(m=>m.WindowsPrinterName,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
             throw new ArgumentException("One Windows printer queue cannot be shared by multiple marker workers.");
@@ -73,7 +74,7 @@ public sealed class EquipmentOptions {
                     m.WindowsDpi is not (203 or 300 or 406))
                     throw new ArgumentException("Для WindowsDriver задайте очередь WindowsPrinterName и её DPI (203/300/406).");
             } else if(m.Port<1||m.Port>65535)throw new ArgumentException("Invalid printer port.");
-            if (!Simulation && ((m.Transport!="WindowsDriver" && (string.IsNullOrWhiteSpace(m.Host)||m.Host.Contains("REPLACE"))) || string.IsNullOrWhiteSpace(m.TemplateFile)))
+            if (!Simulation && ((m.Transport!="WindowsDriver" && ((!allowUnconfiguredDevices&&string.IsNullOrWhiteSpace(m.Host))||m.Host.Contains("REPLACE"))) || string.IsNullOrWhiteSpace(m.TemplateFile)))
                 throw new ArgumentException($"Configure printer and template for {m.Id}.");
             if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
                 throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");

@@ -27,7 +27,7 @@ internal sealed class MarkerControl : BorderPanel {
         _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??v?.Phase);
         bool enabled=markingEnabled&&manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";
         _print.Enabled=enabled&&productMatches&&hasUnit&&v is {CanApply:false,Error:null}&&applicator=="Готов";
-        _apply.Enabled=enabled&&v?.CanApply==true;_reset.Enabled=enabled&&v?.CanApply!=true;
+        _apply.Enabled=enabled&&v?.CanApply==true;_reset.Enabled=true;
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
@@ -37,7 +37,7 @@ internal sealed class MarkerControl : BorderPanel {
         int column=Math.Max(1,(Width-24)/3);
         _print.SetBounds(6,72,column,56);_apply.SetBounds(12+column,72,column,56);_reset.SetBounds(18+2*column,72,column,56);
     }
-    internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds}).ToArray()};
+    internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds,b.Enabled}).ToArray()};
     internal void CheckLayout() {
         var buttons=new[]{_print,_apply,_reset};
         if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top-_printer.Bottom!=6)

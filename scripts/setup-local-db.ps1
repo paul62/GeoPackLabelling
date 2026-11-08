@@ -67,5 +67,5 @@ Remove-Item -LiteralPath $pending
 Write-Host ('Server: '+$builder['Data Source']);Write-Host ('Database: '+$Database);Write-Host ('Login: '+$AppUser)
 Write-Host ('Password is available to the administrator in: '+$credentialPath)
 Write-Host 'Database, article cache, immutable print archive and synchronization queue are ready.'
-Write-Host 'Simulation is preserved. Configure S7, ERP and printers before switching to production.'
+Write-Host 'Normal startup uses the real SQL database. Configure S7, ERP and printers for this station.'
 Write-Host 'No application or equipment service was started.'

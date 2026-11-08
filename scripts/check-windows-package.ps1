@@ -57,8 +57,12 @@ try {
         Remove-Item ($output + $extension)
     }
     $config = Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
-    if (!$config.Simulation) { throw 'Package must default to simulation.' }
-    $service = Start-Process (Join-Path $package 'Service/PackLabelling.Service.exe') -WorkingDirectory (Join-Path $package 'Service') -PassThru
+    if ($config.Simulation -or (Test-Path (Join-Path $package 'Start-Demo.cmd'))) { throw 'Production package must use real SQL without a test launcher.' }
+    & (Join-Path $PSScriptRoot 'check-production-startup.ps1') -PackageDirectory $package
+    $fixtureRoot=Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/FixtureHost'
+    & dotnet publish (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests/PackLabelling.FixtureHost') -c Release -r win-x64 --self-contained true -o $fixtureRoot
+    if($LASTEXITCODE -ne 0){throw 'CI fixture host build failed.'}
+    $service = Start-Process (Join-Path $fixtureRoot 'PackLabelling.FixtureHost.exe') -ArgumentList ('"'+(Join-Path $package 'Service')+'"') -WorkingDirectory (Join-Path $package 'Service') -PassThru
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $config.PipeName, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
     $pipe.Connect(30000)
     $id = [guid]::NewGuid().ToString()

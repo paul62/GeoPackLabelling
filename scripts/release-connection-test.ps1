@@ -20,10 +20,11 @@ $name='PackLabelling-'+$tag+'-Windows-x64.zip'
 $package=(Resolve-Path 'artifacts/Windows-x64').Path
 $info=Get-Content (Join-Path $package 'build-info.json') -Raw | ConvertFrom-Json
 $config=Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
-if($info.Commit -cne $source -or !$info.SelfContained -or !$config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
+if($info.Commit -cne $source -or !$info.SelfContained -or $config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
 if(@($config.Plcs|Where-Object Protocol -CNE 'S7').Count -ne 0 -or @($config.Markers|Where-Object Transport -CNE 'Tcp').Count -ne 0){throw 'No-cost bench must default to S7 and direct TCP printing.'}
 $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw|ConvertFrom-Json
 if(!$licenses.Accepted -or @($licenses.ReviewRequired).Count -ne 0){throw 'Package license inventory was not accepted.'}
+if(Test-Path (Join-Path $package 'Start-Demo.cmd')){throw 'Test launcher found in the production package.'}
 if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
 foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md',
     'Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.S7.example.json',
@@ -35,7 +36,7 @@ $archive=(Resolve-Path $name).Path
 $hash=$name+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
 $receipt='release-build.json'
-[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$true;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
+[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
 if($LASTEXITCODE -eq 0) {

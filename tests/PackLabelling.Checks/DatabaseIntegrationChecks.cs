@@ -22,6 +22,18 @@ internal static class DatabaseIntegrationChecks {
         UnitData? roll=null;
         int failed=0;
         var cases=new (string,Func<Task>)[] {
+            ("Real SQL remains connected with an empty catalog and never supplies a sample product",async()=> {
+                var options=new EquipmentOptions{Simulation=false,StationId="ci-station",InitialProductCode="not-in-cache"};
+                var state=new RuntimeState(options);
+                using var worker=new DatabaseWorker(local,state,options,local);
+                await worker.StartAsync(default);
+                try {
+                    await Eventually(()=>Task.FromResult(state.Snapshot().DatabaseConnected));
+                    Check(state.Snapshot().Product.Code==""&&!state.Snapshot().Simulation&&!state.Running,"Empty real SQL was replaced with sample production data.");
+                    var settings=new EquipmentSettingsManager(local,options,state);
+                    Check((await settings.ReadAsync(default)).CanSave,"An empty catalog blocked real SQL equipment setup.");
+                } finally {await worker.StopAsync(default);}
+            }),
             ("Reference data is cached for offline use",async()=> {
                 await local.CacheAsync(await remote.ReadReferencesAsync(["100241"],100,new([],[]),default),default);
                 roll=await local.GetUnitAsync(UnitKind.Roll,"034827",default);

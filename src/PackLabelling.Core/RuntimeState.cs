@@ -44,6 +44,7 @@ public sealed class RuntimeState {
     public RuntimeState(EquipmentOptions options,TimeProvider? clock=null,MarkingMode? marking=null,Action<MarkingMode>? saveMarking=null) {
         _marking=marking??new();_saveMarking=saveMarking;
         _options = options;
+        if(!options.Simulation)_product=new("","Артикул не выбран","",DateOnly.MinValue);
         Clock=clock??TimeProvider.System;
         _heartbeatTimeouts=PlcAreas.Expand(options.Plcs).ToDictionary(p=>p.Id,p=>p.HeartbeatTimeoutMs);
         _markers = Enum.GetValues<MarkerId>().ToDictionary(id => id, id => new MarkerView(id,

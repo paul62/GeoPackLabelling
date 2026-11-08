@@ -265,7 +265,7 @@ internal sealed class MainForm : Form {
         if(s is null)return;
         if(s.Configuration?.RestartRequired==true)_statusLabels[1].Text="Перезапуск";
         _productCaption.Text="ПРОДУКТ";
-        _productName.Text=s.Product.Name;_productValues[0].Text=s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=s.Product.BatchDate.ToString("dd.MM.yyyy");
+        _productName.Text=s.Product.Name;_productValues[0].Text=string.IsNullOrWhiteSpace(s.Product.Code)?"—":s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=string.IsNullOrWhiteSpace(s.Product.Code)?"—":s.Product.BatchDate.ToString("dd.MM.yyyy");
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null||s.Roll.LengthMetres<=0?"—":$"{s.Roll.LengthMetres:0.###}";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
@@ -314,7 +314,9 @@ internal sealed class MainForm : Form {
 
     }
     private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null,Guid? jobId=null) {
-        if(!_online||_sending)return;_sending=true;Render();
+        if(!_online) {if(kind==CommandKind.Reset)ShowNotice("Нет связи со службой оборудования. Команда сброса не отправлена.");return;}
+        if(_sending) {if(kind==CommandKind.Reset)ShowNotice("Выполняется предыдущая команда. Повторите сброс после её завершения.");return;}
+        _sending=true;Render();
         try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState,JobId:jobId),_stop.Token);
             if(!reply.Accepted&&!IsDisposed)ShowNotice(reply.Message);}
         catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }

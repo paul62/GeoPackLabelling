@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PackLabelling.Infrastructure/PackLabelling.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.12" />
+    <Compile Include="../../src/PackLabelling.Service/PipeServer.cs" Link="PipeServer.cs" />
+    <Compile Include="../../src/PackLabelling.Service/WindowsPrinterCatalog.cs" Link="WindowsPrinterCatalog.cs" />
+  </ItemGroup>
+</Project>
