@@ -1,5 +1,10 @@
 #requires -Version 5.1
 $ErrorActionPreference='Stop'
+# Match native-process decoding and the console without changing system locale.
+$consoleUtf8=[Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding=$consoleUtf8
+[Console]::OutputEncoding=$consoleUtf8
+$OutputEncoding=$consoleUtf8
 $root=Split-Path -Parent $PSScriptRoot
 $serviceExe=Join-Path $root 'Service/PackLabelling.Service.exe'
 $uiExe=Join-Path $root 'WinForms/PackLabelling.WinForms.exe'

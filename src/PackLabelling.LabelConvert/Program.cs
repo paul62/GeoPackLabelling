@@ -1,6 +1,9 @@
 using System.Text.Json;
 using PackLabelling.Labels;
 
+// Keep diagnostics, redirected output and stderr independent of the Windows OEM code page.
+Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+
 var json=new JsonSerializerOptions{PropertyNameCaseInsensitive=true,WriteIndented=true};
 try {
     if(args.Length==0 || args.Contains("--help")) {

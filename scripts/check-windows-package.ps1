@@ -1,6 +1,11 @@
 ﻿#requires -Version 5.1
 param([string]$PackageDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Windows-x64'))
 $ErrorActionPreference = 'Stop'
+# Match native-process decoding and the console without changing system locale.
+$consoleUtf8=[Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding=$consoleUtf8
+[Console]::OutputEncoding=$consoleUtf8
+$OutputEncoding=$consoleUtf8
 $package = (Resolve-Path $PackageDirectory).Path
 Get-ChildItem $PSScriptRoot -Filter '*.ps1' | ForEach-Object {
     $tokens = $null; $errors = $null
@@ -27,6 +32,7 @@ try {
     $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw | ConvertFrom-Json
     if(!$licenses.Accepted -or @($licenses.Packages|Where-Object Package -Like 'OPCFoundation*').Count){throw 'Unexpected PLC SDK dependency.'}
     Write-Host 'PASS: S7-only release includes current PLC sources, instructions and reviewed dependencies.'
+    & (Join-Path $PSScriptRoot 'check-console-encoding.ps1') -PackageDirectory $package
     & (Join-Path $PSScriptRoot 'check-standalone-print.ps1') -PackageDirectory $package
     $connectionReport=Join-Path ([IO.Path]::GetTempPath()) ('PackLabelling-connection-'+[guid]::NewGuid().ToString('N')+'.json')
     $sourceHash=(Get-FileHash (Join-Path $package 'Service/appsettings.json') -Algorithm SHA256).Hash

@@ -9,6 +9,11 @@ param(
     [string]$ReportDirectory=(Join-Path (Split-Path -Parent $PSScriptRoot) 'ConnectionReports')
 )
 $ErrorActionPreference='Stop'
+# Match native-process decoding and the console without changing system locale.
+$consoleUtf8=[Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding=$consoleUtf8
+[Console]::OutputEncoding=$consoleUtf8
+$OutputEncoding=$consoleUtf8
 $root=Split-Path -Parent $PSScriptRoot
 $exe=Join-Path $root 'Service/PackLabelling.Service.exe'
 if(!(Test-Path -LiteralPath $exe)){throw 'Unpack the complete Windows connection-test ZIP.'}

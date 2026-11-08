@@ -10,6 +10,11 @@ param(
     [switch]$EnableSqlAuthentication
 )
 $ErrorActionPreference='Stop'
+# Match native-process decoding and the console without changing system locale.
+$consoleUtf8=[Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding=$consoleUtf8
+[Console]::OutputEncoding=$consoleUtf8
+$OutputEncoding=$consoleUtf8
 if($env:OS -ne 'Windows_NT') {throw 'Run on Windows with an account allowed to administer local SQL Server.'}
 if((Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue).Status -eq 'Running'){throw 'Stop PackLabelling.Equipment before database setup.'}
 $root=Split-Path -Parent $PSScriptRoot

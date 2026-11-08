@@ -1,4 +1,9 @@
 $ErrorActionPreference = 'Stop'
+# Match native-process decoding and the console without changing system locale.
+$consoleUtf8=[Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding=$consoleUtf8
+[Console]::OutputEncoding=$consoleUtf8
+$OutputEncoding=$consoleUtf8
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $packageRoot = $projectRoot
 if (!(Test-Path (Join-Path $packageRoot 'Service/PackLabelling.Service.exe'))) {

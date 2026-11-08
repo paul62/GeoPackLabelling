@@ -6,6 +6,9 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 using PackLabelling.Service;
 
+// Keep diagnostics, redirected output and stderr independent of the Windows OEM code page.
+Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+
 using var instance=new Mutex(false,@"Global\PackLabelling.Equipment");
 if(!instance.WaitOne(0))throw new InvalidOperationException("Служба оборудования уже запущена.");
 try { RunServiceAsync(args).GetAwaiter().GetResult(); }

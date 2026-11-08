@@ -1,5 +1,5 @@
 {
-  "tag": "v0.3.0",
-  "title": "PackLabelling v0.3.0 — S7, печать и локальная SQL Server Express",
+  "tag": "v0.3.1",
+  "title": "PackLabelling v0.3.1 — исправление русского вывода в Windows",
   "prerelease": false
 }
