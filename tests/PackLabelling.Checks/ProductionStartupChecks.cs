@@ -12,7 +12,7 @@ internal static class ProductionStartupChecks {
         options.ConnectionString="";
         options.LocalSqlConnectionString="Server=localhost;Database=PackLabelling;Integrated Security=True";
         foreach(var plc in options.Plcs)plc.EndpointUrl="";
-        foreach(var marker in options.Markers){marker.Host="";marker.TemplateFile="label.prn";}
+        foreach(var marker in options.Markers){marker.Host="";marker.Transport="Tcp";marker.TemplateFile="label.prn";}
         options.Validate(allowUnconfiguredDevices:true);
         bool rejected=false;
         try{options.Validate();}catch(ArgumentException){rejected=true;}
