@@ -32,6 +32,8 @@ try {
     $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw | ConvertFrom-Json
     if(!$licenses.Accepted -or @($licenses.Packages|Where-Object Package -Like 'OPCFoundation*').Count){throw 'Unexpected PLC SDK dependency.'}
     Write-Host 'PASS: S7-only release includes current PLC sources, instructions and reviewed dependencies.'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-local-config.ps1') -ConfigScriptPath (Join-Path $package 'scripts/local-config.ps1')
+    if($LASTEXITCODE -ne 0){throw 'Published protected configuration writer failed.'}
     & (Join-Path $PSScriptRoot 'check-console-encoding.ps1') -PackageDirectory $package
     & (Join-Path $PSScriptRoot 'check-standalone-print.ps1') -PackageDirectory $package
     $connectionReport=Join-Path ([IO.Path]::GetTempPath()) ('PackLabelling-connection-'+[guid]::NewGuid().ToString('N')+'.json')

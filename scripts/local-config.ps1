@@ -19,12 +19,17 @@ function Write-PackLabellingLocalConfig {
     $acl = New-Object Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true,$false)
     $current = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $acl.SetOwner($current)
     foreach ($identity in @($current, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))) {
         $rule = [Security.AccessControl.FileSystemAccessRule]::new($identity,'FullControl','ContainerInherit, ObjectInherit','None','Allow')
         $acl.AddAccessRule($rule)
     }
-    Set-Acl -LiteralPath $directory -AclObject $acl
+    # Persist only the DACL changed above. Set-Acl can also try to write the SACL,
+    # which requires SeSecurityPrivilege on an already protected directory.
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($directory),$acl)
+    } else {
+        [IO.Directory]::SetAccessControl($directory,$acl)
+    }
     if (Test-Path -LiteralPath $destination) {
         $backup = Join-Path $directory ('backup-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fffffff') + '.json')
         Copy-Item -LiteralPath $destination -Destination $backup

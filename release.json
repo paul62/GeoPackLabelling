@@ -1,5 +1,5 @@
 {
-  "tag": "v0.3.2",
-  "title": "PackLabelling v0.3.2 — реальная SQL Server и постоянный доступ к сбросу",
+  "tag": "v0.3.3",
+  "title": "PackLabelling v0.3.3 — исправление прав LocalConfig",
   "prerelease": false
 }
