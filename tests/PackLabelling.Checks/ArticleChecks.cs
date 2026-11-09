@@ -68,6 +68,9 @@ internal static class ArticleChecks {
         var retry=await repository.GetUnitAsync(UnitKind.Roll,"2",default);
         var same=await repository.GetOrCreateJobAsync("qr-frozen",MarkerId.Roll,retry,default);
         Check(same.Unit.LabelFields!["УникКод"]==frozen.Unit.LabelFields!["УникКод"],"Retry regenerated the durable QR.");
+        options.ErpArticles.Enabled=false;await repository.GetProductAsync("00001234",default);
+        Check((await repository.GetUnitAsync(UnitKind.Roll,"5",default)).LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal),"ERP disabled did not select the cached article autonomously.");
+        options.ErpArticles.Enabled=true;
         store.Current=store.Current! with{LocalFields=store.Current.LocalFields.Add(ArticleFields.ManualOriginKey,"1")};
         source.Offline=false;await repository.GetProductAsync("00001234",default);
         var manual=await repository.GetUnitAsync(UnitKind.Pallet,"3",default);
