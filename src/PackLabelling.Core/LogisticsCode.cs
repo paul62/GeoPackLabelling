@@ -22,7 +22,9 @@ public sealed class LogisticsValueSource {
 
 public sealed class LogisticsCodeOptions {
     public bool Enabled {get;set;}
-    public int CodeLength=>48;
+    public int CodeLength=>LogisticsRules.Length;
+    public string DateFormat=>"yyMMdd";
+    public string QuantityRule=>"Truncate";
     public LogisticsValueSource PlantCode {get;set;}=new(){SourceField="КодЗавода"};
     public LogisticsValueSource ProductionDate {get;set;}=new(){SourceField="BatchDate"};
     public LogisticsValueSource BatchNumber {get;set;}=new(){SourceField="BatchNumber"};
@@ -53,8 +55,8 @@ public sealed class LogisticsCodeOptions {
 
 public sealed record LogisticsCodeResult(string Code,string Caption);
 public static class LogisticsCode {
-    public const string PayloadField="ЛогистическийКод";
-    public const string CaptionField="ПодписьЛогистическогоКода";
+    public const string PayloadField=LogisticsRules.PayloadField;
+    public const string CaptionField=LogisticsRules.CaptionField;
     public const string LegacyField="ТекстКода";
     public static LogisticsCodeResult Generate(LogisticsCodeOptions options,IReadOnlyDictionary<string,string> values) {
         options.Validate();var segments=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -70,13 +72,16 @@ public static class LogisticsCode {
                 value=decimal.Truncate(amount).ToString("0",CultureInfo.InvariantCulture);
             } else {
                 if(raw.Any(c=>c is <'0' or >'9'))throw new InvalidDataException("Логистический код: «"+part.Caption+"» должен содержать только цифры 0–9.");
-                value=raw;
+                // PLC UnitNumber is commonly formatted as D6; its numeric ordinal still fits D3.
+                value=part.Name is "BatchOrdinal" or "BatchNumber"?raw.TrimStart('0'):raw;
+                if(value.Length==0)value="0";
             }
             if(value.Length>part.Width)throw new InvalidDataException($"Логистический код: «{part.Caption}» превышает {part.Width} символов; обрезание запрещено.");
             segments.Add(part.Name,value.PadLeft(part.Width,'0'));
         }
         if(expiry<production)throw new InvalidDataException("Логистический код: дата окончания хранения раньше даты производства.");
         string code=string.Concat(options.Segments().Select(s=>segments[s.Name]));
+        LogisticsRules.Validate(code);
         string caption=Regex.Replace(options.CaptionPattern,@"\{([A-Za-z]+)\}",m=>segments[m.Groups[1].Value]);
         return new(code,caption);
     }

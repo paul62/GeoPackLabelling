@@ -184,6 +184,7 @@ public sealed class MxlConverter {
     }
     private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value) {
         if(binding.Symbology=="Qr")QrRules.Validate(value);
+        if(binding.Symbology=="Code128"&&binding.Field==LogisticsRules.PayloadField)LogisticsRules.Validate(value);
         if(binding.Symbology=="Ean13" && !ValidEan13(value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");
         // ZXing.Net applies the 1D margin on EACH side. EAN-13 needs at least
         // 11 modules on the left and 7 on the right; use 11 symmetrically.

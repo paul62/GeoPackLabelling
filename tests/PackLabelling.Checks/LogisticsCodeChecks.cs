@@ -13,13 +13,14 @@ internal static class LogisticsCodeChecks {
         PlantCode=new(){SourceMode="Constant",ConstantValue="7"},Gcp=new(){SourceMode="Constant",ConstantValue="123456789"},
         ExpiryDate=new(){SourceMode="Constant",ConstantValue="2027-02-28"},Quantity=new(){SourceField="Amount"},
         UnitCode=new(){SourceMode="Constant",ConstantValue="123"},ProductCode=new(){SourceMode="Constant",ConstantValue="456789"}};
-    internal static UnitData Unit()=>new(UnitKind.Pallet,"9",new("TEST0001","TEST PRODUCT","42",new(2024,2,29)),0,4)
+    internal static UnitData Unit()=>new(UnitKind.Pallet,"000009",new("TEST0001","TEST PRODUCT","42",new(2024,2,29)),0,4)
         {LabelFields=new Dictionary<string,string>{{"Amount","250,9"}}.ToImmutableSortedDictionary(StringComparer.Ordinal)};
     public static Task NumericAndDates() {
         var options=Options();var unit=LogisticsCode.Bind(Unit(),options);var f=unit.LabelFields!;
         string[] parts=["007","240229","00042","009","123456789","270228","0000250","123","456789"];
         Check(f[LogisticsCode.PayloadField]==string.Concat(parts)&&f[LogisticsCode.PayloadField].Length==48,"Logistics segment order, date or padding differs.");
         Check(f[LogisticsCode.CaptionField]==string.Join(" ",parts)&&f[LogisticsCode.LegacyField]==f[LogisticsCode.PayloadField],"Caption or legacy raw code differs.");
+        Check(LogisticsCode.Bind(Unit() with{Number="9"},options).LabelFields![LogisticsCode.PayloadField]==f[LogisticsCode.PayloadField],"PLC D6 leading zeros changed the numeric ordinal.");
         foreach(var amount in new[]{("250.01","0000250"),("250,99","0000250"),("0.9","0000000"),("9999999.9","9999999")}) {
             var candidate=Unit() with{LabelFields=Unit().LabelFields!.SetItem("Amount",amount.Item1)};
             Check(LogisticsCode.Bind(candidate,options).LabelFields![LogisticsCode.PayloadField].Substring(32,7)==amount.Item2,"Quantity was rounded, scaled or formatted with a decimal separator.");
@@ -29,6 +30,7 @@ internal static class LogisticsCodeChecks {
         return Task.CompletedTask;
     }
     public static Task InvalidData() {
+        Reject(()=>LogisticsRules.Validate(new string('1',47)),"48");Reject(()=>LogisticsRules.Validate(new string('1',49)),"48");Reject(()=>LogisticsRules.Validate(new string('1',47)+"A"),"48");
         foreach(var bad in new[]{"-1","1e3","1 000","1,234.5","1.2.3","10000000"})Reject(()=>LogisticsCode.Bind(Unit() with{LabelFields=Unit().LabelFields!.SetItem("Amount",bad)},Options()));
         Reject(()=>LogisticsCode.Bind(Unit() with{LabelFields=null},Options()),"Количество");
         foreach(var change in new Action<LogisticsCodeOptions>[] {
@@ -46,7 +48,7 @@ internal static class LogisticsCodeChecks {
     public static async Task SourcesAndFreeze() {
         var article=ArticleChecks.Example() with{Fields=ArticleChecks.Example().Fields.SetItem("BatchDate","2024-02-29").SetItem("BatchNumber","42").SetItem("QREnabled","0"),LocalFields=ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add("Amount","250,9").Add(ArticleFields.ManualOriginKey,"1")};
         var production=new ArticleProductionRepository(new SimulationRepository(),new ArticleStore(article),new NoRemote(),new(){Logistics=Options()},new RuntimeState(new()));
-        await production.GetProductAsync(article.Code,default);var produced=await production.GetUnitAsync(UnitKind.Pallet,"9",default);
+        await production.GetProductAsync(article.Code,default);var produced=await production.GetUnitAsync(UnitKind.Pallet,"000009",default);
         Check(produced.LabelFields!.ContainsKey(LogisticsCode.PayloadField)&&produced.LabelFields["Amount"]=="250,9","Production path omitted logistics or changed the printed quantity.");
         Check(!(await production.GetUnitAsync(UnitKind.Roll,"9",default)).LabelFields!.ContainsKey(LogisticsCode.PayloadField),"Production path added pallet logistics to a roll.");
         var options=Options();options.CaptionPattern="{PlantCode}/{BatchNumber}/{BatchOrdinal}";

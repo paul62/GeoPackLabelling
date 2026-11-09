@@ -15,7 +15,7 @@ try {
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse
     Copy-Item sql (Join-Path $output 'sql') -Recurse
     New-Item -ItemType Directory (Join-Path $output 'docs') | Out-Null
-    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
+    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','logistics-code.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
         Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
     Copy-Item plc (Join-Path $output 'plc') -Recurse
@@ -29,6 +29,7 @@ try {
     Copy-Item docs/marking-controls.md (Join-Path $output 'MARKING-CONTROLS.md')
     Copy-Item docs/administrator-settings.md (Join-Path $output 'ADMINISTRATOR-SETTINGS.md')
     Copy-Item docs/packaging-mxl.md (Join-Path $output 'PACKAGING-MXL.md')
+    Copy-Item docs/logistics-code.md (Join-Path $output 'LOGISTICS-CODE.md')
     New-Item -ItemType Directory -Path (Join-Path $output 'Service/Templates/Packaging') -Force | Out-Null
     Copy-Item samples/mxl/packaging-pallet.profile.json (Join-Path $output 'Service/Templates/Packaging/packaging-pallet.profile.json')
     Copy-Item docs/s7-bench.md (Join-Path $output 'START-TEST.md')
@@ -43,8 +44,8 @@ try {
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
         Commit = $SourceCommit; CreatedUtc = [DateTime]::UtcNow.ToString('o')
-        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'PackLabelling v0.3.8; real SQL; S7 layout 2; PC watchdog; no installer or SQL media'
-        PlcNativeLayout = 2; PcWatchdog = $true; ManualArticles = $true; LocalFilePreview = $true; CheckboxOnlyControl = $true; AdministratorSettings = $true; RegistryConfiguration = $true; PackagingMxl = $true; QrLength = 27; CatalogSelection = $false
+        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'PackLabelling v0.3.9; real SQL; S7 layout 2; PC watchdog; no installer or SQL media'
+        PlcNativeLayout = 2; PcWatchdog = $true; ManualArticles = $true; LocalFilePreview = $true; CheckboxOnlyControl = $true; AdministratorSettings = $true; RegistryConfiguration = $true; PackagingMxl = $true; QrLength = 27; CatalogSelection = $false; LogisticsCode = $true; LogisticsLength = 48; LogisticsQuantityRule = 'Truncate'
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($output.Length + 1).Replace('\', '/')

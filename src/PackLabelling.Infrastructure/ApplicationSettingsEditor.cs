@@ -23,6 +23,8 @@ public sealed class ApplicationSettingsEditor {
     public string[] ProfileNames=>((_root["profiles"] as JsonObject)?.Select(x=>x.Key)??[]).ToArray();
     private JsonNode? Node(IEnumerable<string> path){JsonNode? n=_root;foreach(string key in path)n=n is JsonArray a?a[int.Parse(key,CultureInfo.InvariantCulture)]:n?[key];return n;}
     public string Value(ApplicationSettingRow row) {
+        if(row.Path.Contains("logistics")&&row.Path[^1]=="quantityRule")return "Отбросить дробную часть";
+        if(row.Path.Contains("logistics")&&row.Path[^1]=="dateFormat")return "ГГММДД";
         if(row.Path[^1]=="sourceMode")return Node(row.Path)?.GetValue<string>()=="Constant"?"Константа":"Поле";
         if(row.Path[^1]=="qrRandomLength") {
             try {return OfflineQrCode.RandomLength(QrFields?.GetValueOrDefault("QRSiteAddress"),QrFields?.GetValueOrDefault("QRManufacturer"),Build().Application.ErpArticles.OfflineQr).ToString(CultureInfo.InvariantCulture);}
@@ -89,7 +91,7 @@ public sealed class ApplicationSettingsEditor {
         }
         string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
         string[]? choices=Choices(path,kind);
-        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId" or "qrRandomLength" or "qrLength" or "codeLength",Choices:choices,AllowCustom:field is "numberFormat" or "sourceField"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
+        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:(field is "simulation" or "stationId" or "qrRandomLength" or "qrLength")||(path.Contains("logistics")&&field is "codeLength" or "dateFormat" or "quantityRule"),Choices:choices,AllowCustom:field is "numberFormat" or "sourceField"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
     }
     private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields" or "profiles";
     private string[]? Choices(string[] path,JsonValueKind kind) {
@@ -117,7 +119,7 @@ public sealed class ApplicationSettingsEditor {
     }
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
-        ["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",
+        ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",
         ["sourceMode"]="Источник",["sourceField"]="Имя поля",["constantValue"]="Постоянное значение",
         ["plantCode"]="Код завода (3)",["productionDate"]="Дата производства (6)",["batchNumber"]="Номер партии (5)",["batchOrdinal"]="Номер в партии (3)",["gcp"]="Идентификатор GCP (9)",["expiryDate"]="Дата окончания хранения (6)",["quantity"]="Количество (7)",["unitCode"]="Единица измерения (3)",["productCode"]="Код товара (6)",
         ["server"]="Сервер",["database"]="База данных",["authentication"]="Авторизация",["login"]="Логин",["password"]="Пароль",["additionalParameters"]="Дополнительные параметры",

@@ -1,5 +1,6 @@
 using PackLabelling.Labels;
 using PackLabelling.Core;
+using PackLabelling.Contracts;
 using ZXing;
 
 internal static class PackagingMxlChecks {
@@ -21,6 +22,11 @@ internal static class PackagingMxlChecks {
             var profile=new LabelProfile{WidthMm=100,HeightMm=150,Dpi=dpi,Language="WindowsDriver",MarginMm=1,AllowFontSubstitution=true,
                 Barcodes=new(){["EAN13_1_ОБР_У180"]=new(){Symbology="Ean13",Field="EAN13",Rotation=180,UseCellBounds=true},["CODE128_3_ОБР_У90"]=new(){Symbology="Code128",Field=LogisticsCode.PayloadField,Rotation=90}},
                 NamedTextFields=new(){["EAN13_1_ОБР_У180_text"]="EAN13",["CODE128_3_ОБР_У90_text"]=LogisticsCode.CaptionField}};
+            if(dpi==203) {
+                var invalid=new Dictionary<string,string>(values){[LogisticsCode.PayloadField]=new string('1',47)};bool rejected=false;
+                try{new MxlConverter().Convert(doc,profile,invalid);}catch(InvalidDataException ex){rejected=ex.Message.Contains("48",StringComparison.Ordinal);}
+                Check(rejected,"MXL rendering accepted an invalid canonical logistics code.");
+            }
             var print=new MxlConverter().Convert(doc,profile,values);
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.CODE_128)==values[LogisticsCode.PayloadField],"Packaging Code128 cannot decode at "+dpi);
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.EAN_13)==values["EAN13"],"Packaging EAN13 cannot decode at "+dpi);
