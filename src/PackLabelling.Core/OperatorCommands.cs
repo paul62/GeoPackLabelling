@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null,IApplicationConfigurationStore? applicationConfiguration=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -41,7 +41,16 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind is CommandKind.ConfirmManualRollApplied or CommandKind.RetryApplication) {
+            if(r.Kind==CommandKind.SaveApplicationSettings) {
+                if(applicationConfiguration is null)throw new InvalidOperationException("Полные настройки не поддерживаются этой службой.");
+                using var change=state.BeginConfigurationChange();
+                try {
+                    await applicationConfiguration.SaveAsync(r.ApplicationSettingsJson??throw new ArgumentException("Настройки не переданы."),
+                        r.ExpectedConfigurationRevision??throw new ArgumentException("Версия настроек не передана."),ct);
+                    state.ConfigurationSaved();
+                } catch(Exception ex) when(ex is IOException or OperationCanceledException) {state.ConfigurationSaved(uncertain:true);throw;}
+                state.Log("Настройки","Настройки приложения сохранены в реестре. Перезапустите службу.","Перезапуск");
+            } else if(r.Kind is CommandKind.ConfirmManualRollApplied or CommandKind.RetryApplication) {
                 if(rollRecovery is null)throw new InvalidOperationException("Локальная база восстановления не настроена.");
                 var id=r.JobId??throw new ArgumentException("Не указано задание.");
                 if(state.AnyBusy||snapshot.Configuration?.Blocked==true||snapshot.Markers.Any(m=>m.Busy||m.CanApply)||!snapshot.DatabaseConnected)

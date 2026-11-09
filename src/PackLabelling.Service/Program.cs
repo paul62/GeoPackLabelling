@@ -24,14 +24,19 @@ if(args.Contains("--print-test",StringComparer.OrdinalIgnoreCase)) {
     Environment.ExitCode=await PrintBench.RunAsync(args);
     return;
 }
+bool explicitConfig=args.Contains("--config",StringComparer.Ordinal);
 string config=File.Exists(Path.Combine(AppContext.BaseDirectory,"LocalConfig","appsettings.Local.json"))?"LocalConfig/appsettings.Local.json":"appsettings.json";
 for(int i=0;i<args.Length;i++)if(args[i]=="--config"&&i+1<args.Length)config=args[++i];
 string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirectory,config);
-var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
-// Normal service execution always uses the real local SQL database, including legacy configurations.
+var registered=explicitConfig?null:new WindowsRegistrySettings().Read();
+var options=registered?.Application??JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 options.Simulation=false;
-options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
-options.LocalSqlConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_LOCAL_SQL_CONNECTION")??options.LocalSqlConnectionString;
+if(registered is not null) {
+    options.LocalSqlConnectionString=registered.LocalDatabase.Build();options.ConnectionString=registered.RemoteDatabase.Build(allowEmpty:true);
+} else {
+    options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
+    options.LocalSqlConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_LOCAL_SQL_CONNECTION")??options.LocalSqlConnectionString;
+}
 if(args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)) {
     Environment.ExitCode=await ConnectionProbe.RunAsync(options,args);
     return;
@@ -60,7 +65,7 @@ for(int i=0;i<args.Length;i++) {
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try {
             var saved=await localRepository.ReadEquipmentSettingsAsync(deadline.Token);
-            if(saved is not null)EquipmentConnections.Apply(options,saved.Values);
+            if(saved is not null&&(registered?.UseSavedDeviceAddresses??true))EquipmentConnections.Apply(options,saved.Values);
         } catch(EquipmentSettingsSchemaException ex){settingsSchemaWarning=ex.Message;}
     }
     // Saved addresses are authoritative and are applied before transports and workers are created.
@@ -85,7 +90,7 @@ for(int i=0;i<args.Length;i++) {
         },repository)).ToArray();
     IRollRecoveryStore recoveryStore=localRepository;
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,recoveryStore)).ToArray();
-    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,recoveryStore,new WindowsPrinterCatalog());
+    var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,recoveryStore,new WindowsPrinterCatalog(),new RegistryApplicationConfigurationStore(new WindowsRegistrySettings()));
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,recoveryStore)};
     if(!string.IsNullOrWhiteSpace(options.ConnectionString))hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);

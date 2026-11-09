@@ -44,7 +44,12 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(host);
                 timeout.CancelAfter(20000);
                 var request=await PipeWire.ReadAsync<UiRequest>(pipe,timeout.Token);
-                var reply=await commands.ExecuteAsync(request,timeout.Token);
+                bool requiresAdmin=ApplicationConfigurationPolicy.RequiresAdministrator(request.Kind);
+                bool administrator=false;
+                if(requiresAdmin)try {
+                    pipe.RunAsClient(()=>{using var identity=WindowsIdentity.GetCurrent(true);administrator=identity is not null&&new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);});
+                } catch(UnauthorizedAccessException) { }
+                var reply=requiresAdmin&&!administrator?new UiReply(request.Id,false,"Настройки доступны только администратору компьютера.",state.Snapshot()):await commands.ExecuteAsync(request,timeout.Token);
                 await PipeWire.WriteAsync(pipe,reply,timeout.Token);
             }
         } catch(Exception ex) when(ex is IOException or OperationCanceledException or System.Text.Json.JsonException or InvalidDataException){ }

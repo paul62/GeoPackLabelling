@@ -23,7 +23,8 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             return new(await _raw.RenderAsync(job,ct));
         }
         string template=Inside(templateFile),profilePath=Inside(profileFile);
-        byte[] bytes=await ReadAsync(template,5*1024*1024,ct),profileBytes=await ReadAsync(profilePath,65536,ct);
+        byte[] bytes=await ReadAsync(template,5*1024*1024,ct),profileBytes=options.MxlProfiles.TryGetValue(profileFile,out var configuredProfile)?System.Text.Encoding.UTF8.GetBytes(configuredProfile):await ReadAsync(profilePath,65536,ct);
+        if(profileBytes.Length>65536)throw new InvalidDataException("MXL profile is too large.");
         var profile=JsonSerializer.Deserialize<LabelProfile>(profileBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Empty MXL profile.");
         if(marker.Transport=="WindowsDriver") {
             if(profile.Language!="WindowsDriver")throw new InvalidDataException("Для WindowsDriver выберите Language=WindowsDriver в профиле MXL.");

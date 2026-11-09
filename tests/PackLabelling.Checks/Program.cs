@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),
+    ("Full settings editor preserves typed presets, queues, profiles and binding edits",ApplicationConfigurationChecks.TypedEditor),
     ("PC status commits independently without replaying machine commands",PcStatusChecks.IndependentCommit),
     ("PC status failures abort and pallet DB areas remain isolated",PcStatusChecks.FailuresAndAreas),
     ("PC mode separates checkbox groups from automatic pause",PcStatusChecks.ModeProjection),

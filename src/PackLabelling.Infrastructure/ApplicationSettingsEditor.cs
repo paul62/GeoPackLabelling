@@ -1,0 +1,114 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+using PackLabelling.Labels;
+
+namespace PackLabelling.Infrastructure;
+
+public sealed record ApplicationSettingRow(string[] Path,string Group,string Caption,JsonValueKind Kind,bool Secret=false,bool ReadOnly=false,bool Map=false,string[]? Choices=null,bool AllowCustom=false);
+
+// Typed values are edited as fields; dictionaries are expanded and managed with Add/Delete.
+public sealed class ApplicationSettingsEditor {
+    private readonly JsonObject _root;
+    public ApplicationSettingsEditor(RegisteredApplicationSettings settings) {
+        _root=(JsonSerializer.SerializeToNode(settings,WireJson.Options) as JsonObject)??throw new InvalidDataException("Пустые настройки.");
+        var profiles=new JsonObject();foreach(var pair in settings.Application.MxlProfiles)profiles[pair.Key]=JsonSerializer.SerializeToNode(JsonSerializer.Deserialize<LabelProfile>(pair.Value,WireJson.Options)??new(),WireJson.Options);
+        _root["profiles"]=profiles;
+    }
+    public string[] PrinterNames {get;set;}=[];
+    public string[] TemplateNames {get;set;}=[];
+    public string[] ProfileNames=>((_root["profiles"] as JsonObject)?.Select(x=>x.Key)??[]).ToArray();
+    private JsonNode? Node(IEnumerable<string> path){JsonNode? n=_root;foreach(string key in path)n=n is JsonArray a?a[int.Parse(key,CultureInfo.InvariantCulture)]:n?[key];return n;}
+    public string Value(ApplicationSettingRow row) {
+        var value=Node(row.Path);if(row.Map)return (value as JsonObject)?.Count.ToString(CultureInfo.InvariantCulture)??"0";
+        if(value is JsonArray list)return string.Join(", ",list.Select(x=>x?.GetValue<string>()??""));
+        if(row.Kind is JsonValueKind.True or JsonValueKind.False)return value?.GetValue<bool>()==true?"Да":"Нет";
+        return value is null?"":value is JsonValue v&&v.GetValueKind()==JsonValueKind.String?v.GetValue<string>():value.ToJsonString();
+    }
+    public void Set(ApplicationSettingRow row,string text) {
+        if(row.ReadOnly||row.Map)return;
+        JsonNode? value;
+        if(row.Kind is JsonValueKind.True or JsonValueKind.False)value=JsonValue.Create(text switch{"Да"=>true,"Нет"=>false,_=>throw new InvalidDataException("Выберите Да или Нет.")});
+        else if(row.Kind==JsonValueKind.Number||row.Path[^1]=="palletSide2DbNumber") {
+            if(text.Length==0&&row.Path[^1]=="palletSide2DbNumber")value=null;
+            else {if(!decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var number))throw new InvalidDataException("Укажите число, десятичный разделитель — точка.");value=JsonValue.Create(number);}
+        } else if(row.Kind==JsonValueKind.Array)value=new JsonArray(text.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray());
+        else value=text.Length==0&&row.Kind==JsonValueKind.Null?null:JsonValue.Create(text);
+        var parent=Node(row.Path[..^1])??throw new InvalidDataException("Параметр удалён.");
+        if(parent is JsonArray array)array[int.Parse(row.Path[^1],CultureInfo.InvariantCulture)]=value;else parent[row.Path[^1]]=value;
+    }
+    public void Add(ApplicationSettingRow row,string key) {
+        string[] path=row.Map?row.Path:row.Path[..^1];
+        while(Node(path) is not JsonObject || !IsMap(path)){if(path.Length<2)throw new InvalidDataException("Выберите список привязок.");path=path[..^1];}
+        if(string.IsNullOrWhiteSpace(key)||key.Length>128||key.Any(char.IsControl))throw new InvalidDataException("Укажите имя привязки до 128 символов.");
+        var map=(JsonObject)Node(path)!;if(map.ContainsKey(key))throw new InvalidDataException("Привязка с таким именем уже есть.");
+        if(path[^1]=="unitBindings"&&key is not ("Roll" or "Pallet"))throw new InvalidDataException("Выберите Roll или Pallet.");
+        map[key]=path[^1] switch {"templates"=>JsonSerializer.SerializeToNode(new ArticleTemplate(),WireJson.Options),"barcodes"=>JsonSerializer.SerializeToNode(new BarcodeBinding{Symbology="Qr"},WireJson.Options),_=>JsonValue.Create("")};
+    }
+    public void Delete(ApplicationSettingRow row) {
+        var path=row.Path;
+        while(path.Length>1) {
+            if(IsMap(path[..^1])&&Node(path[..^1]) is JsonObject map){map.Remove(path[^1]);return;}
+            path=path[..^1];
+        }
+        throw new InvalidDataException("Удалять можно только добавленные привязки.");
+    }
+    public void ImportProfile(string name,string json) {
+        var value=JsonSerializer.Deserialize<LabelProfile>(json,WireJson.Options)??throw new InvalidDataException("Пустой профиль.");value.Validate();
+        ((JsonObject)_root["profiles"]!)[name]=JsonSerializer.SerializeToNode(value,WireJson.Options);
+    }
+    public RegisteredApplicationSettings Build() {
+        var value=JsonSerializer.Deserialize<RegisteredApplicationSettings>(_root.ToJsonString(),WireJson.Options)??throw new InvalidDataException("Пустые настройки.");
+        value.Application.MxlProfiles=((JsonObject)_root["profiles"]!).ToDictionary(p=>p.Key,p=>p.Value?.ToJsonString()??throw new InvalidDataException("Пустой профиль."));return value;
+    }
+    public IReadOnlyList<ApplicationSettingRow> Rows() {
+        var rows=new List<ApplicationSettingRow>();
+        foreach(string name in new[]{"localDatabase","remoteDatabase"})Walk(Node([name]),[name],name=="localDatabase"?"Локальная SQL-база":"Удалённая SQL-база",rows);
+        foreach(var pair in (JsonObject)_root["application"]!) {
+            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles")continue;
+            if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
+                for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
+            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки",_=>"Общие настройки"},rows);
+        }
+        foreach(var pair in (JsonObject)_root["profiles"]!)Walk(pair.Value,["profiles",pair.Key],"Профиль MXL: "+pair.Key,rows);
+        return rows;
+    }
+    private void Walk(JsonNode? value,string[] path,string group,List<ApplicationSettingRow> rows) {
+        if(value is JsonObject obj) {
+            if(IsMap(path))rows.Add(new(path,group,Caption(path[^1]),JsonValueKind.Object,ReadOnly:true,Map:true));
+            foreach(var child in obj)Walk(child.Value,[..path,child.Key],group,rows);return;
+        }
+        string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
+        string[]? choices=Choices(path,kind);
+        rows.Add(new(path,group,Caption(field),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId",Choices:choices,AllowCustom:field=="numberFormat"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
+    }
+    private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields";
+    private string[]? Choices(string[] path,JsonValueKind kind) {
+        string field=path[^1];
+        if(kind is JsonValueKind.True or JsonValueKind.False)return ["Да","Нет"];
+        return field switch {
+            "authentication"=>["SqlPassword","Windows"],"protocol"=>["S7"],"cpu"=>["S71200","S71500"],"transport"=>["Tcp","WindowsDriver","Ftp"],
+            "windowsDpi" or "dpi"=>["203","300","406"],"language"=>["Fingerprint","ZSim","WindowsDriver"],"rotation"=>["0","90","180","270"],"symbology"=>["Qr","Ean13"],
+            "role"=>Enum.GetNames<PlcRole>(),"id" when path.Contains("markers")=>Enum.GetNames<MarkerId>(),
+            "applicatorPlcId"=>((JsonArray)_root["application"]!["plcs"]!).Select(p=>p!["id"]!.GetValue<string>()).ToArray(),
+            "windowsPrinterName"=>["",..PrinterNames],"encoding"=>["utf-8","us-ascii","windows-1251","cp866","utf-16"],
+            "numberFormat"=>Enumerable.Range(1,12).Select(n=>"D"+n).ToArray(),
+            "mxlProfileFile" or "rollProfile" or "palletProfile"=>["",..ProfileNames],
+            "templateFile" or "rollMxl" or "palletMxl"=>["",..TemplateNames],_=>null
+        };
+    }
+    private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
+    private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
+        ["server"]="Сервер",["database"]="База данных",["authentication"]="Авторизация",["login"]="Логин",["password"]="Пароль",["additionalParameters"]="Дополнительные параметры",
+        ["simulation"]="Имитация (в рабочей версии отключена)",["pipeName"]="Канал связи интерфейса",["operatorGroup"]="Группа операторов Windows",["stationId"]="StationId существующей базы",["lineNumber"]="Номер линии",["initialProductCode"]="Артикул при запуске",["templatesDirectory"]="Папка макетов",
+        ["syncPollMs"]="Период синхронизации, мс",["syncBatchSize"]="Пакет синхронизации, записей",["remoteOperationTimeoutMs"]="Ожидание удалённой БД, мс",["cacheRefreshMs"]="Обновление справочника, мс",["cacheMaxAgeHours"]="Срок кэша, ч",["cacheUnitLimitPerProduct"]="Изделий на артикул в кэше",["offlineProductCodes"]="Автономные артикулы через запятую",["readLabelFields"]="Читать поля этикетки из БД",
+        ["printedTimeoutMs"]="Ожидание печати, мс",["prepareAckTimeoutMs"]="Ожидание разрешения печати, мс",["applyRequestTimeoutMs"]="Ожидание запроса нанесения, мс",["applyTimeoutMs"]="Ожидание нанесения, мс",
+        ["id"]="Идентификатор",["role"]="Назначение",["endpointUrl"]="Адрес S7 (s7://IP:порт)",["protocol"]="Протокол",["pollMs"]="Период опроса, мс",["ioTimeoutMs"]="Ожидание обмена, мс",["connectTimeoutMs"]="Ожидание соединения, мс",["snapshotAttempts"]="Попыток согласованного чтения",["heartbeatTimeoutMs"]="Контроль heartbeat, мс",["sequenceEpoch"]="Идентификатор последовательности линии",["numberFormat"]="Формат номера изделия",["cpu"]="Модель CPU",["rack"]="Стойка",["slot"]="Слот",["dbNumber"]="Номер DB",["palletSide2DbNumber"]="DB второй стороны поддона",
+        ["applicatorPlcId"]="ПЛК аппликатора",["host"]="IP принтера",["transport"]="Способ печати",["windowsPrinterName"]="Очередь печати Windows",["windowsDpi"]="Разрешение Windows, DPI",["port"]="Порт принтера",["remotePath"]="Путь FTP",["userEnvironment"]="Переменная Windows с логином FTP",["passwordEnvironment"]="Переменная Windows с паролем FTP",["templateFile"]="Макет",["mxlProfileFile"]="Профиль MXL",["encoding"]="Кодировка",["sendTimeoutMs"]="Ожидание отправки, мс",["maxPrintAttempts"]="Попыток печати",["printRetryDelayMs"]="Задержка повторной печати, мс",
+        ["blowLeadMs"]="Поддув до печати, мс",["printTimeoutMs"]="Предельное время печати, мс",["labelArrivalTimeoutMs"]="Ожидание этикетки после печати, мс",["forwardTimeoutMs"]="Ход вперёд, мс",["returnTimeoutMs"]="Возврат, мс",["labelReleaseDelayMs"]="Задержка отпускания этикетки, мс",
+        ["enabled"]="Использовать ERP",["tableName"]="Таблица ERP",["qrPattern"]="Формат QR",["unitBindings"]="Поля номера изделия",["templates"]="Привязки макетов ERP",["rollMxl"]="Макет рулона",["rollProfile"]="Профиль рулона",["palletMxl"]="Макет поддона",["palletProfile"]="Профиль поддона",
+        ["widthMm"]="Ширина, мм",["heightMm"]="Высота, мм",["marginMm"]="Поля, мм",["dpi"]="Разрешение, DPI",["language"]="Язык принтера",["rotation"]="Поворот, °",["allowFontSubstitution"]="Замена недоступных шрифтов",["minimumFontPoints"]="Минимальный кегль, pt",["jobBindings"]="Подстановка данных задания",["barcodes"]="Штрихкоды",["namedTextFields"]="Именованные поля",["symbology"]="Тип штрихкода",["field"]="Поле данных"
+    };
+}

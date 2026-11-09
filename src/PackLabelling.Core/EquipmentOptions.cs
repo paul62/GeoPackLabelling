@@ -19,6 +19,7 @@ public sealed class EquipmentOptions {
     public List<string> OfflineProductCodes { get; set; } = [];
     public string InitialProductCode { get; set; } = "";
     public string TemplatesDirectory { get; set; } = "Templates";
+    public Dictionary<string,string> MxlProfiles {get;set;}=[];
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
     public int PrintedTimeoutMs { get; set; } = 20000;

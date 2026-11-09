@@ -65,7 +65,7 @@ try {
     & dotnet publish (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests/PackLabelling.FixtureHost') -c Release -r win-x64 --self-contained true -o $fixtureRoot
     if($LASTEXITCODE -ne 0){throw 'CI fixture host build failed.'}
     $service = Start-Process (Join-Path $fixtureRoot 'PackLabelling.FixtureHost.exe') -ArgumentList ('"'+(Join-Path $package 'Service')+'"') -WorkingDirectory (Join-Path $package 'Service') -PassThru
-    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $config.PipeName, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $config.PipeName, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification)
     $pipe.Connect(30000)
     $id = [guid]::NewGuid().ToString()
     $bytes = [Text.Encoding]::UTF8.GetBytes((@{id=$id;kind='Snapshot'} | ConvertTo-Json -Compress))

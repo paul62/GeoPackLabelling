@@ -1,0 +1,11 @@
+namespace PackLabelling.Core;
+
+public interface IApplicationConfigurationStore {
+    Task SaveAsync(string configuration,long expectedRevision,CancellationToken ct);
+}
+
+public static class ApplicationConfigurationPolicy {
+    public static bool RequiresAdministrator(PackLabelling.Contracts.CommandKind kind)=>kind is
+        PackLabelling.Contracts.CommandKind.GetEquipmentSettings or PackLabelling.Contracts.CommandKind.SaveEquipmentSettings or
+        PackLabelling.Contracts.CommandKind.ListWindowsPrinters or PackLabelling.Contracts.CommandKind.SaveApplicationSettings;
+}
