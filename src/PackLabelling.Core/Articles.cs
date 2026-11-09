@@ -69,8 +69,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         RequireCode(code);
         var manual=await local.ReadArticleAsync(code,ct);
         if(manual?.IsManual==true) {
-            var product=manual.Product();_selected=manual;state.Article(new(manual.Code,true,manual.CachedUtc));
-            state.Log("Артикул",manual.Code+" — выбран артикул, созданный вручную.","Локально");return product;
+            var manualProduct=manual.Product();_selected=manual;state.Article(new(manual.Code,true,manual.CachedUtc));
+            state.Log("Артикул",manual.Code+" — выбран артикул, созданный вручную.","Локально");return manualProduct;
         }
         if(!options.ErpArticles.Enabled){_selected=null;return await jobs.GetProductAsync(code,ct);}
         ArticleRecord article;bool offline=false;
