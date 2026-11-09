@@ -22,6 +22,7 @@ public sealed class EquipmentOptions {
     public Dictionary<string,string> MxlProfiles {get;set;}=[];
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
+    public LogisticsCodeOptions Logistics {get;set;}=new();
     public int PrintedTimeoutMs { get; set; } = 20000;
     public int PrepareAckTimeoutMs {get;set;}=3000;
     public int ApplyRequestTimeoutMs {get;set;}=120000;
@@ -35,6 +36,7 @@ public sealed class EquipmentOptions {
         if(LineNumber is <0 or >999999)throw new ArgumentException("Номер линии должен быть от 1 до 999999; 0 означает, что номер ещё не задан.");
         ApplicatorCycle.Validate();
         ErpArticles.OfflineQr.Validate();
+        Logistics.Validate();
         if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
         if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
             throw new ArgumentException("ERP article configuration is too large.");

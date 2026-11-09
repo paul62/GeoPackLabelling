@@ -96,9 +96,9 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public async Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct) {
         if(_selected is null&&!options.ErpArticles.Enabled) {
             var cached=await jobs.GetUnitAsync(kind,number,ct);
-            if(cached.LabelFields is not {} saved || !QrEnabled(saved.GetValueOrDefault("QREnabled")))return cached;
+            if(cached.LabelFields is not {} saved || !QrEnabled(saved.GetValueOrDefault("QREnabled")))return LogisticsCode.Bind(cached,options.Logistics);
             var frozen=saved.ToBuilder();frozen["УникКод"]=OfflineQrCode.Generate(saved.GetValueOrDefault("QRSiteAddress"),saved.GetValueOrDefault("QRManufacturer"),(timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
-            return cached with{LabelFields=frozen.ToImmutable()};
+            return LogisticsCode.Bind(cached with{LabelFields=frozen.ToImmutable()},options.Logistics);
         }
         ct.ThrowIfCancellationRequested();var article=_selected??throw new ReferenceDataUnavailableException("Сначала выберите артикул.");RequireFresh(article);
         if(string.IsNullOrWhiteSpace(number)||number.Length>64)throw new ArgumentException("Не задан номер изделия.");
@@ -127,7 +127,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             else if(binding.Key=="RollCount" && int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n>0)count=n;
             else throw new InvalidDataException("Неверная привязка параметра изделия: "+binding.Key);
         }
-        return new UnitData(kind,number,article.Product(),length,count){LabelFields=fields.ToImmutable()};
+        return LogisticsCode.Bind(new UnitData(kind,number,article.Product(),length,count){LabelFields=fields.ToImmutable()},options.Logistics);
     }
     private static bool QrEnabled(string? value)=>value is "1" || string.Equals(value,"true",StringComparison.OrdinalIgnoreCase);
     public Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>jobs.ReadFrozenPalletAsync(number,productCode,ct);

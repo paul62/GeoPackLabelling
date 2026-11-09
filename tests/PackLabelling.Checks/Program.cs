@@ -4,6 +4,9 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Logistics 48-digit segments, dates and truncated quantities",LogisticsCodeChecks.NumericAndDates),
+    ("Invalid logistics sources, overflows and dates block generation",LogisticsCodeChecks.InvalidData),
+    ("Logistics sources, independent captions and frozen retries",LogisticsCodeChecks.SourcesAndFreeze),
     ("Packaging MXL headers, rotated text, stale names and rotated Code128/EAN13 decode",PackagingMxlChecks.PreviewAndPrint),
     ("QR UTC epoch, ordered alphabet, online/offline modes and frozen retries",ArticleChecks.QrAlgorithm),
     ("MXL language and DPI must match the selected Windows printing transport",ApplicationConfigurationChecks.ProfileCompatibility),

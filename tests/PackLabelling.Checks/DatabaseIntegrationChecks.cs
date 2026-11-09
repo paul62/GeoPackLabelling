@@ -483,6 +483,16 @@ END",c)) {
             }),
 
         }).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[]{("Logistics code and independent caption survive SQL restart and repeat",async()=> {
+            var unit=LogisticsCode.Bind(LogisticsCodeChecks.Unit(),LogisticsCodeChecks.Options());
+            var saved=await local.GetOrCreateJobAsync("logistics-durable",MarkerId.PalletSide1,unit,default);
+            await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
+            var changed=unit with{LabelFields=unit.LabelFields!.SetItem(LogisticsCode.PayloadField,new string('9',48)).SetItem(LogisticsCode.CaptionField,"must-not-replace")};
+            var same=await restarted.GetOrCreateJobAsync("logistics-durable",MarkerId.PalletSide1,changed,default);
+            Check(same.Id==saved.Id&&same.Sequence==saved.Sequence&&same.Unit.LabelFields![LogisticsCode.PayloadField]==unit.LabelFields![LogisticsCode.PayloadField]&&same.Unit.LabelFields[LogisticsCode.CaptionField]==unit.LabelFields[LogisticsCode.CaptionField],"SQL retry changed the frozen logistics code, caption or sequence.");
+            var side2=await restarted.GetOrCreateJobAsync("logistics-durable-side2",MarkerId.PalletSide2,same.Unit,default);
+            Check(side2.Unit.LabelFields![LogisticsCode.PayloadField]==saved.Unit.LabelFields![LogisticsCode.PayloadField],"Second pallet side received a different logistics code.");
+        })}).ToArray();
         foreach(var(name,run) in cases) {
             try { await run();Console.WriteLine("PASS DB "+name); }
             catch(Exception ex) { failed++;Console.WriteLine("FAIL DB "+name+": "+ex.Message); }
