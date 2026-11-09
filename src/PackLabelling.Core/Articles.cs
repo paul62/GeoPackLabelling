@@ -31,6 +31,7 @@ public sealed class ErpArticleOptions {
     public bool Enabled {get;set;}
     public string TableName {get;set;}="dbo.BF_LabelData";
     public string QrPattern {get;set;}="";
+    public OfflineQrOptions OfflineQr {get;set;}=new();
     public Dictionary<string,string> UnitBindings {get;set;}=[];
     public Dictionary<string,ArticleTemplate> Templates {get;set;}=[];
 }
@@ -43,8 +44,9 @@ public sealed class ArticleTemplate {
 
 // Every selection attempts an ERP read. Only an unavailable connection permits fallback.
 public sealed class ArticleProductionRepository(IProductionRepository jobs,IArticleStore local,IErpArticleSource remote,
-    EquipmentOptions options,RuntimeState state) : IProductionRepository {
+    EquipmentOptions options,RuntimeState state,TimeProvider? timeProvider=null) : IProductionRepository {
     private ArticleRecord? _selected;
+    private bool _offline;
     public static void RequireCode(string code) {
         if(string.IsNullOrWhiteSpace(code) || code.Length>8 || code.Any(char.IsWhiteSpace))throw new ArgumentException("ProductCode должен содержать от 1 до 8 символов без пробелов.");
     }
@@ -62,14 +64,14 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         return cached;
     }
     public void SelectArticle(ArticleRecord article,bool offline=false) {
-        _selected=article;state.Article(new(article.Code,offline,article.CachedUtc));
+        _selected=article;_offline=offline;state.Article(new(article.Code,offline,article.CachedUtc));
         state.Log("Артикул",offline?article.Code+" — выбран из локальной базы.":article.Code+" — прочитан из ERP и обновлён локально.",offline?"Автономно":"ERP");
     }
     public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
         RequireCode(code);
         var manual=await local.ReadArticleAsync(code,ct);
         if(manual?.IsManual==true) {
-            var manualProduct=manual.Product();_selected=manual;state.Article(new(manual.Code,true,manual.CachedUtc));
+            var manualProduct=manual.Product();_selected=manual;_offline=true;state.Article(new(manual.Code,true,manual.CachedUtc));
             state.Log("Артикул",manual.Code+" — выбран артикул, созданный вручную.","Локально");return manualProduct;
         }
         if(!options.ErpArticles.Enabled){_selected=null;return await jobs.GetProductAsync(code,ct);}
@@ -91,8 +93,13 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(DateTimeOffset.UtcNow-article.CachedUtc>TimeSpan.FromHours(options.CacheMaxAgeHours))
             throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из ERP: "+article.Code);
     }
-    public Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct) {
-        if(_selected is null&&!options.ErpArticles.Enabled)return jobs.GetUnitAsync(kind,number,ct);
+    public async Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct) {
+        if(_selected is null&&!options.ErpArticles.Enabled) {
+            var cached=await jobs.GetUnitAsync(kind,number,ct);
+            if(cached.LabelFields is not {} saved || !QrEnabled(saved.GetValueOrDefault("QREnabled")))return cached;
+            var frozen=saved.ToBuilder();frozen["УникКод"]=OfflineQrCode.Generate(saved.GetValueOrDefault("QRSiteAddress"),saved.GetValueOrDefault("QRManufacturer"),(timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
+            return cached with{LabelFields=frozen.ToImmutable()};
+        }
         ct.ThrowIfCancellationRequested();var article=_selected??throw new ReferenceDataUnavailableException("Сначала выберите артикул.");RequireFresh(article);
         if(string.IsNullOrWhiteSpace(number)||number.Length>64)throw new ArgumentException("Не задан номер изделия.");
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
@@ -103,9 +110,10 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         Bind("EAN13",kind==UnitKind.Roll?"EANCodeSingle":"EANCodeGroup");
         fields.Remove("УникКод");fields["UnitNumber"]=number;fields["UnitKind"]=kind.ToString();
         string pattern=options.ErpArticles.QrPattern;
-        bool qrEnabled=article.Value("QREnabled") is "1" or "true" or "True";
-        if(qrEnabled && !string.IsNullOrWhiteSpace(pattern)) {
-            if(!pattern.Contains("{UnitNumber}",StringComparison.Ordinal))throw new InvalidDataException("Формат QR должен включать {UnitNumber}.");
+        bool qrEnabled=QrEnabled(article.Value("QREnabled"));
+        if(qrEnabled && _offline) {
+            fields["УникКод"]=OfflineQrCode.Generate(article.Value("QRSiteAddress"),article.Value("QRManufacturer"),(timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
+        } else if(qrEnabled && !string.IsNullOrWhiteSpace(pattern)) {
             fields["УникКод"]=Regex.Replace(pattern,@"\{([A-Za-z0-9_]+)\}",m=>m.Groups[1].Value switch {
                 "UnitNumber"=>number,"UnitKind"=>kind.ToString(),
                 var key=>article.Value(key)??throw new InvalidDataException("Не заполнено поле QR: "+key)
@@ -118,8 +126,9 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             else if(binding.Key=="RollCount" && int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n>0)count=n;
             else throw new InvalidDataException("Неверная привязка параметра изделия: "+binding.Key);
         }
-        return Task.FromResult(new UnitData(kind,number,article.Product(),length,count){LabelFields=fields.ToImmutable()});
+        return new UnitData(kind,number,article.Product(),length,count){LabelFields=fields.ToImmutable()};
     }
+    private static bool QrEnabled(string? value)=>value is "1" || string.Equals(value,"true",StringComparison.OrdinalIgnoreCase);
     public Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>jobs.ReadFrozenPalletAsync(number,productCode,ct);
     public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct)=>jobs.AcceptRequestAsync(key,ct);
     public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>jobs.TryStartRequestAsync(key,ct);
