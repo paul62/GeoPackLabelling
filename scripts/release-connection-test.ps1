@@ -2,13 +2,16 @@
 $ErrorActionPreference='Stop'
 $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
+$sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
+if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
 & git diff --exit-code -- src scripts sql docs plc .github/workflows
 if($LASTEXITCODE -ne 0){throw 'Tracked source changed during build.'}
 function Assert-CurrentSource {
-    $head=& gh api "repos/$repo/git/ref/heads/feature/no-cost-s7" --jq '.object.sha'
+    $head=& gh api "repos/$repo/git/ref/heads/$sourceBranch" --jq '.object.sha'
     if($LASTEXITCODE -ne 0 -or $head -cne $source){throw 'Source branch changed before publication.'}
 }
 Assert-CurrentSource
@@ -26,7 +29,7 @@ $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -
 if(!$licenses.Accepted -or @($licenses.ReviewRequired).Count -ne 0){throw 'Package license inventory was not accepted.'}
 if(Test-Path (Join-Path $package 'Start-Demo.cmd')){throw 'Test launcher found in the production package.'}
 if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
-foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md',
+foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','PC-WATCHDOG-AND-TOOLS.md',
     'Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.S7.example.json',
     'plc/labeller-s7/Labeller_S7_V44_V45_V46.scl','plc/labeller-s7/FB_Line_S7.scl','plc/labeller-s7/s7-contract.json')) {
     if(!(Test-Path (Join-Path $package $required))){throw ('Missing release component: '+$required)}

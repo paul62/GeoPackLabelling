@@ -86,7 +86,7 @@ jobs:
 
   release:
     needs: [build-and-check, databases]
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/no-cost-s7' && contains(github.event.pull_request.title, '[release-s7]') }}
+    if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'feature/no-cost-s7' || github.head_ref == 'feature/pc-watchdog-operator-tools') && contains(github.event.pull_request.title, '[release-s7]') }}
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -111,4 +111,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PACKLABELLING_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+          PACKLABELLING_SOURCE_BRANCH: ${{ github.head_ref }}
 

@@ -1,5 +1,7 @@
 # Native S7: аппликатор и ПЛК линии
 
+С v0.3.4 используется native layout 2, 352 байта. Вместе с ПК обновите SCL и обе области поддона; старый заголовок layout 1 отклоняется до записей. Перед подключением изучите `PC-WATCHDOG-AND-TOOLS.md` в корне пакета или `docs/pc-watchdog-and-operator-tools.md` в репозитории. Контроль ПК обязателен и работает также в паузе.
+
 Этот вариант использует обычный S7/PUT-GET с DB фиксированной структуры с фиксированным контрактом. Общие UDT и автомат аппликатора совпадают с базовым V4.4, поэтому один SCL применяется к S7-1200 V4.4/V4.5/V4.6. Для S7-1500 мост линии использует те же простые типы, но компиляцию в фактической TIA также необходимо выполнить.
 
 - `Labeller_S7_V44_V45_V46.scl` — полный источник: четыре HMI UDT, физический интерфейс, FB_LABELLER, стандартный DB_LABELLER_S7, IO/instance DB и FC_LABELLER_S7_CALL.
@@ -17,9 +19,9 @@ FirstScan, Clock_2Hz, физические I/Q, Retain и настройки т�
 
 ## Мост ПЛК линии
 
-FB_Line_S7 имеет входы Current (UDT_LABELLER_HMI_STS), ProgramRunning, HeartbeatClock, FirstScan, HMI_SET/HMI_CMD и выходы HMI_STS/HMI_DIAG, CommandPulse, CommandRejected, Code, JobSequence, RequestSequence.
+FB_Line_S7 имеет входы Current (UDT_LABELLER_HMI_STS), LineMarkingEnabled, ProgramRunning, HeartbeatClock, FirstScan, HMI_SET/HMI_CMD. Дополнительные выходы PcConnected, PcMarkingEnabled, PcAutomaticEnabled, MarkingEnabled, MarkingAvailable и PcCommunicationFault предназначены для существующей логики линии и панели. LineMarkingEnabled принадлежит панели линии и не записывается ПК.
 
-1. Current заполнить из существующей программы линии: ProductCode, Request, RequestSequence, UnitNumber, Ready, Fault, ApplyRequest и ApplyRequestSequence. Остальные поля задать осмысленно для линии; их значения не генерируются из ERP. HMI_STS/HMI_DIAG привязать к DB_LABELLER_S7. HMI_SET для моста линии зарезервирован и не применяется к механизму.
+1. Current заполнить из существующей программы линии: ProductCode, Request, RequestSequence, UnitNumber, Ready, Fault, ApplyRequest и ApplyRequestSequence. Остальные поля задать осмысленно для линии; их значения не генерируются из ERP. HMI_STS/HMI_DIAG привязать к DB_LABELLER_S7. В HMI_SET используются PcWatchdogEnabled=TRUE и PcWatchdogTimeout_ms=3000 по умолчанию; остальные таймеры не применяются к механизму линии.
 2. HMI_CMD подключить к тому же DB. Разрешены команды Prepared=6, Complete=4, Reject=5. CommandPulse длится один скан. Реакцию линии на события пользователь подключает в своём проекте, а не к выходам аппликатора.
 3. Команда принимается только в RUN, с новым чётным commit, правильным токеном/RunEpoch и совпадающими ненулевыми JobSequence/RequestSequence/Current.RequestSequence при Current.Request=true. Терминальные Complete/Reject нельзя отменить запоздалым Prepared. Старые задания и дубли не создают новый импульс.
 4. Отметить Retain: **LastRevision, LastJob, LastCode, LastRequest, HasAccepted, EpochCounter**. EpochExhausted, heartbeat и прочие состояния — не Retain. При старте старый commit поглощается, RunEpoch увеличивается; при исчерпании uint эпоха не оборачивается и RUN не подтверждается.
