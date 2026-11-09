@@ -294,7 +294,7 @@ internal sealed class MainForm : Form {
         }
     }
     private void ShowMode(Label label,Control checkbox,bool enabled,bool automatic,string? reason) {
-        label.Text=!_online?"Нет связи со службой":!enabled?"Маркировка отключена":automatic?"Автоматический приём":"Ожидание проверки";
+        label.Text=!_online?"Нет связи":!enabled?"Отключена":automatic?"Приём заданий":"Ожидание";
         label.ForeColor=!_online?Theme.Red:!enabled?Theme.Muted:automatic?Theme.Green:Color.DarkOrange;
         _recoveryHints.SetToolTip(label,reason??"Приём запросов линии включён.");
         _recoveryHints.SetToolTip(checkbox,reason??"Приём запросов линии включён.");
