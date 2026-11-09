@@ -38,7 +38,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _grid.Columns.Add(new DataGridViewTextBoxColumn{Name="value",HeaderText="Значение",FillWeight=54,SortMode=DataGridViewColumnSortMode.NotSortable});
         _grid.CellFormatting+=(_,e)=>{if(e.ColumnIndex==1&&e.RowIndex>=0&&e.RowIndex!=_editingPasswordRow&&_grid.Rows[e.RowIndex].Tag is ApplicationSettingRow {Secret:true}){e.Value=string.IsNullOrEmpty(Convert.ToString(e.Value))?"":"••••••••";e.FormattingApplied=true;}};
         _grid.CellBeginEdit+=(_,e)=>{_editingPasswordRow=_grid.Rows[e.RowIndex].Tag is ApplicationSettingRow {Secret:true}?e.RowIndex:-1;};
-        _grid.CellEndEdit+=(_,e)=>{_editingPasswordRow=-1;_grid.InvalidateRow(e.RowIndex);};
+        _grid.CellEndEdit+=(_,e)=>{_editingPasswordRow=-1;_grid.InvalidateRow(e.RowIndex);RefreshDerivedQr();};
         _grid.EditingControlShowing+=(_,e)=> {
             var row=_grid.CurrentCell?.OwningRow.Tag as ApplicationSettingRow;
             if(e.Control is TextBox text)text.UseSystemPasswordChar=row?.Secret==true;
@@ -62,8 +62,18 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _fixedKey.Items.AddRange(["Roll","Pallet"]);_fixedKey.SelectedIndex=0;
         Controls.AddRange([_title,_section,_grid,_message,_queueStatus,_save,_reload,_printers,_recover,_start,_profile,_template,_key,_fixedKey,_add,_remove]);UpdateEnabled();
     }
+    private void UpdateQrContext() {
+        if(_model is null)return;var snapshot=_snapshot();
+        var unit=snapshot?.Roll?.Product.Code==snapshot?.Product.Code?snapshot?.Roll:snapshot?.Pallet?.Product.Code==snapshot?.Product.Code?snapshot?.Pallet:null;
+        _model.QrFields=unit?.LabelFields;
+    }
+    private void RefreshDerivedQr() {
+        if(_model is null||_populating||_grid.IsCurrentCellInEditMode||IsDisposed)return;
+        UpdateQrContext();
+        foreach(DataGridViewRow row in _grid.Rows)if(row.Tag is ApplicationSettingRow definition&&definition.Path[^1]=="qrRandomLength")row.Cells[1].Value=_model.Value(definition);
+    }
     private ApplicationSettingRow? Selected=>_grid.CurrentCell?.OwningRow.Tag as ApplicationSettingRow;
-    public void Observe(UiSnapshot? snapshot,bool online){_online=online;UpdateEnabled();}
+    public void Observe(UiSnapshot? snapshot,bool online){_online=online;UpdateEnabled();RefreshDerivedQr();}
     public Task ActivateAsync()=>_activated?Task.CompletedTask:LoadAsync();
     private async Task LoadAsync() {
         if(_busy||!Administrator)return;_busy=true;UpdateEnabled();
@@ -112,7 +122,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         if(_model is null||_populating||IsDisposed||_stop.IsCancellationRequested)return;if(!_grid.EndEdit())return;_populating=true;
         try {
             _grid.Rows.Clear();foreach(var row in _model.Rows().Where(r=>r.Group==_section.Text)) {
-                _model.QrFields=_snapshot()?.Roll?.LabelFields??_snapshot()?.Pallet?.LabelFields;
+                UpdateQrContext();
                 string value=_model.Value(row);int n=_grid.Rows.Add(row.Caption,value);var display=_grid.Rows[n];display.Tag=row;
                 display.Cells[1].ReadOnly=row.ReadOnly||row.Map;
                 display.Cells[0].ToolTipText=string.Join(" / ",row.Path);

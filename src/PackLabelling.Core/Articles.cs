@@ -119,7 +119,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
                 var key=>article.Value(key)??throw new InvalidDataException("Не заполнено поле QR: "+key)
             });
         }
-        if(qrEnabled)QrRules.Validate(fields.GetValueOrDefault("УникКод"));
+        if(qrEnabled&&fields.TryGetValue("УникКод",out var generatedQr))QrRules.Validate(generatedQr);
         decimal length=0;int count=0;
         foreach(var binding in options.ErpArticles.UnitBindings) {
             if(!fields.TryGetValue(binding.Value,out var value))throw new InvalidDataException("Нет параметра изделия: "+binding.Value);

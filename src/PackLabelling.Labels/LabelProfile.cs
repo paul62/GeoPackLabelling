@@ -64,4 +64,5 @@ public sealed class BarcodeBinding {
     public string Symbology {get;set;}="";
     public string Field {get;set;}="";
     public int Rotation {get;set;}
+    public bool UseCellBounds {get;set;}
 }

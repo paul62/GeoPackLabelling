@@ -9,11 +9,12 @@ try {
     if(args.Length==0 || args.Contains("--help")) {
         Console.WriteLine("MXL -> PM43. Сохранение файлов; подключения к принтеру нет.\n"+
             "  inspect --input file.mxl --profile profile.json\n"+
+            "  preview --input file.mxl --out output-name\n"+
             "  convert --input file.mxl --profile profile.json --data values.json --dpi 203|300|406 --language Fingerprint|ZSim --out output-name [--allow-font-substitution]\n"+
             "Dpi и Language можно сохранить в профиле после проверки реального принтера. Существующие выходные файлы не перезаписываются.");
         return 0;
     }
-    string command=args[0];if(command is not ("inspect" or "convert"))throw new ArgumentException("Команда должна быть inspect или convert.");
+    string command=args[0];if(command is not ("inspect" or "convert" or "preview"))throw new ArgumentException("Команда должна быть inspect, preview или convert.");
     var options=new Dictionary<string,string>(StringComparer.Ordinal);
     for(int i=1;i<args.Length;i++) {
         string key=args[i];
@@ -24,6 +25,15 @@ try {
     }
     string Required(string key)=>options.TryGetValue(key,out var v) && !string.IsNullOrWhiteSpace(v)?v:throw new ArgumentException("Укажите "+key);
     byte[] bytes=await ReadSmall(Required("--input"),5*1024*1024);
+    if(command=="preview") {
+        string previewOutput=Path.GetFullPath(Required("--out"));
+        if(File.Exists(previewOutput+".png")||File.Exists(previewOutput+".report.json"))throw new IOException("Выходной файл уже существует.");
+        var previewResult=MxlFilePreview.Render(bytes);
+        Directory.CreateDirectory(Path.GetDirectoryName(previewOutput)!);
+        await WriteNew(previewOutput+".png",previewResult.Png);
+        string previewReport=JsonSerializer.Serialize(new{previewResult.Raster.Width,previewResult.Raster.Height,previewResult.Warnings,SourceSha256=System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))},json);
+        await WriteNew(previewOutput+".report.json",System.Text.Encoding.UTF8.GetBytes(previewReport));Console.WriteLine(previewReport);return 0;
+    }
     var document=MxlDocument.Load(bytes);
     var profile=JsonSerializer.Deserialize<LabelProfile>(await ReadSmall(Required("--profile"),65536),json)??throw new InvalidDataException("Пустой профиль.");
     if(command=="inspect") {

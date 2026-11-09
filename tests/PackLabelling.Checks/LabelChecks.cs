@@ -89,7 +89,7 @@ internal static class LabelChecks {
             byte value=r.Black(x,y)?(byte)0:(byte)255;int offset=(y*r.Width+x)*3;
             rgb[offset]=rgb[offset+1]=rgb[offset+2]=value;
         }
-        return new BarcodeReaderGeneric{Options=new DecodingOptions{TryHarder=true,PossibleFormats=[format]}}
+        return new BarcodeReaderGeneric{AutoRotate=true,Options=new DecodingOptions{TryHarder=true,PossibleFormats=[format]}}
             .Decode(rgb,r.Width,r.Height,RGBLuminanceSource.BitmapFormat.RGB24)?.Text;
     }
     public static Task PrinterRoundTrip() {

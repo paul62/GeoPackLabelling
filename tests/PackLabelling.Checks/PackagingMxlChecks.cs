@@ -13,7 +13,7 @@ internal static class PackagingMxlChecks {
         var values=new Dictionary<string,string>{["Номенклатура"]="TEST PRODUCT",["МатериалПродукта"]="TEST MATERIAL",["НормативныйДокумент"]="TEST STANDARD",["ТекстКода"]="PALLET-000001",["Количество"]="120",["ПримечаниеУпакЛист"]="TEST NOTE",["ПлощадьРулона"]="10",["ВесБрутто"]="420",["КоличествоНеделимыхЕдиниц"]="12",["Бригада"]="2",["НомерПартии"]="42",["ЛокальныйНомерСерии"]="000001",["Масса1квм"]="4.0",["ДатаВыпускаБезВека"]="09.11.26",["EAN13"]="4601234567893"};
         foreach(int dpi in new[]{203,300,406}) {
             var profile=new LabelProfile{WidthMm=100,HeightMm=150,Dpi=dpi,Language="WindowsDriver",MarginMm=1,AllowFontSubstitution=true,
-                Barcodes=new(){["EAN13_1_ОБР_У180"]=new(){Symbology="Ean13",Field="EAN13",Rotation=180},["CODE128_3_ОБР_У90"]=new(){Symbology="Code128",Field="ТекстКода",Rotation=90}},
+                Barcodes=new(){["EAN13_1_ОБР_У180"]=new(){Symbology="Ean13",Field="EAN13",Rotation=180,UseCellBounds=true},["CODE128_3_ОБР_У90"]=new(){Symbology="Code128",Field="ТекстКода",Rotation=90}},
                 NamedTextFields=new(){["EAN13_1_ОБР_У180_text"]="EAN13",["CODE128_3_ОБР_У90_text"]="ТекстКода"}};
             var print=new MxlConverter().Convert(doc,profile,values);
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.CODE_128)==values["ТекстКода"],"Packaging Code128 cannot decode at "+dpi);

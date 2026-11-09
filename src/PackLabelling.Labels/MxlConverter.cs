@@ -63,8 +63,14 @@ public sealed class MxlConverter {
                 if(rect.Width<=0 || rect.Height<=0 || rect.Left<0 || rect.Top<0 || rect.Right>width || rect.Bottom>height)
                     throw new InvalidDataException("Рисунок выходит за границы страницы: "+drawing.Id);
                 var name=document.NamedItems.SingleOrDefault(n=>n.DrawingId==drawing.Id)?.Name;
-                if(name is not null && profile.Barcodes.TryGetValue(name,out var binding))
+                if(name is not null && profile.Barcodes.TryGetValue(name,out var binding)) {
+                    if(binding.UseCellBounds) {
+                        var range=document.Merges.FirstOrDefault(r=>r.Contains(drawing.BeginRow,drawing.BeginColumn)&&r.Contains(drawing.EndRow,drawing.EndColumn))
+                            ??throw new InvalidDataException("Для кода «"+name+"» не найдена объединённая ячейка.");
+                        rect=Area(range);rect.Inflate(-0.5f,-0.5f);
+                    }
                     WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field]));
+                }
                 else {
                     if(drawing.SizeMode==0) {
                         if(!previewOnly)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
