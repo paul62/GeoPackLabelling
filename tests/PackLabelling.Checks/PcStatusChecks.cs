@@ -13,6 +13,9 @@ internal static class PcStatusChecks {
         Check(memory.Writes.Select(x=>x.Offset).SequenceEqual(new[]{98,92,102,98}),"PC state wrote outside its own fields.");
         await plc.WriteAsync(new(PlcCommandCode.Reset,43,ExpectedRunEpoch:7),default);
         Check(memory.Value("HMI_CMD").Get<uint>("PcHeartbeat")==55&&memory.Value("HMI_CMD").Get<uint>("PcStateRevision")==2,"Mechanical command corrupted PC status.");
+        memory.Set(memory.Value("HMI_STS").With(("Fault",true),("FaultCode",(ushort)16)));
+        var fault=await plc.ReadAsync(default);
+        Check(fault.FaultCode==ApplicatorFault.PcHeartbeatLost&&new PlcFaultException("app",fault.FaultCode).Message.Contains("Нет связи с ПК маркировки",StringComparison.Ordinal),"PC communication alarm lost its operator message.");
     }
     public static async Task FailuresAndAreas() {
         for(int phase=1;phase<=4;phase++) {

@@ -7,7 +7,7 @@ public enum ApplicatorFault : ushort {
     None=0, LabelBeforePrint=1, PadBeforePrint=2, NotHome=3, LowerLimit=4,
     PrintTimeout=5, NoLabelAfterPrint=6, LabelLost=7, ForwardTimeout=8,
     LabelNotReleased=9, ReturnTimeout=10, PermissionLost=11, RestartRequired=12,
-    PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15
+    PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15, PcHeartbeatLost=16
 }
 public sealed class ApplicatorParameters {
     public int BlowLeadMs {get;set;}=100;
@@ -129,6 +129,7 @@ public static class ApplicatorAlarms {
         ApplicatorFault.PrintFinishedStuck=>"Сигнал окончания печати не сброшен",
         ApplicatorFault.SensorConflict=>"Противоречие датчиков начального положения и подушки",
         ApplicatorFault.InvalidParameters=>"Некорректные параметры цикла",
+        ApplicatorFault.PcHeartbeatLost=>"Нет связи с ПК маркировки",
         _=>"Авария аппликатора: "+(ushort)fault
     };
 }
