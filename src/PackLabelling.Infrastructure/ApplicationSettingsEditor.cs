@@ -82,7 +82,7 @@ public sealed class ApplicationSettingsEditor {
         }
         string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
         string[]? choices=Choices(path,kind);
-        rows.Add(new(path,group,Caption(field),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId",Choices:choices,AllowCustom:field=="numberFormat"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
+        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId",Choices:choices,AllowCustom:field=="numberFormat"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
     }
     private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields";
     private string[]? Choices(string[] path,JsonValueKind kind) {
@@ -98,6 +98,10 @@ public sealed class ApplicationSettingsEditor {
             "mxlProfileFile" or "rollProfile" or "palletProfile"=>["",..ProfileNames],
             "templateFile" or "rollMxl" or "palletMxl"=>["",..TemplateNames],_=>null
         };
+    }
+    private static string RowCaption(string[] path) {
+        for(int i=0;i<path.Length-2;i++)if(IsMap(path[..(i+1)]))return path[i+1]+" · "+Caption(path[^1]);
+        return Caption(path[^1]);
     }
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {

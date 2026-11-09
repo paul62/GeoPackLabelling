@@ -8,6 +8,7 @@ using PackLabelling.Service;
 
 // Keep diagnostics, redirected output and stderr independent of the Windows OEM code page.
 Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
 
 try {
     using var instance=new Mutex(false,@"Global\PackLabelling.Equipment");
@@ -25,10 +26,11 @@ if(args.Contains("--print-test",StringComparer.OrdinalIgnoreCase)) {
     return;
 }
 bool explicitConfig=args.Contains("--config",StringComparer.Ordinal);
+bool diagnostic=args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)||args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase);
 string config=File.Exists(Path.Combine(AppContext.BaseDirectory,"LocalConfig","appsettings.Local.json"))?"LocalConfig/appsettings.Local.json":"appsettings.json";
 for(int i=0;i<args.Length;i++)if(args[i]=="--config"&&i+1<args.Length)config=args[++i];
 string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirectory,config);
-var registered=explicitConfig?null:new WindowsRegistrySettings().Read();
+var registered=diagnostic&&explicitConfig?null:new WindowsRegistrySettings().Read();
 var options=registered?.Application??JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 options.Simulation=false;
 if(registered is not null) {

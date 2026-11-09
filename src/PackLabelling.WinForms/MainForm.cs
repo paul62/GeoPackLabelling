@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Diagnostics;
+using PackLabelling.Infrastructure;
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
@@ -44,7 +46,7 @@ internal sealed class MainForm : Form {
     private readonly ServiceEquipmentCard[] _serviceCards=[new("РУЛОН"),new("ПОДДОН 1"),new("ПОДДОН 2")];
     private readonly PreviewsPanel _previews;
     private readonly BatchChangePanel _batch;
-    private readonly NetworkSettingsPanel _settings;
+    private readonly AdministratorSettingsPanel _settings;
     private readonly Panel _historyPage=new(){Name="HistoryPage",BackColor=Theme.Canvas},_servicePage=new(){Name="ServicePage",BackColor=Theme.Canvas};
     private readonly Label _historyHeading=Theme.Label("ИСТОРИЯ ПЕЧАТИ",24);
     private readonly Button _historyOpen=Theme.Button("ПРОСМОТР");
@@ -53,12 +55,12 @@ internal sealed class MainForm : Form {
     private readonly TextBox _noticeText=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(20),BackColor=Theme.Widget,BorderStyle=BorderStyle.None};
     private readonly Button _dismissNotice=Theme.Button("ПОНЯТНО");
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
-    public MainForm(string pipeName,bool formTest=false) {
+    public MainForm(string pipeName,bool formTest=false,bool openSettings=false) {
         _client=new(pipeName,formTest);
         _batch=new BatchChangePanel(_client,_stop.Token);
         _previews=new PreviewsPanel(_client);
         _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot?.Marking is {RollEnabled:false,PalletEnabled:false,RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply),_batch);
-        _settings=new NetworkSettingsPanel(_client,_stop.Token);
+        _settings=new AdministratorSettingsPanel(_client,_stop.Token,()=>_snapshot);
         _batch.Dismissed+=()=>PerformLayout();_batch.Confirmed+=()=>SetTab(0);
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
@@ -120,7 +122,7 @@ internal sealed class MainForm : Form {
         _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
         _clock.Tick+=(_,_)=>_statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
-        Shown+=(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();};
+        Shown+=async(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();if(openSettings)await OpenTabAsync(4);};
         foreach(var label in new[]{_rollTitle,_palletTitle}.Concat(_rollLabels).Concat(_palletLabels))label.TextAlign=ContentAlignment.MiddleCenter;
         _ready=true;SetTab(0);PerformLayout();
     }
@@ -134,6 +136,14 @@ internal sealed class MainForm : Form {
         if(_ready)PerformLayout();
     }
     private async Task OpenTabAsync(int index) {
+        if(index==4&&!_client.IsFormTest&&!WindowsRegistrySettings.IsAdministrator) {
+            try {
+                var start=new ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory};
+                start.ArgumentList.Add("--open-settings");
+                if(Process.Start(start) is not null)Close();
+            } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){ShowNotice("Открытие настроек отменено. Нужны права администратора компьютера.");}
+            return;
+        }
         SetTab(index);
         if(index==1)await _articles.RefreshAsync();
         if(index==4)await _settings.ActivateAsync();
@@ -159,7 +169,7 @@ internal sealed class MainForm : Form {
         const int gap=6,margin=9;int w=ClientSize.Width,h=ClientSize.Height;
         int column=Math.Max(1,(w-2*margin-2*gap)/3),usable=column*3+2*gap;
         _toolbar.SetBounds(0,0,w,80);
-        int[] tabWidths=[230,165,165,165,165,165];int tx=margin;
+        int[] tabWidths=Enumerable.Repeat(175,_tabs.Length).ToArray();int tx=margin;
         for(int i=0;i<_tabs.Length;i++){bool active=i==_selectedTab;_tabs[i].SetBounds(tx,active?16:22,tabWidths[i],active?64:58);tx+=tabWidths[i]+8;}
         _rollPlc.SetBounds(w-465,6,228,68);_palletPlc.SetBounds(w-231,6,222,68);
         _product.SetBounds(margin,86,usable,74);
@@ -213,8 +223,8 @@ internal sealed class MainForm : Form {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
-        _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
-        _articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
+        _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=!_sending;_tabs[5].Enabled=_online&&s is not null;
+        _settings.Observe(s,_online);_articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null)_manualConfirmation=null;
         else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
@@ -364,6 +374,7 @@ internal sealed class MainForm : Form {
                 throw new InvalidOperationException("Checkbox mode status overlaps a marker card.");
         if(_status.Bottom!=ClientSize.Height||_status.Top-_journal.Bottom!=6)
             throw new InvalidOperationException("Status bar placement differs.");
+        if(_tabs.Select(t=>t.Width).Distinct().Count()!=1)throw new InvalidOperationException("Navigation tabs must have equal widths.");
         for(int i=0;i<_tabs.Length;i++) {
             if(_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
                 throw new InvalidOperationException("Tabs must join the page with 8px gaps.");

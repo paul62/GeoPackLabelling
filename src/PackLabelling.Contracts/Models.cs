@@ -37,7 +37,7 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
 }
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
-    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null);
+    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null,int ApplicationSettingsVersion=0);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null,
     BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null,EquipmentConnectionSettings? EquipmentSettings=null,long? ExpectedSettingsRevision=null,int Offset=0,int PageSize=100,string? PlcId=null,string? OutputName=null,bool? OutputState=null,ManualArticleDraft? ManualArticle=null,string? ApplicationSettingsJson=null,long? ExpectedConfigurationRevision=null);
 public sealed record ArticleTablePage(long Total,int Offset,string[] Columns,string?[][] Rows);

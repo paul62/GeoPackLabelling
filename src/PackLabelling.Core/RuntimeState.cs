@@ -269,7 +269,7 @@ public sealed class RuntimeState {
             _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticBlockReason(UnitKind.Roll) is null,AutomaticBlockReason(UnitKind.Pallet) is null,AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet)),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError),
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
-                new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray());}
+                new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),1);}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0)||_serviceWrites>0; } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];

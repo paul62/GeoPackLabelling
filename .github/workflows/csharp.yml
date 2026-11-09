@@ -78,6 +78,18 @@ jobs:
           python3 -B plc/labeller-s7/checks/check_labeller.py
           python3 -B plc/labeller-s7/checks/check_s7.py
           python3 -B plc/labeller-s7/checks/check_positioner.py
+      - name: Verify lost-configuration recovery on the existing Express database
+        env:
+          RECOVERY_SQL_CONTAINER: ${{ job.services.local-express.id }}
+          RECOVERY_SQL_PASSWORD: CI_database_only_2026!
+        run: |
+          python3 scripts/check-configuration-recovery.py
+          docker cp recovery-check.sql "$RECOVERY_SQL_CONTAINER:/tmp/recovery-check.sql"
+          for attempt in $(seq 1 40); do
+            if docker exec "$RECOVERY_SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$RECOVERY_SQL_PASSWORD" -C -Q 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$RECOVERY_SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$RECOVERY_SQL_PASSWORD" -C -b -i /tmp/recovery-check.sql
       - name: Run checks with local SQL Server Express and remote SQL Server 2019
         run: dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integration
         env:

@@ -10,11 +10,20 @@ $serviceExe=Join-Path $root 'Service/PackLabelling.Service.exe'
 $uiExe=Join-Path $root 'WinForms/PackLabelling.WinForms.exe'
 $config=Join-Path $root 'Service/LocalConfig/appsettings.Local.json'
 if(!(Test-Path -LiteralPath $serviceExe)-or !(Test-Path -LiteralPath $uiExe)){throw 'Unpack the complete release ZIP.'}
+$registryConfigured=$false
+try {
+    $registryRoot=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,[Microsoft.Win32.RegistryView]::Registry64)
+    $registryConfig=$registryRoot.OpenSubKey('SOFTWARE\PackLabelling\Configuration')
+    try {if($registryConfig -and $registryConfig.GetValue('Active')){$registryConfigured=$true}} finally {if($registryConfig){$registryConfig.Dispose()};$registryRoot.Dispose()}
+} catch [UnauthorizedAccessException] { }
 $service=Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue
+$openSettings=$false
 if($service) {
-    if($service.Status -ne 'Running'){throw 'Start the installed PackLabelling.Equipment service in services.msc.'}
+    if($service.Status -ne 'Running'){$openSettings=$true}
 } elseif(!(Get-Process -Name 'PackLabelling.Service' -ErrorAction SilentlyContinue)) {
-    if(!(Test-Path -LiteralPath $config)){throw 'Use the existing Service/LocalConfig configuration or run Setup-Local-Database.cmd for a new station.'}
-    Start-Process -FilePath $serviceExe -ArgumentList @('--config',('"'+$config+'"')) -WorkingDirectory (Split-Path $serviceExe)
+    if($registryConfigured){Start-Process -FilePath $serviceExe -WorkingDirectory (Split-Path $serviceExe)}
+    elseif(Test-Path -LiteralPath $config){Start-Process -FilePath $serviceExe -ArgumentList @('--config',('"'+$config+'"')) -WorkingDirectory (Split-Path $serviceExe)}
+    else{$openSettings=$true}
 }
-Start-Process -FilePath $uiExe -WorkingDirectory (Split-Path $uiExe)
+if($openSettings){Start-Process -FilePath $uiExe -ArgumentList '--open-settings' -WorkingDirectory (Split-Path $uiExe)}
+else{Start-Process -FilePath $uiExe -WorkingDirectory (Split-Path $uiExe)}

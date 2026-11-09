@@ -12,12 +12,22 @@ namespace PackLabelling.Infrastructure;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsRegistrySettings {
     public const string KeyPath=@"SOFTWARE\PackLabelling\Configuration";
+    private readonly string _path;
+    public WindowsRegistrySettings(string path=KeyPath) {
+        if(path!=KeyPath&&!path.StartsWith(@"SOFTWARE\PackLabelling.Tests\",StringComparison.Ordinal))throw new ArgumentException("Invalid configuration key.");
+        _path=path;
+    }
     private static readonly byte[] Entropy=Encoding.UTF8.GetBytes("PackLabelling.Configuration.v1");
     public static bool IsAdministrator {get{using var identity=WindowsIdentity.GetCurrent();return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);}}
+    public static string ReadPipeName() {
+        using var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64);
+        using var key=root.OpenSubKey(@"SOFTWARE\PackLabelling",false);
+        return key?.GetValue("PipeName") is string name&&!string.IsNullOrWhiteSpace(name)&&name.Length<=100&&!name.Contains('\\')?name:"PackLabelling.Equipment";
+    }
     public static void RequireAdministrator(){if(!IsAdministrator)throw new UnauthorizedAccessException("Настройки доступны только администратору компьютера. Подтвердите повышение прав Windows.");}
     public RegisteredApplicationSettings? Read(bool pending=false) {
         using var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64);
-        using var key=root.OpenSubKey(KeyPath,false);if(key is null)return null;
+        using var key=root.OpenSubKey(_path,false);if(key is null)return null;
         object? value=key.GetValue(pending?"PendingLocalRecovery":"Active");if(value is null)return null;
         if(value is not byte[] cipher||cipher.Length is <1 or >1048576)throw new InvalidDataException("Настройки реестра повреждены.");
         byte[] plain=ProtectedData.Unprotect(cipher,Entropy,DataProtectionScope.LocalMachine);
@@ -39,12 +49,13 @@ public sealed class WindowsRegistrySettings {
         } finally {if(owned)mutex.ReleaseMutex();}
     }
     public void StageRecovery(RegisteredApplicationSettings settings){RequireAdministrator();Write(settings,"PendingLocalRecovery");}
-    private static void Write(RegisteredApplicationSettings settings,string valueName) {
+    private void Write(RegisteredApplicationSettings settings,string valueName) {
         RequireAdministrator();
         using var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64);
-        using var key=root.CreateSubKey(KeyPath,RegistryKeyPermissionCheck.ReadWriteSubTree)??throw new IOException("Не удалось открыть раздел настроек реестра.");
-        var readers=key.GetAccessControl(AccessControlSections.Access).GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<RegistryAccessRule>().Where(r=>r.AccessControlType==AccessControlType.Allow).Select(r=>r.IdentityReference).Distinct().ToArray();
-        var acl=new RegistrySecurity();acl.SetAccessRuleProtection(true,false);
+        root.CreateSubKey(_path,true)?.Dispose();
+        using var key=root.OpenSubKey(_path,RegistryKeyPermissionCheck.ReadWriteSubTree,RegistryRights.FullControl)??throw new IOException("Не удалось открыть раздел настроек реестра.");
+        var readers=key.GetAccessControl(AccessControlSections.Access).GetAccessRules(true,false,typeof(SecurityIdentifier)).Cast<RegistryAccessRule>().Where(r=>r.AccessControlType==AccessControlType.Allow).Select(r=>r.IdentityReference).Distinct().ToArray();
+        var acl=new RegistrySecurity();acl.SetAccessRuleProtection(true,false);acl.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null));
         foreach(var reader in readers)acl.AddAccessRule(new RegistryAccessRule(reader,RegistryRights.ReadKey,InheritanceFlags.ContainerInherit,PropagationFlags.None,AccessControlType.Allow));
         foreach(var sid in new[]{new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null),new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null)})
             acl.AddAccessRule(new RegistryAccessRule(sid,RegistryRights.FullControl,InheritanceFlags.ContainerInherit,PropagationFlags.None,AccessControlType.Allow));
@@ -63,6 +74,10 @@ public sealed class WindowsRegistrySettings {
             var cipher=ProtectedData.Protect(plain,Entropy,DataProtectionScope.LocalMachine);
             if(valueName=="Active"&&key.GetValue("Active") is byte[] previous)key.SetValue("Previous",previous,RegistryValueKind.Binary);
             key.SetValue(valueName,cipher,RegistryValueKind.Binary);key.Flush();
+            if(valueName=="Active"&&_path==KeyPath) {
+                using var metadata=root.OpenSubKey(@"SOFTWARE\PackLabelling",true)??throw new IOException("Не удалось сохранить имя канала приложения.");
+                metadata.SetValue("PipeName",settings.Application.PipeName,RegistryValueKind.String);metadata.Flush();
+            }
         } finally {CryptographicOperations.ZeroMemory(plain);}
     }
 }
