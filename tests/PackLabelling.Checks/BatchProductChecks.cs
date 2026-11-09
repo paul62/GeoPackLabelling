@@ -86,7 +86,7 @@ internal static class BatchProductChecks {
         private PlcFrame _frame;private uint _hb;
         public Fixture(UnitKind kind=UnitKind.Roll) {
             _line=new(){Id=kind+"Line",Role=kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine};
-            var options=new EquipmentOptions{Plcs=[_line],ErpArticles=new(){Enabled=true}};
+            var options=new EquipmentOptions{Plcs=[_line],ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4}}};
             State=new(options,Clock,new(false,false));State.SetDatabase(true);
             _frame=new(7,true,true,false,false,123,0,0,true,1,1,ProductCode:"00001234");Feed();
             State.RequireBatchChange(_line.Id,kind,7,"00001234");_change=State.Snapshot().BatchChanges!.Single();

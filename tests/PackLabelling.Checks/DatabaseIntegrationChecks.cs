@@ -297,7 +297,7 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             }
             var record=(await erp.ReadArticleAsync("00001234",default))!;
             Check(record.Code=="00001234"&&record.Value("ProductMark")=="МАРКА"&&record.Value("ProductMaterialEN")=="Unicode ✓"&&record.Value("StandartNotify") is null,"ERP padding, Unicode or NULL values changed.");
-            var settings=new EquipmentOptions{ErpArticles=new(){Enabled=true,QrPattern="{ProductCode}/{UnitNumber}"}};
+            var settings=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4},QrPattern="{ProductCode}/{UnitNumber}"}};
             var state=new RuntimeState(settings);var repository=new ArticleProductionRepository(local,local,erp,settings,state);
             await repository.GetProductAsync(record.Code,default);
             var unit=await repository.GetUnitAsync(UnitKind.Roll,"000007",default);
@@ -317,6 +317,11 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             var next=await offline.GetUnitAsync(UnitKind.Roll,"000008",default);
             Check(next.LabelFields!["Масса1квм"]=="5,0"&&next.LabelFields["Бригада"]=="2"&&state.Snapshot().Article!.Offline,"Restart/offline selection lost ERP or local values.");
             Check(frozen.Unit.LabelFields!["Масса1квм"]=="4,0","ERP refresh changed historical job data.");
+            Check(next.LabelFields!["УникКод"].StartsWith("test.invalid00",StringComparison.Ordinal)&&next.LabelFields["УникКод"].Length==25,"Actual SQL offline selection did not produce autonomous QR.");
+            var offlineJob=await offline.GetOrCreateJobAsync("erp-offline-qr",MarkerId.Roll,next,default);
+            await using var restoredJobs=new LocalSqlRepository(pg,"ci-station",48);
+            var reloaded=await restoredJobs.GetOrCreateJobAsync("erp-offline-qr",MarkerId.Roll,next with{LabelFields=next.LabelFields.SetItem("УникКод","must-not-replace-frozen-code")},default);
+            Check(reloaded.Unit.LabelFields!["УникКод"]==offlineJob.Unit.LabelFields!["УникКод"],"SQL restart/retry replaced the generated QR.");
             await using(var c=new SqlConnection(ms)) {
                 await c.OpenAsync();using var q=new SqlCommand("INSERT dbo.BF_LabelData(ProductCode) VALUES('00001234')",c);await q.ExecuteNonQueryAsync();
             }
