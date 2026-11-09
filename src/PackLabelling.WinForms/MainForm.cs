@@ -350,6 +350,10 @@ internal sealed class MainForm : Form {
             return bitmap;
         } catch {bitmap.Dispose();throw;}
     }
+    internal async Task CheckOfflineSettingsAsync() {
+        await OpenTabAsync(4);if(_selectedTab!=4||_online)throw new InvalidOperationException("Settings did not open without an equipment connection.");
+        _settings.CheckOfflineSettings();CheckLayout();
+    }
     internal string CheckLayout() {
         PerformLayout();foreach(var marker in _markers)marker.CheckLayout();
         if(_markers.Any(m=>m.Size!=_markers[0].Size)||_markers[0].Parent!=_roll||_markers[1].Parent!=_pallet||_markers[2].Parent!=_pallet)

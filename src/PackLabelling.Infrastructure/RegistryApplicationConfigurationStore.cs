@@ -13,6 +13,7 @@ public sealed class RegistryApplicationConfigurationStore(WindowsRegistrySetting
         if(configuration.Length>786432)throw new InvalidDataException("Настройки слишком велики.");
         var value=JsonSerializer.Deserialize<RegisteredApplicationSettings>(configuration,WireJson.Options)??throw new InvalidDataException("Пустые настройки.");
         value.Validate();
+        if(!string.IsNullOrWhiteSpace(value.Application.OperatorGroup))_ = (System.Security.Principal.SecurityIdentifier)new System.Security.Principal.NTAccount(value.Application.OperatorGroup).Translate(typeof(System.Security.Principal.SecurityIdentifier));
         foreach(string json in value.Application.MxlProfiles.Values) {
             if(System.Text.Encoding.UTF8.GetByteCount(json)>65536)throw new InvalidDataException("Профиль MXL слишком велик.");
             (JsonSerializer.Deserialize<LabelProfile>(json,WireJson.Options)??throw new InvalidDataException("Пустой профиль MXL.")).Validate();

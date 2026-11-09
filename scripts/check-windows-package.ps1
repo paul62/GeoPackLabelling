@@ -164,6 +164,11 @@ try {
         if(Test-Path ($dropdownShot+'.error.txt')){Get-Content ($dropdownShot+'.error.txt')|Write-Host}
         throw 'Windows printer dropdown / mixed TCP settings layout failed.'
     }
+    $offlineShot=Join-Path (Get-Location) 'artifacts/Labels/offline-settings.png'
+    $offlineUi=Start-Process (Join-Path $package 'WinForms/PackLabelling.WinForms.exe') -ArgumentList @('--pipe',('PackLabelling.NoService.'+[guid]::NewGuid().ToString('N')),'--open-settings','--check-offline-settings','--check-layout',('"'+$offlineShot+'"')) -WorkingDirectory (Join-Path $package 'WinForms') -PassThru
+    if(!$offlineUi.WaitForExit(30000)){$offlineUi.Kill();throw 'Offline settings check timed out.'}
+    if($offlineUi.ExitCode -ne 0){if(Test-Path ($offlineShot+'.error.txt')){Get-Content ($offlineShot+'.error.txt')};throw 'Offline administrator settings/password editor checks failed.'}
+    Write-Host 'PASS: first-start administrator settings without LocalConfig/SQL/service and masked password round trip at two resolutions.'
     Write-Host 'PASS: service-scoped Windows printer catalog IPC and mixed Windows dropdown/TCP address settings at two resolutions.'
     Write-Host 'PASS: published converter, frozen MXL PNG fetched over IPC, responsive WinForms and proportional previews/equal marker geometry at two resolutions.' 
 } finally {

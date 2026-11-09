@@ -84,7 +84,7 @@ public sealed class ApplicationSettingsEditor {
         string[]? choices=Choices(path,kind);
         rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId",Choices:choices,AllowCustom:field=="numberFormat"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
     }
-    private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields";
+    private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields" or "profiles";
     private string[]? Choices(string[] path,JsonValueKind kind) {
         string field=path[^1];
         if(kind is JsonValueKind.True or JsonValueKind.False)return ["Да","Нет"];

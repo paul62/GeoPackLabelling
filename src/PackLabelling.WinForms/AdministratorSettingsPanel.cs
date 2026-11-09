@@ -126,6 +126,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     private void UpdateBindingControls() {
         var row=Selected;bool fixedKey=row?.Map==true&&row.Path[^1]=="unitBindings";
         _fixedKey.Visible=fixedKey;_key.Visible=!fixedKey;
+        _remove.Text=row?.Path[0]=="profiles"&&!row.Path.Skip(2).Any(p=>p is "jobBindings" or "barcodes" or "namedTextFields")?"Удалить профиль":"Удалить привязку";
         _add.Enabled=!_busy&&Administrator&&row?.Map==true;_remove.Enabled=!_busy&&Administrator&&row is not null&&!row.ReadOnly;
     }
     private void UpdateEnabled() {
@@ -231,6 +232,19 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _message.SetBounds(16,h-144,Math.Max(1,w-32),44);_queueStatus.SetBounds(16,h-100,Math.Max(1,w-32),28);
         int width=Math.Max(1,(w-16*2-5*8)/6),x=16;
         foreach(var button in new[]{_template,_recover,_start,_printers,_reload,_save}){button.Font=Theme.Font(18);button.SetBounds(x,h-64,width,56);x+=width+8;}
+    }
+    internal void CheckOfflineSettings() {
+        if(!Administrator||_online||!_activated||_model is null||_printers.Enabled||!_recover.Enabled)throw new InvalidOperationException("Offline administrator settings did not initialize independently of SQL and the equipment service.");
+        if(_registry.Read() is not null||File.Exists(Path.Combine(_serviceDirectory,"LocalConfig","appsettings.Local.json")))throw new InvalidOperationException("The offline test requires an isolated package without live configuration.");
+        string selected=_section.Text;_section.SelectedItem="Локальная SQL-база";PopulateRows();
+        var definition=_model.Rows().Single(r=>r.Secret&&r.Group=="Локальная SQL-база");string original=_model.Value(definition),probe="fixture-only;quote'\" password";
+        try {
+            _model.Set(definition,probe);PopulateRows();
+            var row=_grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag is ApplicationSettingRow x&&x.Secret);
+            _grid.CurrentCell=row.Cells[1];if(!_grid.BeginEdit(true)||_grid.EditingControl is not TextBox box||!box.UseSystemPasswordChar||box.Text!=probe)throw new InvalidOperationException("The masked password editor did not load the original value.");
+            if(!_grid.EndEdit()||_model.Build().LocalDatabase.Password!=probe)throw new InvalidOperationException("Opening the password editor corrupted its value.");
+        } finally {_model.Set(definition,original);_section.SelectedItem=selected;PopulateRows();}
+        CheckLayout();
     }
     internal void CheckLayout() {
         PerformLayout();foreach(var c in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(c.Bounds))throw new InvalidOperationException("Administrator settings controls are clipped.");

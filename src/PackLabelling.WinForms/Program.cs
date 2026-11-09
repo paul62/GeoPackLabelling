@@ -26,6 +26,13 @@ internal static class Program {
                 await Task.Delay(1800);
                 try {
                     Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                    if(args.Contains("--check-offline-settings",StringComparer.Ordinal)) {
+                        foreach(var size in new[]{new Size(1920,1000),new Size(1600,900)}) {
+                            form.ClientSize=size;await form.CheckOfflineSettingsAsync();
+                            using var offlineImage=form.RenderLayout();offlineImage.Save(output+"."+size.Width+".png",System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                        File.WriteAllText(output+".json","{\"OfflineSettings\":true,\"PasswordRoundTrip\":true}");return;
+                    }
                     form.ClientSize=new(1920,1000);
                     if(form.ClientSize!=new Size(1920,1000))throw new InvalidOperationException("1920x1000 check size was not applied.");
                     form.PerformLayout();form.Refresh();

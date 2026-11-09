@@ -76,6 +76,16 @@ SELECT IS_SRVROLEMEMBER('sysadmin') AS IsAdmin,IS_MEMBER('db_owner') AS IsOwner,
                 ImportAddresses(settings.Application,new(reader.GetInt32(0),devices));
             }
         }
+        foreach(var line in settings.Application.Plcs.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine)) {
+            using var requests=c.CreateCommand();requests.CommandTimeout=5;
+            string prefix=line.Id+"/",second=line.Role==PlcRole.PalletLine?PlcAreas.SecondId(line.Id)+"/":prefix;
+            requests.CommandText="SELECT TOP(1) request_key FROM marking.requests WHERE LEFT(request_key,LEN(@prefix))=@prefix OR LEFT(request_key,LEN(@second))=@second ORDER BY updated_utc DESC";
+            requests.Parameters.AddWithValue("@prefix",prefix);requests.Parameters.AddWithValue("@second",second);
+            if(await requests.ExecuteScalarAsync(ct) is string key) {
+                string begin=key.StartsWith(prefix,StringComparison.Ordinal)?prefix:second;int split=key.LastIndexOf('/');
+                if(split>begin.Length&&uint.TryParse(key[(split+1)..],out _))line.SequenceEpoch=key[begin.Length..split];
+            }
+        }
         registry.StageRecovery(settings);
     }
     public static void ImportAddresses(EquipmentOptions options,EquipmentConnectionSettings saved) {

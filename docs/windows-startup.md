@@ -5,10 +5,10 @@
 ## Скачанный ZIP / SmartScreen
 
 1. Скачайте ZIP и соседний файл `.sha256` из одного релиза GitHub. Репозиторий закрытый: браузер должен быть авторизован под учётной записью с доступом.
-2. Проверьте архив командой `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\PackLabelling-v0.3.5-Windows-x64.zip'` и сравните результат с `.sha256`.
-3. После проверки в свойствах ZIP отметьте «Разблокировать» и примените изменение. Альтернатива в PowerShell: `Unblock-File -LiteralPath 'C:\Downloads\PackLabelling-v0.3.5-Windows-x64.zip'`.
+2. Проверьте архив командой `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\PackLabelling-v0.3.6-Windows-x64.zip'` и сравните результат с `.sha256`.
+3. После проверки в свойствах ZIP отметьте «Разблокировать» и примените изменение. Альтернатива в PowerShell: `Unblock-File -LiteralPath 'C:\Downloads\PackLabelling-v0.3.6-Windows-x64.zip'`.
 4. Распакуйте ZIP в новую папку, например `C:\PackLabelling`. Для существующей станции предварительно сохраните её LocalConfig и резервную копию локальной БД. Не заменяйте сохранённые StationId, пароли и настройки примерами из архива.
-5. Перенесите сохранённый Service/LocalConfig и запустите `Start-PackLabelling.cmd`. Для новой станции сначала выполните настройку реальной SQL Server.
+5. Запустите `Start-PackLabelling.cmd`. Сохранённый LocalConfig поддерживается для переноса; после сохранения на вкладке администратора основным источником становится защищённый реестр. Если старой папки нет, используйте восстановление доступа по ADMINISTRATOR-SETTINGS.md. Для совершенно новой станции без БД требуется первоначальная настройка SQL Server.
 
 Снятие метки загрузки не добавляет цифровую подпись и не обходит Smart App Control, AppLocker или корпоративную политику. EXE пока не подписаны сертификатом доверенного издателя; отсутствие любых предупреждений SmartScreen не гарантируется. Самоподписанный сертификат этого не исправляет. Не отключайте Defender/SmartScreen/UAC глобально.
 
@@ -43,3 +43,5 @@ $OutputEncoding = [Text.UTF8Encoding]::new($false)
 Эти команды относятся к текущему окну. Пересоздавать БД и менять язык для программ, не поддерживающих Unicode, не требуется.
 
 Основания: [Microsoft Console.OutputEncoding](https://learn.microsoft.com/en-us/dotnet/api/system.console.outputencoding), [кодировки Windows PowerShell](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding).
+
+В v0.3.6 подтверждение UAC также нужно при открытии вкладки «Настройки». Обычная маркировка выполняется без повышения прав.

@@ -38,4 +38,16 @@ internal static class ApplicationConfigurationChecks {
         editor.Delete(binding);Check(editor.Build().Application.ErpArticles.UnitBindings.Count==0,"Deleted dictionary binding survived.");
         return Task.CompletedTask;
     }
+    public static Task ProfileCompatibility() {
+        var options=EquipmentSettingsChecks.Options(simulation:false);options.ConnectionString="";options.LocalSqlConnectionString="Server=localhost;Database=PackLabelling;User Id=app;Password=fixture-only;TrustServerCertificate=True";
+        foreach(var marker in options.Markers){marker.TemplateFile="label.prn";marker.Transport="Tcp";}
+        var roll=options.Markers.Single(m=>m.Id==MarkerId.Roll);roll.Transport="WindowsDriver";roll.WindowsPrinterName="PM43";roll.WindowsDpi=300;roll.TemplateFile="roll.mxl";roll.MxlProfileFile="roll.json";
+        var value=RegisteredApplicationSettings.From(options);options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=203,Language="WindowsDriver"},WireJson.Options);
+        bool rejected=false;try{value.Validate();}catch(InvalidDataException){rejected=true;}Check(rejected,"A Windows queue and MXL profile with different DPI were saved.");
+        options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=300,Language="Fingerprint"},WireJson.Options);
+        rejected=false;try{value.Validate();}catch(InvalidDataException){rejected=true;}Check(rejected,"A raw printer language was saved for WindowsDriver.");
+        options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=300,Language="WindowsDriver"},WireJson.Options);value.Validate();
+        Check(options.MxlProfiles.Count==1,"Validated profiles were lost.");return Task.CompletedTask;
+    }
+
 }

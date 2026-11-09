@@ -15,7 +15,7 @@ try {
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse
     Copy-Item sql (Join-Path $output 'sql') -Recurse
     New-Item -ItemType Directory (Join-Path $output 'docs') | Out-Null
-    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
+    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
         Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
     Copy-Item plc (Join-Path $output 'plc') -Recurse
@@ -27,6 +27,7 @@ try {
     Copy-Item docs/s7-bench.md (Join-Path $output 'START-S7.md')
     Copy-Item docs/pc-watchdog-and-operator-tools.md (Join-Path $output 'PC-WATCHDOG-AND-TOOLS.md')
     Copy-Item docs/marking-controls.md (Join-Path $output 'MARKING-CONTROLS.md')
+    Copy-Item docs/administrator-settings.md (Join-Path $output 'ADMINISTRATOR-SETTINGS.md')
     Copy-Item docs/s7-bench.md (Join-Path $output 'START-TEST.md')
     Copy-Item docs/standalone-print-test.md (Join-Path $output 'PRINT-TEST.md')
     Copy-Item docs/windows-service-printer-setup.md (Join-Path $output 'WINDOWS-PRINTER-SETUP.md')
@@ -39,8 +40,8 @@ try {
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
         Commit = $SourceCommit; CreatedUtc = [DateTime]::UtcNow.ToString('o')
-        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'PackLabelling v0.3.5; real SQL; S7 layout 2; PC watchdog; no installer or SQL media'
-        PlcNativeLayout = 2; PcWatchdog = $true; ManualArticles = $true; LocalFilePreview = $true; CheckboxOnlyControl = $true
+        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'PackLabelling v0.3.6; real SQL; S7 layout 2; PC watchdog; no installer or SQL media'
+        PlcNativeLayout = 2; PcWatchdog = $true; ManualArticles = $true; LocalFilePreview = $true; CheckboxOnlyControl = $true; AdministratorSettings = $true; RegistryConfiguration = $true
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($output.Length + 1).Replace('\', '/')

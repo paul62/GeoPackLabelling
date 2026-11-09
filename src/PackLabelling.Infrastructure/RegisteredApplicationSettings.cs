@@ -16,6 +16,24 @@ public sealed class RegisteredApplicationSettings {
         Application.Simulation=false;
         Application.LocalSqlConnectionString=LocalDatabase.Build();Application.ConnectionString=RemoteDatabase.Build(allowEmpty:true);
         Application.Validate(allowUnconfiguredDevices:true);
+        ValidateProfiles();
+    }
+    public void ValidateProfiles() {
+        var profiles=new Dictionary<string,PackLabelling.Labels.LabelProfile>(StringComparer.Ordinal);
+        foreach(var pair in Application.MxlProfiles) {
+            var profile=JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(pair.Value,WireJson.Options)??throw new InvalidDataException("Пустой профиль MXL: "+pair.Key);
+            profile.Validate();profiles[pair.Key]=profile;
+        }
+        void RequireProfile(string name,MarkerOptions marker) {
+            if(!profiles.TryGetValue(name,out var profile))throw new InvalidDataException("Добавьте профиль MXL в настройках: "+name);
+            if(marker.Transport=="WindowsDriver") {
+                if(profile.Language!="WindowsDriver"||profile.Dpi!=marker.WindowsDpi)throw new InvalidDataException("Для "+marker.Id+" язык профиля должен быть WindowsDriver, а DPI профиля и принтера должны совпадать.");
+            } else if(profile.Language=="WindowsDriver")throw new InvalidDataException("Профиль WindowsDriver нельзя использовать для TCP/FTP: "+marker.Id);
+        }
+        foreach(var marker in Application.Markers) {
+            if(Path.GetExtension(marker.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))RequireProfile(marker.MxlProfileFile,marker);
+            if(Application.ErpArticles.Enabled)foreach(var mapped in Application.ErpArticles.Templates.Values)RequireProfile(marker.Id==MarkerId.Roll?mapped.RollProfile:mapped.PalletProfile,marker);
+        }
     }
     public static RegisteredApplicationSettings From(EquipmentOptions options) {
         var result=new RegisteredApplicationSettings{Application=options,RemoteDatabase=SqlConnectionParameters.From(options.ConnectionString)};
