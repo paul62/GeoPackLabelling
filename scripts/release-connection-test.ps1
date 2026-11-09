@@ -24,14 +24,14 @@ $package=(Resolve-Path 'artifacts/Windows-x64').Path
 $info=Get-Content (Join-Path $package 'build-info.json') -Raw | ConvertFrom-Json
 $config=Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
 $contract=Get-Content (Join-Path $package 'plc/labeller-s7/s7-contract.json') -Raw | ConvertFrom-Json
-if($contract.Version -ne 2 -or $contract.TotalBytes -ne 352 -or $info.PlcNativeLayout -ne 2 -or !$info.PcWatchdog){throw 'PC watchdog release requires native S7 layout 2 and its migration instructions.'}
+if($contract.Version -ne 2 -or $contract.TotalBytes -ne 352 -or $info.PlcNativeLayout -ne 2 -or !$info.PcWatchdog -or !$info.CheckboxOnlyControl){throw 'PC watchdog release requires native S7 layout 2 and its migration instructions.'}
 if($info.Commit -cne $source -or !$info.SelfContained -or $config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
 if(@($config.Plcs|Where-Object Protocol -CNE 'S7').Count -ne 0 -or @($config.Markers|Where-Object Transport -CNE 'Tcp').Count -ne 0){throw 'No-cost bench must default to S7 and direct TCP printing.'}
 $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw|ConvertFrom-Json
 if(!$licenses.Accepted -or @($licenses.ReviewRequired).Count -ne 0){throw 'Package license inventory was not accepted.'}
 if(Test-Path (Join-Path $package 'Start-Demo.cmd')){throw 'Test launcher found in the production package.'}
 if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
-foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','PC-WATCHDOG-AND-TOOLS.md',
+foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','PC-WATCHDOG-AND-TOOLS.md','MARKING-CONTROLS.md',
     'Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.S7.example.json',
     'plc/labeller-s7/Labeller_S7_V44_V45_V46.scl','plc/labeller-s7/FB_Line_S7.scl','plc/labeller-s7/s7-contract.json')) {
     if(!(Test-Path (Join-Path $package $required))){throw ('Missing release component: '+$required)}

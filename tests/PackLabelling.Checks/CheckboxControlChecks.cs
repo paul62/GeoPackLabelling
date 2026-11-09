@@ -43,4 +43,15 @@ internal static class CheckboxControlChecks {
         Check(denied,"Settings changed while roll marking was enabled.");
         return Task.CompletedTask;
     }
+    public static async Task ResetWithMarkingDisabled() {
+        await using var f=new Fixture();await f.Start();f.State.SetDatabase(true);
+        f.State.SetMarking(UnitKind.Roll,false);
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
+        var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
+        Check(reset.Accepted,"Disabled marking rejected an idle reset command: "+reset.Message);
+        using var timeout=new CancellationTokenSource(3000);
+        while(f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).Busy)await Task.Delay(10,timeout.Token);
+        Check(!f.State.MarkingEnabled(UnitKind.Roll)&&f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).Error is null&&f.Printers.Values.All(p=>p.Calls==0),"Reset enabled marking, printed or failed while disabled.");
+    }
+
 }

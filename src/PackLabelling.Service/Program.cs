@@ -92,7 +92,7 @@ for(int i=0;i<args.Length;i++) {
     hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     hosted.Add(new PipeServer(options,commands,state));
     foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>()));
-    state.Log("Система","Служба оборудования запущена. Используется реальная локальная SQL Server.","Пауза");
+    state.Log("Система","Служба оборудования запущена. Используется реальная локальная SQL Server. Подтвердите маркировку чекбоксами.","Ожидание");
     using var host=builder.Build();
     await host.RunAsync();
 }

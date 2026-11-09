@@ -233,7 +233,7 @@ internal sealed class MainForm : Form {
             _retryApplication.Enabled=_manualApplied.Enabled;
         }
         _statusLabels[0].Text=_client.IsFormTest?"● ТЕСТ ФОРМЫ":"● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
-        _statusLabels[1].Text="Авто: "+(!_online?"НЕИЗВЕСТНО":s?.Marking is {RollAutomaticReady:true,PalletAutomaticReady:true}?"РУЛОН + ПОДДОН":s?.Marking?.RollAutomaticReady==true?"РУЛОН":s?.Marking?.PalletAutomaticReady==true?"ПОДДОН":"ОЖИДАНИЕ");
+        _statusLabels[1].Text="Авто: "+(!_online?"НЕИЗВЕСТНО":s?.Marking is {RollAutomaticReady:true,PalletAutomaticReady:true}?"ОБА УЗЛА":s?.Marking?.RollAutomaticReady==true?"РУЛОН":s?.Marking?.PalletAutomaticReady==true?"ПОДДОН":"ОЖИДАНИЕ");
         _statusLabels[2].Text=s?.Simulation==true?"Express: имитация":"Express: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
         _statusLabels[2].ForeColor=_online&&s?.DatabaseConnected==true?Theme.Green:Theme.Red;
         _statusLabels[3].Text=s?.Simulation==true?"MS SQL: имитация":"MS SQL: "+(_online&&s?.Databases?.RemoteConnected==true?"на связи":"автономно");
@@ -357,6 +357,11 @@ internal sealed class MainForm : Form {
             if(!pair.Item2.ClientRectangle.Contains(box.Bounds)||box.Height<56||box.Width<100||box.Top<254||box.Right>pair.Item3.Left-6||box.Bottom>pair.Item4.Top-6)
                 throw new InvalidOperationException("Touch marking checkboxes must fit the data column without overlapping previews or markers.");
         }
+        if(_journal.Controls.OfType<Button>().Any(b=>b.Text is "ПУСК" or "ПАУЗА")||_grid.Right!=_journal.Width-12)
+            throw new InvalidOperationException("Global start/pause controls remained or the journal did not reclaim their width.");
+        foreach(var pair in new[]{(_rollMode,_roll,_markers[0]),(_palletMode,_pallet,_markers[1])})
+            if(!pair.Item2.ClientRectangle.Contains(pair.Item1.Bounds)||pair.Item1.Bottom>pair.Item3.Top-6)
+                throw new InvalidOperationException("Checkbox mode status overlaps a marker card.");
         if(_status.Bottom!=ClientSize.Height||_status.Top-_journal.Bottom!=6)
             throw new InvalidOperationException("Status bar placement differs.");
         for(int i=0;i<_tabs.Length;i++) {

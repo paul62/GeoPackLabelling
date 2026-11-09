@@ -242,7 +242,6 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await bus.WaitAsync(options.ApplicatorPlcId,f=>f.AppliedSequence==job.Sequence&&f.Cycle==ApplicatorStep.Idle&&f.HomePosition&&!f.LabelPresent,settings.ApplyTimeoutMs,ct,permit);
             await repository.SetJobStageAsync(job.Id,JobStage.Applied,null,ct);
             _lastPrinted=null;_lastPrintedPermit=null;
-            state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Потерян контроль отпечатка. Проверьте результат и выключите/включите маркировку.");
             state.Marker(Id,v=>v with {Phase="Готов",Printer="Готов",CanApply=false,Error=null});
             state.Log(Zone,job.Unit.Number+" — нанесение подтверждено, результат сохранён.","Готово");
         } catch(Exception ex) {

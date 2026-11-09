@@ -126,7 +126,7 @@ public sealed class RuntimeState {
         lock(_gate) {
             if(Enabled(kind)==enabled)return;
             if(!CanChangeMarking(kind))throw new InvalidOperationException("Завершите задание и нанесение подготовленного отпечатка перед переключением маркировки.");
-            if(enabled&&_automaticHolds.ContainsKey(kind)) {
+            if(enabled) {
                 // Validate without publishing or persisting an enabled mode first.
                 var previous=_marking;
                 try {
