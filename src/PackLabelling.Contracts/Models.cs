@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator, PalletSide2Line }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings }
 public enum NetworkDeviceKind { Plc, Printer, WindowsPrinter }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);

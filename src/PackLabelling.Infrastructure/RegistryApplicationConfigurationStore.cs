@@ -22,7 +22,8 @@ public sealed class RegistryApplicationConfigurationStore(WindowsRegistrySetting
         value.UseSavedDeviceAddresses=false;store.Save(value,expectedRevision);
     }
     public static async Task<string> ReadStationAsync(string connection,CancellationToken ct) {
-        await using var c=new SqlConnection(connection);await c.OpenAsync(ct);
+        var builder=new SqlConnectionStringBuilder(connection){Pooling=false};
+        await using var c=new SqlConnection(builder.ConnectionString);await c.OpenAsync(ct);
         using var q=c.CreateCommand();q.CommandTimeout=5;
         q.CommandText="SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1";
         string station=Convert.ToString(await q.ExecuteScalarAsync(ct))??"";

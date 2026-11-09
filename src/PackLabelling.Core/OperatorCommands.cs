@@ -41,7 +41,10 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.SaveApplicationSettings) {
+            if(r.Kind==CommandKind.StopForSettings) {
+                using var change=state.BeginConfigurationChange();state.ConfigurationSaved();
+                state.Log("Настройки","Служба останавливается для сохранения параметров администратором.","Останов");
+            } else if(r.Kind==CommandKind.SaveApplicationSettings) {
                 if(applicationConfiguration is null)throw new InvalidOperationException("Полные настройки не поддерживаются этой службой.");
                 using var change=state.BeginConfigurationChange();
                 try {

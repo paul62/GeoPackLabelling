@@ -80,8 +80,10 @@ internal sealed class AdministratorSettingsPanel:UserControl {
             }
             LoadProfiles(_loaded.Application);_model=new(_loaded){PrinterNames=_queues};DiscoverTemplates();_model.TemplateNames=_templates;
             PopulateSections();_activated=true;Notice(registered is null?"Настройки ещё не сохранены в реестре. Проверьте подключение к локальной базе.":"Настройки загружены из реестра. Изменения потребуют перезапуска службы.");
-        } catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
+        if(_online&&_model is not null&&!IsDisposed&&!_stop.IsCancellationRequested)await PrintersAsync();
     }
     private void LoadProfiles(EquipmentOptions options) {
         var paths=options.Markers.Select(m=>m.MxlProfileFile).Concat(options.ErpArticles.Templates.Values.SelectMany(t=>new[]{t.RollProfile,t.PalletProfile})).Where(s=>!string.IsNullOrWhiteSpace(s)).Distinct();
@@ -100,14 +102,14 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     }
     private void DiscoverTemplates() {
         if(_model is null)return;if(_client.IsFormTest){_templates=["roll.mxl","pallet.mxl"];return;}string root=Path.GetFullPath(Path.Combine(_serviceDirectory,_model.Build().Application.TemplatesDirectory));
-        _templates=Directory.Exists(root)?Directory.EnumerateFiles(root,"*",SearchOption.AllDirectories).Where(p=>Path.GetExtension(p).Equals(".mxl",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(p).Equals(".prn",StringComparison.OrdinalIgnoreCase)).Take(1000).Select(p=>Path.GetRelativePath(root,p)).ToArray():[];
+        _templates=Directory.Exists(root)?Directory.EnumerateFiles(root,"*",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Take(4000).Where(p=>Path.GetExtension(p).Equals(".mxl",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(p).Equals(".prn",StringComparison.OrdinalIgnoreCase)).Take(1000).Select(p=>Path.GetRelativePath(root,p)).ToArray():[];
     }
     private void PopulateSections(string? selected=null) {
         if(_model is null)return;selected??=_section.Text;_section.Items.Clear();_section.Items.AddRange(_model.Rows().Select(r=>r.Group).Distinct().Cast<object>().ToArray());
         int index=_section.Items.IndexOf(selected??"");_section.SelectedIndex=index>=0?index:_section.Items.Count>0?0:-1;PopulateRows();
     }
     private void PopulateRows() {
-        if(_model is null||_populating)return;_populating=true;
+        if(_model is null||_populating||IsDisposed||_stop.IsCancellationRequested)return;if(!_grid.EndEdit())return;_populating=true;
         try {
             _grid.Rows.Clear();foreach(var row in _model.Rows().Where(r=>r.Group==_section.Text)) {
                 string value=_model.Value(row);int n=_grid.Rows.Add(row.Caption,value);var display=_grid.Rows[n];display.Tag=row;
@@ -127,11 +129,12 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _add.Enabled=!_busy&&Administrator&&row?.Map==true;_remove.Enabled=!_busy&&Administrator&&row is not null&&!row.ReadOnly;
     }
     private void UpdateEnabled() {
+        if(IsDisposed||_stop.IsCancellationRequested)return;
         bool enabled=Administrator&&!_busy;_save.Enabled=enabled&&_model is not null;_reload.Enabled=enabled;_grid.ReadOnly=!enabled;_section.Enabled=enabled;
         _printers.Enabled=enabled&&_online&&_model is not null;_recover.Enabled=enabled&&!_online&&_model is not null;_start.Enabled=enabled;
         _profile.Enabled=_template.Enabled=enabled&&_model is not null;UpdateBindingControls();
     }
-    private void Notice(string text,bool error=false){_message.Text=text;_message.ForeColor=error?Theme.Red:Theme.Ink;}
+    private void Notice(string text,bool error=false){if(IsDisposed||_stop.IsCancellationRequested)return;_message.Text=text;_message.ForeColor=error?Theme.Red:Theme.Ink;}
     private async Task PrintersAsync() {
         if(_busy||!_online||!Administrator)return;_busy=true;UpdateEnabled();_queueStatus.Text="Чтение очередей службы…";
         try {
@@ -141,7 +144,8 @@ internal sealed class AdministratorSettingsPanel:UserControl {
             _queueStatus.Text=$"Очередей: {_queues.Length} · {reply.WindowsPrinters.Account}";PopulateRows();
             var unavailable=_model?.Build().Application.Markers.Where(m=>m.Transport=="WindowsDriver"&&!_queues.Contains(m.WindowsPrinterName,StringComparer.OrdinalIgnoreCase)).Select(m=>m.WindowsPrinterName).ToArray();
             if(unavailable?.Length>0)Notice("Сохранённые очереди недоступны: "+string.Join(", ",unavailable));
-        } catch(Exception ex) when(ex is not OperationCanceledException){_queueStatus.Text=ex.Message;Notice("Не удалось получить очереди именно из процесса службы.",true);}
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) when(ex is not OperationCanceledException){_queueStatus.Text=ex.Message;Notice("Не удалось получить очереди именно из процесса службы.",true);}
         finally{_busy=false;UpdateEnabled();}
     }
     private async Task SaveAsync() {
@@ -154,25 +158,26 @@ internal sealed class AdministratorSettingsPanel:UserControl {
             if(value.Application.StationId is "station-unconfigured" or "REPLACE_WITH_UNIQUE_PC_ID" or "")value.Application.StationId=station;
             if(value.Application.StationId!=station)throw new InvalidDataException("StationId не совпадает с выбранной локальной базой.");
             value.Validate();value.UseSavedDeviceAddresses=false;
-            if(_online) {
+            bool stopping=_online;
+            if(stopping) {
                 if(_snapshot()?.ApplicationSettingsVersion!=1)throw new InvalidOperationException("Работает служба старой версии. Остановите её и запустите службу из нового комплекта.");
-                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SaveApplicationSettings,ApplicationSettingsJson:JsonSerializer.Serialize(value,WireJson.Options),ExpectedConfigurationRevision:_loaded.Revision),timeout.Token);
+                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.StopForSettings),timeout.Token);
                 if(!reply.Accepted)throw new InvalidDataException(reply.Message);
-            } else {
-                await Task.Run(()=> {
-                    using var exclusive=TakeEquipmentStop();
-                    new RegistryApplicationConfigurationStore(_registry).SaveAsync(JsonSerializer.Serialize(value,WireJson.Options),_loaded.Revision,timeout.Token).GetAwaiter().GetResult();
-                },timeout.Token);
             }
+            await Task.Run(()=> {
+                using var exclusive=TakeEquipmentStop(stopping?15000:0);
+                new RegistryApplicationConfigurationStore(_registry).SaveAsync(JsonSerializer.Serialize(value,WireJson.Options),_loaded.Revision,timeout.Token).GetAwaiter().GetResult();
+            },timeout.Token);
             _loaded=_registry.Read()??throw new IOException("Сохранение не подтверждено.");_model=new(_loaded){PrinterNames=_queues,TemplateNames=_templates};PopulateSections();
-            Notice("Сохранено в реестре. Перезапустите службу оборудования для применения.");
-        } catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
+            Notice("Сохранено в реестре. Нажмите «Запустить службу»; после изменения канала связи перезапустите и интерфейс.");
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         catch(OperationCanceledException){Notice("Ожидание завершено. Проверьте сохранённые настройки перед повтором.",true);}
         finally{_busy=false;UpdateEnabled();}
     }
-    private static IDisposable TakeEquipmentStop() {
+    private static IDisposable TakeEquipmentStop(int timeoutMs=0) {
         var mutex=new Mutex(false,@"Global\PackLabelling.Equipment");bool owned=false;
-        try{try{owned=mutex.WaitOne(0);}catch(AbandonedMutexException){owned=true;}if(!owned)throw new InvalidOperationException("Служба оборудования работает. Сначала остановите её или восстановите связь с интерфейсом.");return new MutexLease(mutex);}
+        try{try{owned=mutex.WaitOne(timeoutMs);}catch(AbandonedMutexException){owned=true;}if(!owned)throw new InvalidOperationException("Служба оборудования работает. Сначала остановите её или восстановите связь с интерфейсом.");return new MutexLease(mutex);}
         catch{mutex.Dispose();throw;}
     }
     private sealed class MutexLease(Mutex mutex):IDisposable{public void Dispose(){mutex.ReleaseMutex();mutex.Dispose();}}
@@ -182,7 +187,8 @@ internal sealed class AdministratorSettingsPanel:UserControl {
             var value=_model.Build();await Task.Run(()=>{using var exclusive=TakeEquipmentStop();LocalConfigurationRecovery.RestoreAsync(value,_registry,_stop).GetAwaiter().GetResult();},_stop);
             _loaded=value;_model=new(value){PrinterNames=_queues,TemplateNames=_templates};PopulateSections();
             Notice("Подключение к существующей БД восстановлено. Проверьте остальные настройки и нажмите «Сохранить».");
-        } catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
     }
     private async Task StartServiceAsync() {
@@ -197,7 +203,8 @@ internal sealed class AdministratorSettingsPanel:UserControl {
                 using var process=Process.Start(start)??throw new IOException("Не удалось запустить службу.");await process.WaitForExitAsync(_stop);if(process.ExitCode!=0)throw new IOException("Windows не запустила службу. Проверьте её регистрацию и учётную запись.");
             } else Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,WorkingDirectory=_serviceDirectory});
             Notice("Служба запускается. Дождитесь соединения; после запуска проверьте маркировку.");
-        } catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
     }
     private void ImportProfile() {

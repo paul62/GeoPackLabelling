@@ -63,7 +63,7 @@ for(int i=0;i<args.Length;i++) {
     options.ValidateStationIdentity();
     await using var localRepository=new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
     string? settingsSchemaWarning=null;
-    if(localRepository is not null) {
+    if(localRepository is not null&&(registered?.UseSavedDeviceAddresses??true)) {
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try {
             var saved=await localRepository.ReadEquipmentSettingsAsync(deadline.Token);
@@ -97,10 +97,11 @@ for(int i=0;i<args.Length;i++) {
     if(!string.IsNullOrWhiteSpace(options.ConnectionString))hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
-    hosted.Add(new PipeServer(options,commands,state));
+    var pipeServer=new PipeServer(options,commands,state);hosted.Add(pipeServer);
     foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>()));
     state.Log("Система","Служба оборудования запущена. Используется реальная локальная SQL Server. Подтвердите маркировку чекбоксами.","Ожидание");
     using var host=builder.Build();
+    pipeServer.ShutdownRequested+=()=>host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
     await host.RunAsync();
 }
 }

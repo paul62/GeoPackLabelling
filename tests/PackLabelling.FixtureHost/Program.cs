@@ -8,6 +8,7 @@ using PackLabelling.Service;
 
 // CI-only executable. It is never copied to the production ZIP.
 Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+if(args.SequenceEqual(new[]{"--check-admin-settings"})){await WindowsConfigurationChecks.RunAsync();return;}
 string serviceDirectory=Path.GetFullPath(args.Single());
 var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(Path.Combine(serviceDirectory,"appsettings.json")),WireJson.Options)!;
 options.Simulation=true;options.InitialProductCode="100241";

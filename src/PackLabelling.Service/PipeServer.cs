@@ -8,6 +8,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Service;
 
 public sealed class PipeServer(EquipmentOptions options,OperatorCommands commands,RuntimeState state) : BackgroundService {
+    public event Action? ShutdownRequested;
     private readonly SemaphoreSlim _slots=new(4,4);
     private readonly List<Task> _clients=[];
     protected override async Task ExecuteAsync(CancellationToken ct) {
@@ -51,6 +52,7 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 } catch(UnauthorizedAccessException) { }
                 var reply=requiresAdmin&&!administrator?new UiReply(request.Id,false,"Настройки доступны только администратору компьютера.",state.Snapshot()):await commands.ExecuteAsync(request,timeout.Token);
                 await PipeWire.WriteAsync(pipe,reply,timeout.Token);
+                if(request.Kind==CommandKind.StopForSettings&&reply.Accepted){ShutdownRequested?.Invoke();return;}
             }
         } catch(Exception ex) when(ex is IOException or OperationCanceledException or System.Text.Json.JsonException or InvalidDataException){ }
         catch(Exception ex){state.Log("Интерфейс",ex.Message,"Ошибка");}

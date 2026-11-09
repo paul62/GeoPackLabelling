@@ -40,6 +40,8 @@ EXEC sys.sp_executesql @ddl;
             await check.ExecuteScalarAsync(ct);
         }
         string station=await RegistryApplicationConfigurationStore.ReadStationAsync(admin.ConnectionString,ct);
+        var active=registry.Read();
+        if(active is not null&&active.Application.StationId!=station)throw new InvalidDataException("StationId сохранённых настроек отличается от существующей базы. Перепривязка запрещена.");
         var pending=registry.Read(pending:true);
         string password=pending is not null&&pending.Application.StationId==station&&pending.LocalDatabase.Server.Equals(@".\PACKLABELLING",StringComparison.OrdinalIgnoreCase)&&pending.LocalDatabase.Database=="PackLabelling"&&pending.LocalDatabase.Login=="packlabelling_service"&&pending.LocalDatabase.Password.Length>=20?
             pending.LocalDatabase.Password:Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))+"aA1!";
