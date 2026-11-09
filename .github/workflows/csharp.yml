@@ -96,17 +96,6 @@ jobs:
           PACKLABELLING_TEST_LOCAL_SQL_CONNECTION: Server=localhost,14330;Database=packlabelling_local_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
-      - name: Publish portable converter for exact-file verification
-        if: ${{ !cancelled() }}
-        run: |
-          dotnet publish src/PackLabelling.LabelConvert -c Release -r linux-x64 --self-contained true -o artifacts/LinuxConverter
-          tar -czf artifacts/linux-converter.tar.gz -C artifacts/LinuxConverter .
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: linux-mxl-converter
-          path: artifacts/linux-converter.tar.gz
-          retention-days: 5
 
   release:
     needs: [build-and-check, databases]

@@ -25,7 +25,7 @@ public sealed class ApplicationSettingsEditor {
     public string Value(ApplicationSettingRow row) {
         if(row.Path[^1]=="qrRandomLength") {
             try {return OfflineQrCode.RandomLength(QrFields?.GetValueOrDefault("QRSiteAddress"),QrFields?.GetValueOrDefault("QRManufacturer"),Build().Application.ErpArticles.OfflineQr).ToString(CultureInfo.InvariantCulture);}
-            catch(InvalidDataException){return "По артикулу: 27 − сайт − префикс − QRUniqueLength";}
+            catch(Exception ex) when(ex is InvalidDataException or JsonException or ArgumentException){return "По артикулу: 27 − сайт − префикс − QRUniqueLength";}
         }
         var value=Node(row.Path);if(row.Map)return (value as JsonObject)?.Count.ToString(CultureInfo.InvariantCulture)??"0";
         if(value is JsonArray list)return string.Join(", ",list.Select(x=>x?.GetValue<string>()??""));

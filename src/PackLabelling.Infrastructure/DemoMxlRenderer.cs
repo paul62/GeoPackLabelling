@@ -17,7 +17,7 @@ public sealed class DemoMxlRenderer(string root) : IPreparedPrintRenderer {
         var values=JsonSerializer.Deserialize<Dictionary<string,string>>(await File.ReadAllTextAsync(Path.Combine(directory,"roll-qr.demo-data.json"),ct))!;
         values["Номенклатура"]=job.Unit.Product.Name;values["НомерПартии"]=job.Unit.Product.Batch;
         values["ДатаВыпускаБезВека"]=job.Unit.Product.BatchDate.ToString("dd.MM.yy",System.Globalization.CultureInfo.InvariantCulture);
-        values["УникКод"]="TEST-ROLL-"+job.Unit.Number;
+        values["УникКод"]=("TEST-ROLL-"+job.Unit.Number).PadRight(QrRules.Length,'0');
         var rendered=await Task.Run(()=>new MxlConverter().Convert(MxlDocument.Load(source),profile,values,ct),ct);
         return new(rendered.Prn,rendered.Png,rendered.Raster.Width,rendered.Raster.Height,300,0,"Fingerprint",
             new[]{"Имитация: тестовые поля, 300 dpi, Fingerprint."}.Concat(rendered.Warnings).ToArray());
