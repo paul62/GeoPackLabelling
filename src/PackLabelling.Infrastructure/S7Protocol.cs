@@ -112,6 +112,31 @@ internal sealed class S7Protocol(PlcOptions options,
         ct.ThrowIfCancellationRequested();await write(S7NativeCodec.Shape(value.Name).Offset,body,ct);
         ct.ThrowIfCancellationRequested();await write(offset,even,ct);
     }
+    public async Task PublishPcStatusAsync(PcPlcStatus value,CancellationToken ct) {
+        if(value.RunEpoch==0)throw new ArgumentException("Состояние ПК требует подтверждённую RUN-эпоху.");
+        await _gate.WaitAsync(ct);
+        try {
+            var status=(await ReadStateAsync(ct)).Status;
+            if(!status.Get<bool>("ProgramRunning")||status.Get<uint>("RunEpoch")!=value.RunEpoch)
+                throw new IOException("ПЛК перезапущен перед передачей состояния ПК.");
+            var current=await ReadWritableAsync("HMI_CMD",true,ct);
+            var(preparing,committed)=Next(current.Get<uint>("PcStateRevision"));
+            var payload=current.With(("PcStateRevision",preparing),("PcHeartbeat",value.Heartbeat),("PcRunEpoch",value.RunEpoch),
+                ("PcMarkingEnabled",value.MarkingEnabled),("PcAutomaticEnabled",value.AutomaticEnabled));
+            byte[] body=S7NativeCodec.Encode(payload),revision=new byte[4];
+            int root=S7NativeCodec.Shape("HMI_CMD").Offset;
+            int rev=S7NativeCodec.Address("HMI_CMD","PcStateRevision").Byte;
+            int heartbeat=S7NativeCodec.Address("HMI_CMD","PcHeartbeat").Byte;
+            int stateOffset=S7NativeCodec.Address("HMI_CMD","PcRunEpoch").Byte;
+            BinaryPrimitives.WriteUInt32BigEndian(revision,preparing);
+            ct.ThrowIfCancellationRequested();await write(rev,revision,ct);
+            ct.ThrowIfCancellationRequested();await write(heartbeat,body.AsSpan(heartbeat-root,4).ToArray(),ct);
+            // Six bytes contain the epoch, two packed mode bits and one padding byte.
+            ct.ThrowIfCancellationRequested();await write(stateOffset,body.AsSpan(stateOffset-root,6).ToArray(),ct);
+            BinaryPrimitives.WriteUInt32BigEndian(revision,committed);
+            ct.ThrowIfCancellationRequested();await write(rev,revision,ct);
+        } finally {_gate.Release();}
+    }
     public async Task<uint> WriteSettingsAsync(LabellerUdtValue settings,uint expectedRevision,uint expectedRunEpoch,CancellationToken ct) {
         if(settings.Name!="HMI_SET"||expectedRunEpoch==0)throw new ArgumentException("Требуются HMI_SET и подтверждённая RUN-эпоха.");
         ValidateSettings(settings);_=S7NativeCodec.Encode(settings);
@@ -135,8 +160,8 @@ internal sealed class S7Protocol(PlcOptions options,
             LabelArrivalTimeoutMs=s.Get<int>("LabelArrivalTimeout_ms"),ForwardTimeoutMs=s.Get<int>("ForwardTimeout_ms"),
             ReturnTimeoutMs=s.Get<int>("ReturnTimeout_ms"),LabelReleaseDelayMs=s.Get<int>("LabelReleaseDelay_ms")}.Validate();
         if(s.Get<int>("AwaitApplyTimeout_ms") is <1000 or >3600000||s.Get<int>("ManualMaxOn_ms") is <100 or >10000||
-            s.Get<int>("PcWatchdogTimeout_ms") is <1000 or >60000||s.Get<bool>("PcWatchdogEnabled"))
-            throw new ArgumentException("Некорректные настройки или включён неподдерживаемый watchdog ПК.");
+            s.Get<int>("PcWatchdogTimeout_ms") is <1000 or >60000||!s.Get<bool>("PcWatchdogEnabled"))
+            throw new ArgumentException("Некорректные настройки. Контроль связи с ПК должен быть включён.");
     }
     private static (uint Preparing,uint Committed) Next(uint revision) {
         uint baseline=unchecked(revision+(revision&1));return(unchecked(baseline+1),unchecked(baseline+2));
@@ -156,3 +181,4 @@ internal sealed class S7Protocol(PlcOptions options,
         } finally {_gate.Release();}
     }
 }
+

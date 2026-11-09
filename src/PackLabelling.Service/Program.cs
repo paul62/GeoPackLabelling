@@ -71,9 +71,7 @@ for(int i=0;i<args.Length;i++) {
     var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
     if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
-    IProductionRepository repository=localRepository;
-    if(options.ErpArticles.Enabled)
-        repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);
+    IProductionRepository repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);
     IPrintArtifactStore artifacts=localRepository;
     IPreparedPrintRenderer preparing=new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
@@ -99,6 +97,7 @@ for(int i=0;i<args.Length;i++) {
     await host.RunAsync();
 }
 }
+
 
 
 

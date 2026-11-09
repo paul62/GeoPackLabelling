@@ -13,7 +13,7 @@ VERSION : 1.0
       ReturnTimeout_ms : DInt := DINT#5000;
       LabelReleaseDelay_ms : DInt := DINT#300;
       ManualMaxOn_ms : DInt := DINT#5000;
-      PcWatchdogEnabled : Bool := FALSE; // Existing C# v3 does NOT send PcHeartbeat.
+      PcWatchdogEnabled : Bool := TRUE; // Required PC supervision; do not disable.
       PcWatchdogTimeout_ms : DInt := DINT#3000;
    END_STRUCT;
 END_TYPE
@@ -27,11 +27,15 @@ VERSION : 1.0
       CommandCode : USInt; // 1 prepare, 2 apply, 3 reset. 4/5/6 are line commands.
       RequestSequence : UDInt;
       RunEpoch : UDInt;
-      PcHeartbeat : UDInt; // Optional FUTURE PC->PLC watchdog, separate from PLC Heartbeat.
+      PcHeartbeat : UDInt; // PC->PLC counter, protected by the independent PcStateRevision.
       ManualBlow : Bool;
       ManualVacuum : Bool;
       ManualForward : Bool;
       ManualBack : Bool;
+      PcStateRevision : UDInt; // Independent odd/payload/even commit; never a machine command.
+      PcRunEpoch : UDInt; // Must match this PLC RUN epoch.
+      PcMarkingEnabled : Bool; // Requested checkbox mode for this roll/pallet group.
+      PcAutomaticEnabled : Bool; // PC admits new automatic jobs; separate from marking mode.
    END_STRUCT;
 END_TYPE
 
@@ -100,6 +104,9 @@ VERSION : 1.0
       RestartRequiredReset : Bool;
       EpochExhausted : Bool;
       HighestJobSequence : UDInt;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+      PcCommunicationFault : Bool;
    END_STRUCT;
 END_TYPE
 
@@ -136,6 +143,7 @@ VERSION : 1.0
    END_STRUCT;
 END_TYPE
 
+
 FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0
@@ -151,6 +159,9 @@ VERSION : 1.0
       HMI_STS : "UDT_LABELLER_HMI_STS";
       HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
       DEVICE_OUT : "UDT_LABELLER_OUTPUTS";
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
    END_VAR
    VAR
       // Set ONLY the following six variables RETAIN in the instance DB in TIA:
@@ -185,6 +196,8 @@ VERSION : 1.0
       ActiveSet : "UDT_LABELLER_HMI_SET";
       PcLastHeartbeat : UDInt;
       PcQualification : USInt;
+      PcMarkingMode : Bool;
+      PcAutomaticMode : Bool;
       ManualArmed : Bool;
       PreviousService : Bool;
       BlowTimer : TON_TIME;
@@ -204,6 +217,12 @@ VERSION : 1.0
       Service : Bool;
       AnyManual : Bool;
       PcChanged : Bool;
+      PcBeforeRead : UDInt;
+      PcAfterRead : UDInt;
+      IncomingPcHeartbeat : UDInt;
+      IncomingPcEpoch : UDInt;
+      IncomingPcMarking : Bool;
+      IncomingPcAutomatic : Bool;
       PcHealthy : Bool;
       NewCommand : Bool;
       CommitObserved : Bool;
@@ -250,6 +269,8 @@ BEGIN
       #HeartbeatCounter := UDINT#0;
       #PcLastHeartbeat := #HMI_CMD.PcHeartbeat;
       #PcQualification := USINT#0;
+      #PcMarkingMode := FALSE;
+      #PcAutomaticMode := FALSE;
       #HaveSettings := FALSE;
       #SettingsRejected := FALSE;
       #EpochExhausted := (#EpochCounter = UDINT#4294967295);
@@ -284,28 +305,42 @@ BEGIN
          (#CandidateSet.LabelReleaseDelay_ms >= DINT#20) AND (#CandidateSet.LabelReleaseDelay_ms <= DINT#10000) AND
          (#CandidateSet.LabelReleaseDelay_ms < #CandidateSet.ReturnTimeout_ms) AND
          (#CandidateSet.ManualMaxOn_ms >= DINT#100) AND (#CandidateSet.ManualMaxOn_ms <= DINT#10000) AND
-         (#CandidateSet.PcWatchdogTimeout_ms >= DINT#1000) AND (#CandidateSet.PcWatchdogTimeout_ms <= DINT#60000);
+         #CandidateSet.PcWatchdogEnabled AND (#CandidateSet.PcWatchdogTimeout_ms >= DINT#1000) AND (#CandidateSet.PcWatchdogTimeout_ms <= DINT#60000);
       IF #SetBefore = #HMI_SET.SetRevision THEN
          #SettingsRejected := NOT #ParametersOk;
          IF #ParametersOk THEN
             #ActiveSet := #CandidateSet;
             #HaveSettings := TRUE;
-            #PcQualification := USINT#0;
          END_IF;
       END_IF;
    END_IF;
 
-   // Optional PC->PLC watchdog. Existing v3 client only consumes PLC->PC heartbeat.
-   #PcChanged := #HMI_CMD.PcHeartbeat <> #PcLastHeartbeat;
-   IF #PcChanged THEN
-      #PcLastHeartbeat := #HMI_CMD.PcHeartbeat;
-      IF #PcQualification < USINT#2 THEN #PcQualification := #PcQualification + USINT#1; END_IF;
+   // PC state has its own seqlock and cannot replay a mechanical command.
+   #PcChanged := FALSE;
+   #PcBeforeRead := #HMI_CMD.PcStateRevision;
+   IF #Executing AND NOT #FirstScan AND ((#PcBeforeRead MOD UDINT#2) = UDINT#0) THEN
+      #IncomingPcHeartbeat := #HMI_CMD.PcHeartbeat;
+      #IncomingPcEpoch := #HMI_CMD.PcRunEpoch;
+      #IncomingPcMarking := #HMI_CMD.PcMarkingEnabled;
+      #IncomingPcAutomatic := #HMI_CMD.PcAutomaticEnabled;
+      #PcAfterRead := #HMI_CMD.PcStateRevision;
+      IF (#PcBeforeRead = #PcAfterRead) AND (#IncomingPcEpoch = #EpochCounter) THEN
+         #PcChanged := #IncomingPcHeartbeat <> #PcLastHeartbeat;
+         IF #PcChanged THEN
+            #PcLastHeartbeat := #IncomingPcHeartbeat;
+            IF #PcQualification < USINT#2 THEN #PcQualification := #PcQualification + USINT#1; END_IF;
+         END_IF;
+         #PcMarkingMode := #IncomingPcMarking;
+         #PcAutomaticMode := #IncomingPcAutomatic;
+      END_IF;
    END_IF;
    #PcTimer(IN := #HaveSettings AND #ActiveSet.PcWatchdogEnabled AND NOT #PcChanged AND NOT #FirstScan,
       PT := DINT_TO_TIME(#ActiveSet.PcWatchdogTimeout_ms));
    IF #PcTimer.Q THEN #PcQualification := USINT#0; END_IF;
-   #PcHealthy := NOT #ActiveSet.PcWatchdogEnabled OR
-      ((#PcQualification >= USINT#2) AND NOT #PcTimer.Q);
+   #PcHealthy := #ActiveSet.PcWatchdogEnabled AND (#PcQualification >= USINT#2) AND NOT #PcTimer.Q AND #Executing;
+   #PcConnected := #PcHealthy;
+   #PcMarkingEnabled := #PcHealthy AND #PcMarkingMode;
+   #PcAutomaticEnabled := #PcMarkingEnabled AND #PcAutomaticMode;
 
    // Call every timer every scan. State/timer memory is not retentive.
    #BlowTimer(IN := (#Step = USINT#5) AND NOT #FirstScan, PT := DINT_TO_TIME(#ActiveSet.BlowLead_ms));
@@ -348,6 +383,7 @@ BEGIN
          ELSIF (#IncomingCode < USINT#1) OR (#IncomingCode > USINT#3) THEN #CommandResult := UINT#14;
          ELSIF NOT #HaveSettings THEN #CommandResult := UINT#15;
          ELSIF NOT #PcHealthy THEN #CommandResult := UINT#16;
+         ELSIF (#IncomingCode <> USINT#3) AND NOT #PcMarkingMode THEN #CommandResult := UINT#26;
          ELSE #NewCommand := TRUE;
          END_IF;
       END_IF;
@@ -523,7 +559,7 @@ BEGIN
    #DEVICE_OUT.Ready := (((#Step = USINT#0) AND #DEVICE_IN.Home AND NOT #DEVICE_IN.LabelPresent AND
       NOT #DEVICE_IN.PadContact AND NOT #DEVICE_IN.LowerLimit AND NOT #DEVICE_IN.PrintFinished AND #DEVICE_IN.PrinterReady) OR
       (#Step = USINT#20)) AND #Executing AND
-      #DEVICE_IN.MachinePermit AND #HaveSettings AND #PcHealthy AND NOT #DEVICE_IN.ServicePermit;
+      #DEVICE_IN.MachinePermit AND #HaveSettings AND #PcHealthy AND #PcMarkingMode AND NOT #DEVICE_IN.ServicePermit;
    #DEVICE_OUT.Fault := (#Step = USINT#250);
    #PreviousService := #Service AND (#Step = USINT#0);
 
@@ -583,6 +619,9 @@ BEGIN
    #NextDiag.SettingsValid := #HaveSettings;
    #NextDiag.PcWatchdogEnabled := #ActiveSet.PcWatchdogEnabled;
    #NextDiag.PcHeartbeatHealthy := #PcHealthy;
+   #NextDiag.PcMarkingEnabled := #PcMarkingEnabled;
+   #NextDiag.PcAutomaticEnabled := #PcAutomaticEnabled;
+   #NextDiag.PcCommunicationFault := NOT #PcHealthy;
    #NextDiag.ServiceArmed := #ManualArmed;
    #NextDiag.RestartRequiredReset := #RestartLock;
    #NextDiag.EpochExhausted := #EpochExhausted;
@@ -638,6 +677,9 @@ BEGIN
       (#HMI_DIAG.SettingsValid <> #NextDiag.SettingsValid) OR
       (#HMI_DIAG.PcWatchdogEnabled <> #NextDiag.PcWatchdogEnabled) OR
       (#HMI_DIAG.PcHeartbeatHealthy <> #NextDiag.PcHeartbeatHealthy) OR
+      (#HMI_DIAG.PcMarkingEnabled <> #NextDiag.PcMarkingEnabled) OR
+      (#HMI_DIAG.PcAutomaticEnabled <> #NextDiag.PcAutomaticEnabled) OR
+      (#HMI_DIAG.PcCommunicationFault <> #NextDiag.PcCommunicationFault) OR
       (#HMI_DIAG.ServiceArmed <> #NextDiag.ServiceArmed) OR
       (#HMI_DIAG.RestartRequiredReset <> #NextDiag.RestartRequiredReset) OR
       (#HMI_DIAG.EpochExhausted <> #NextDiag.EpochExhausted) OR
@@ -665,17 +707,18 @@ BEGIN
    END_IF;
 END_FUNCTION_BLOCK
 
+
 DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
 VERSION : 1.0
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
-      LayoutVersion : UDInt := UDINT#1;
-      LayoutCrc : UDInt := UDINT#1078247580;
+      LayoutVersion : UDInt := UDINT#2;
+      LayoutCrc : UDInt := UDINT#3303990004;
       HMI_SET_Bytes : UDInt := UDINT#42;
-      HMI_CMD_Bytes : UDInt := UDINT#28;
+      HMI_CMD_Bytes : UDInt := UDINT#38;
       HMI_STS_Bytes : UDInt := UDINT#190;
-      HMI_DIAG_Bytes : UDInt := UDINT#52;
+      HMI_DIAG_Bytes : UDInt := UDINT#54;
       HMI_SET : "UDT_LABELLER_HMI_SET";
       HMI_CMD : "UDT_LABELLER_HMI_CMD";
       HMI_STS : "UDT_LABELLER_HMI_STS";
@@ -725,3 +768,4 @@ BEGIN
       HMI_DIAG => "DB_LABELLER_S7".HMI_DIAG,
       DEVICE_OUT => "DB_LABELLER_IO".Outputs);
 END_FUNCTION
+

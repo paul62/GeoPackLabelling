@@ -6,7 +6,27 @@ using PackLabelling.Contracts;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
-public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCatalog {
+public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCatalog, IManualArticleCatalog {
+    public async Task CreateManualArticleAsync(ManualArticleDraft draft,CancellationToken ct) {
+        var article=ManualArticles.Validate(draft);
+        await using var connection=await OpenAsync(ct);
+        await using var tx=(Microsoft.Data.SqlClient.SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using(var exists=Command(connection,"SELECT 1 FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE ProductCode=@code",tx)) {
+            exists.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=article.Code;
+            if(await exists.ExecuteScalarAsync(ct) is not null)throw new InvalidOperationException("Артикул с таким кодом уже существует: "+article.Code+".");
+        }
+        var columns=ErpArticleColumns.All;
+        await using var save=Command(connection,"INSERT dbo.LabelData("+ErpArticleColumns.SqlList+",cached_utc,local_fields) VALUES("+string.Join(",",columns.Select((_,i)=>"@p"+i))+",@cached,@local)",tx);
+        for(int i=0;i<columns.Length;i++) {
+            var field=columns[i];string? value=article.Fields[field.Name];
+            var parameter=save.Parameters.Add("@p"+i,field.Type switch{"int"=>SqlDbType.Int,"date"=>SqlDbType.Date,_=>SqlDbType.NVarChar});
+            if(field.Length>0)parameter.Size=field.Length;
+            parameter.Value=value is null?DBNull.Value:field.Type switch{"int"=>int.Parse(value,CultureInfo.InvariantCulture),"date"=>DateOnly.ParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue),_=>value};
+        }
+        save.Parameters.Add("@cached",SqlDbType.DateTime2).Value=article.CachedUtc.UtcDateTime;
+        save.Parameters.Add("@local",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(article.LocalFields,WireJson.Options);
+        await save.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+    }
     public async Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct) {
         if(offset<0 || pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
         await using var c=await OpenAsync(ct);
@@ -58,7 +78,7 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         var columns=ErpArticleColumns.All;
         string values=string.Join(",",columns.Select((_,i)=>"@p"+i));
         string updates=string.Join(",",columns.Select((c,i)=>(c,i)).Where(x=>x.c.Name!="ProductCode").Select(x=>"["+x.c.Name+"]=@p"+x.i));
-        await using var q=Command(c,"IF EXISTS(SELECT 1 FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE [ProductCode]=@code) UPDATE dbo.LabelData SET "+updates+",cached_utc=@cached WHERE [ProductCode]=@code AND cached_utc<=@cached; ELSE INSERT INTO dbo.LabelData("+ErpArticleColumns.SqlList+",cached_utc) VALUES("+values+",@cached);",tx);
+        await using var q=Command(c,"IF EXISTS(SELECT 1 FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE [ProductCode]=@code) UPDATE dbo.LabelData SET "+updates+",cached_utc=@cached WHERE [ProductCode]=@code AND cached_utc<=@cached AND JSON_VALUE(local_fields,'$.__packlabelling_manual') IS NULL; ELSE INSERT INTO dbo.LabelData("+ErpArticleColumns.SqlList+",cached_utc) VALUES("+values+",@cached);",tx);
         for(int i=0;i<columns.Length;i++) {
             var column=columns[i];string? value=article.Fields.GetValueOrDefault(column.Name);
             var type=column.Type switch{"int"=>SqlDbType.Int,"date"=>SqlDbType.Date,_=>SqlDbType.NVarChar};
@@ -72,4 +92,5 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         await q.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
     }
 }
+
 

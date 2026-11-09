@@ -11,8 +11,8 @@ internal static class S7Checks {
         foreach(string name in S7NativeCodec.Structures.Select(s=>s.Name)){var v=S7TestData.Default(name);var decoded=S7NativeCodec.Decode(name,S7NativeCodec.Encode(v));Check(v.Fields.All(x=>Equals(x.Value,decoded.Fields[x.Key])),"S7 native value changed field type/content.");}
         var cmd=S7TestData.Default("HMI_CMD").With(("ContractToken",0x01020304u),("CommandRevision",7u),("JobSequence",42u),("CommandCode",(byte)2),
             ("RequestSequence",9u),("RunEpoch",11u),("PcHeartbeat",13u),("ManualBlow",true),("ManualForward",true));
-        Check(S7NativeCodec.Encode(cmd).SequenceEqual(Convert.FromHexString("01020304000000070000002A0200000000090000000B0000000D0500")),"S7 big endian, word alignment or packed BOOLs differ from the fixed reference vector.");
-        Check(S7NativeCodec.Structures.Select(s=>s.Size).SequenceEqual([42,28,190,52])&&S7NativeCodec.Structures.Select(s=>s.Offset).SequenceEqual([28,70,98,288]),"Native DB layout changed without a new contract.");
+        Check(S7NativeCodec.Encode(cmd).SequenceEqual(Convert.FromHexString("01020304000000070000002A0200000000090000000B0000000D050000000000000000000000")),"S7 big endian, word alignment or packed BOOLs differ from the fixed reference vector.");
+        Check(S7NativeCodec.Structures.Select(s=>s.Size).SequenceEqual([42,38,190,54])&&S7NativeCodec.Structures.Select(s=>s.Offset).SequenceEqual([28,70,108,298]),"Native DB layout changed without a new contract.");
         Check(S7NativeCodec.ExpectedHeader().AsSpan(0,4).SequenceEqual(Convert.FromHexString("504C5337")),"S7 native header endianness changed.");return Task.CompletedTask;
     }
     public static async Task MalformedNative() {
@@ -75,7 +75,7 @@ internal static class S7Checks {
     }
     internal sealed class Memory : IS7ByteAccess {
         public Memory? SecondDb;
-        public byte[] Data {get;}=new byte[340];public bool Aborted,BlockRead;public int ReadCount,BitWrites,FailWrite;
+        public byte[] Data {get;}=new byte[352];public bool Aborted,BlockRead;public int ReadCount,BitWrites,FailWrite;
         public Func<int,int,byte[]?>? ReadOverride;public Action? AfterWrite;
         public List<(int Offset,byte[] Bytes)> Writes {get;}=[];
         public Memory(){S7NativeCodec.ExpectedHeader().CopyTo(Data,0);foreach(string name in S7NativeCodec.Structures.Select(s=>s.Name))Set(S7TestData.Default(name));}
@@ -90,3 +90,4 @@ internal static class S7Checks {
         public void Abort()=>Aborted=true;public void Dispose(){}
     }
 }
+

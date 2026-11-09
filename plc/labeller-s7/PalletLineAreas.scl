@@ -5,12 +5,12 @@ DATA_BLOCK "DB_PALLET_SIDE1"
 VERSION : 1.0
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
-      LayoutVersion : UDInt := UDINT#1;
-      LayoutCrc : UDInt := UDINT#1078247580;
+      LayoutVersion : UDInt := UDINT#2;
+      LayoutCrc : UDInt := UDINT#3303990004;
       HMI_SET_Bytes : UDInt := UDINT#42;
-      HMI_CMD_Bytes : UDInt := UDINT#28;
+      HMI_CMD_Bytes : UDInt := UDINT#38;
       HMI_STS_Bytes : UDInt := UDINT#190;
-      HMI_DIAG_Bytes : UDInt := UDINT#52;
+      HMI_DIAG_Bytes : UDInt := UDINT#54;
       HMI_SET : "UDT_LABELLER_HMI_SET";
       HMI_CMD : "UDT_LABELLER_HMI_CMD";
       HMI_STS : "UDT_LABELLER_HMI_STS";
@@ -31,12 +31,12 @@ DATA_BLOCK "DB_PALLET_SIDE2"
 VERSION : 1.0
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
-      LayoutVersion : UDInt := UDINT#1;
-      LayoutCrc : UDInt := UDINT#1078247580;
+      LayoutVersion : UDInt := UDINT#2;
+      LayoutCrc : UDInt := UDINT#3303990004;
       HMI_SET_Bytes : UDInt := UDINT#42;
-      HMI_CMD_Bytes : UDInt := UDINT#28;
+      HMI_CMD_Bytes : UDInt := UDINT#38;
       HMI_STS_Bytes : UDInt := UDINT#190;
-      HMI_DIAG_Bytes : UDInt := UDINT#52;
+      HMI_DIAG_Bytes : UDInt := UDINT#54;
       HMI_SET : "UDT_LABELLER_HMI_SET";
       HMI_CMD : "UDT_LABELLER_HMI_CMD";
       HMI_STS : "UDT_LABELLER_HMI_STS";

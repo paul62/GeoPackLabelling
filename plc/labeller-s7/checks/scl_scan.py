@@ -145,6 +145,8 @@ class Scan:
         types = (folder / '01_Types.scl').read_text(encoding='utf-8-sig')
         self.types = {}
         self.now = 0
+        self.pc_auto = False
+        self.pc_at = -200
         for name, body in re.findall(r'TYPE "(\w+)".*?STRUCT(.*?)END_STRUCT;', types, re.S):
             self.types[name] = body
         self.variables = {}
@@ -229,8 +231,23 @@ class Scan:
                         break
                 self.execute(body)
 
+    def publish_pc(self, marking=True, automatic=True, epoch=None):
+        cmd = self.get('HMI_CMD')
+        cmd.PcStateRevision = (cmd.PcStateRevision + (cmd.PcStateRevision % 2) + 2) % 2**32
+        cmd.PcHeartbeat = (cmd.PcHeartbeat + 1) % 2**32
+        cmd.PcRunEpoch = self.get('EpochCounter') if epoch is None else epoch
+        cmd.PcMarkingEnabled = marking
+        cmd.PcAutomaticEnabled = automatic
+        return self
+
+    def advance_pc(self):
+        if self.pc_auto and self.now - self.pc_at >= 200:
+            self.publish_pc()
+            self.pc_at = self.now
+
     def scan(self, elapsed=10):
         self.now += elapsed
+        self.advance_pc()
         for name, typ, value in self.temporary:
             self.variables[name] = self.initial(typ, value)
         self.execute(self.code)
@@ -280,6 +297,9 @@ def started():
     plc.scan()
     assert plc.status.FaultCode == 12
     plc.set('FirstScan', False)
+    plc.pc_auto = True
+    plc.wait(220)
     plc.command(3)
     assert plc.status.CycleState == 0
     return plc
+

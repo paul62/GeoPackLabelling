@@ -124,6 +124,8 @@ internal static class HeartbeatChecks {
         public void JumpUtc(TimeSpan delta)=>_utc+=delta;
     }
     private sealed class ControlledPlc : IPlcTransport {
+        public List<PcPlcStatus> PcStates=[];
+        public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();lock(PcStates)PcStates.Add(status);return Task.CompletedTask;}
         public bool Running=true,Freeze,Blocked;
         public uint Epoch=1;
         private uint _heartbeat;
@@ -144,3 +146,4 @@ internal static class HeartbeatChecks {
         public ValueTask DisposeAsync()=>ValueTask.CompletedTask;
     }
 }
+

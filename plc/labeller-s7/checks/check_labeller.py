@@ -252,6 +252,8 @@ class LabellerChecks(unittest.TestCase):
         self.assertEqual(new.status.RunEpoch, 2)
         self.assertEqual(new.status.PrintedSequence, 1)
         new.set('FirstScan', False)
+        new.pc_auto = True
+        new.wait(220)
         new.inputs.Home = True
         new.inputs.LabelPresent = new.inputs.PrintFinished = False
         new.command(3).command(1, epoch=1)
@@ -358,17 +360,17 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertFalse(p.get('DEVICE_OUT.Vacuum'))
 
-    def test_optional_pc_watchdog_requires_two_changes_then_faults_on_loss(self):
+    def test_pc_watchdog_requires_two_changes_then_faults_on_loss(self):
         p = started()
+        p.pc_auto = False
         p.get('HMI_SET').SetRevision = 4
         p.get('HMI_SET').PcWatchdogEnabled = True
         p.scan()
+        p.wait(3050)
         self.fault(p, 16)
-        p.get('HMI_CMD').PcHeartbeat = 1
-        p.scan()
+        p.publish_pc().scan()
         self.assertFalse(p.diag.PcHeartbeatHealthy)
-        p.get('HMI_CMD').PcHeartbeat = 2
-        p.scan()
+        p.publish_pc().scan()
         self.assertTrue(p.diag.PcHeartbeatHealthy)
         p.command(3)
         self.assertEqual(p.status.CycleState, 0)
@@ -387,9 +389,10 @@ class LabellerChecks(unittest.TestCase):
     def test_native_mapping_covers_the_four_udts(self):
         contract=json.loads((ROOT/'s7-contract.json').read_text())
         self.assertEqual([s['Name'] for s in contract['Structures']],['HMI_SET','HMI_CMD','HMI_STS','HMI_DIAG'])
-        self.assertEqual(contract['TotalBytes'],340)
-        self.assertFalse(Scan().get('HMI_SET.PcWatchdogEnabled'))
+        self.assertEqual(contract['TotalBytes'],352)
+        self.assertTrue(Scan().get('HMI_SET.PcWatchdogEnabled'))
 
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+

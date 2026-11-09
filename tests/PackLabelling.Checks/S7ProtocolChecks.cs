@@ -38,7 +38,7 @@ internal static class S7ProtocolChecks {
             if(fault=="output")data.Set(data.Value("HMI_STS").With(("ForwardActive",true)));
             if(fault=="manual")data.Set(data.Value("HMI_CMD").With(("ManualBack",true)));
             if(fault=="revision")data.Set(data.Value("HMI_SET").With(("SetRevision",4u)));
-            if(fault=="watchdog")settings=settings.With(("PcWatchdogEnabled",true));
+            if(fault=="watchdog")settings=settings.With(("PcWatchdogEnabled",false));
             await Reject(()=>plc.WriteLabellerSettingsAsync(settings,2,fault=="epoch"?8u:7u,default));
             Check(data.Writes.Count==0,"Unsafe/stale settings reached the PLC: "+fault);
         }
@@ -71,3 +71,4 @@ internal static class S7ProtocolChecks {
         var old=S7Checks.Options();old.Protocol="OpcUa";await Reject(()=>{old.ValidateConnection();return Task.CompletedTask;});
     }
 }
+

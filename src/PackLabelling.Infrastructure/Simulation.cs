@@ -5,6 +5,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null,Func<bool>? secondLabelsPrepared=null) : IPlcTransport {
+    public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.CompletedTask;}
     private readonly SimulationPlc? _second=PlcAreas.HasSecond(options)?new(PlcAreas.Expand([options]).Last(),parameters,secondLabelsPrepared):null;
     private readonly object _gate=new();
     private readonly ApplicatorCycle _cycle=new(parameters??new());
@@ -127,4 +128,5 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
         ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(_jobs.Values.OrderByDescending(j=>j.CreatedUtc).Take(100).Select(j=>new PrintHistoryRow(j.Id,j.CreatedUtc,j.Marker,j.Unit.Number,j.Stage)).ToArray());
     }
 }
+
 

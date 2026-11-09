@@ -9,6 +9,7 @@ public sealed record ArticleRecord(ImmutableSortedDictionary<string,string?> Fie
     ImmutableSortedDictionary<string,string> LocalFields,DateTimeOffset CachedUtc) {
     public string Code=>Fields.GetValueOrDefault("ProductCode")??throw new InvalidDataException("В ERP не заполнен ProductCode.");
     public string? Value(string name)=>Fields.GetValueOrDefault(name);
+    public bool IsManual=>LocalFields.GetValueOrDefault(ArticleFields.ManualOriginKey)=="1";
     public ProductData Product() {
         string name=string.Join(" ",new[]{Value("ProductCategory"),Value("ProductMark"),Value("ProductType")}.Where(v=>!string.IsNullOrWhiteSpace(v)));
         if(string.IsNullOrWhiteSpace(name) || !int.TryParse(Value("BatchNumber"),NumberStyles.Integer,CultureInfo.InvariantCulture,out int batch) ||
@@ -66,6 +67,12 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     }
     public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
         RequireCode(code);
+        var manual=await local.ReadArticleAsync(code,ct);
+        if(manual?.IsManual==true) {
+            var product=manual.Product();_selected=manual;state.Article(new(manual.Code,true,manual.CachedUtc));
+            state.Log("Артикул",manual.Code+" — выбран артикул, созданный вручную.","Локально");return product;
+        }
+        if(!options.ErpArticles.Enabled){_selected=null;return await jobs.GetProductAsync(code,ct);}
         ArticleRecord article;bool offline=false;
         try {
             article=await ReadRemoteArticleAsync(code,ct);
@@ -80,15 +87,17 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         return product;
     }
     private void RequireFresh(ArticleRecord article) {
+        if(article.IsManual)return;
         if(DateTimeOffset.UtcNow-article.CachedUtc>TimeSpan.FromHours(options.CacheMaxAgeHours))
             throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из ERP: "+article.Code);
     }
     public Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct) {
+        if(_selected is null&&!options.ErpArticles.Enabled)return jobs.GetUnitAsync(kind,number,ct);
         ct.ThrowIfCancellationRequested();var article=_selected??throw new ReferenceDataUnavailableException("Сначала выберите артикул.");RequireFresh(article);
         if(string.IsNullOrWhiteSpace(number)||number.Length>64)throw new ArgumentException("Не задан номер изделия.");
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
-        foreach(var pair in article.LocalFields)if(!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
+        foreach(var pair in article.LocalFields)if(pair.Key!=ArticleFields.ManualOriginKey&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
         void Bind(string target,string source){if(article.Value(source) is {} value)fields[target]=value;}
         Bind("НормативныйДокумент","Standart");Bind("РазмерРулона","RollDimensions");Bind("Масса1квм","Mass1sqm");
         Bind("EAN13",kind==UnitKind.Roll?"EANCodeSingle":"EANCodeGroup");
@@ -122,4 +131,5 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public Task<bool> PingAsync(CancellationToken ct)=>jobs.PingAsync(ct);
     public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>jobs.ReadHistoryAsync(ct);
 }
+
 

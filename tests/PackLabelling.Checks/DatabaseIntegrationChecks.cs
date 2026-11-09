@@ -22,6 +22,19 @@ internal static class DatabaseIntegrationChecks {
         UnitData? roll=null;
         int failed=0;
         var cases=new (string,Func<Task>)[] {
+            ("Manual article insert is durable, unique and protected from ERP overwrite",async()=> {
+                var draft=ManualArticleChecks.Draft();
+                await local.CreateManualArticleAsync(draft,default);
+                await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
+                var article=await restarted.ReadArticleAsync("MAN00001",default);
+                Check(article is {IsManual:true}&&article.Product().Name=="Ручной артикул","Manual article did not survive a new repository instance.");
+                await Fails<InvalidOperationException>(()=>local.CreateManualArticleAsync(draft,default));
+                await local.StoreArticleAsync(article! with{Fields=article!.Fields.SetItem("ProductCategory","ERP replacement"),LocalFields=article.LocalFields.Clear(),CachedUtc=DateTimeOffset.UtcNow.AddMinutes(1)},default);
+                Check((await local.ReadArticleAsync("MAN00001",default))!.Product().Name=="Ручной артикул","ERP overwrote a manual article.");
+                int successes=0,duplicates=0;
+                await Task.WhenAll(Enumerable.Range(0,8).Select(async _=>{try{await local.CreateManualArticleAsync(ManualArticleChecks.Draft("MAN00002"),default);Interlocked.Increment(ref successes);}catch(InvalidOperationException){Interlocked.Increment(ref duplicates);}}));
+                Check(successes==1&&duplicates==7,"Concurrent manual inserts were duplicated or lost.");
+            }),
             ("Real SQL remains connected with an empty catalog and never supplies a sample product",async()=> {
                 var options=new EquipmentOptions{Simulation=false,StationId="ci-station",InitialProductCode="not-in-cache"};
                 var state=new RuntimeState(options);
@@ -532,6 +545,7 @@ GRANT VIEW DEFINITION ON OBJECT::marking.job_sequence TO packlabelling_ci_readon
         public Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> codes,int limit,ReferenceDemand demand,CancellationToken ct)=>inner.ReadReferencesAsync(codes,limit,demand,ct);
     }
 }
+
 
 
 

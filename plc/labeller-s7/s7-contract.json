@@ -1,9 +1,9 @@
 {
-  "Version": 1,
+  "Version": 2,
   "Magic": 1347179319,
-  "LayoutCrc": 1078247580,
+  "LayoutCrc": 3303990004,
   "HeaderBytes": 28,
-  "TotalBytes": 340,
+  "TotalBytes": 352,
   "Structures": [
     {
       "Name": "HMI_SET",
@@ -92,7 +92,7 @@
     {
       "Name": "HMI_CMD",
       "Offset": 70,
-      "Size": 28,
+      "Size": 38,
       "Fields": [
         {
           "Name": "ContractToken",
@@ -170,12 +170,40 @@
           "Offset": 26,
           "Bit": 3,
           "Size": 1
+        },
+        {
+          "Name": "PcStateRevision",
+          "SclType": "UDInt",
+          "Offset": 28,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcRunEpoch",
+          "SclType": "UDInt",
+          "Offset": 32,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcMarkingEnabled",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "PcAutomaticEnabled",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 1,
+          "Size": 1
         }
       ]
     },
     {
       "Name": "HMI_STS",
-      "Offset": 98,
+      "Offset": 108,
       "Size": 190,
       "Fields": [
         {
@@ -420,8 +448,8 @@
     },
     {
       "Name": "HMI_DIAG",
-      "Offset": 288,
-      "Size": 52,
+      "Offset": 298,
+      "Size": 54,
       "Fields": [
         {
           "Name": "InterfaceVersion",
@@ -576,6 +604,27 @@
           "Offset": 48,
           "Bit": 0,
           "Size": 4
+        },
+        {
+          "Name": "PcMarkingEnabled",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "PcAutomaticEnabled",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "PcCommunicationFault",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 2,
+          "Size": 1
         }
       ]
     }

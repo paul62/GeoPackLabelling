@@ -4,6 +4,12 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("PC status commits independently without replaying machine commands",PcStatusChecks.IndependentCommit),
+    ("PC status failures abort and pallet DB areas remain isolated",PcStatusChecks.FailuresAndAreas),
+    ("PC mode separates checkbox groups from automatic pause",PcStatusChecks.ModeProjection),
+    ("PRN preview reconstructs exact raster pixels and rejects unknown commands",FilePreviewChecks.PrnRoundTrip),
+    ("Opening an MXL file preserves source bytes and renders without printing",FilePreviewChecks.MxlReadOnly),
+    ("Manual articles validate field limits and remain independent of ERP",ManualArticleChecks.ValidationAndSelection),
     ("Production defaults expose an empty catalog and allow offline device configuration",ProductionStartupChecks.DefaultsAndConfiguration),
     ("An unconfigured PLC factory stays disconnected and retries without stopping the host",ProductionStartupChecks.FactoryRetry),
     ("Application retries keep the original code and stop after two attempts",ApplicationRecoveryChecks.TwoAttempts),
@@ -245,6 +251,7 @@ sealed class CountingPrinter : IPrinterTransport {
     public Task SendAsync(byte[] b,Guid id,CancellationToken ct){ct.ThrowIfCancellationRequested();Interlocked.Increment(ref Calls);if(Fail)throw new IOException("Injected lost acknowledgement.");Completed?.Invoke();return Task.CompletedTask;}
 }
 sealed class FakePlc : IPlcTransport {
+    public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.CompletedTask;}
     private int _active;
     public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations;
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest;
@@ -325,6 +332,7 @@ sealed class Fixture : IAsyncDisposable {
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}
     public async ValueTask DisposeAsync(){foreach(var w in _workers.AsEnumerable().Reverse()){await w.StopAsync(default);w.Dispose();}}
 }
+
 
 
 

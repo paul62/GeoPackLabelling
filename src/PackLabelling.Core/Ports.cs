@@ -13,6 +13,7 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public bool ServiceModeActive {get;init;}
 }
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
+public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,bool AutomaticEnabled,byte Area=0);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
 public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1,string? OriginalRequestKey=null);
@@ -23,6 +24,7 @@ public interface IPlcTransport : IAsyncDisposable {
     Task<PlcFrame> ReadAsync(CancellationToken ct);
     Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):throw new NotSupportedException("Вторая область линии не настроена.");
     Task WriteAsync(PlcCommand command, CancellationToken ct);
+    Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct)=>throw new NotSupportedException("Передача состояния ПК не поддерживается этим ПЛК.");
     void Abort();
     Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>throw new NotSupportedException("Сервисные выходы не поддерживаются этим ПЛК.");
 }
@@ -71,4 +73,5 @@ public interface IRemoteProductionStore {
     Task<ReferenceBatch> ReadReferencesAsync(IReadOnlyList<string> productCodes,int unitLimitPerProduct,ReferenceDemand demand,CancellationToken ct);
 }
 public sealed class ReferenceDataUnavailableException(string message) : InvalidOperationException(message);
+
 

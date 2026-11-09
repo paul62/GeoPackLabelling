@@ -75,6 +75,14 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 state.Log(plc,"Сервисная команда: "+output+" = "+(active?"ВКЛ":"ВЫКЛ")+
                     ". Проверьте фактическое состояние выхода.","Сервис");
                 return new(r.Id,true,"Команда отправлена; состояние будет считано с ПЛК.",state.Snapshot());
+            } else if(r.Kind==CommandKind.CreateManualArticle) {
+                if(catalog is not IManualArticleCatalog manual)throw new InvalidOperationException("Ручное добавление артикулов недоступно.");
+                if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
+                var draft=r.ManualArticle??throw new ArgumentException("Данные нового артикула не переданы.");
+                var article=ManualArticles.Validate(draft);
+                await manual.CreateManualArticleAsync(draft,ct);
+                state.Log("Артикул","Добавлен вручную: "+article.Code+".","Сохранено");
+                return new(r.Id,true,"Артикул сохранён в локальной базе. Текущий продукт не изменён.",state.Snapshot());
             } else if(r.Kind==CommandKind.ListLocalArticles) {
                 if(catalog is null)throw new InvalidOperationException("Локальная база артикулов недоступна.");
                 var page=await catalog.ListArticlesAsync(r.Offset,r.PageSize,ct);
@@ -180,3 +188,4 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         }
     }
 }
+

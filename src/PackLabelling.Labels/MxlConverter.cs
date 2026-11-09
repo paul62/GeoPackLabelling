@@ -9,8 +9,8 @@ namespace PackLabelling.Labels;
 public sealed record LabelConversion(byte[] Prn,byte[] Png,MonochromeRaster Raster,IReadOnlyList<string> Warnings,double Scale);
 
 public sealed class MxlConverter {
-    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default,bool includePreview=true) {
-        profile.Validate();profile.ValidateNames(document);ct.ThrowIfCancellationRequested();
+    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default,bool includePreview=true,bool previewOnly=false) {
+        profile.Validate();if(!previewOnly)profile.ValidateNames(document);ct.ThrowIfCancellationRequested();
         string[] missing=profile.RequiredFields(document).Where(f=>!values.TryGetValue(f,out var v) || string.IsNullOrWhiteSpace(v)).ToArray();
         if(missing.Length!=0)throw new InvalidDataException("Не заполнены поля макета: "+string.Join(", ",missing));
         if(values.Count>128 || values.Any(v=>v.Value is null || v.Value.Length>2048) || values.Sum(v=>v.Value.Length)>65536)
@@ -208,3 +208,4 @@ public sealed class MxlConverter {
         return data.ToArray();
     }
 }
+

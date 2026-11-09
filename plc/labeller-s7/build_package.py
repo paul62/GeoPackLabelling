@@ -1,4 +1,4 @@
-"""Build the native S7 standard-DB source and its exact byte layout."""
+﻿"""Build the native S7 standard-DB source and its exact byte layout."""
 from pathlib import Path
 import json,re,zlib
 ROOT=Path(__file__).resolve().parent
@@ -27,7 +27,7 @@ def build():
         structures.append({'Name':name,'Offset':root_offset,'Size':byte,'Fields':fields});root_offset+=byte
     canonical=json.dumps(structures,ensure_ascii=True,separators=(',',':')).encode()
     signature=zlib.crc32(canonical)
-    contract={'Version':1,'Magic':0x504C5337,'LayoutCrc':signature,'HeaderBytes':28,'TotalBytes':root_offset,'Structures':structures}
+    contract={'Version':2,'Magic':0x504C5337,'LayoutCrc':signature,'HeaderBytes':28,'TotalBytes':root_offset,'Structures':structures}
     (ROOT/'s7-contract.json').write_text(json.dumps(contract,indent=2)+'\n',encoding='utf-8')
     rows=['Structure\tField\tType\tDB byte offset\tBit\tBytes']
     for s in structures:
@@ -39,6 +39,7 @@ def build():
     for name,value in values.items():
         interface,count=re.subn(r'('+name+r' : UDInt := UDINT#)\d+',lambda m:m[1]+str(value),interface,count=1)
         if count!=1:raise ValueError('Missing interface header: '+name)
+    (ROOT/'source/03_Interface.scl').write_text(interface,encoding='utf-8-sig')
     full='// PackLabelling S7-1200 V4.4/V4.5/V4.6. S7/PUT-GET.\n'+types+'\n'+(ROOT/'source/02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')+'\n'+interface
     (ROOT/'Labeller_S7_V44_V45_V46.scl').write_text(full,encoding='utf-8-sig')
     one=interface[:interface.index('END_DATA_BLOCK')+len('END_DATA_BLOCK')]
@@ -51,3 +52,4 @@ def build():
     print('Generated native S7 source and layout:',[(s['Name'],s['Offset'],s['Size']) for s in structures])
 
 if __name__=='__main__':build()
+

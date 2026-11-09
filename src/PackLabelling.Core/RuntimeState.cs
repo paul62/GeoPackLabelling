@@ -79,6 +79,11 @@ public sealed class RuntimeState {
         }
     }
     public bool MarkingEnabled(UnitKind kind) {lock(_gate)return Enabled(kind);}
+    public PcPlcStatus PcStatus(PlcRole role,uint heartbeat,uint epoch,byte area=0) {lock(_gate){
+        ExpirePlcs();
+        var kind=role is PlcRole.RollLine or PlcRole.RollApplicator?UnitKind.Roll:UnitKind.Pallet;
+        return new(heartbeat,epoch,Enabled(kind),_running&&_database&&!ConfigurationBlocked,area);
+    }}
     private bool Enabled(UnitKind kind)=>kind switch {UnitKind.Roll=>_marking.RollEnabled,UnitKind.Pallet=>_marking.PalletEnabled,_=>throw new ArgumentException("Неверный тип изделия.")};
     private bool CanChangeMarking(UnitKind kind)=>!ConfigurationBlocked&&_lineOperations[kind]==0&&!_markers.Values.Any(m=>(m.Id==MarkerId.Roll)==(kind==UnitKind.Roll)&&(m.Busy||m.CanApply));
     public bool ConfigurationBlocked {get{lock(_gate)return _configurationChanging||_configurationRestartRequired;}}
@@ -243,6 +248,7 @@ public sealed class RuntimeState {
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0)||_serviceWrites>0; } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
 }
+
 
 
 

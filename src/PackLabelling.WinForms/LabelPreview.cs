@@ -12,6 +12,8 @@ internal sealed class LabelPreview : Control {
     public LabelPreview(UnitKind kind){_kind=kind;DoubleBuffered=true;BackColor=Color.White;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Compact {get;set;}
+    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? FileCaption {get;set;}
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public LabelPreviewImage? Preview=>_preview;
@@ -42,7 +44,7 @@ internal sealed class LabelPreview : Control {
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;
         using var font=Theme.Font(16);using var ink=new SolidBrush(Theme.Muted);
-        string caption=_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber}";
+        string caption=FileCaption??(_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber}");
         if(_preview?.Info.Warnings.Length>0)caption+=" · есть замечания";
         if(!Compact)g.DrawString(caption,font,ink,new RectangleF(8,4,Math.Max(1,Width-16),42));
         AccessibleDescription=caption;
@@ -59,3 +61,4 @@ internal sealed class LabelPreview : Control {
     }
     protected override void Dispose(bool disposing){if(disposing){_generation++;_image?.Dispose();_image=null;}base.Dispose(disposing);}
 }
+

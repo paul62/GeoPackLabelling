@@ -9,7 +9,9 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly DataGridView _grid=new();
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_choose=Theme.Button("ВЫБРАТЬ");
+    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_choose=Theme.Button("ВЫБРАТЬ"),_add=Theme.Button("ДОБАВИТЬ");
+    private ArticleEditor? _editor;
+    private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private readonly BatchChangePanel? _batch;
     private readonly Dictionary<int,ArticleTablePage> _pages=[];
     private readonly HashSet<int> _pending=[],_failed=[];
@@ -23,7 +25,10 @@ internal sealed class ArticlesPanel : UserControl {
         :this(async(offset,size,ct)=> {
             var reply=await client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:offset,PageSize:size),ct);
             return reply.Accepted&&reply.Articles is not null?reply.Articles:throw new InvalidDataException(reply.Message);
-        },stop,select,canSelect,batch) {}
+        },stop,select,canSelect,batch) {
+        _create=draft=>client.SendAsync(new(Guid.NewGuid(),CommandKind.CreateManualArticle,ManualArticle:draft),stop);
+        UpdateButtons();
+    }
     private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop,Func<string,Task> select,Func<bool> canSelect,BatchChangePanel? batch=null) {
         _fetch=fetch;_stop=stop;_select=select;_canSelect=canSelect;_batch=batch;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="ArticlesPage";
         _grid.Name="AllLocalArticles";_grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
@@ -37,7 +42,8 @@ internal sealed class ArticlesPanel : UserControl {
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
         _grid.CellDoubleClick+=async(_,_)=>await SelectAsync();
         _refresh.Click+=async(_,_)=>await RefreshAsync();_choose.Click+=async(_,_)=>await SelectAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_choose]);
+        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_choose,_add]);
+        _add.Click+=(_,_)=>OpenEditor();
         if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
     }
@@ -101,9 +107,17 @@ internal sealed class ArticlesPanel : UserControl {
         if(row is null)QueuePage(cell.RowIndex);
     }
     public void RefreshPermissions()=>UpdateButtons();
+    private void OpenEditor() {
+        if(_editor is not null||_create is null)return;
+        _editor=new ArticleEditor(_create){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+        _editor.Saved+=()=>_ = RefreshAsync();
+        _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();};
+        Controls.Add(_editor);_editor.BringToFront();
+    }
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
+        _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
         _choose.Enabled=!_busy&&_canSelect()&&_grid.CurrentCell is {} cell&&Row(cell.RowIndex) is not null;
     }
     private async Task SelectAsync() {
@@ -116,7 +130,8 @@ internal sealed class ArticlesPanel : UserControl {
         base.OnLayout(e);if(_grid is null)return;
         int top=_batch?.Visible==true?280:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),272);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),44);
-        _count.SetBounds(16,top+54,Math.Max(1,Width-368),44);
+        _count.SetBounds(16,top+54,Math.Max(1,Width-540),44);
+        _add.SetBounds(Width-512,top+48,160,56);
         _refresh.SetBounds(Width-344,top+48,160,56);_choose.SetBounds(Width-176,top+48,160,56);
         _grid.SetBounds(12,top+112,Math.Max(1,Width-24),Math.Max(80,Height-top-304));
         _cellCaption.SetBounds(16,Height-180,Math.Max(1,Width-32),28);
@@ -148,3 +163,4 @@ internal sealed class ArticlesPanel : UserControl {
     }
     protected override void Dispose(bool disposing){if(disposing){++_generation;_read?.Cancel();_read?.Dispose();}base.Dispose(disposing);}
 }
+

@@ -19,6 +19,7 @@ class Line(Scan):
             super().__init__(root)
     def scan(self,elapsed=10):
         self.now+=elapsed
+        self.advance_pc()
         for name,typ,value in self.temporary:self.variables[name]=self.initial(typ,value)
         self.execute(self.code)
         assert self.status.ReadRevision%2==0
@@ -28,16 +29,43 @@ class Line(Scan):
 def started():
     line=Line();line.set('ProgramRunning',True);line.set('FirstScan',True);line.scan()
     line.set('Current.Request',True);line.set('Current.RequestSequence',9);line.set('HMI_CMD.RequestSequence',9)
-    line.set('FirstScan',False);line.scan();return line
+    line.set('FirstScan',False);line.pc_auto=True;line.wait(220);return line
 
 class Checks(unittest.TestCase):
     def test_layout_has_fixed_word_alignment_and_expected_sizes(self):
         data=json.loads((ROOT/'s7-contract.json').read_text())
         self.assertEqual([(x['Name'],x['Offset'],x['Size']) for x in data['Structures']],
-                         [('HMI_SET',28,42),('HMI_CMD',70,28),('HMI_STS',98,190),('HMI_DIAG',288,52)])
-        self.assertEqual(data['TotalBytes'],340)
+                         [('HMI_SET',28,42),('HMI_CMD',70,38),('HMI_STS',108,190),('HMI_DIAG',298,54)])
+        self.assertEqual(data['TotalBytes'],352)
+        self.assertEqual(data['Version'],2)
         cmd=data['Structures'][1]
-        self.assertEqual([(f['Offset'],f['Bit']) for f in cmd['Fields'][-4:]],[(26,0),(26,1),(26,2),(26,3)])
+        self.assertEqual([(f['Offset'],f['Bit']) for f in cmd['Fields'] if f['Name'].startswith('Manual')],[(26,0),(26,1),(26,2),(26,3)])
+    def test_pc_loss_raises_line_fault_and_hmi_disable_survives_reconnect(self):
+        p=started();self.assertTrue(p.get('PcConnected'));self.assertTrue(p.get('MarkingAvailable'))
+        p.pc_auto=False;p.wait(3050)
+        self.assertFalse(p.get('PcConnected'));self.assertTrue(p.get('PcCommunicationFault'))
+        self.assertTrue(p.status.Fault);self.assertEqual(p.status.FaultCode,16)
+        p.set('LineMarkingEnabled',False);p.scan()
+        self.assertFalse(p.get('PcCommunicationFault'));self.assertFalse(p.status.Fault);self.assertFalse(p.get('MarkingEnabled'))
+        p.publish_pc().scan();self.assertFalse(p.get('PcConnected'))
+        p.publish_pc().scan();self.assertTrue(p.get('PcConnected'))
+        self.assertFalse(p.get('LineMarkingEnabled'));self.assertFalse(p.get('MarkingAvailable'))
+    def test_pc_mode_and_pause_never_change_local_hmi_bit_or_emit_commands(self):
+        p=started();p.pc_auto=False
+        p.publish_pc(marking=True,automatic=False).scan()
+        self.assertTrue(p.get('PcConnected'));self.assertTrue(p.get('MarkingEnabled'));self.assertFalse(p.get('MarkingAvailable'))
+        p.publish_pc(marking=False).scan()
+        self.assertTrue(p.get('LineMarkingEnabled'));self.assertFalse(p.get('MarkingEnabled'));self.assertFalse(p.get('PcCommunicationFault'))
+        self.assertFalse(p.get('CommandPulse'));self.assertFalse(p.get('CommandRejected'))
+    def test_stale_epoch_and_partial_pc_state_cannot_keep_pc_online(self):
+        for fault in ['epoch','odd','frozen_counter']:
+            p=started();p.pc_auto=False
+            for _ in range(32):
+                old=p.get('HMI_CMD.PcHeartbeat');p.publish_pc(epoch=999 if fault=='epoch' else None)
+                if fault=='odd':p.set('HMI_CMD.PcStateRevision',p.get('HMI_CMD.PcStateRevision')+1)
+                if fault=='frozen_counter':p.set('HMI_CMD.PcHeartbeat',old)
+                p.scan(100)
+            self.assertFalse(p.get('PcConnected'));self.assertTrue(p.get('PcCommunicationFault'))
     def test_applicator_logic_is_the_same_reviewed_fb(self):
         source=(ROOT/'Labeller_S7_V44_V45_V46.scl').read_text(encoding='utf-8-sig')
         fb=(BASE/'02_FB_LABELLER.scl').read_text(encoding='utf-8-sig').strip()
@@ -77,3 +105,4 @@ class Checks(unittest.TestCase):
         p=started();p.set('Current.Request',False);p.command(4,job=9);self.assertFalse(p.get('CommandPulse'))
 
 if __name__=='__main__':unittest.main(verbosity=2)
+

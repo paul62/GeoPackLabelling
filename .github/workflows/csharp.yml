@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/no-cost-s7]
 concurrency:
   group: s7-release-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -111,3 +111,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PACKLABELLING_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+
