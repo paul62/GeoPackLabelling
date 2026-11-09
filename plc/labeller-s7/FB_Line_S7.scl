@@ -139,7 +139,7 @@ BEGIN
       IF #Before = #After THEN
          #LastRevision := #After;
          #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0003);
-         IF #Executing AND #PcConnected AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
+         IF #Executing AND #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
             (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND #Current.Request AND
             (#IncomingJob = #Current.RequestSequence) AND (#IncomingRequest = #Current.RequestSequence) AND (#IncomingJob <> UDINT#0) THEN
             IF #HasAccepted AND (#IncomingJob < #LastJob) THEN

@@ -11,8 +11,10 @@ public static class MxlFilePreview {
         profile.HeightMm=profile.WidthMm/aspect;
         if(profile.HeightMm>500){profile.HeightMm=500;profile.WidthMm=500*aspect;}
         if(profile.WidthMm<10||profile.HeightMm<10)throw new InvalidDataException("Пропорции MXL выходят за пределы предпросмотра.");
-        var values=profile.RequiredFields(document).ToDictionary(name=>name,name=>"["+name+"]",StringComparer.Ordinal);
+        string[] fields=profile.RequiredFields(document).ToArray();
+        var values=fields.Select((name,i)=>(name,value:"["+(i+1)+"]")).ToDictionary(x=>x.name,x=>x.value,StringComparer.Ordinal);
         // Render named pictures as the source drawing when no barcode binding is provided.
-        return new MxlConverter().Convert(document,profile,values,ct,previewOnly:true);
+        var result=new MxlConverter().Convert(document,profile,values,ct,previewOnly:true);
+        return result with{Warnings=result.Warnings.Concat(fields.Select((name,i)=>"["+(i+1)+"] — "+name)).ToArray()};
     }
 }

@@ -44,7 +44,7 @@ internal sealed class PreviewsPanel : UserControl {
                 byte[] bytes=new byte[checked((int)stream.Length)];await stream.ReadExactlyAsync(bytes,ct);
                 byte[] png;int width,height,dpi;string language;string[] warnings;
                 if(prn) {var decoded=PrnPreview.Decode(bytes);png=decoded.Png();width=decoded.Raster.Width;height=decoded.Raster.Height;dpi=0;language=decoded.Language;warnings=["Просмотр растра PRN. Физический размер зависит от разрешения принтера."];}
-                else {var converted=MxlFilePreview.Render(bytes,ct);png=converted.Png;width=converted.Raster.Width;height=converted.Raster.Height;dpi=203;language="MXL";warnings=["Просмотр исходного MXL. Параметры показаны в квадратных скобках; данные артикула не подставляются.",..converted.Warnings];}
+                else {var converted=MxlFilePreview.Render(bytes,ct);png=converted.Png;width=converted.Raster.Width;height=converted.Raster.Height;dpi=203;language="MXL";warnings=["Просмотр исходного MXL. Номера в квадратных скобках обозначают параметры из списка ниже. Данные артикула не подставляются.",..converted.Warnings];}
                 return new LabelPreviewImage(new(Guid.NewGuid(),MarkerId.Roll,Path.GetFileName(path),"","",0,DateTimeOffset.UtcNow,width,height,dpi,0,language,warnings,LabelIdentity.Hash(bytes),LabelIdentity.Hash(png)),png);
             },ct);
             if(IsDisposed)return;

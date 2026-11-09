@@ -62,7 +62,10 @@ public sealed class MxlConverter {
                 if(name is not null && profile.Barcodes.TryGetValue(name,out var binding))
                     DrawBarcode(canvas,rect,binding,values[binding.Field]);
                 else {
-                    if(drawing.SizeMode==0)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
+                    if(drawing.SizeMode==0) {
+                        if(!previewOnly)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
+                        warnings.Add("Рисунок "+drawing.Id+" показан пропорционально в границах области. Проверьте его размер в 1С.");
+                    }
                     DrawPicture(canvas,rect,document.Pictures[drawing.Picture-1],drawing.SizeMode);
                 }
             }

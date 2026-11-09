@@ -50,6 +50,7 @@ class Checks(unittest.TestCase):
         p.publish_pc().scan();self.assertFalse(p.get('PcConnected'))
         p.publish_pc().scan();self.assertTrue(p.get('PcConnected'))
         self.assertFalse(p.get('LineMarkingEnabled'));self.assertFalse(p.get('MarkingAvailable'))
+        p.command(4,job=9);self.assertFalse(p.get('CommandPulse'))
     def test_pc_mode_and_pause_never_change_local_hmi_bit_or_emit_commands(self):
         p=started();p.pc_auto=False
         p.publish_pc(marking=True,automatic=False).scan()
