@@ -59,7 +59,7 @@ internal sealed class MainForm : Form {
         _client=new(pipeName,formTest);
         _batch=new BatchChangePanel(_client,_stop.Token);
         _previews=new PreviewsPanel(_client);
-        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot?.Marking is {RollEnabled:false,PalletEnabled:false,RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply),_batch);
+        _articles=new ArticlesPanel(_client,_stop.Token,_batch);
         _settings=new AdministratorSettingsPanel(_client,_stop.Token,()=>_snapshot);
         _batch.Dismissed+=()=>PerformLayout();_batch.Confirmed+=()=>SetTab(0);
         Text="PackLabelling — маркировка продукции";

@@ -4,12 +4,10 @@ namespace PackLabelling.WinForms;
 internal sealed class ArticlesPanel : UserControl {
     private readonly Func<int,int,CancellationToken,Task<ArticleTablePage>> _fetch;
     private readonly CancellationToken _stop;
-    private readonly Func<string,Task> _select;
-    private readonly Func<bool> _canSelect;
     private readonly DataGridView _grid=new();
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_choose=Theme.Button("ВЫБРАТЬ"),_add=Theme.Button("ДОБАВИТЬ");
+    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ");
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private readonly BatchChangePanel? _batch;
@@ -21,16 +19,16 @@ internal sealed class ArticlesPanel : UserControl {
     private string? _loadError;
     private CancellationTokenSource? _read;
     private const int PageSize=100,MaximumCachedPages=16;
-    public ArticlesPanel(EquipmentClient client,CancellationToken stop,Func<string,Task> select,Func<bool> canSelect,BatchChangePanel batch)
+    public ArticlesPanel(EquipmentClient client,CancellationToken stop,BatchChangePanel batch)
         :this(async(offset,size,ct)=> {
             var reply=await client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:offset,PageSize:size),ct);
             return reply.Accepted&&reply.Articles is not null?reply.Articles:throw new InvalidDataException(reply.Message);
-        },stop,select,canSelect,batch) {
+        },stop,batch) {
         _create=draft=>client.SendAsync(new(Guid.NewGuid(),CommandKind.CreateManualArticle,ManualArticle:draft),stop);
         UpdateButtons();
     }
-    private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop,Func<string,Task> select,Func<bool> canSelect,BatchChangePanel? batch=null) {
-        _fetch=fetch;_stop=stop;_select=select;_canSelect=canSelect;_batch=batch;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="ArticlesPage";
+    private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop,BatchChangePanel? batch=null) {
+        _fetch=fetch;_stop=stop;_batch=batch;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="ArticlesPage";
         _grid.Name="AllLocalArticles";_grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
         _grid.AllowUserToResizeRows=false;_grid.RowHeadersVisible=false;_grid.MultiSelect=false;_grid.SelectionMode=DataGridViewSelectionMode.CellSelect;
         _grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None;_grid.ScrollBars=ScrollBars.Both;_grid.ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
@@ -40,9 +38,8 @@ internal sealed class ArticlesPanel : UserControl {
             if(row is null)QueuePage(e.RowIndex);
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
-        _grid.CellDoubleClick+=async(_,_)=>await SelectAsync();
-        _refresh.Click+=async(_,_)=>await RefreshAsync();_choose.Click+=async(_,_)=>await SelectAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_choose,_add]);
+        _refresh.Click+=async(_,_)=>await RefreshAsync();
+        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add]);
         _add.Click+=(_,_)=>OpenEditor();
         if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
@@ -118,21 +115,14 @@ internal sealed class ArticlesPanel : UserControl {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
         _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
-        _choose.Enabled=!_busy&&_canSelect()&&_grid.CurrentCell is {} cell&&Row(cell.RowIndex) is not null;
-    }
-    private async Task SelectAsync() {
-        if(_busy||!_canSelect()||_grid.CurrentCell is not {} cell)return;
-        var row=Row(cell.RowIndex);int code=Array.IndexOf(_columns,"ProductCode");
-        if(row is null||code<0||string.IsNullOrWhiteSpace(row[code]))return;
-        await _select(row[code]!.Trim());
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
         int top=_batch?.Visible==true?280:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),272);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),44);
-        _count.SetBounds(16,top+54,Math.Max(1,Width-540),44);
-        _add.SetBounds(Width-512,top+48,160,56);
-        _refresh.SetBounds(Width-344,top+48,160,56);_choose.SetBounds(Width-176,top+48,160,56);
+        _count.SetBounds(16,top+54,Math.Max(1,Width-370),44);
+        _add.SetBounds(Width-344,top+48,160,56);
+        _refresh.SetBounds(Width-176,top+48,160,56);
         _grid.SetBounds(12,top+112,Math.Max(1,Width-24),Math.Max(80,Height-top-304));
         _cellCaption.SetBounds(16,Height-180,Math.Max(1,Width-32),28);
         _value.SetBounds(12,Height-148,Math.Max(1,Width-24),136);
@@ -146,8 +136,9 @@ internal sealed class ArticlesPanel : UserControl {
                 requests.Add(offset);
                 var rows=Enumerable.Range(offset,Math.Min(Math.Min(size,returnedRows),235-offset)).Select(i=>columns.Select((_,col)=>col==0?i.ToString("D8"):col==32?full:col==1?null:"значение "+i).ToArray()).ToArray();
                 return Task.FromResult(new ArticleTablePage(235,offset,columns,rows));
-            },default,_=>Task.CompletedTask,()=>true);
+            },default);
             page.Size=new(1500,800);page.CreateControl();await page.RefreshAsync();
+            if(page.Controls.OfType<Button>().Any(b=>b.Text=="ВЫБРАТЬ"))throw new InvalidOperationException("Catalog still selects a product for manual marking.");
             if(page._grid.RowCount!=235||page._grid.ColumnCount!=33)throw new InvalidOperationException("Article catalog hides rows or fields.");
             await page.LoadPageAsync(200,page._generation,default);
             await page.LoadPageAsync(234,page._generation,default);
@@ -156,7 +147,7 @@ internal sealed class ArticlesPanel : UserControl {
                 throw new InvalidOperationException("Full article value, NULL, leading zero or final row was lost.");
         }
         var late=new TaskCompletionSource<ArticleTablePage>(TaskCreationOptions.RunContinuationsAsynchronously);int calls=0;
-        using var fresh=new ArticlesPanel((_,_,_)=>++calls==1?late.Task:Task.FromResult(new ArticleTablePage(1,0,["ProductCode"],[["00000001"]])),default,_=>Task.CompletedTask,()=>true);
+        using var fresh=new ArticlesPanel((_,_,_)=>++calls==1?late.Task:Task.FromResult(new ArticleTablePage(1,0,["ProductCode"],[["00000001"]])),default);
         fresh.Size=new(1500,800);Task old=fresh.RefreshAsync();await fresh.RefreshAsync();
         late.SetResult(new(2,0,["ProductCode"],[["old-one"],["old-two"]]));await old;
         if(fresh._grid.RowCount!=1||fresh.Row(0)?[0]!="00000001")throw new InvalidOperationException("An obsolete article response replaced a refreshed catalog.");

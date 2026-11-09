@@ -83,7 +83,7 @@ internal static class LabelChecks {
         }
         return Task.CompletedTask;
     }
-    private static string? Decode(MonochromeRaster r,BarcodeFormat format) {
+    internal static string? Decode(MonochromeRaster r,BarcodeFormat format) {
         byte[] rgb=new byte[r.Width*r.Height*3];
         for(int y=0;y<r.Height;y++)for(int x=0;x<r.Width;x++) {
             byte value=r.Black(x,y)?(byte)0:(byte)255;int offset=(y*r.Width+x)*3;

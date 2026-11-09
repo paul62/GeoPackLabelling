@@ -30,8 +30,8 @@ public sealed class LabelProfile {
             throw new InvalidDataException("Растр превышает 8 миллионов точек.");
         if(JobBindings.Count>64 || Barcodes.Count>32 || NamedTextFields.Count>32)
             throw new InvalidDataException("Слишком много привязок макета.");
-        foreach(var b in Barcodes.Values)if(b.Symbology is not ("Qr" or "Ean13") || string.IsNullOrWhiteSpace(b.Field))
-            throw new InvalidDataException("Привязка кода должна содержать Qr / Ean13 и имя поля.");
+        foreach(var b in Barcodes.Values)if(b.Rotation is not (0 or 90 or 180 or 270) || b.Symbology is not ("Qr" or "Ean13" or "Code128") || string.IsNullOrWhiteSpace(b.Field))
+            throw new InvalidDataException("Привязка кода должна содержать Qr / Ean13 / Code128 и имя поля.");
     }
 
     public IReadOnlyList<string> RequiredFields(MxlDocument document) {
@@ -63,4 +63,5 @@ public sealed class LabelProfile {
 public sealed class BarcodeBinding {
     public string Symbology {get;set;}="";
     public string Field {get;set;}="";
+    public int Rotation {get;set;}
 }

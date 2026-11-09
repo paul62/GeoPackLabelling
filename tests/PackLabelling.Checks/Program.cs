@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Packaging MXL headers, rotated text, stale names and rotated Code128/EAN13 decode",PackagingMxlChecks.PreviewAndPrint),
     ("QR UTC epoch, ordered alphabet, online/offline modes and frozen retries",ArticleChecks.QrAlgorithm),
     ("MXL language and DPI must match the selected Windows printing transport",ApplicationConfigurationChecks.ProfileCompatibility),
     ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),

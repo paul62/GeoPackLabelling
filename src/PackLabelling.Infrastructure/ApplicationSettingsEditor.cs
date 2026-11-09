@@ -18,10 +18,15 @@ public sealed class ApplicationSettingsEditor {
         _root["profiles"]=profiles;
     }
     public string[] PrinterNames {get;set;}=[];
+    public IReadOnlyDictionary<string,string>? QrFields {get;set;}
     public string[] TemplateNames {get;set;}=[];
     public string[] ProfileNames=>((_root["profiles"] as JsonObject)?.Select(x=>x.Key)??[]).ToArray();
     private JsonNode? Node(IEnumerable<string> path){JsonNode? n=_root;foreach(string key in path)n=n is JsonArray a?a[int.Parse(key,CultureInfo.InvariantCulture)]:n?[key];return n;}
     public string Value(ApplicationSettingRow row) {
+        if(row.Path[^1]=="qrRandomLength") {
+            try {return OfflineQrCode.RandomLength(QrFields?.GetValueOrDefault("QRSiteAddress"),QrFields?.GetValueOrDefault("QRManufacturer"),Build().Application.ErpArticles.OfflineQr).ToString(CultureInfo.InvariantCulture);}
+            catch(InvalidDataException){return "По артикулу: 27 − сайт − префикс − QRUniqueLength";}
+        }
         var value=Node(row.Path);if(row.Map)return (value as JsonObject)?.Count.ToString(CultureInfo.InvariantCulture)??"0";
         if(value is JsonArray list)return string.Join(", ",list.Select(x=>x?.GetValue<string>()??""));
         if(row.Kind is JsonValueKind.True or JsonValueKind.False)return value?.GetValue<bool>()==true?"Да":"Нет";
@@ -82,7 +87,7 @@ public sealed class ApplicationSettingsEditor {
         }
         string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
         string[]? choices=Choices(path,kind);
-        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId",Choices:choices,AllowCustom:field=="numberFormat"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
+        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:field is "simulation" or "stationId" or "qrRandomLength" or "qrLength",Choices:choices,AllowCustom:field=="numberFormat"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
     }
     private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields" or "profiles";
     private string[]? Choices(string[] path,JsonValueKind kind) {
@@ -90,7 +95,7 @@ public sealed class ApplicationSettingsEditor {
         if(kind is JsonValueKind.True or JsonValueKind.False)return ["Да","Нет"];
         return field switch {
             "authentication"=>["SqlPassword","Windows"],"protocol"=>["S7"],"cpu"=>["S71200","S71500"],"transport"=>["Tcp","WindowsDriver","Ftp"],
-            "windowsDpi" or "dpi"=>["203","300","406"],"language"=>["Fingerprint","ZSim","WindowsDriver"],"rotation"=>["0","90","180","270"],"symbology"=>["Qr","Ean13"],
+            "windowsDpi" or "dpi"=>["203","300","406"],"language"=>["Fingerprint","ZSim","WindowsDriver"],"rotation"=>["0","90","180","270"],"symbology"=>["Qr","Ean13","Code128"],
             "role"=>Enum.GetNames<PlcRole>(),"id" when path.Contains("markers")=>Enum.GetNames<MarkerId>(),
             "applicatorPlcId"=>((JsonArray)_root["application"]!["plcs"]!).Select(p=>p!["id"]!.GetValue<string>()).ToArray(),
             "windowsPrinterName"=>["",..PrinterNames],"encoding"=>["utf-8","us-ascii","windows-1251","cp866","utf-16"],
@@ -112,7 +117,7 @@ public sealed class ApplicationSettingsEditor {
         ["id"]="Идентификатор",["role"]="Назначение",["endpointUrl"]="Адрес S7 (s7://IP:порт)",["protocol"]="Протокол",["pollMs"]="Период опроса, мс",["ioTimeoutMs"]="Ожидание обмена, мс",["connectTimeoutMs"]="Ожидание соединения, мс",["snapshotAttempts"]="Попыток согласованного чтения",["heartbeatTimeoutMs"]="Контроль heartbeat, мс",["sequenceEpoch"]="Идентификатор последовательности линии",["numberFormat"]="Формат номера изделия",["cpu"]="Модель CPU",["rack"]="Стойка",["slot"]="Слот",["dbNumber"]="Номер DB",["palletSide2DbNumber"]="DB второй стороны поддона",
         ["applicatorPlcId"]="ПЛК аппликатора",["host"]="IP принтера",["transport"]="Способ печати",["windowsPrinterName"]="Очередь печати Windows",["windowsDpi"]="Разрешение Windows, DPI",["port"]="Порт принтера",["remotePath"]="Путь FTP",["userEnvironment"]="Переменная Windows с логином FTP",["passwordEnvironment"]="Переменная Windows с паролем FTP",["templateFile"]="Макет",["mxlProfileFile"]="Профиль MXL",["encoding"]="Кодировка",["sendTimeoutMs"]="Ожидание отправки, мс",["maxPrintAttempts"]="Попыток печати",["printRetryDelayMs"]="Задержка повторной печати, мс",
         ["blowLeadMs"]="Поддув до печати, мс",["printTimeoutMs"]="Предельное время печати, мс",["labelArrivalTimeoutMs"]="Ожидание этикетки после печати, мс",["forwardTimeoutMs"]="Ход вперёд, мс",["returnTimeoutMs"]="Возврат, мс",["labelReleaseDelayMs"]="Задержка отпускания этикетки, мс",
-        ["enabled"]="Использовать ERP",["tableName"]="Таблица ERP",["offlineQr"]="Автономный QR",["qrAlphabet"]="Алфавит QR (порядок символов)",["qrUniqueLength"]="Длина кода времени QRUniqueLength",["qrRandomLength"]="Длина случайной части QRRandomLength",["qrPattern"]="Формат онлайн QR",["unitBindings"]="Поля номера изделия",["templates"]="Привязки макетов ERP",["rollMxl"]="Макет рулона",["rollProfile"]="Профиль рулона",["palletMxl"]="Макет поддона",["palletProfile"]="Профиль поддона",
+        ["enabled"]="Использовать ERP",["tableName"]="Таблица ERP",["offlineQr"]="Автономный QR",["qrAlphabet"]="Алфавит QR (порядок символов)",["qrUniqueLength"]="Длина кода времени QRUniqueLength",["qrLength"]="Общая длина QR (фиксированная)",["qrRandomLength"]="Длина случайной части (расчёт по артикулу)",["qrPattern"]="Формат онлайн QR",["unitBindings"]="Поля номера изделия",["templates"]="Привязки макетов ERP",["rollMxl"]="Макет рулона",["rollProfile"]="Профиль рулона",["palletMxl"]="Макет поддона",["palletProfile"]="Профиль поддона",
         ["widthMm"]="Ширина, мм",["heightMm"]="Высота, мм",["marginMm"]="Поля, мм",["dpi"]="Разрешение, DPI",["language"]="Язык принтера",["rotation"]="Поворот, °",["allowFontSubstitution"]="Замена недоступных шрифтов",["minimumFontPoints"]="Минимальный кегль, pt",["jobBindings"]="Подстановка данных задания",["barcodes"]="Штрихкоды",["namedTextFields"]="Именованные поля",["symbology"]="Тип штрихкода",["field"]="Поле данных"
     };
 }

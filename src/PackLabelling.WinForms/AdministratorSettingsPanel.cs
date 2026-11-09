@@ -112,6 +112,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         if(_model is null||_populating||IsDisposed||_stop.IsCancellationRequested)return;if(!_grid.EndEdit())return;_populating=true;
         try {
             _grid.Rows.Clear();foreach(var row in _model.Rows().Where(r=>r.Group==_section.Text)) {
+                _model.QrFields=_snapshot()?.Roll?.LabelFields??_snapshot()?.Pallet?.LabelFields;
                 string value=_model.Value(row);int n=_grid.Rows.Add(row.Caption,value);var display=_grid.Rows[n];display.Tag=row;
                 display.Cells[1].ReadOnly=row.ReadOnly||row.Map;
                 display.Cells[0].ToolTipText=string.Join(" / ",row.Path);

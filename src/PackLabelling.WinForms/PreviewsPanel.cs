@@ -51,7 +51,7 @@ internal sealed class PreviewsPanel : UserControl {
             ShowImage(image);_heading.Text=Path.GetFileName(path);_focused.FileCaption=Path.GetFileName(path)+" · "+image.Info.Language;
             _focused.Invalidate();
         } catch(OperationCanceledException) when(_filesStop.IsCancellationRequested) {}
-          catch(Exception ex){if(!IsDisposed){_fileError="Не удалось открыть файл: "+ex.Message;_selected=null;_focused.FileCaption=null;_focused.ShowPreview(null,_fileError);_notes.Text="";_heading.Text="ФАЙЛ НЕДОСТУПЕН";UpdateMode();}}
+          catch(Exception ex){if(!IsDisposed){_fileError="Не удалось открыть файл: "+ex.Message;_selected=null;_focused.FileCaption=null;_focused.ShowPreview(null,_fileError);_notes.Text="";_heading.Text="ОШИБКА ПРОСМОТРА";UpdateMode();}}
         finally{if(!IsDisposed){_loading=false;_openMxl.Enabled=_openPrn.Enabled=true;}}
     }
     public void UpdateSnapshot(UiSnapshot? snapshot,bool online) {

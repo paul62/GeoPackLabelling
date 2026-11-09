@@ -99,6 +99,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             (enabled=="1" || string.Equals(enabled,"true",StringComparison.OrdinalIgnoreCase)) &&
             (!fields.TryGetValue("УникКод",out var qr) || string.IsNullOrWhiteSpace(qr)))
             throw new InvalidDataException("Для этого продукта обязателен QR. Алгоритм генерации не настроен; печать запрещена.");
+        if(unit.LabelFields is {} labelFields&&labelFields.TryGetValue("УникКод",out var code)&&!string.IsNullOrWhiteSpace(code))QrRules.Validate(code);
         var frame=permit.Frame;
         if(frame.Fault || !frame.Ready || frame.LabelReady)throw new InvalidOperationException("Аппликатор не готов к новой печати.");
         for(int attempt=1;attempt<=options.MaxPrintAttempts;attempt++) {

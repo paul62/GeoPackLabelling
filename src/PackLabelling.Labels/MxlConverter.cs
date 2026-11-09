@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using PackLabelling.Contracts;
 using SkiaSharp;
 using ZXing;
 using ZXing.Common;
@@ -20,7 +21,7 @@ public sealed class MxlConverter {
         float qpScale=(float)Math.Min((width-2*margin)/document.WidthQuarterPoints,(height-2*margin)/document.HeightQuarterPoints);
         double physicalScale=qpScale*288/profile.Dpi;
         float originX=(float)((width-document.WidthQuarterPoints*qpScale)/2),originY=(float)((height-document.HeightQuarterPoints*qpScale)/2);
-        var warnings=new HashSet<string>(StringComparer.Ordinal);
+        var warnings=new HashSet<string>(document.Warnings,StringComparer.Ordinal);
         using var bitmap=new SKBitmap(width,height,SKColorType.Bgra8888,SKAlphaType.Opaque);
         using(var canvas=new SKCanvas(bitmap)) {
             canvas.Clear(SKColors.White);
@@ -33,7 +34,9 @@ public sealed class MxlConverter {
                 foreach(var cell in row.Cells) {
                     var range=document.CellRange(cell);
                     if(cell.Row!=range.Top || cell.Column!=range.Left)continue;
-                    var rect=Area(range);DrawBorders(canvas,rect,document,cell,qpScale);
+                    var rect=Area(range);
+                    using(var fill=new SKPaint{Color=new SKColor(document.Color(document.CellValue(cell,12,255),background:true))})canvas.DrawRect(rect,fill);
+                    DrawBorders(canvas,rect,document,cell,qpScale);
                     string text=CellText(document,profile,cell,values);
                     if(text.Length==0)continue;
                     var spec=document.Fonts[(int)document.CellValue(cell,0)];
@@ -46,8 +49,9 @@ public sealed class MxlConverter {
                         warnings.Add(warning);
                     }
                     float size=spec.Points*4*qpScale;
-                    DrawText(canvas,text,rect,face,size,profile.MinimumFontPoints*4*qpScale,
-                        document.CellValue(cell,8),document.CellValue(cell,9),document.CellValue(cell,14)==3,warnings);
+                    WithRotation(canvas,rect,(int)document.CellValue(cell,18)/10,area=>
+                        DrawText(canvas,text,area,face,size,profile.MinimumFontPoints*4*qpScale,
+                        document.CellValue(cell,8),document.CellValue(cell,9),document.CellValue(cell,14)==3,warnings,new SKColor(document.Color(document.CellValue(cell,10)))));
                 }
             }
             foreach(var drawing in document.Drawings) {
@@ -60,7 +64,7 @@ public sealed class MxlConverter {
                     throw new InvalidDataException("Рисунок выходит за границы страницы: "+drawing.Id);
                 var name=document.NamedItems.SingleOrDefault(n=>n.DrawingId==drawing.Id)?.Name;
                 if(name is not null && profile.Barcodes.TryGetValue(name,out var binding))
-                    DrawBarcode(canvas,rect,binding,values[binding.Field]);
+                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field]));
                 else {
                     if(drawing.SizeMode==0) {
                         if(!previewOnly)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
@@ -104,11 +108,11 @@ public sealed class MxlConverter {
         }
     }
     private static void DrawText(SKCanvas canvas,string text,SKRect rect,SKTypeface face,float initialSize,float minimum,
-        long horizontal,long vertical,bool wrap,HashSet<string> warnings) {
+        long horizontal,long vertical,bool wrap,HashSet<string> warnings,SKColor color) {
         float padding=Math.Max(1,initialSize/14);rect.Inflate(-padding,-padding);
         if(rect.Width<=0 || rect.Height<=0)throw new InvalidDataException("Недостаточно места для текста: "+text);
         using var font=new SKFont(face,initialSize){Edging=SKFontEdging.Alias,Subpixel=false};
-        using var paint=new SKPaint{Color=SKColors.Black,IsAntialias=false};
+        using var paint=new SKPaint{Color=color,IsAntialias=false};
         List<string> lines=[];float lineHeight=0,inkTop=0,totalHeight=0;
         float lower=Math.Min(initialSize,minimum);
         while(true) {
@@ -136,6 +140,17 @@ public sealed class MxlConverter {
             canvas.DrawText(line,x,y,SKTextAlign.Left,font,paint);y+=lineHeight;
         }
     }
+    private static void WithRotation(SKCanvas canvas,SKRect rect,int rotation,Action<SKRect> draw) {
+        if(rotation==0){draw(rect);return;}
+        canvas.Save();try {
+            canvas.Translate(rect.MidX,rect.MidY);
+            // 1C positive text angle is counterclockwise; raster rotation uses clockwise below.
+            canvas.RotateDegrees(-rotation);
+            bool sideways=Math.Abs(rotation)%180==90;
+            float w=sideways?rect.Height:rect.Width,h=sideways?rect.Width:rect.Height;
+            draw(new(-w/2,-h/2,w/2,h/2));
+        } finally {canvas.Restore();}
+    }
     private static List<string> Wrap(string text,SKFont font,float width,bool wrap) {
         var result=new List<string>();
         foreach(string paragraph in text.Replace("\r\n","\n").Split('\n')) {
@@ -162,12 +177,13 @@ public sealed class MxlConverter {
         using var paint=new SKPaint{IsAntialias=false};canvas.DrawBitmap(image,rect,paint);
     }
     private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value) {
+        if(binding.Symbology=="Qr")QrRules.Validate(value);
         if(binding.Symbology=="Ean13" && !ValidEan13(value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");
         // ZXing.Net applies the 1D margin on EACH side. EAN-13 needs at least
         // 11 modules on the left and 7 on the right; use 11 symmetrically.
         var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?4:11}};
         if(binding.Symbology=="Qr") {hints[EncodeHintType.CHARACTER_SET]="UTF-8";hints[EncodeHintType.ERROR_CORRECTION]=ErrorCorrectionLevel.M;}
-        BitMatrix matrix=new MultiFormatWriter().encode(value,binding.Symbology=="Qr"?BarcodeFormat.QR_CODE:BarcodeFormat.EAN_13,0,0,hints);
+        BitMatrix matrix=new MultiFormatWriter().encode(value,binding.Symbology switch{"Qr"=>BarcodeFormat.QR_CODE,"Ean13"=>BarcodeFormat.EAN_13,"Code128"=>BarcodeFormat.CODE_128,_=>throw new InvalidDataException("Неизвестный вид штрихкода.")},0,0,hints);
         int scale=(int)Math.Floor(box.Width/matrix.Width);
         if(binding.Symbology=="Qr")scale=Math.Min(scale,(int)Math.Floor(box.Height/matrix.Height));
         if(scale<2)throw new InvalidDataException($"Код {binding.Symbology} ({binding.Field}) слишком плотный для выбранных размеров и dpi: требуется не меньше 2 точек на модуль.");

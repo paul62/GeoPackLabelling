@@ -27,6 +27,8 @@ public sealed class MxlFormat {
 }
 
 public sealed class MxlDocument {
+    public IReadOnlyList<string> Warnings {get;private set;}=[];
+    public IReadOnlyList<int?> Colors {get;private set;}=[];
     public IReadOnlyList<MxlRow> Rows {get;private set;}=[];
     public int ColumnCount {get;private set;}
     public int RowCount {get;private set;}
@@ -63,7 +65,9 @@ public sealed class MxlDocument {
         doc.Lines=lines;cursor.Int();
         for(int i=0;i<6;i++) {
             var header=cursor.Next().List;
-            if(header.Count!=2 || header[0].Int!=0 || header[1].Int!=0)throw new InvalidDataException("Колонтитулы MXL не поддерживаются.");
+            bool empty=header.Count==2&&header[0].Int==0&&header[1].Int==0;
+            bool defaultsOnly=header.Count==4&&header[0].Int==16&&header[1].Int is 1 or 2&&header[2].List.Count==2&&header[2].List[0].Int==1&&header[2].List[1].Int==0&&header[3].Int==0;
+            if(!empty&&!defaultsOnly)throw new InvalidDataException("Колонтитул MXL содержит неподдерживаемое содержимое; его нельзя пропустить при печати.");
         }
         cursor.Skip(2);
         int rowRecords=Bound(cursor.Int(),1,512,"строк");var rows=new List<MxlRow>();
@@ -123,7 +127,10 @@ public sealed class MxlDocument {
                 names.Add(new(name,null,Range(a[1].List.Skip(1).ToArray())));
             else throw new InvalidDataException("Неизвестный тип именованной области MXL.");
         }
-        doc.NamedItems=names;
+        var existing=drawings.Select(d=>d.Id).ToHashSet();
+        var stale=names.Where(n=>n.DrawingId is {} id&&!existing.Contains(id)).ToArray();
+        doc.Warnings=stale.Select(n=>"Имя «"+n.Name+"» ссылается на удалённый рисунок и не используется.").ToArray();
+        doc.NamedItems=names.Where(n=>n.DrawingId is null||existing.Contains(n.DrawingId.Value)).ToArray();
         cursor.Skip(13);int formatCount=Bound(cursor.Int(),1,4096,"форматов");
         var formats=new List<MxlFormat>{defaults};
         for(int i=0;i<formatCount;i++)formats.Add(MxlFormat.Parse(cursor.Next()));doc.Formats=formats;
@@ -140,7 +147,15 @@ public sealed class MxlDocument {
         // Number format, value type and control type pools are unsupported for this text layout.
         for(int i=0;i<3;i++)if(cursor.Int()!=0)throw new InvalidDataException("Числовые форматы и элементы управления MXL не поддерживаются.");
         int paletteCount=Bound(cursor.Int(),0,256,"цветов");
-        for(int i=0;i<paletteCount;i++)cursor.Next();
+        var colors=new List<int?>();
+        for(int i=0;i<paletteCount;i++) {
+            var color=cursor.Next().List;
+            if(color.Count!=3||color[0].Int!=3||color[2].List.Count!=1)throw new InvalidDataException("Неизвестная палитра MXL.");
+            if(color[1].Int==0&&color[2].List[0].Int is >=0 and <=0xffffff)colors.Add(color[2].List[0].Int);
+            else if(color[1].Int==3&&color[2].List[0].Int is -1 or -3)colors.Add(null);
+            else throw new InvalidDataException("Неизвестный цвет MXL.");
+        }
+        doc.Colors=colors;
         int pictureCount=Bound(cursor.Int(),0,128,"картинок");var pictures=new List<byte[]>();
         for(int i=0;i<pictureCount;i++) {
             var a=cursor.Next().List;
@@ -182,10 +197,10 @@ public sealed class MxlDocument {
             foreach(var c in row.Cells) {
                 if(c.Column>=ColumnCount)throw new InvalidDataException("Ячейка за пределами MXL.");
                 Format(c.Format);
-                if(CellValue(c,0)>=Fonts.Count || CellValue(c,0)<0 || CellValue(c,17)!=0 || CellValue(c,18)!=0 || CellValue(c,35)!=0)
+                if(CellValue(c,0)>=Fonts.Count || CellValue(c,0)<0 || CellValue(c,17)!=0 || CellValue(c,18) is not (0 or 900 or 1800 or 2700 or -900 or -1800 or -2700) || CellValue(c,35)!=0)
                     throw new InvalidDataException("Неподдерживаемый шрифт, поворот или рисунок в ячейке MXL.");
-                if(CellValue(c,10)!=0 || CellValue(c,11)!=0 || CellValue(c,12,255)!=255)
-                    throw new InvalidDataException("Поддерживается чёрный текст на белом фоне без узоров.");
+                if(!ValidColor(CellValue(c,10)) || CellValue(c,11)!=0 || !ValidColor(CellValue(c,12,255)))
+                    throw new InvalidDataException("Неизвестный цвет или узор заливки MXL.");
                 if(CellValue(c,8) is not (0 or 2 or 5 or 6) || CellValue(c,9) is not (0 or 8 or 24))
                     throw new InvalidDataException("Неподдерживаемое выравнивание текста MXL.");
                 for(int bit=1;bit<=4;bit++)if(CellValue(c,bit)<0 || CellValue(c,bit)>=Lines.Count)
@@ -198,6 +213,12 @@ public sealed class MxlDocument {
             if(d.Picture<1 || d.Picture>Pictures.Count || d.SizeMode is not (0 or 1 or 2) || d.BeginColumn<0 || d.EndColumn>=ColumnCount ||
                 d.BeginRow<0 || d.EndRow>=RowCount)throw new InvalidDataException("Неподдерживаемая геометрия рисунка MXL.");
         }
+    }
+    private bool ValidColor(long index)=>index is 0 or 255||index>=0&&index<Colors.Count;
+    public uint Color(long index,bool background=false) {
+        int? value=index>=0&&index<Colors.Count?Colors[(int)index]:null;
+        if(value is not {} rgb)return background?0xffffffff:0xff000000;
+        return 0xff000000u|((uint)(rgb&255)<<16)|(uint)(rgb&0xff00)|((uint)rgb>>16);
     }
     private void ValidateRange(MxlRange r) {
         if(r.Left<0 || r.Top<0 || r.Right>=ColumnCount || r.Bottom>=RowCount || r.Right<r.Left || r.Bottom<r.Top)
