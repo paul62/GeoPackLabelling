@@ -44,7 +44,7 @@ public sealed record ArticleTablePage(long Total,int Offset,string[] Columns,str
 public sealed record BatchChangeRequest(string LineId,UnitKind Kind,uint RequestSequence,string LineProductCode,string SelectedProductCode);
 public sealed record BatchProductCandidate(Guid Token,BatchChangeRequest Request,ProductData Product);
 public sealed record MarkingMode(bool RollEnabled=true,bool PalletEnabled=true);
-public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false);
+public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false,bool RollAutomaticReady=false,bool PalletAutomaticReady=false,string? RollMessage=null,string? PalletMessage=null);
 public sealed record WindowsPrinterCatalogView(string[] Names,string Account);
 public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null);
 

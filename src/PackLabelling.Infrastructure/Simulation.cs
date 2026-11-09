@@ -4,9 +4,9 @@ using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
 
-public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null,Func<bool>? secondLabelsPrepared=null) : IPlcTransport {
+public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null,Func<bool>? secondLabelsPrepared=null,bool automaticRequests=true) : IPlcTransport {
     public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.CompletedTask;}
-    private readonly SimulationPlc? _second=PlcAreas.HasSecond(options)?new(PlcAreas.Expand([options]).Last(),parameters,secondLabelsPrepared):null;
+    private readonly SimulationPlc? _second=PlcAreas.HasSecond(options)?new(PlcAreas.Expand([options]).Last(),parameters,secondLabelsPrepared,automaticRequests:automaticRequests):null;
     private readonly object _gate=new();
     private readonly ApplicatorCycle _cycle=new(parameters??new());
     private bool _closed,_offered,_applyRequested,_preparedNotice,_label,_printFinished;
@@ -30,7 +30,7 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
             var now=DateTimeOffset.UtcNow;
             if((now-_heartbeatAt).TotalMilliseconds>=500){_heartbeat=unchecked(_heartbeat+1);_heartbeatAt=now;}
             if(IsLine) {
-                if(!_offered&&now>=_next){_offered=true;_applyRequested=false;_preparedNotice=false;}
+                if(automaticRequests&&!_offered&&now>=_next){_offered=true;_applyRequested=false;_preparedNotice=false;}
                 if(_offered&&_preparedNotice&&labelsPrepared?.Invoke()==true)_applyRequested=true;
                 return Task.FromResult(new PlcFrame(_request,_offered,true,false,false,_unit,0,0,true,_heartbeat,1,
                     ApplyRequest:_applyRequested,ApplyRequestSequence:_applyRequested?_request:0));

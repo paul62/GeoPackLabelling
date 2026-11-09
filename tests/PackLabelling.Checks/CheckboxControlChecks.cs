@@ -1,0 +1,46 @@
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+using PackLabelling.Infrastructure;
+
+internal static class CheckboxControlChecks {
+    private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    private static RuntimeState State() {
+        var state=new RuntimeState(new(){Simulation=true,Plcs=[new(){Id="roll",Role=PlcRole.RollLine},new(){Id="pallet",Role=PlcRole.PalletLine}]});
+        state.SetDatabase(true);Feed(state,"roll");Feed(state,"pallet");return state;
+    }
+    private static void Feed(RuntimeState state,string id,uint epoch=1)=>state.Plc(id,new(0,false,true,false,false,0,0,0,true,1,epoch),new(PlcExecutionState.Running,state.Clock.GetTimestamp(),state.Clock.GetUtcNow(),null));
+    private static void Rearm(RuntimeState state,UnitKind kind){state.SetMarking(kind,false);state.SetMarking(kind,true);}
+    public static async Task IndependentAdmissionAndRecovery() {
+        var state=State();var commands=new OperatorCommands(state,new SimulationRepository(),[]);
+        Check(!state.Running,"Service startup resumed from saved enabled modes.");
+        foreach(var kind in new[]{CommandKind.Start,CommandKind.Pause})Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),kind),default)).Accepted,"Legacy global command was still accepted.");
+        foreach(bool enabled in new[]{false,true})Check((await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SetMarking,UnitKind:UnitKind.Roll,Enabled:enabled),default)).Accepted,"Checkbox command was rejected.");
+        Check(state.AutomaticEnabled(UnitKind.Roll)&&!state.AutomaticEnabled(UnitKind.Pallet),"Roll enabled an unrelated group.");
+        Rearm(state,UnitKind.Pallet);state.Plc("roll",null);
+        Check(!state.AutomaticEnabled(UnitKind.Roll)&&state.AutomaticEnabled(UnitKind.Pallet),"Roll disconnection stopped the healthy pallet group.");
+        Feed(state,"roll",2);Check(!state.AutomaticEnabled(UnitKind.Roll),"Reconnection resumed automatically.");
+        state.SetMarking(UnitKind.Roll,true);Check(!state.AutomaticEnabled(UnitKind.Roll),"An unchanged checkbox bypassed off/on confirmation.");
+        Rearm(state,UnitKind.Roll);Check(state.AutomaticEnabled(UnitKind.Roll),"Checked recovery could not rearm.");
+        state.SetDatabase(false);state.SetDatabase(true);
+        Check(!state.Running,"SQL recovery resumed both groups without operator confirmation.");
+        Rearm(state,UnitKind.Roll);Check(state.AutomaticEnabled(UnitKind.Roll)&&!state.AutomaticEnabled(UnitKind.Pallet),"SQL recovery rearmed the wrong group.");
+        state.SetMarking(UnitKind.Roll,false);
+        Check(state.TryBeginLine(UnitKind.Roll,automatic:true) is null,"Disabled group accepted an automatic reservation.");
+        Check(state.TryReserveMarker(MarkerId.Roll,requiresMarking:false),"Disabled marking prevented an idle reset reservation.");
+        state.Marker(MarkerId.Roll,v=>v with{Busy=false});
+    }
+    public static Task ConfigurationAndEnableFailure() {
+        var state=State();state.SetMarking(UnitKind.Roll,false);state.SetMarking(UnitKind.Pallet,false);
+        state.Plc("roll",null);
+        bool denied=false;try{state.SetMarking(UnitKind.Roll,true);}catch(InvalidOperationException){denied=true;}
+        Check(denied&&!state.MarkingEnabled(UnitKind.Roll),"Rejected rearm published an enabled mode.");
+        using(state.BeginConfigurationChange()) {
+            denied=false;try{state.SetMarking(UnitKind.Pallet,true);}catch(InvalidOperationException){denied=true;}
+            Check(denied&&!state.Running,"A configuration lease allowed checkbox admission.");
+        }
+        Feed(state,"roll");Rearm(state,UnitKind.Roll);
+        denied=false;try{using var change=state.BeginConfigurationChange();}catch(InvalidOperationException){denied=true;}
+        Check(denied,"Settings changed while roll marking was enabled.");
+        return Task.CompletedTask;
+    }
+}

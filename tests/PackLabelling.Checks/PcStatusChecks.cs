@@ -31,12 +31,14 @@ internal static class PcStatusChecks {
         Check(rejected&&primary.Writes.Count==0,"A stale RUN epoch received PC status.");
     }
     public static Task ModeProjection() {
-        var state=new RuntimeState(new(),marking:new(false,true));
+        var options=new EquipmentOptions{Simulation=true,Plcs=[new(){Id="pallet",Role=PlcRole.PalletLine}]};
+        var state=new RuntimeState(options,marking:new(false,true));
         Check(!state.PcStatus(PlcRole.RollLine,1,7).MarkingEnabled&&state.PcStatus(PlcRole.PalletSide2Applicator,1,7).MarkingEnabled,"Group mode reached the wrong applicator.");
-        Check(!state.PcStatus(PlcRole.PalletLine,1,7).AutomaticEnabled,"A paused service advertised automatic readiness.");
-        state.SetDatabase(true);state.SetRunning(true);
-        Check(state.PcStatus(PlcRole.PalletLine,2,7).AutomaticEnabled,"Running state was not transmitted.");
-        state.SetRunning(false);Check(!state.PcStatus(PlcRole.PalletLine,3,7).AutomaticEnabled,"Pause left automatic admission true.");
+        Check(!state.PcStatus(PlcRole.PalletLine,1,7).AutomaticEnabled,"Startup advertised automatic readiness without operator confirmation.");
+        state.SetDatabase(true);state.Plc("pallet",new(0,false,true,false,false,0,0,0,true,1,7),new(PlcExecutionState.Running,state.Clock.GetTimestamp(),state.Clock.GetUtcNow(),null));
+        state.SetMarking(UnitKind.Pallet,false);state.SetMarking(UnitKind.Pallet,true);
+        Check(state.PcStatus(PlcRole.PalletLine,2,7).AutomaticEnabled&&!state.PcStatus(PlcRole.RollLine,2,7).AutomaticEnabled,"Checkboxes did not control admission independently.");
+        state.SetMarking(UnitKind.Pallet,false);Check(!state.PcStatus(PlcRole.PalletLine,3,7).AutomaticEnabled,"Disabled marking left automatic admission true.");
         return Task.CompletedTask;
     }
 }

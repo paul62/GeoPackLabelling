@@ -84,8 +84,8 @@ internal static class EquipmentSettingsChecks {
     public static async Task ActiveEquipmentGuards() {
         foreach(string mode in new[]{"running","busy","prepared","line"}) {
             var f=new Fixture();IDisposable? operation=null;
-            switch(mode){case "running":f.State.SetRunning(true);break;case "busy":f.State.Marker(MarkerId.Roll,v=>v with{Busy=true});break;
-                case "prepared":f.State.Marker(MarkerId.PalletSide2,v=>v with{CanApply=true});break;case "line":operation=f.State.TryBeginLine(UnitKind.Roll);break;}
+            switch(mode){case "running":f.State.SetMarking(UnitKind.Roll,true);break;case "busy":f.State.Marker(MarkerId.Roll,v=>v with{Busy=true});break;
+                case "prepared":f.State.Marker(MarkerId.PalletSide2,v=>v with{CanApply=true});break;case "line":f.State.SetMarking(UnitKind.Roll,true);operation=f.State.TryBeginLine(UnitKind.Roll);break;}
             try {
                 Check(!(await f.Manager.ReadAsync(default)).CanSave,"An active station offered editable connection settings: "+mode);
                 await Fails<InvalidOperationException>(()=>f.Manager.SaveAsync(Values(f.Options),0,default));
@@ -98,7 +98,7 @@ internal static class EquipmentSettingsChecks {
         f.Store.BeforeSave=async()=>{started.SetResult();await finish.Task;};
         var saving=f.Manager.SaveAsync(Values(f.Options),0,default);await started.Task;
         Check(f.State.Snapshot().Configuration?.Changing==true&&!f.State.TryReserveMarker(MarkerId.Roll)&&f.State.TryBeginLine(UnitKind.Pallet) is null,"A DB write did not reserve configuration admission.");
-        await Fails<InvalidOperationException>(()=>{f.State.SetRunning(true);return Task.CompletedTask;});
+        await Fails<InvalidOperationException>(()=>{f.State.SetMarking(UnitKind.Roll,true);return Task.CompletedTask;});
         finish.SetResult();var result=await saving;
         Check(result.RestartRequired&&f.State.Snapshot().Configuration is {Changing:false,RestartRequired:true},"The configuration write lease was not released into a safe pending state.");
     }
@@ -132,7 +132,7 @@ internal static class EquipmentSettingsChecks {
         public readonly EquipmentOptions Options=EquipmentSettingsChecks.Options();public readonly RuntimeState State;
         public readonly Store Store=new();public readonly EquipmentSettingsManager Manager;public readonly OperatorCommands Commands;
         public Fixture() {
-            State=new(Options,new Clock());State.SetDatabase(true);
+            State=new(Options,new Clock(),new(false,false));State.SetDatabase(true);
             foreach(var p in Options.Plcs)State.Plc(p.Id,new(0,false,true,false,false,0,0,0,true,1,1),new(PlcExecutionState.Running,0,State.Clock.GetUtcNow(),null));
             Manager=new(Store,Options,State);Commands=new(State,new SimulationRepository(),[],options:Options,settings:Manager);
         }

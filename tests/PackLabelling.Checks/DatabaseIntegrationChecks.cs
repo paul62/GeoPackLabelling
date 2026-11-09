@@ -43,6 +43,7 @@ internal static class DatabaseIntegrationChecks {
                 try {
                     await Eventually(()=>Task.FromResult(state.Snapshot().DatabaseConnected));
                     Check(state.Snapshot().Product.Code==""&&!state.Snapshot().Simulation&&!state.Running,"Empty real SQL was replaced with sample production data.");
+                    state.SetMarking(UnitKind.Roll,false);state.SetMarking(UnitKind.Pallet,false);
                     var settings=new EquipmentSettingsManager(local,options,state);
                     Check((await settings.ReadAsync(default)).CanSave,"An empty catalog blocked real SQL equipment setup.");
                 } finally {await worker.StopAsync(default);}

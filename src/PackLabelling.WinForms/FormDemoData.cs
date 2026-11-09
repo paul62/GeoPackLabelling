@@ -8,7 +8,7 @@ namespace PackLabelling.WinForms;
 internal sealed class FormDemoData {
     private readonly object _gate=new();
     private long _revision=1,_settingsRevision=1;
-    private bool _running,_rollEnabled=true,_palletEnabled=true;
+    private bool _rollEnabled=true,_palletEnabled=true;
     private ProductData _product=new("00000001","Тестовый материал · TEST-001","526",new(2026,10,20));
     private UnitData _roll,_pallet;
     private readonly MarkerView[] _markers=[new(MarkerId.Roll,"Рулон","", "ГОТОВ","Тестовый принтер","Тестовый аппликатор",false,false,null),
@@ -36,9 +36,9 @@ internal sealed class FormDemoData {
         Log("Форма","Автономный тест интерфейса. Все данные и команды имитируются.");
     }
     public UiSnapshot Snapshot(){lock(_gate)return SnapshotCore();}
-    private UiSnapshot SnapshotCore()=>new(_revision,true,_running,true,_product,_roll,_pallet,_markers.ToArray(),_plcs.ToArray(),_journal.ToArray(),_history.ToArray(),
+    private UiSnapshot SnapshotCore()=>new(_revision,true,false,true,_product,_roll,_pallet,_markers.ToArray(),_plcs.ToArray(),_journal.ToArray(),_history.ToArray(),
         new(true,0,DateTimeOffset.UtcNow,null),_previews.Values.ToArray(),new(_product.Code,true,DateTimeOffset.UtcNow),
-        new(_rollEnabled,_palletEnabled,!_running&&!_markers[0].CanApply,!_running&&!_markers.Skip(1).Any(m=>m.CanApply)),[],new(_settings.LineNumber,false,false),_io.ToArray(),[]);
+        new(_rollEnabled,_palletEnabled,!_markers[0].CanApply,!_markers.Skip(1).Any(m=>m.CanApply)),[],new(_settings.LineNumber,false,false),_io.ToArray(),[]);
     public UiReply Handle(UiRequest request) {
         lock(_gate) {
             try {
@@ -55,19 +55,19 @@ internal sealed class FormDemoData {
                     case CommandKind.ListWindowsPrinters:
                         return new(request.Id,true,"",SnapshotCore(),WindowsPrinters:new(["PM43 — Рулон","PM43 — Поддон 1","PM43 — Поддон 2"],"Тестовая служба"));
                     case CommandKind.SaveEquipmentSettings:
-                        if(_running||_markers.Any(m=>m.CanApply))throw new InvalidOperationException("Включите паузу и завершите подготовленные отпечатки.");
+                        if(_rollEnabled||_palletEnabled||_markers.Any(m=>m.CanApply))throw new InvalidOperationException("Отключите маркировку рулона и поддона и завершите отпечатки.");
                         if(request.ExpectedSettingsRevision!=_settingsRevision)throw new InvalidOperationException("Нажмите ОБНОВИТЬ и повторите изменение.");
                         var settings=request.EquipmentSettings??throw new ArgumentException("Настройки не переданы.");
                         if(settings.LineNumber is <1 or >999999||settings.Devices.Length!=8||settings.Devices.Any(d=>!System.Net.IPAddress.TryParse(d.IpAddress,out _)||d.Port is <1 or >65535))throw new ArgumentException("Проверьте номер линии, IP и порты.");
                         _settings=settings;_settingsRevision++;Log("Настройки","Тестовые изменения сохранены только в памяти.");
                         return new(request.Id,true,"Только память тестовой формы",SnapshotCore(),EquipmentSettings:SettingsView());
-                    case CommandKind.Start:_running=true;Log("Режим","Тестовый ПУСК. Оборудование не подключается.");break;
-                    case CommandKind.Pause:_running=false;Log("Режим","Тестовая ПАУЗА.");break;
+                    case CommandKind.Start:
+                    case CommandKind.Pause:throw new InvalidOperationException("Используйте чекбоксы маркировки.");
                     case CommandKind.SetMarking:
                         if(request.UnitKind==UnitKind.Roll)_rollEnabled=request.Enabled??true;else _palletEnabled=request.Enabled??true;
                         Log("Маркировка","Тестовый флажок изменён.");break;
                     case CommandKind.SelectProduct:
-                        if(_running)throw new InvalidOperationException("Сначала включите паузу.");
+                        if(_rollEnabled||_palletEnabled)throw new InvalidOperationException("Отключите маркировку рулона и поддона.");
                         var row=_articles.SingleOrDefault(r=>r[10]==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
                         _product=new(row[10]!,row[12]+" · "+row[13],row[1]!,new(2026,10,20));_roll=_roll with{Product=_product};_pallet=_pallet with{Product=_product};
                         foreach(var marker in Enum.GetValues<MarkerId>())Prepare(marker,JobStage.Applied);
@@ -75,14 +75,13 @@ internal sealed class FormDemoData {
                     case CommandKind.Print:
                     case CommandKind.Apply:
                     case CommandKind.Reset:
-                        if(_running)throw new InvalidOperationException("Сначала включите паузу.");
                         var id=request.Marker??throw new ArgumentException("Выберите маркиратор.");int index=(int)id;
                         if(request.Kind==CommandKind.Print){Prepare(id,JobStage.Printed);_markers[index]=_markers[index] with{CanApply=true,Phase="ОТПЕЧАТОК ГОТОВ"};}
                         else if(request.Kind==CommandKind.Apply){if(!_markers[index].CanApply)throw new InvalidOperationException("Сначала выполните тестовую печать.");_markers[index]=_markers[index] with{CanApply=false,Phase="НАНЕСЕНО"};SetLatestStage(id,JobStage.Applied);}
                         else {_markers[index]=_markers[index] with{CanApply=false,Phase="ГОТОВ",Error=null};}
                         Log(id.ToString(),"Тестовая команда: "+request.Kind+". Физических действий нет.");break;
                     case CommandKind.SetServiceOutput:
-                        if(_running)throw new InvalidOperationException("Для тестовых выходов включите паузу.");
+                        if(_rollEnabled||_palletEnabled)throw new InvalidOperationException("Для сервисных выходов отключите маркировку рулона и поддона.");
                         int plc=Array.FindIndex(_io,x=>x.PlcId==request.PlcId);if(plc<0)throw new ArgumentException("Выберите тестовый аппликатор.");
                         _io[plc]=_io[plc] with{Outputs=_io[plc].Outputs.Select(o=>o.Name==request.OutputName?o with{Active=request.OutputState??false}:o).ToArray()};
                         Log("Сервис","Изменён только экранный индикатор выхода.");break;
@@ -93,7 +92,7 @@ internal sealed class FormDemoData {
         }
     }
     private UiReply Reply(UiRequest request)=>new(request.Id,true,"Тест формы: команда имитирована",SnapshotCore());
-    private EquipmentSettingsView SettingsView()=>new(_settingsRevision,_settings,_settings.LineNumber,false,!_running&&!_markers.Any(m=>m.CanApply),
+    private EquipmentSettingsView SettingsView()=>new(_settingsRevision,_settings,_settings.LineNumber,false,!_rollEnabled&&!_palletEnabled&&!_markers.Any(m=>m.CanApply),
         "ТЕСТ ФОРМЫ: адреса и номер хранятся только в памяти до закрытия. SQL и оборудование не используются.",DateTimeOffset.UtcNow);
     private void Log(string zone,string message){_revision++;_journal.Insert(0,new(_revision,DateTimeOffset.Now,zone,message,"Тест формы"));if(_journal.Count>100)_journal.RemoveAt(_journal.Count-1);}
     private void SetLatestStage(MarkerId marker,JobStage stage){int index=_history.FindIndex(h=>h.Marker==marker);if(index>=0)_history[index]=_history[index] with{Stage=stage};}

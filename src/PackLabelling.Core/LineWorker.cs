@@ -12,7 +12,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         try {
             while(!ct.IsCancellationRequested) {
                 var frame=state.Frame(options.Id);
-                if(state.Running && state.Snapshot().DatabaseConnected && frame is {Request:true,Ready:true,Fault:false,RequestSequence:>0}) {
+                if(state.AutomaticEnabled(options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet) && state.Snapshot().DatabaseConnected && frame is {Request:true,Ready:true,Fault:false,RequestSequence:>0}) {
                     string key=$"{options.Id}/{options.SequenceEpoch}/{frame.RequestSequence}";
                     try { await ProcessAsync(key,frame,ct); }
                     catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
@@ -32,7 +32,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
     }
     private async Task ProcessAsync(string key,PlcFrame frame,CancellationToken ct) {
         var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
-        using var operation=state.TryBeginLine(kind,PlcAreas.Marker(options.Role));
+        using var operation=state.TryBeginLine(kind,PlcAreas.Marker(options.Role),automatic:true);
         if(operation is null)return;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
         if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
@@ -86,7 +86,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             completed=true;
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
         } catch(Exception ex) {
-            state.SetRunning(false);
+            state.HoldAutomatic(kind,"Цикл прерван. Проверьте результат и выключите/включите маркировку.");
             if(!completed) {
                 foreach(var marker in _markers)marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));

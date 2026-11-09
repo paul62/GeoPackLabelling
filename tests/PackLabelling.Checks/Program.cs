@@ -7,6 +7,8 @@ var cases=new (string,Func<Task>)[] {
     ("PC status commits independently without replaying machine commands",PcStatusChecks.IndependentCommit),
     ("PC status failures abort and pallet DB areas remain isolated",PcStatusChecks.FailuresAndAreas),
     ("PC mode separates checkbox groups from automatic pause",PcStatusChecks.ModeProjection),
+    ("Checkboxes independently control automatic admission and require explicit fault recovery",CheckboxControlChecks.IndependentAdmissionAndRecovery),
+    ("Checkbox rearm and configuration changes fail without publishing an enabled mode",CheckboxControlChecks.ConfigurationAndEnableFailure),
     ("PRN preview reconstructs exact raster pixels and rejects unknown commands",FilePreviewChecks.PrnRoundTrip),
     ("Opening an MXL file preserves source bytes and renders without printing",FilePreviewChecks.MxlReadOnly),
     ("Manual articles validate field limits and remain independent of ERP",ManualArticleChecks.ValidationAndSelection),

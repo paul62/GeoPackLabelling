@@ -170,13 +170,13 @@ try {
             if($changed.ReturnValue -ne 0){throw ('Service update failed: '+$changed.ReturnValue)}
         }
         Invoke-Sc @('failure',$serviceName,'reset=','86400','actions=','restart/5000/restart/15000/restart/60000')
-        # The service always starts paused. Fresh setup retains Simulation=true.
+        # Automatic admission requires an explicit checkbox off/on confirmation after each service start.
         Start-Service -Name $serviceName
         (Get-Service $serviceName).WaitForStatus('Running',[TimeSpan]::FromSeconds(40))
         $config=Get-LocalConfiguration
         $deadline=[DateTime]::UtcNow.AddSeconds(40)
         do {try{$snapshot=Read-PipeSnapshot $config.PipeName;break}catch{if([DateTime]::UtcNow -ge $deadline){throw};Start-Sleep -Milliseconds 500}}while($true)
-        if($snapshot.running){throw 'The equipment service must start paused.'}
+        if($snapshot.running){throw 'Automatic admission must wait for checkbox confirmation after service startup.'}
         New-Item -Path 'HKLM:\SOFTWARE\PackLabelling' -Force|Out-Null
         New-ItemProperty -Path 'HKLM:\SOFTWARE\PackLabelling' -Name StationId -Value $state.StationId -PropertyType String -Force|Out-Null
         $state.Completed=$true;Write-State $state

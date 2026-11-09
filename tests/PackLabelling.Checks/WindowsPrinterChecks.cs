@@ -23,7 +23,7 @@ internal static class WindowsPrinterChecks {
     public static async Task EnumerationDoesNotBlockCommands() {
         var state=new RuntimeState(new());var catalog=new Catalog();var commands=new OperatorCommands(state,new SimulationRepository(),[],windowsPrinters:catalog);
         var pending=commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ListWindowsPrinters),default);
-        var paused=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Pause),default).WaitAsync(TimeSpan.FromSeconds(1));
+        var paused=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SetMarking,UnitKind:UnitKind.Roll,Enabled:false),default).WaitAsync(TimeSpan.FromSeconds(1));
         Check(paused.Accepted&&!pending.IsCompleted,"A spooler lookup held the production command gate.");
         catalog.Result.SetResult(new([],"service"));Check((await pending).Accepted,"Empty service catalog was treated as a production fault.");
     }

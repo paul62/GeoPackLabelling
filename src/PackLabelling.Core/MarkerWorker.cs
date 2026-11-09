@@ -24,7 +24,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         completion=result.Task;
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
-        if(!state.TryReserveMarker(Id,lineOwned)){Interlocked.Exchange(ref _reserved,0);return false;}
+        if(!state.TryReserveMarker(Id,lineOwned,requiresMarking:action!=MarkerAction.Reset)){Interlocked.Exchange(ref _reserved,0);return false;}
         if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob)))return true;
         Interlocked.Exchange(ref _reserved,0);
         state.Marker(Id,v=>v with {Busy=false});
@@ -37,6 +37,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 if(!_queue.Reader.TryRead(out var work)){await Task.Delay(50,stoppingToken);continue;}
                 try { await ProcessAsync(work,stoppingToken); }
                 catch(Exception ex) {
+                    state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Проверьте результат и выключите/включите маркировку после ошибки.");
                     state.Marker(Id,v=>v with {Phase="Ошибка",Error=ex.Message});
                     state.Log(Zone,ex.Message,"Ошибка");
                     work.Completion.TrySetException(ex);
@@ -65,6 +66,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             try{await repository.SetJobStageAsync(_lastPrinted.Id,JobStage.Uncertain,ex.Message,ct);}
             catch(Exception) when(!ct.IsCancellationRequested){state.SetDatabase(false);}
             _lastPrinted=null;_lastPrintedPermit=null;
+            state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Потерян контроль отпечатка. Проверьте результат и выключите/включите маркировку.");
             state.Marker(Id,v=>v with {CanApply=false,Phase="Проверить результат",Printer="Проверить результат",Error=ex.Message});
             state.Log(Zone,"Потерян контроль ПЛК после печати; автоматическое нанесение запрещено.","Проверить результат");
         }
@@ -185,7 +187,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                         await PrepareRetryAsync(job,permit,ct);continue;
                     } catch(Exception retryError) {state.Log(Zone,retryError.Message,"Проверить аппликатор");}
                 }
-                state.SetRunning(false);
+                state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Подтвердите результат нанесения и выключите/включите маркировку.");
                 state.RollRecoveries(await recovery.ReadRollRecoveriesAsync(ct));
                 throw new ApplicationRecoveryRequiredException("Неудачное нанесение. Подтвердите ручное наклеивание или выберите повтор.",ex);
             }
@@ -240,12 +242,14 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await bus.WaitAsync(options.ApplicatorPlcId,f=>f.AppliedSequence==job.Sequence&&f.Cycle==ApplicatorStep.Idle&&f.HomePosition&&!f.LabelPresent,settings.ApplyTimeoutMs,ct,permit);
             await repository.SetJobStageAsync(job.Id,JobStage.Applied,null,ct);
             _lastPrinted=null;_lastPrintedPermit=null;
+            state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Потерян контроль отпечатка. Проверьте результат и выключите/включите маркировку.");
             state.Marker(Id,v=>v with {Phase="Готов",Printer="Готов",CanApply=false,Error=null});
             state.Log(Zone,job.Unit.Number+" — нанесение подтверждено, результат сохранён.","Готово");
         } catch(Exception ex) {
             using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try{await repository.SetJobStageAsync(job.Id,JobStage.Uncertain,ex.Message,save.Token);}catch(Exception){state.SetDatabase(false);}
             _lastPrinted=null;_lastPrintedPermit=null;
+            state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Потерян контроль отпечатка. Проверьте результат и выключите/включите маркировку.");
             state.Marker(Id,v=>v with {CanApply=false});
             throw;
         }

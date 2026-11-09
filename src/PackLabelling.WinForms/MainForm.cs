@@ -28,7 +28,7 @@ internal sealed class MainForm : Form {
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly DataGridView _grid=new();
-    private readonly Button _startMarking=Theme.Button("ПУСК"),_pauseMarking=Theme.Button("ПАУЗА");
+    private readonly Label _rollMode=Theme.Label("",13),_palletMode=Theme.Label("",13);
     private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
     private readonly Label _rollRecoveryMessage=Theme.Label("",18);
     private readonly Label _rollRecoveryTitle=Theme.Label("НЕУДАЧНОЕ НАНЕСЕНИЕ · РУЛОН",19);
@@ -53,14 +53,11 @@ internal sealed class MainForm : Form {
     private readonly TextBox _noticeText=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(20),BackColor=Theme.Widget,BorderStyle=BorderStyle.None};
     private readonly Button _dismissNotice=Theme.Button("ПОНЯТНО");
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
-    private bool CanStart=>_online&&!_sending&&_snapshot is {Running:false,DatabaseConnected:true} s&&s.Configuration?.Blocked!=true&&s.Plcs.All(p=>p.CanCommand)&&s.Marking is {RollCanChange:true,PalletCanChange:true}&&(s.BatchChanges?.Length??0)==0&&(s.RollRecoveries?.Length??0)==0&&!s.Markers.Any(m=>m.Busy||m.CanApply||m.Error is not null);
-    private bool CanPause=>_online&&!_sending&&_snapshot?.Running==true;
-
     public MainForm(string pipeName,bool formTest=false) {
         _client=new(pipeName,formTest);
         _batch=new BatchChangePanel(_client,_stop.Token);
         _previews=new PreviewsPanel(_client);
-        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot is {Running:false}&&_snapshot.Marking is {RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply),_batch);
+        _articles=new ArticlesPanel(_client,_stop.Token,code=>SendAsync(CommandKind.SelectProduct,productCode:code),()=>_online&&!_sending&&_snapshot?.Marking is {RollEnabled:false,PalletEnabled:false,RollCanChange:true,PalletCanChange:true}&&!_snapshot.Markers.Any(m=>m.Busy||m.CanApply),_batch);
         _settings=new NetworkSettingsPanel(_client,_stop.Token);
         _batch.Dismissed+=()=>PerformLayout();_batch.Confirmed+=()=>SetTab(0);
         Text="PackLabelling — маркировка продукции";
@@ -91,11 +88,9 @@ internal sealed class MainForm : Form {
         _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc]);
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
-        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_markers[0]]);
-        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_markers[1],_markers[2]]);
-        _journal.Controls.AddRange([_journalTitle,_grid,_startMarking,_pauseMarking,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
-        _startMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Start);
-        _pauseMarking.Click+=async(_,_)=>await SendAsync(CommandKind.Pause);
+        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode,_markers[0]]);
+        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_palletMode,_markers[1],_markers[2]]);
+        _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_retryApplication,_manualApplied]);
         _rollRecoveryPanel.Visible=false;
         _recoveryHints.SetToolTip(_manualApplied,"Только после фактического ручного наклеивания напечатанной этикетки.");
@@ -190,13 +185,12 @@ internal sealed class MainForm : Form {
             }
         }
         _rollDisabled.SetBounds(inset,266,dataWidth,76);_palletDisabled.SetBounds(inset,266,dataWidth,76);
+        _rollMode.SetBounds(inset,346,dataWidth,Math.Max(1,markerTop-352));_palletMode.SetBounds(inset,346,dataWidth,Math.Max(1,markerTop-352));
         _markers[0].SetBounds(gap,markerTop,markerWidth,markerHeight);
         _markers[1].SetBounds(gap,markerTop,markerWidth,markerHeight);
         _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,markerHeight);
         _journal.SetBounds(margin,journalTop,usable,130);
-        _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,Math.Max(1,usable-2*inset-354),84);
-        _startMarking.SetBounds(Math.Max(8,usable-344),50,160,56);
-        _pauseMarking.SetBounds(Math.Max(8,usable-176),50,160,56);
+        _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,Math.Max(1,usable-2*inset),84);
         _rollRecoveryPanel.SetBounds(0,0,usable,130);
         _rollRecoveryTitle.SetBounds(12,4,Math.Max(1,usable-24),27);
         _rollRecoveryMessage.SetBounds(12,30,Math.Max(1,usable-24),27);
@@ -221,7 +215,6 @@ internal sealed class MainForm : Form {
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=_online&&!_sending;_tabs[5].Enabled=_online&&s is not null;
         _articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
-        _startMarking.Enabled=CanStart;_pauseMarking.Enabled=CanPause;
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null)_manualConfirmation=null;
         else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
@@ -234,13 +227,13 @@ internal sealed class MainForm : Form {
             _recoveryHints.SetToolTip(_rollRecoveryMessage,qr);
             _manualApplied.Text=_manualConfirmation==pending.JobId?"ПОДТВЕРДИТЬ РУЧНОЕ НАКЛЕИВАНИЕ":
                 "НАКЛЕЕНО ВРУЧНУЮ";
-            _manualApplied.Enabled=_online&&!_sending&&s?.Running==false&&s.DatabaseConnected&&s.Configuration?.Blocked!=true&&
+            _manualApplied.Enabled=_online&&!_sending&&s?.DatabaseConnected==true&&s.Configuration?.Blocked!=true&&
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
                 s.Plcs.Any(p=>p.Role==(pending.Marker==MarkerId.Roll?PlcRole.RollApplicator:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator)&&p.CanCommand);
             _retryApplication.Enabled=_manualApplied.Enabled;
         }
         _statusLabels[0].Text=_client.IsFormTest?"● ТЕСТ ФОРМЫ":"● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
-        _statusLabels[1].Text="Режим: "+(!_online?"НЕИЗВЕСТЕН":s?.Running==true?"РАБОТА":"ПАУЗА");
+        _statusLabels[1].Text="Авто: "+(!_online?"НЕИЗВЕСТНО":s?.Marking is {RollAutomaticReady:true,PalletAutomaticReady:true}?"РУЛОН + ПОДДОН":s?.Marking?.RollAutomaticReady==true?"РУЛОН":s?.Marking?.PalletAutomaticReady==true?"ПОДДОН":"ОЖИДАНИЕ");
         _statusLabels[2].Text=s?.Simulation==true?"Express: имитация":"Express: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
         _statusLabels[2].ForeColor=_online&&s?.DatabaseConnected==true?Theme.Green:Theme.Red;
         _statusLabels[3].Text=s?.Simulation==true?"MS SQL: имитация":"MS SQL: "+(_online&&s?.Databases?.RemoteConnected==true?"на связи":"автономно");
@@ -252,10 +245,12 @@ internal sealed class MainForm : Form {
         _rollDisabled.Checked=s?.Marking?.RollEnabled==false;_palletDisabled.Checked=s?.Marking?.PalletEnabled==false;
         _rollDisabled.Enabled=_online&&!_sending&&s?.Marking?.RollCanChange==true;
         _palletDisabled.Enabled=_online&&!_sending&&s?.Marking?.PalletCanChange==true;
+        ShowMode(_rollMode,_rollDisabled,s?.Marking?.RollEnabled==true,s?.Marking?.RollAutomaticReady==true,s?.Marking?.RollMessage);
+        ShowMode(_palletMode,_palletDisabled,s?.Marking?.PalletEnabled==true,s?.Marking?.PalletAutomaticReady==true,s?.Marking?.PalletMessage);
         foreach(var marker in _markers) {
             var id=Array.IndexOf(_markers,marker) switch{0=>MarkerId.Roll,1=>MarkerId.PalletSide1,_=>MarkerId.PalletSide2};
             var role=id switch{MarkerId.Roll=>PlcRole.RollApplicator,MarkerId.PalletSide1=>PlcRole.PalletSide1Applicator,_=>PlcRole.PalletSide2Applicator};
-            marker.SetView(s?.Markers.Single(m=>m.Id==id),_online&&!_sending&&s is {Running:false,DatabaseConnected:true}&&s.Configuration?.Blocked!=true&&
+            marker.SetView(s?.Markers.Single(m=>m.Id==id),_online&&!_sending&&s is {DatabaseConnected:true}&&s.Configuration?.Blocked!=true&&
                 !(id==MarkerId.Roll?s.Marking?.RollAutomaticBusy==true:s.Marking?.PalletAutomaticBusy==true),id==MarkerId.Roll?s?.Roll is not null:s?.Pallet is not null,
                 _online,s?.Plcs.Any(p=>p.Role==role&&p.CanCommand)==true,id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
                 s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
@@ -292,11 +287,17 @@ internal sealed class MainForm : Form {
         for(int i=0;i<roles.Length;i++) {
             var plc=s.Plcs.SingleOrDefault(p=>p.Role==roles[i]);
             var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc?.Id);
-            bool canWrite=_online&&!_sending&&!s.Running&&plc?.CanCommand==true&&io?.ServiceModeActive==true&&
+            bool canWrite=_online&&!_sending&&s.Marking is {RollEnabled:false,PalletEnabled:false}&&plc?.CanCommand==true&&io?.ServiceModeActive==true&&
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
                 s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite);
         }
+    }
+    private void ShowMode(Label label,Control checkbox,bool enabled,bool automatic,string? reason) {
+        label.Text=!_online?"Нет связи со службой":!enabled?"Маркировка отключена":automatic?"Автоматический приём":"Ожидание проверки";
+        label.ForeColor=!_online?Theme.Red:!enabled?Theme.Muted:automatic?Theme.Green:Color.DarkOrange;
+        _recoveryHints.SetToolTip(label,reason??"Приём запросов линии включён.");
+        _recoveryHints.SetToolTip(checkbox,reason??"Приём запросов линии включён.");
     }
     private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
         var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);

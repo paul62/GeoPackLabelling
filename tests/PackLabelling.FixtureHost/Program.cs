@@ -25,7 +25,7 @@ try {
         var line=p;
         simulated[p.Id]=new(p,options.ApplicatorCycle,()=>options.Markers
             .Where(m=>m.Id==(line.Role==PlcRole.RollLine?MarkerId.Roll:MarkerId.PalletSide1))
-            .All(m=>simulated[m.ApplicatorPlcId].Prepared),()=>simulated[options.Markers.Single(m=>m.Id==MarkerId.PalletSide2).ApplicatorPlcId].Prepared);
+            .All(m=>simulated[m.ApplicatorPlcId].Prepared),()=>simulated[options.Markers.Single(m=>m.Id==MarkerId.PalletSide2).ApplicatorPlcId].Prepared,automaticRequests:false);
     }
     var plcs=options.Plcs.Select(p=>new PlcWorker(p,()=>simulated[p.Id],state)).ToArray();
     var bus=new PlcBus(plcs,state);

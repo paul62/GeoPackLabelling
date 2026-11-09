@@ -48,31 +48,31 @@ internal static class HeartbeatChecks {
         return Task.CompletedTask;
     }
     public static Task Restart() {
-        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Plcs=[options]},clock);
+        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Simulation=true,Plcs=[options]},clock);
         var monitor=new PlcLivenessMonitor(options,clock);
         void Feed(uint hb,uint epoch=1){var f=Frame(hb,epoch);state.Plc(options.Id,f,monitor.Observe(f));}
         Feed(1);clock.Advance(500);Feed(2);clock.Advance(500);Feed(3);
-        var permit=state.RequirePlc(options.Id);state.SetRunning(true);
+        var permit=state.RequirePlc(options.Id);state.SetDatabase(true);state.SetRunning(true);
         Feed(1,2);
         Check(!state.Running&&state.Frame(options.Id) is null,"Restart kept automatic operation enabled.");
         clock.Advance(500);Feed(2,2);clock.Advance(500);Feed(3,2);
         Check(state.RequirePlc(options.Id).Frame.RunEpoch==2&&!state.Running,"Recovery resumed automatically.");
         bool rejected=false;try{state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch);}catch(IOException){rejected=true;}
-        Check(rejected,"An old permit survived a restart.");state.SetRunning(true);
+        Check(rejected,"An old permit survived a restart.");state.SetDatabase(true);state.SetRunning(true);
         return Task.CompletedTask;
     }
     public static Task IndependentExpiry() {
-        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Plcs=[options]},clock);
+        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Simulation=true,Plcs=[options]},clock);
         var monitor=new PlcLivenessMonitor(options,clock);
         for(uint hb=1;hb<=3;hb++){var f=Frame(hb);state.Plc(options.Id,f,monitor.Observe(f));clock.Advance(500);}
-        state.SetRunning(true);clock.Advance(2500); // No read callback is delivered: network I/O is blocked.
+        state.SetDatabase(true);state.SetRunning(true);clock.Advance(2500); // No read callback is delivered: network I/O is blocked.
         Check(state.Frame(options.Id) is null&&!state.Running,"Cached frame survived a blocked read.");
         var view=state.Snapshot().Plcs.Single();
         Check(view.Connected&&!view.CanCommand&&view.Execution==PlcExecutionState.HeartbeatLost,"Transport availability was confused with RUN.");
         return Task.CompletedTask;
     }
     public static async Task QueuedCommand() {
-        var options=Options();var state=new RuntimeState(new(){Plcs=[options]});var fake=new ControlledPlc();
+        var options=Options();var state=new RuntimeState(new(){Simulation=true,Plcs=[options]});var fake=new ControlledPlc();
         using var worker=new PlcWorker(options,()=>fake,state);await worker.StartAsync(default);
         try {
             await Eventually(()=>state.Frame(options.Id) is not null);
@@ -87,10 +87,10 @@ internal static class HeartbeatChecks {
         } finally{fake.ReadGate?.TrySetResult();await worker.StopAsync(default);}
     }
     public static Task SuspendedGuestClock() {
-        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Plcs=[options]},clock);
+        var clock=new Clock();var options=Options();var state=new RuntimeState(new(){Simulation=true,Plcs=[options]},clock);
         var monitor=new PlcLivenessMonitor(options,clock);
         for(uint hb=1;hb<=3;hb++){var f=Frame(hb);state.Plc(options.Id,f,monitor.Observe(f));clock.Advance(500);}
-        state.SetRunning(true);
+        state.SetDatabase(true);state.SetRunning(true);
         clock.JumpUtc(TimeSpan.FromSeconds(30)); // Guest's monotonic counter did not advance.
         Check(state.Frame(options.Id) is null&&!state.Running,"A VM pause preserved an old permit.");
         Check(monitor.Observe(Frame(60)).Execution==PlcExecutionState.HeartbeatLost,"Late response after suspension was trusted.");
@@ -99,10 +99,10 @@ internal static class HeartbeatChecks {
         return Task.CompletedTask;
     }
     public static async Task WorkerStopAndFreeze() {
-        var options=Options(500);var state=new RuntimeState(new(){Plcs=[options]});var fake=new ControlledPlc();
+        var options=Options(500);var state=new RuntimeState(new(){Simulation=true,Plcs=[options]});var fake=new ControlledPlc();
         using var worker=new PlcWorker(options,()=>fake,state);await worker.StartAsync(default);
         try {
-            await Eventually(()=>state.Frame(options.Id) is not null);state.SetRunning(true);
+            await Eventually(()=>state.Frame(options.Id) is not null);state.SetDatabase(true);state.SetRunning(true);
             fake.Running=false;
             await Eventually(()=>state.Snapshot().Plcs.Single().Execution==PlcExecutionState.Stopped);
             await Fails(worker.WriteAsync(new(PlcCommandCode.Reset,1),default));

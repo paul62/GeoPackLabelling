@@ -84,9 +84,9 @@ public sealed class EquipmentSettingsManager(IEquipmentSettingsStore? store,Equi
         if(store is null)error="Настройте подключение к локальной SQL Server Express. Сохранение настроек без БД недоступно.";
         else try{saved=await store.ReadEquipmentSettingsAsync(ct);}catch(EquipmentSettingsSchemaException ex){error=ex.Message;}
         var snapshot=state.Snapshot();
-        bool canSave=error is null && !snapshot.Running && !state.AnyBusy && !snapshot.Markers.Any(m=>m.CanApply) && snapshot.Configuration?.Changing!=true;
+        bool canSave=error is null && state.MarkingStopped && !state.AnyBusy && !snapshot.Markers.Any(m=>m.CanApply) && snapshot.Configuration?.Changing!=true;
         return new(saved?.Revision??0,saved?.Values??EquipmentConnections.Current(options),options.LineNumber,
-            snapshot.Configuration?.RestartRequired==true,canSave,error??snapshot.Configuration?.Error??(snapshot.Configuration?.RestartRequired==true?"Сохранено в локальной БД. Перезапустите службу оборудования для применения адресов.":canSave?null:"Для изменения настроек завершите задания и включите паузу."),saved?.UpdatedUtc);
+            snapshot.Configuration?.RestartRequired==true,canSave,error??snapshot.Configuration?.Error??(snapshot.Configuration?.RestartRequired==true?"Сохранено в локальной БД. Перезапустите службу оборудования для применения адресов.":canSave?null:"Для изменения настроек отключите маркировку рулона и поддона и завершите задания."),saved?.UpdatedUtc);
     }
     public async Task<EquipmentSettingsView> SaveAsync(EquipmentConnectionSettings values,long expectedRevision,CancellationToken ct) {
         if(store is null)throw new InvalidOperationException("Подключение к локальной SQL Server Express не настроено.");
