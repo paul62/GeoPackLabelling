@@ -66,7 +66,7 @@ internal static class MxlRegressionChecks {
             Check(black>0&&(double)black/(right-left)<0.75,"A dotted MXL border vanished or became solid at "+dpi+" dpi, preview="+preview);
         }
         bool rejected=false;
-        try{new MxlConverter().Convert(Document(99),new LabelProfile{Language="WindowsDriver"},new Dictionary<string,string>(),previewOnly:true);}
+        try{new MxlConverter().Convert(Document(99),new LabelProfile{Dpi=203,Language="WindowsDriver"},new Dictionary<string,string>(),previewOnly:true);}
         catch(InvalidDataException ex){rejected=ex.Message.Contains("99",StringComparison.Ordinal)&&ex.Message.Contains("строка",StringComparison.Ordinal);}
         Check(rejected,"An unknown line kind lost its numeric/position diagnostic or was silently approximated.");
         return Task.CompletedTask;
