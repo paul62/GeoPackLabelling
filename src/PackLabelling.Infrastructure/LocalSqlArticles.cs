@@ -75,6 +75,9 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
     public async Task StoreArticleAsync(ArticleRecord article,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var tx=(Microsoft.Data.SqlClient.SqlTransaction)await c.BeginTransactionAsync(ct);
+        await StoreArticleInTransactionAsync(c,tx,article,ct);await tx.CommitAsync(ct);
+    }
+    private static async Task<int> StoreArticleInTransactionAsync(Microsoft.Data.SqlClient.SqlConnection c,Microsoft.Data.SqlClient.SqlTransaction tx,ArticleRecord article,CancellationToken ct) {
         var columns=ErpArticleColumns.All;
         string values=string.Join(",",columns.Select((_,i)=>"@p"+i));
         string updates=string.Join(",",columns.Select((c,i)=>(c,i)).Where(x=>x.c.Name!="ProductCode").Select(x=>"["+x.c.Name+"]=@p"+x.i));
@@ -89,7 +92,7 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
             var parameter=q.Parameters.Add("p"+i,type);if(column.Length>0)parameter.Size=column.Length;parameter.Value=data;
         }
         q.Parameters.AddWithValue("code",article.Code);q.Parameters.Add("cached",SqlDbType.DateTime2).Value=article.CachedUtc.UtcDateTime;
-        await q.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        return await q.ExecuteNonQueryAsync(ct);
     }
 }
 

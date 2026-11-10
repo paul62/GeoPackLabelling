@@ -16,12 +16,26 @@ public sealed partial class LocalSqlRepository : IArticleBatchStore {
         var article=code is null?null:await ReadArticleAsync(code,ct);
         return article?.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey)=="1"?article:null;
     }
-    public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct) {
+    public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false) {
         if(confirmation.Version!=1||confirmation.StationId!=_stationId||confirmation.Product.Code!=expected.Code)throw new InvalidDataException("Подтверждение партии не относится к этому артикулу и станции.");
         string json=BatchCoordinator.Serialize(confirmation);
         if(json.Length>2048)throw new InvalidDataException("Подтверждение партии превышает допустимый размер метаданных артикула.");
         await using var c=await OpenAsync(ct);
         await using var tx=(Microsoft.Data.SqlClient.SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        System.Collections.Immutable.ImmutableSortedDictionary<string,string> localFields;
+        using(var metadata=Command(c,"SELECT local_fields FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE ProductCode=@code",tx)) {
+            metadata.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=expected.Code;
+            string? existing=await metadata.ExecuteScalarAsync(ct) as string;
+            localFields=existing is null?System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal):LabelFieldsConverter.Parse(existing)??System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal);
+        }
+        if(!localFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)).SequenceEqual(expected.LocalFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal))))
+            throw new InvalidOperationException("Локальные поля артикула изменились. Повторите поиск и подтверждение партии.");
+        if(localFields.Keys.Append(BatchCoordinator.MetadataKey).Append(BatchCoordinator.ActiveKey).Distinct(StringComparer.Ordinal).Count()>64)
+            throw new InvalidOperationException("В артикуле слишком много локальных полей для сохранения подтверждённой партии.");
+        // Full ERP row and confirmation become visible together, preserving the old
+        // active snapshot on cancellation, a stale source or a failed confirmation.
+        if(replaceSource&&await StoreArticleInTransactionAsync(c,tx,expected,ct)!=1)
+            throw new InvalidOperationException("Строка ERP устарела или код занят ручным артикулом. Повторите выбор партии.");
         // Durable uniqueness across all shifts, using the existing request journal.
         // No print job is fabricated and no extra schema/DDL permission is required.
         string identity=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(new{Station=_stationId,confirmation.Product.Code,confirmation.Product.Batch,confirmation.Product.BatchDate},WireJson.Options));
@@ -50,6 +64,6 @@ WHERE ProductCode=@code AND cached_utc=@cached AND BatchNumber=@batch AND BatchD
         q.Parameters.Add("@newDate",SqlDbType.Date).Value=confirmation.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
         if(await q.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Данные артикула изменились во время подтверждения. Повторите поиск партии.");
         await tx.CommitAsync(ct);
-        return BatchCoordinator.WithBatch(expected,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=expected.LocalFields.SetItem(BatchCoordinator.MetadataKey,json).SetItem(BatchCoordinator.ActiveKey,"1")};
+        return BatchCoordinator.WithBatch(expected,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=localFields.SetItem(BatchCoordinator.MetadataKey,json).SetItem(BatchCoordinator.ActiveKey,"1")};
     }
 }

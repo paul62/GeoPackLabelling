@@ -83,7 +83,7 @@ var cases=new (string,Func<Task>)[] {
     ("Printing requires a positive PLC air-assist permit",ApplicatorCycleChecks.MissingPrintPermit),
     ("Only a positive missing-label alarm permits bounded print retries",ApplicatorCycleChecks.PrintRetries),
     ("Marking switches block both pallet sides and protect pending prints",MarkingSwitches),
-    ("Disabled automatic lines wait without printing or false completion",AutomaticMarkingSwitches),
+    ("Disabled automatic lines acknowledge skips and only new enabled requests print",AutomaticMarkingSwitches),
     ("IPC framing and size limits",Framing),
     ("Atomic request and job deduplication",Deduplication),
     ("Interrupted jobs require reconciliation",Recovery),

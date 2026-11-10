@@ -31,7 +31,7 @@ public sealed record ShiftIdentity(string Key,DateTime StartLocal,string Name);
 public sealed record BatchConfirmation(int Version,string StationId,string ShiftKey,DateTime ShiftStartLocal,ProductData Product,bool Manual,DateTimeOffset ConfirmedUtc,string SourceHash);
 public interface IArticleBatchStore {
     Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct);
-    Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct);
+    Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false);
 }
 
 // Confirmation is stored in the existing local SQL article metadata; ERP fields remain intact.
@@ -51,7 +51,7 @@ public sealed class BatchCoordinator {
         if(value.Version!=1||value.StationId!=_options.StationId||value.Product.Code!=article.Code)throw new InvalidDataException("Подтверждение партии относится к другой станции или артикулу.");
         return value;
     }
-    public static string Fingerprint(ArticleRecord article)=>LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(new{article.Fields,LocalFields=article.LocalFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)).ToArray()},WireJson.Options));
+    public static string Fingerprint(ArticleRecord article)=>LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(new{Fields=article.Fields.Where(p=>p.Value is not null).ToArray(),LocalFields=article.LocalFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)).ToArray()},WireJson.Options));
     public void ObserveHistory(ArticleRecord article) {
         var active=ApplyStoredManualBatch(article);var stamp=Read(active);var latest=Volatile.Read(ref _latest);
         if(stamp?.SourceHash==Fingerprint(active)&&(latest is null||stamp.ShiftStartLocal>latest.ShiftStartLocal))Volatile.Write(ref _latest,stamp);

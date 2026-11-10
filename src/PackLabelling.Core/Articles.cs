@@ -79,9 +79,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(edited&&(number is null||date is null))throw new ArgumentException("Укажите номер и дату партии вместе.");
         var product=edited?BatchCoordinator.WithBatch(original,number!,date!.Value).Product():candidate.Product;
         var stamp=batches.CreateConfirmation(candidate.Request,original,product,candidate.Offline);
-        var cached=candidate.Offline?original:await CacheRemoteArticleAsync(original,ct);
         if(local is not IArticleBatchStore store)throw new InvalidOperationException("Локальная база не поддерживает сохранение подтверждённой партии.");
-        cached=await store.SaveBatchConfirmationAsync(cached,stamp,ct);batches.RequireCurrent(candidate.Request);
+        var cached=await store.SaveBatchConfirmationAsync(original,stamp,ct,replaceSource:!candidate.Offline);batches.RequireCurrent(candidate.Request);
         return BatchCoordinator.WithBatch(cached,product.Batch,product.BatchDate);
     }
     public async Task<ArticleRecord> CacheRemoteArticleAsync(ArticleRecord article,CancellationToken ct) {

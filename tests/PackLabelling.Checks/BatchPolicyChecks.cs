@@ -21,7 +21,8 @@ internal static class BatchPolicyChecks {
         int reads=f.Remote.Reads;f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("Mass1sqm","99")};
         var first=await f.Repository.GetUnitAsync(UnitKind.Roll,"000001",default);
         Check(first.LabelFields!["Масса1квм"]=="4,0"&&f.Remote.Reads==reads,"The active ERP snapshot was refreshed between units.");
-        var again=new Context(f.Store,f.Clock);await again.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        var again=new Context(f.Store,f.Clock,rearm:false);await again.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        Check(!again.State.AutomaticEnabled(UnitKind.Roll),"Restoring a snapshot bypassed the existing operator startup check.");again.Rearm();
         Check(again.State.Snapshot().Product==f.State.Snapshot().Product&&again.Remote.Reads==0&&again.State.AutomaticEnabled(UnitKind.Roll),"Restart failed to restore the confirmed row locally without ERP.");
         var restored=await again.Repository.GetUnitAsync(UnitKind.Roll,"000002",default);
         Check(restored.LabelFields!["Масса1квм"]=="4,0","Restart changed frozen article fields.");
@@ -71,7 +72,8 @@ internal static class BatchPolicyChecks {
         public Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct)=>Task.FromResult(Current?.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey)=="1"?Current:null);
         public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct)=>Task.FromResult(Current?.Code==code?Current:null);
         public Task StoreArticleAsync(ArticleRecord row,CancellationToken ct){Current=row with{LocalFields=Current?.LocalFields??row.LocalFields};return Task.CompletedTask;}
-        public Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct){
+        public Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false){
+            if(replaceSource)Current=expected with{LocalFields=Current?.LocalFields??expected.LocalFields};
             if(Current is null||!Current.Fields.SequenceEqual(expected.Fields))throw new InvalidOperationException("Article changed");
             Current=BatchCoordinator.WithBatch(Current,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=Current.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(confirmation)).SetItem(BatchCoordinator.ActiveKey,"1")};return Task.FromResult(Current);
         }
@@ -84,17 +86,19 @@ internal static class BatchPolicyChecks {
         public readonly Store Store;public readonly Remote Remote=new();public readonly Clock Clock;public readonly EquipmentOptions Options;
         public readonly RuntimeState State;public readonly ArticleProductionRepository Repository;public readonly OperatorCommands Commands;
         private uint _heartbeat;
-        public Context(Store? store=null,Clock? clock=null) {
+        public Context(Store? store=null,Clock? clock=null,bool rearm=true) {
             Store=store??new();Clock=clock??new();Options=EquipmentSettingsChecks.Options(false);Options.ConnectionString="";Options.BatchPolicy.TimeZoneId="UTC";Options.ErpArticles.Enabled=true;
             State=new(Options,Clock);_=new BatchCoordinator(Options,State);State.SetDatabase(true);Feed();
             Repository=new(new SimulationRepository(),Store,Remote,Options,State,Clock);Commands=new(State,Repository,[],options:Options);
+            if(rearm)Rearm();
         }
         public void Feed(){foreach(var p in Options.Plcs)State.Plc(p.Id,new(7,p.Role==PlcRole.RollLine,true,false,false,123,0,0,true,++_heartbeat,1,ProductCode:"00001234"),new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.Utc,null));}
         public void MoveTo(DateTimeOffset value) {
             // A test clock jump also trips the existing watchdog. Rearm that unrelated
             // hold explicitly; the persisted batch/shift guard must remain blocked.
-            Clock.Utc=value;Feed();foreach(var kind in Enum.GetValues<UnitKind>()){State.SetMarking(kind,false);State.SetMarking(kind,true);}
+            Clock.Utc=value;Feed();Rearm();
         }
+        public void Rearm(){foreach(var kind in Enum.GetValues<UnitKind>()){State.SetMarking(kind,false);State.SetMarking(kind,true);}}
         public void Require()=>State.RequireBatchChange(PlcRole.RollLine.ToString(),UnitKind.Roll,7,"00001234");
         public Task<UiReply> Lookup()=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:State.Snapshot().BatchChanges!.Single()),default);
         public Task<UiReply> Confirm(BatchProductCandidate candidate,string? number=null,DateOnly? date=null)=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,BatchChange:candidate.Request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),default);
