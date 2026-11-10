@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Missing MXL border attributes stay absent even with a solid first palette entry",MxlReferenceBorderChecks.AbsentBordersAreNotPaletteZero),
+    ("MXL border thickness uses points rather than quarter-points at three print resolutions",MxlReferenceBorderChecks.ThicknessUsesPoints),
     ("Preview selection reads local or current ERP data without changing production or creating identifiers",ArticlePreviewChecks.ReadOnlySources),
     ("Filled MXL preview uses the chosen fields and identifies missing values without generating QR",ArticlePreviewChecks.FilledRaster),
     ("Dotted MXL borders retain ink and gaps in preview and production at three print resolutions",MxlRegressionChecks.DottedBordersPreserveGaps),

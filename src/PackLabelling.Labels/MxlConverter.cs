@@ -109,9 +109,13 @@ public sealed class MxlConverter {
     }
     private static void DrawBorders(SKCanvas canvas,SKRect r,MxlDocument d,MxlCell c,float scale) {
         for(int side=1;side<=4;side++) {
-            var line=d.Lines[(int)d.CellValue(c,side)];if(line.Style==0)continue;
+            // No attribute means no border; palette slot zero may itself be solid.
+            if(!d.TryCellValue(c,side,out var index))continue;
+            var line=d.Lines[(int)index];if(line.Style==0)continue;
             if(line.Style is not (1 or 2))throw new InvalidDataException($"Неподдерживаемый тип линии MXL: {line.Style}, строка {c.Row+1}, колонка {c.Column+1}.");
-            using var paint=new SKPaint{Color=SKColors.Black,IsAntialias=false,Style=SKPaintStyle.Stroke,StrokeWidth=Math.Max(1,line.Width*scale)};
+            // The line's thickness is in points, while cell geometry is in
+            // quarter-points. 1C reference PDFs contain ~1 pt / ~2 pt bars.
+            using var paint=new SKPaint{Color=SKColors.Black,IsAntialias=false,Style=SKPaintStyle.Stroke,StrokeWidth=Math.Max(1,line.Width*4*scale)};
             // MXL line kind 2 is dotted. Keep the gaps in the print raster too;
             // silently replacing it with a solid stroke changes the source layout.
             using var dots=line.Style==2?SKPathEffect.CreateDash([paint.StrokeWidth,2*paint.StrokeWidth],0):null;

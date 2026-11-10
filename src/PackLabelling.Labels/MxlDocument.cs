@@ -172,10 +172,14 @@ public sealed class MxlDocument {
 
     public MxlFormat Format(int index)=>index>=0 && index<Formats.Count?Formats[index]:throw new InvalidDataException("Ссылка на отсутствующий формат MXL.");
     public long CellValue(MxlCell cell,int bit,long fallback=0) {
+        return TryCellValue(cell,bit,out var value)?value:fallback;
+    }
+    public bool TryCellValue(MxlCell cell,int bit,out long value) {
         var row=Rows.Single(r=>r.Index==cell.Row);
-        var f=Format(cell.Format);if(f.Has(bit))return f.Get(bit);
-        f=Format(row.Format);if(f.Has(bit))return f.Get(bit);
-        return Format(0).Get(bit,fallback);
+        var format=Format(cell.Format);if(format.Has(bit)){value=format.Get(bit);return true;}
+        format=Format(row.Format);if(format.Has(bit)){value=format.Get(bit);return true;}
+        format=Format(0);if(format.Has(bit)){value=format.Get(bit);return true;}
+        value=0;return false;
     }
     public MxlRange CellRange(MxlCell c)=>Merges.FirstOrDefault(m=>m.Contains(c.Row,c.Column))??new(c.Column,c.Row,c.Column,c.Row);
     private void ValidateAndPosition(int defaultColumnFormat,Dictionary<int,int> columnFormats) {
@@ -203,7 +207,7 @@ public sealed class MxlDocument {
                     throw new InvalidDataException("Неизвестный цвет или узор заливки MXL.");
                 if(CellValue(c,8) is not (0 or 2 or 5 or 6) || CellValue(c,9) is not (0 or 8 or 24))
                     throw new InvalidDataException("Неподдерживаемое выравнивание текста MXL.");
-                for(int bit=1;bit<=4;bit++)if(CellValue(c,bit)<0 || CellValue(c,bit)>=Lines.Count)
+                for(int bit=1;bit<=4;bit++)if(TryCellValue(c,bit,out var line)&&(line<0||line>=Lines.Count))
                     throw new InvalidDataException("Неверная рамка ячейки MXL.");
             }
         }
