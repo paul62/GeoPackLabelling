@@ -1,7 +1,6 @@
-// Anonymous interoperability fixture: original constructs, generated artwork, no company data.
+// Anonymous interoperability fixture: generated artwork and neutral font, no company data.
 internal static class PackagingMxl {
-    public static byte[] Create() {
-        using var source=new System.IO.MemoryStream(System.Convert.FromBase64String(
+    public static byte[] Create()=>System.Convert.FromBase64String(
         "H4sIAAAAAAACA+2dW4/rypWYnbcgSP7DRvtlAvU27zcH81AUKVF3irrrxdCNulH3CyVtNGB7MBkEEwS24QGCccb2eF4mQIA58dgY5/jMMZBfoP1L8hdSRVJq" +
         "qXf33upudTclFfsciaRWVa21atVXq7glMpEqBtX4d/7td/7Nd/79d/7fH//0Qbymrin6+sPVd6+ur67QwbWzu/6n9b98/Ov11+/Wf1p/++7jX6y/WX+7/uPH" +
         "v1p/tf7X9R8+/reDRMib6w8ULV4LNNxhYdXwhbz+AE+jdsjrK5OjhXpNFN9TdUZ6z5JV5n21Vq2+r0tilZfIRqXOi0415G5h0i1cFVhGFFn6PS3Uau9ZusK8" +
@@ -109,8 +108,5 @@ internal static class PackagingMxl {
         "A1G+lpdAnk1VwyxlSkPIKkXjZj07Q9NDJlZtzii2mguGRFFlG7maMp5xMmAldgCcgA3O+8RiDvsDEpqmp/2kEyjMYDYocNluXFOjkTCM70QhlZa7JaEpOo3B" +
         "/g4hr8VbhMIUWZjz92J2Ib/QYQwEeqO5OmN0oljiQGDIw5FpO2uihsGkuoF4XYargLayyMJMPpwtROI805qyWhgmEXzL0LR5ND+ZZGcd6I8BXMd1ahDjDFpr" +
         "qjYhjqU50YLdBkwxWnXXtz2NsEzYJzHo51bcbGsQAQqxnNNw7HiiIFgg4Ap2KwqCs6pYWhJqf2FU+cx0LuqsEDOz9WyLCie5ZLHZy9MdpZQbwVw8w4xp1CVS" +
-        "1+kZgpC6Oxe/SOcdXfFinH2KhP9fo0tg7uv9f06Jnb8b5/qZe+CVuvn/nrHsLjj6AQA="));
-        using var zip=new System.IO.Compression.GZipStream(source,System.IO.Compression.CompressionMode.Decompress);
-        using var result=new System.IO.MemoryStream();zip.CopyTo(result);return result.ToArray();
-    }
+        "1+kZgpC6Oxe/SOcdXfFinH2KhP9fo0tg7uv9f06Jnb8b5/qZe+CVuvn/nrHsLjj6AQA=");
 }

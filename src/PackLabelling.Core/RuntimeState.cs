@@ -5,6 +5,7 @@ namespace PackLabelling.Core;
 public sealed class RuntimeState {
     private readonly object _gate = new();
     private long _revision, _eventId;
+    private readonly Dictionary<string,(DeviceAvailabilityView View,long Timestamp)> _availability=[];
     private readonly EquipmentOptions _options;
     private bool _database;
     private readonly Dictionary<UnitKind,string> _automaticHolds=[];
@@ -264,9 +265,27 @@ public sealed class RuntimeState {
             _revision++;
         }
     }
+    public void Availability(DeviceProbeTarget target,DeviceProbeResult result) {
+        lock(_gate) {
+            string key=target.Kind+"/"+target.Id;_availability.TryGetValue(key,out var old);var utc=Clock.GetUtcNow();
+            var view=new DeviceAvailabilityView(target.Kind,target.Id,target.Endpoint,result.Method,result.Status,utc,
+                result.Status==DeviceProbeStatus.Reachable?utc:old.View?.LastSuccessUtc,result.RoundTripMs,Limit(result.Error,500));
+            _availability[key]=(view,Clock.GetTimestamp());_revision++;
+            if(old.View is not null&&old.View.Status!=view.Status)Log(target.Id,DeviceAvailabilityText.Status(view.Status)+" · "+view.Method+(view.Error is {} e?": "+e:""),"Доступность");
+        }
+    }
+    private DeviceAvailabilityView? AvailabilityView(NetworkDeviceKind kind,string id) {
+        if(!_options.Availability.Enabled||_options.Simulation)return null;
+        const string suffix="/side-2";if(kind==NetworkDeviceKind.Plc&&!_options.Plcs.Any(p=>p.Id==id)&&id.EndsWith(suffix,StringComparison.Ordinal))id=id[..^suffix.Length];
+        if(!_availability.TryGetValue(kind+"/"+id,out var saved))return new(kind,id,"","Проверка",DeviceProbeStatus.Unknown);
+        if(Clock.GetElapsedTime(saved.Timestamp)>=TimeSpan.FromMilliseconds(_options.Availability.ExpiryMs)||Clock.GetUtcNow()-saved.View.CheckedUtc>=TimeSpan.FromMilliseconds(_options.Availability.ExpiryMs))
+            return saved.View with{Status=DeviceProbeStatus.Unknown,Error="Результат проверки устарел."};
+        return saved.View;
+    }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,Running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).ToArray(),_plcs.Values.ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticBlockReason(UnitKind.Roll) is null,AutomaticBlockReason(UnitKind.Pallet) is null,AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet)),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError),
+            _markers.Values.OrderBy(m=>m.Id).Select(m=>m with{Availability=AvailabilityView(NetworkDeviceKind.Printer,m.Id.ToString()),Applicator=_plcs.TryGetValue(_options.Markers.SingleOrDefault(o=>o.Id==m.Id)?.ApplicatorPlcId??"",out var p)&&!p.CanCommand?DeviceAvailabilityText.Plc((p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).Communication):m.Applicator}).ToArray(),
+            _plcs.Values.Select(p=>p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticBlockReason(UnitKind.Roll) is null,AutomaticBlockReason(UnitKind.Pallet) is null,AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet)),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError),
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
                 new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),1);}

@@ -226,6 +226,8 @@ public sealed class MxlDocument {
     }
     private static string LocalText(MxlNode n) {
         var a=n.List;
+        // 1C serializes a deliberately empty cell as a localized string with zero entries.
+        if(a.Count==2&&a[0].Int==1&&a[1].Int==0)return "";
         if(a.Count!=3 || a[0].Int!=1 || a[1].Int!=1 || a[2].List.Count!=2)
             throw new InvalidDataException("Поддерживается один язык текста MXL.");
         return a[2].List[1].Text.Replace("\r\n","\n");

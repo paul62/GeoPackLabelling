@@ -10,7 +10,11 @@ using ZXing.Common;
 
 internal static class LabelChecks {
     public static string Sample(string file)=>Path.Combine(AppContext.BaseDirectory,"Samples",file);
-    public static byte[] Source()=>File.ReadAllBytes(Sample("roll-qr.mxl"));
+    public static byte[] Source() {
+        // Interoperability tests use the anonymous sample with a neutral font available on CI.
+        var source=File.ReadAllBytes(Sample("roll-qr.mxl"));
+        return source[..16].Concat(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(source,16,source.Length-16).Replace("Arial Narrow","Arial",StringComparison.Ordinal))).ToArray();
+    }
     public static LabelProfile Profile(int dpi=300,string language="Fingerprint") {
         var p=JsonSerializer.Deserialize<LabelProfile>(File.ReadAllText(Sample("roll-qr.profile.json")),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
         p.Dpi=dpi;p.Language=language;p.AllowFontSubstitution=true;return p;

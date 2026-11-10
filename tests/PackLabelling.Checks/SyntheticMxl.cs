@@ -6,7 +6,7 @@ using SkiaSharp;
 internal static class SyntheticMxl {
     private static string Q(string s)=>"\""+s.Replace("\"","\"\"")+"\"";
     private static string Group(params object[] values)=>"{"+string.Join(',',values)+"}";
-    public static byte[] Create() {
+    public static byte[] Create(bool borderRegression=false) {
         const string nil="00000000-0000-0000-0000-000000000000";
         var root=new List<object>{8,1,11,Group(Q("#"),Q(""),1,1,Q("#"),Q("Default"),Q("Default"),0),Group(129,0,48)};
         string line(int style)=>Group(4,0,Group(0),style,1,0,"f527dc88-1d39-40b3-bcbb-d98b690ead68",0);
@@ -21,6 +21,7 @@ internal static class SyntheticMxl {
         string[] fields=["ДатаВыпускаБезВека","НомерПартии","Масса1квм","РазмерРулона","ПлощадьРулона"];
         int[] cols=[0,2,5,7,9];for(int i=0;i<5;i++){Cell(6,cols[i],4,headers[i]);Cell(7,cols[i],3,fields[i]);}
         Cell(8,0,4,"Смена");Cell(8,2,3,"Бригада");Cell(8,4,4,"Макет \"TEST\"");Cell(11,4,4,"EXAMPLE");
+        if(borderRegression)Cell(9,4,1,"");
         for(int row=0;row<12;row++) {
             var cells=rows.GetValueOrDefault(row)??[];root.Add(row);root.Add(1);root.Add(cells.Count);
             foreach(var c in cells){root.Add(c.Col);root.Add(Group(16,c.Format,Group(1,1,Group(Q("#"),Q(c.Text))),0));}

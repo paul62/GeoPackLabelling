@@ -29,19 +29,25 @@ public sealed class MxlConverter {
                 originY+(float)document.RowPositions[range.Top]*qpScale,
                 originX+(float)document.ColumnPositions[range.Right+1]*qpScale,
                 originY+(float)document.RowPositions[range.Bottom+1]*qpScale);
+            // Paint every background first. A following cell's fill must never erase a
+            // neighbouring one-pixel border (including borders of merged cells).
+            foreach(var row in document.Rows)foreach(var cell in row.Cells) {
+                var range=document.CellRange(cell);
+                if(cell.Row!=range.Top||cell.Column!=range.Left)continue;
+                using var fill=new SKPaint{Color=new SKColor(document.Color(document.CellValue(cell,12,255),background:true))};
+                canvas.DrawRect(Area(range),fill);
+            }
             foreach(var row in document.Rows) {
                 ct.ThrowIfCancellationRequested();
                 foreach(var cell in row.Cells) {
                     var range=document.CellRange(cell);
                     if(cell.Row!=range.Top || cell.Column!=range.Left)continue;
                     var rect=Area(range);
-                    using(var fill=new SKPaint{Color=new SKColor(document.Color(document.CellValue(cell,12,255),background:true))})canvas.DrawRect(rect,fill);
                     DrawBorders(canvas,rect,document,cell,qpScale);
                     string text=CellText(document,profile,cell,values);
                     if(text.Length==0)continue;
                     var spec=document.Fonts[(int)document.CellValue(cell,0)];
-                    using var face=SKTypeface.FromFamilyName(spec.Family,spec.Bold?SKFontStyleWeight.Bold:SKFontStyleWeight.Normal,
-                        SKFontStyleWidth.Normal,spec.Italic?SKFontStyleSlant.Italic:SKFontStyleSlant.Upright);
+                    using var face=MxlFontResolver.Resolve(spec,profile.AllowFontSubstitution&&!previewOnly);
                     if(face is null)throw new InvalidDataException("Не найден шрифт: "+spec.Family);
                     if(!face.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase)) {
                         string warning=$"Шрифт {spec.Family} заменён на {face.FamilyName}.";

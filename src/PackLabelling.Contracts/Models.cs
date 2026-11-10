@@ -30,10 +30,18 @@ public sealed record DiscreteSignal(string Name,bool Active);
 public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,DiscreteSignal[] Inputs,DiscreteSignal[] Outputs);
 public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc,MarkerId Marker=MarkerId.Roll,int Attempts=1);
 public sealed record MarkerView(MarkerId Id, string Title, string Side, string Phase, string Printer, string Applicator,
-    bool Busy, bool CanApply, string? Error);
+    bool Busy, bool CanApply, string? Error,DeviceAvailabilityView? Availability=null);
 public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOffset LastSeen, string? Error,
-    PlcExecutionState Execution=PlcExecutionState.NoConnection, uint? Heartbeat=null, uint? RunEpoch=null, long Generation=0) {
+    PlcExecutionState Execution=PlcExecutionState.NoConnection, uint? Heartbeat=null, uint? RunEpoch=null, long Generation=0,DeviceAvailabilityView? Availability=null) {
     public bool CanCommand => Connected && Execution==PlcExecutionState.Running;
+    public PlcCommunicationState Communication=>Connected?Execution switch {
+        PlcExecutionState.Running=>PlcCommunicationState.Running,PlcExecutionState.Stopped=>PlcCommunicationState.Stopped,
+        PlcExecutionState.HeartbeatLost=>PlcCommunicationState.HeartbeatLost,PlcExecutionState.AwaitingHeartbeat=>PlcCommunicationState.AwaitingHeartbeat,_=>PlcCommunicationState.Checking
+    }:Availability?.Status==DeviceProbeStatus.Unreachable?PlcCommunicationState.NoConnection:
+        Execution==PlcExecutionState.HeartbeatLost?PlcCommunicationState.HeartbeatLost:
+        Availability?.Status==DeviceProbeStatus.Reachable&&!string.IsNullOrWhiteSpace(Error)?PlcCommunicationState.ProtocolError:
+        Availability?.Status==DeviceProbeStatus.ProbeError?PlcCommunicationState.ProbeError:
+        Availability is null?PlcCommunicationState.NoConnection:PlcCommunicationState.Checking;
 }
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,

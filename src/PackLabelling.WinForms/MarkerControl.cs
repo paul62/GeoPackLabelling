@@ -19,10 +19,14 @@ internal sealed class MarkerControl : BorderPanel {
     public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,bool plcRunning,bool markingEnabled=true,bool productMatches=true) {
         _phase.Text=!serviceOnline?"Нет связи":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
         _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
-        string printer=serviceOnline?v?.Printer??"Нет связи":"Нет связи";
+        var availability=serviceOnline?v?.Availability:null;
+        string printer=!serviceOnline?"Нет связи":availability is null?v?.Printer??"Нет связи":
+            availability.Method=="Очередь Windows"&&availability.Status==DeviceProbeStatus.Reachable?"Очередь доступна":DeviceAvailabilityText.Status(availability.Status);
         string applicator=serviceOnline?v?.Applicator??"Нет связи":"Нет связи";
         _printer.Text="● ПРИНТЕР: "+printer.ToUpperInvariant();_applicator.Text="● АППЛИКАТОР: "+applicator.ToUpperInvariant();
-        _printer.ForeColor=!serviceOnline?Theme.Muted:v?.Error is not null?Theme.Red:printer=="Готов"?Theme.Green:Color.DarkOrange;
+        _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Status is DeviceProbeStatus.Unreachable or DeviceProbeStatus.ProbeError?Theme.Red:
+            availability?.Status==DeviceProbeStatus.Reachable?Theme.Green:Color.DarkOrange;
+        _notes.SetToolTip(_printer,DeviceAvailabilityText.Details(availability)+"\nДоступность сети/очереди не подтверждает готовность к печати.\nСостояние цикла: "+v?.Printer);
         _applicator.ForeColor=!serviceOnline?Theme.Muted:plcRunning&&applicator is ("Готов" or "Отпечаток готов")?Theme.Green:applicator=="Ошибка"?Theme.Red:Color.DarkOrange;
         _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??v?.Phase);
         bool enabled=markingEnabled&&manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";

@@ -23,6 +23,7 @@ public sealed class EquipmentOptions {
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
     public LogisticsCodeOptions Logistics {get;set;}=new();
+    public DeviceAvailabilityOptions Availability {get;set;}=new();
     public int PrintedTimeoutMs { get; set; } = 20000;
     public int PrepareAckTimeoutMs {get;set;}=3000;
     public int ApplyRequestTimeoutMs {get;set;}=120000;
@@ -37,6 +38,9 @@ public sealed class EquipmentOptions {
         ApplicatorCycle.Validate();
         ErpArticles.OfflineQr.Validate();
         Logistics.Validate();
+        Availability.Validate();
+        foreach(var p in Plcs)DeviceAvailabilityOptions.ValidateOverride(p.AvailabilityMode);
+        foreach(var m in Markers)DeviceAvailabilityOptions.ValidateOverride(m.AvailabilityMode);
         if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
         if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
             throw new ArgumentException("ERP article configuration is too large.");
@@ -99,6 +103,7 @@ public sealed class PlcOptions {
     public PlcRole Role { get; set; }
     public string EndpointUrl { get; set; } = "";
     public string Protocol {get;set;}="S7";
+    public string AvailabilityMode {get;set;}="Default";
     public S7ConnectionOptions S7 {get;set;}=new();
     public int PollMs { get; set; } = 200;
     public int IoTimeoutMs { get; set; } = 3000;
@@ -141,6 +146,7 @@ public sealed class MarkerOptions {
     public string ApplicatorPlcId { get; set; } = "";
     public string Host { get; set; } = "";
     public string Transport { get; set; } = "Ftp";
+    public string AvailabilityMode {get;set;}="Default";
     public string WindowsPrinterName { get; set; } = "";
     public int WindowsDpi { get; set; } = 300;
     public int Port { get; set; } = 21;

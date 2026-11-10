@@ -4,6 +4,12 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Network and S7 failures are distinct and ping never grants command permits",DeviceAvailabilityChecks.ClassificationAndPermits),
+    ("Network observations expire across clock changes and share physical PLC areas",DeviceAvailabilityChecks.ExpiryAndAreas),
+    ("Availability polling remains independent and bounds hung native calls",DeviceAvailabilityChecks.IndependentBoundedPolling),
+    ("TCP fallback opens no S7 session and sends zero printer bytes",DeviceAvailabilityChecks.TcpFallbackIsReadOnly),
+    ("An empty localized MXL string is accepted without hiding malformed records",MxlRegressionChecks.EmptyLocalizedCell),
+    ("Thin MXL borders survive all following backgrounds",MxlRegressionChecks.SharedBordersSurviveFills),
     ("Logistics 48-digit segments, dates and truncated quantities",LogisticsCodeChecks.NumericAndDates),
     ("Invalid logistics sources, overflows and dates block generation",LogisticsCodeChecks.InvalidData),
     ("Logistics sources, independent captions and frozen retries",LogisticsCodeChecks.SourcesAndFreeze),

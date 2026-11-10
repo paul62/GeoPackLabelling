@@ -6,6 +6,8 @@ if (Test-Path $output) { throw 'Choose an empty output directory for a reproduci
 New-Item -ItemType Directory -Path $output | Out-Null
 Push-Location $projectRoot
 try {
+    & python -B scripts/stage-label-fonts.py
+    if ($LASTEXITCODE -ne 0) { throw 'Verified label fonts could not be staged.' }
     foreach ($name in @('Service', 'WinForms', 'LabelConvert')) {
         & dotnet publish "src/PackLabelling.$name" -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -p:PublishSingleFile=false -o (Join-Path $output $name)
         if ($LASTEXITCODE -ne 0) { throw "$name publish failed" }
@@ -14,12 +16,18 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Unreviewed package licenses block this distribution.' }
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse
     Copy-Item sql (Join-Path $output 'sql') -Recurse
+    Copy-Item assets/fonts/files (Join-Path $output 'Fonts') -Recurse
+    Copy-Item assets/fonts/sources.json (Join-Path $output 'Fonts/sources.json')
+    Copy-Item docs/label-fonts.md (Join-Path $output 'Fonts/README.md')
+    Copy-Item scripts/install-label-fonts.cmd (Join-Path $output 'Install-Label-Fonts.cmd')
+    Copy-Item scripts/install-arial-narrow.cmd (Join-Path $output 'Install-Arial-Narrow.cmd')
     New-Item -ItemType Directory (Join-Path $output 'docs') | Out-Null
     foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','logistics-code.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
         Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
     Copy-Item plc (Join-Path $output 'plc') -Recurse
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
+    Copy-Item scripts/install-label-fonts.ps1 (Join-Path $output 'scripts/install-label-fonts.ps1')
     foreach ($file in @('install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1', 'check-connections.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }

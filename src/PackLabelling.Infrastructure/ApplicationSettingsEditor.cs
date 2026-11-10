@@ -79,7 +79,7 @@ public sealed class ApplicationSettingsEditor {
             if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
-            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
+            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
         }
         foreach(var pair in (JsonObject)_root["profiles"]!)Walk(pair.Value,["profiles",pair.Key],"Профиль MXL: "+pair.Key,rows);
         return rows;
@@ -98,6 +98,7 @@ public sealed class ApplicationSettingsEditor {
         string field=path[^1];
         if(kind is JsonValueKind.True or JsonValueKind.False)return ["Да","Нет"];
         return field switch {
+            "probeMode"=>["IcmpThenTcp","Icmp","Tcp"],"availabilityMode"=>["Default","IcmpThenTcp","Icmp","Tcp"],
             "authentication"=>["SqlPassword","Windows"],"sourceMode"=>["Поле","Константа"],
             "sourceField"=>ArticleFields.All.Select(f=>f.Name).Concat(["UnitNumber","UNIT_NUMBER","BATCH","ROLL_COUNT","Количество","ПлощадьРулона","КодЗавода","ИдентификаторGCP","ДатаОкончанияХранения","ЕдиницаИзмерения","КодТовара"]).Prepend("").Distinct(StringComparer.Ordinal).ToArray(),"protocol"=>["S7"],"cpu"=>["S71200","S71500"],"transport"=>["Tcp","WindowsDriver","Ftp"],
             "windowsDpi" or "dpi"=>["203","300","406"],"language"=>["Fingerprint","ZSim","WindowsDriver"],"rotation"=>["0","90","180","270"],"symbology"=>["Qr","Ean13","Code128"],
@@ -110,6 +111,7 @@ public sealed class ApplicationSettingsEditor {
         };
     }
     private static string RowCaption(string[] path) {
+        if(path.Contains("availability")&&path[^1]=="enabled")return "Постоянно проверять доступность устройств";
         if(path.Contains("logistics")) {
             if(path[^1]=="enabled")return "Формировать логистический код для поддона";
             if(path[^1] is "sourceMode" or "sourceField" or "constantValue")return Caption(path[^2])+" · "+Caption(path[^1]);
@@ -119,6 +121,7 @@ public sealed class ApplicationSettingsEditor {
     }
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
+        ["probeMode"]="Проверка сети (ICMP с резервом TCP / ICMP / TCP)",["availabilityMode"]="Проверка сети устройства (Default — общая)",["pollIntervalMs"]="Интервал проверки сети, мс",["timeoutMs"]="Ожидание проверки сети, мс",["expiryMs"]="Срок актуальности проверки сети, мс",
         ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",
         ["sourceMode"]="Источник",["sourceField"]="Имя поля",["constantValue"]="Постоянное значение",
         ["plantCode"]="Код завода (3)",["productionDate"]="Дата производства (6)",["batchNumber"]="Номер партии (5)",["batchOrdinal"]="Номер в партии (3)",["gcp"]="Идентификатор GCP (9)",["expiryDate"]="Дата окончания хранения (6)",["quantity"]="Количество (7)",["unitCode"]="Единица измерения (3)",["productCode"]="Код товара (6)",

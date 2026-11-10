@@ -2,13 +2,14 @@ using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
 internal sealed class ServiceEquipmentCard : BorderPanel {
-    private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",18,true),_mode=Theme.Label("СЕРВИСНЫЙ РЕЖИМ: ВЫКЛ",17),
+    private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",14,true),_mode=Theme.Label("СЕРВИСНЫЙ РЕЖИМ: ВЫКЛ",17),
         _inputsTitle=Theme.Label("ВХОДЫ",18,true),_outputsTitle=Theme.Label("ВЫХОДЫ",18,true),_empty=Theme.Label("Сигналы не настроены",18);
     private readonly List<Label> _inputs=[];
     private readonly List<(Label Name,Label State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
     private bool _canWrite;
+    private readonly ToolTip _notes=new();
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=false;
@@ -18,8 +19,10 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
         if(!_inputNames.SequenceEqual(inputNames)||!_outputNames.SequenceEqual(outputNames))Rebuild(inputNames,outputNames);
         _view=io;_canWrite=canWrite;
-        _status.Text=!online||plc?.Connected!=true||plc.Execution is PlcExecutionState.NoConnection or PlcExecutionState.HeartbeatLost?"НЕТ СВЯЗИ":plc.CanCommand?"РАБОТА":"ОСТАНОВ";
-        _status.ForeColor=_status.Text=="РАБОТА"?Theme.Green:_status.Text=="ОСТАНОВ"?Color.DarkOrange:Theme.Red;
+        var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
+        _status.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
+        _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:status is PlcCommunicationState.Stopped or PlcCommunicationState.Checking or PlcCommunicationState.AwaitingHeartbeat?Color.DarkOrange:Theme.Red;
+        _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
         bool known=online&&plc?.CanCommand==true&&io is not null;
         _mode.Text="СЕРВИСНЫЙ РЕЖИМ: "+(!known?"—":io!.ServiceModeActive?"ВКЛ":"ВЫКЛ");
         for(int i=0;i<_inputs.Count;i++) {
@@ -55,7 +58,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
         const int inset=12,gap=6;
-        _title.SetBounds(inset,8,Math.Max(1,Width-166),36);_status.SetBounds(Width-148,12,136,30);
+        _title.SetBounds(inset,8,Math.Max(1,Width-278),36);_status.SetBounds(Width-254,12,242,30);
         _mode.SetBounds(inset,48,Math.Max(1,Width-24),28);_inputsTitle.SetBounds(inset,84,Math.Max(1,Width-24),26);
         int inputRows=(_inputs.Count+1)/2,inputWidth=Math.Max(1,(Width-2*inset-gap)/2);
         for(int i=0;i<_inputs.Count;i++)_inputs[i].SetBounds(inset+(i%2)*(inputWidth+gap),114+(i/2)*34,inputWidth,30);
