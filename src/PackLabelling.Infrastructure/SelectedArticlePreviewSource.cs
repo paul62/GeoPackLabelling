@@ -32,10 +32,6 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         fields["PRODUCT_CODE"]=product.Code;fields["PRODUCT_NAME"]=product.Name;fields["BATCH"]=product.Batch;
         fields["BATCH_DATE"]=product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture);
         fields["BATCH_DATE_SHORT"]=product.BatchDate.ToString("dd.MM.yy",CultureInfo.InvariantCulture);
-        void Alias(string name,string source){if(!fields.ContainsKey(name)&&fields.TryGetValue(source,out var value))fields[name]=value;}
-        Alias("Номенклатура","PRODUCT_NAME");Alias("НормативныйДокумент","Standart");Alias("РазмерРулона","RollDimensions");Alias("Масса1квм","Mass1sqm");
-        Alias("НомерПартии","BATCH");Alias("ДатаВыпускаБезВека","BATCH_DATE_SHORT");Alias("ДатаВыпуска","BATCH_DATE");
-        Alias("EAN13",marker==MarkerId.Roll?"EANCodeSingle":"EANCodeGroup");
         if(unit is not null) {
             fields["UNIT_NUMBER"]=unit.Number;fields["UnitNumber"]=unit.Number;fields["UnitKind"]=unit.Kind.ToString();
             fields["LENGTH_M"]=unit.LengthMetres.ToString("0.###",CultureInfo.InvariantCulture);fields["ROLL_COUNT"]=unit.RollCount.ToString(CultureInfo.InvariantCulture);
@@ -59,6 +55,15 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             }
         }
         if(json is not null&&System.Text.Encoding.UTF8.GetByteCount(json)>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+        var boundTargets=json is null?new HashSet<string>(StringComparer.Ordinal):
+            (System.Text.Json.JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(json,new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true})
+                ??throw new InvalidDataException("Пустой профиль MXL.")).JobBindings.Keys.ToHashSet(StringComparer.Ordinal);
+        // Convenience aliases are fallback values, never an explicit ERP/local
+        // value. Do not create a conflict with a configured profile binding.
+        void Alias(string name,string source){if(!boundTargets.Contains(name)&&!fields.ContainsKey(name)&&fields.TryGetValue(source,out var value))fields[name]=value;}
+        Alias("Номенклатура","PRODUCT_NAME");Alias("НормативныйДокумент","Standart");Alias("РазмерРулона","RollDimensions");Alias("Масса1квм","Mass1sqm");
+        Alias("НомерПартии","BATCH");Alias("ДатаВыпускаБезВека","BATCH_DATE_SHORT");Alias("ДатаВыпуска","BATCH_DATE");
+        Alias("EAN13",marker==MarkerId.Roll?"EANCodeSingle":"EANCodeGroup");
         if(fields.Count>128||fields.Any(p=>p.Value.Length>2048)||fields.Values.Sum(v=>v.Length)>65536)
             throw new InvalidDataException("Данные артикула превышают размер, допустимый для макета.");
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");

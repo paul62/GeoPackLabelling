@@ -29,6 +29,11 @@ internal static class ArticlePreviewChecks {
         var reply=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductCode:article.Code,PreviewSource:PreviewArticleSource.Local),default);
         var wire=JsonSerializer.Deserialize<UiReply>(JsonSerializer.Serialize(reply,WireJson.Options),WireJson.Options)!;
         Check(wire.Accepted&&wire.ArticlePreview?.Fields["Бригада"]=="2"&&wire.Snapshot.Product==before.Product,"Preview data did not survive the operator IPC contract.");
+        var profile=LabelChecks.Profile(203,"WindowsDriver");profile.JobBindings.Clear();profile.JobBindings["Номенклатура"]="ProductCategory";
+        options.Markers[0].MxlProfileFile="preview-fixture.json";options.MxlProfiles["preview-fixture.json"]=JsonSerializer.Serialize(profile);
+        var configured=await source.ReadAsync(MarkerId.Roll,article.Code,PreviewArticleSource.Local,default);
+        Check(!configured.Fields.ContainsKey("Номенклатура"),"A convenience alias overrode the explicit profile binding.");
+        Check(ArticleMxlPreview.Render(LabelChecks.Source(),configured).Image.Png.Length>100,"An explicit profile binding conflicted with a fallback alias.");
     }
     public static Task FilledRaster() {
         var bytes=LabelChecks.Source();var profile=LabelChecks.Profile(203,"WindowsDriver");profile.JobBindings.Clear();
