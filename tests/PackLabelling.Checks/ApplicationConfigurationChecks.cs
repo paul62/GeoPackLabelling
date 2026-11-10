@@ -31,13 +31,15 @@ internal static class ApplicationConfigurationChecks {
         var rows=editor.Rows();
         Check(rows.Where(r=>r.Path[^1] is "qrRandomLength" or "qrLength").All(r=>r.ReadOnly),"QR derived lengths can be edited.");
         var random=rows.Single(r=>r.Path[^1]=="qrRandomLength");Check(editor.Value(random)=="6","QR random length did not derive from article fields.");editor.Set(random,"999");Check(editor.Value(random)=="6","Read-only QR random length was changed.");
-        Check(rows.Where(r=>r.Path[^1] is "transport" or "cpu" or "protocol" or "windowsDpi" or "authentication" or "language" or "rotation").All(r=>r.Choices?.Length>0),"Preset settings became untyped text fields.");
+        Check(rows.Where(r=>r.Path[^1] is "transport" or "cpu" or "protocol" or "windowsDpi" or "pictureDpi" or "authentication" or "language" or "rotation").All(r=>r.Choices?.Length>0),"Preset settings became untyped text fields.");
         Check(rows.Where(r=>r.Path[^1]=="password").All(r=>r.Secret)&&rows.All(r=>r.Path[^1] is not ("connectionString" or "localSqlConnectionString")),"Raw credentials were exposed as general setting rows.");
         var queue=rows.First(r=>r.Path[^1]=="windowsPrinterName");Check(queue.Choices!.Contains("PM43 — Рулон"),"Printer queue did not get dropdown choices.");
         var transports=rows.Where(r=>r.Path[^1]=="transport").ToArray();editor.Set(transports[0],"WindowsDriver");
         var dpi=rows.First(r=>r.Path[^1]=="dpi");editor.Set(dpi,"300");
+        var pictureDpi=rows.Single(r=>r.Path[^1]=="pictureDpi");Check(editor.Value(pictureDpi)=="120"&&pictureDpi.Choices!.Contains("96"),"Picture density is not independently editable with calibrated defaults.");editor.Set(pictureDpi,"96");
         var bindings=rows.Single(r=>r.Map&&r.Path[^1]=="unitBindings");editor.Add(bindings,"Roll");var binding=editor.Rows().Single(r=>r.Path[^1]=="Roll"&&r.Path.Contains("unitBindings"));editor.Set(binding,"ProductCode");
         var built=editor.Build();Check(built.Application.Markers[0].Transport=="WindowsDriver"&&built.Application.ErpArticles.UnitBindings["Roll"]=="ProductCode"&&JsonSerializer.Deserialize<LabelProfile>(built.Application.MxlProfiles["roll.json"],WireJson.Options)!.Dpi==300,"Typed edits or dictionary changes did not survive serialization.");
+        Check(JsonSerializer.Deserialize<LabelProfile>(built.Application.MxlProfiles["roll.json"],WireJson.Options)!.PictureDpi==96,"Picture density was overwritten with printer DPI.");
         editor.Delete(binding);Check(editor.Build().Application.ErpArticles.UnitBindings.Count==0,"Deleted dictionary binding survived.");
         return Task.CompletedTask;
     }

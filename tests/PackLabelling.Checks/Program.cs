@@ -4,6 +4,9 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("MXL words with different glyph ink extents share the same row baseline",MxlTextLayoutChecks.SharedBaseline),
+    ("MXL real-size pictures keep source density separate from printer DPI in preview and production",MxlNativePictureChecks.PhysicalSizeAndProduction),
+    ("Intrinsic heavy regular faces and Arial width/weight aliases retain the requested family",FontDiscoveryChecks.IntrinsicWeightAndArialAliases),
     ("Source MXL preview keeps native physical dimensions for printing",MxlWideMergeChecks.SourcePreviewUsesPhysicalDimensions),
     ("MXL default and explicit picture frames preserve physical thickness and object boundaries",MxlPictureFrameChecks.DefaultAndExplicitFrames),
     ("MXL row/column-wide merges and axis-specific exceptions match explicit raster rectangles",MxlWideMergeChecks.RowsColumnsAndExceptions),

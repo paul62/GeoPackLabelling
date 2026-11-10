@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using System.Buffers.Binary;
 using PackLabelling.Labels;
 using SkiaSharp;
 
@@ -61,6 +62,25 @@ internal static class FontDiscoveryChecks {
             var face=resolver.Get(new(Family,8,true,false));
             Check(face.FamilyName==Family&&face.IsBold,"The current user's absolute font registration was ignored.");
         } finally{key.DeleteValue(name,throwOnMissingValue:false);Cleanup(dir);}
+        return Task.CompletedTask;
+    }
+    public static Task IntrinsicWeightAndArialAliases() {
+        string dir=DirectoryForTest();
+        try {
+            byte[] font=SyntheticFonts.Regular();int tables=BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4));
+            for(int i=0;i<tables;i++) {
+                int record=12+i*16;
+                if(!font.AsSpan(record,4).SequenceEqual("OS/2"u8))continue;
+                int offset=checked((int)BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(record+8)));
+                BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(offset+4),900);
+            }
+            string path=Path.Combine(dir,"intrinsic-heavy-regular.ttf");File.WriteAllBytes(path,font);
+            using(var direct=SKTypeface.FromFile(path))Check(direct is not null&&direct.IsBold,"Synthetic numeric heavy weight was not exposed by the font loader.");
+            using var resolver=new MxlFontResolver(()=>new[]{path},_=>null);
+            Check(resolver.Get(new(Family,8,false,false)).FamilyName==Family,"A declared regular face was rejected because its family has an intrinsic heavy weight.");
+            Check(!MxlFontResolver.FamilyMatches("Arial","Arial",3,400)&&!MxlFontResolver.FamilyMatches("Arial","Arial",5,900),"Plain Arial silently selected a narrow or black alias.");
+            Check(MxlFontResolver.FamilyMatches("Arial Black","Arial",5,900)&&!MxlFontResolver.FamilyMatches("Arial Black","Arial",5,700),"Arial Black alias was confused with Arial Bold.");
+        } finally{Cleanup(dir);}
         return Task.CompletedTask;
     }
 }

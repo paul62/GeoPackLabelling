@@ -58,7 +58,7 @@ public sealed class MxlConverter {
                     float size=spec.Points*4*qpScale;
                     WithRotation(canvas,rect,(int)document.CellValue(cell,18)/10,area=>
                         DrawText(canvas,text,area,face,size,profile.MinimumFontPoints*4*qpScale,
-                        document.CellValue(cell,8),document.CellValue(cell,9),document.CellValue(cell,14)==3,warnings,new SKColor(document.Color(document.CellValue(cell,10)))));
+                        document.CellValue(cell,8),document.CellValue(cell,9),document.CellValue(cell,14)==3,warnings,new SKColor(document.Color(document.CellValue(cell,10))),qpScale));
                 }
             }
             foreach(var drawing in document.Drawings) {
@@ -79,11 +79,7 @@ public sealed class MxlConverter {
                     WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field]));
                 }
                 else {
-                    if(drawing.SizeMode==0) {
-                        if(!previewOnly)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
-                        warnings.Add("Рисунок "+drawing.Id+" показан пропорционально в границах области. Проверьте его размер в 1С.");
-                    }
-                    DrawPicture(canvas,rect,document,drawing,qpScale);
+                    DrawPicture(canvas,rect,document,drawing,qpScale,profile.PictureDpi);
                 }
             }
         }
@@ -145,8 +141,12 @@ public sealed class MxlConverter {
         }
     }
     private static void DrawText(SKCanvas canvas,string text,SKRect rect,SKTypeface face,float initialSize,float minimum,
-        long horizontal,long vertical,bool wrap,HashSet<string> warnings,SKColor color) {
-        float padding=Math.Max(1,initialSize/14);rect.Inflate(-padding,-padding);
+        long horizontal,long vertical,bool wrap,HashSet<string> warnings,SKColor color,float qpScale) {
+        // 1C uses a physical cell inset; it does not grow with the chosen font.
+        float padding=6*qpScale;
+        // Centered spreadsheet text can use the full cell width. Applying both
+        // side indents there rejects identifiers that fit the original layout.
+        if(horizontal!=6)rect.Inflate(-padding,0);
         if(rect.Width<=0 || rect.Height<=0)throw new InvalidDataException("Недостаточно места для текста: "+text);
         using var font=new SKFont(face,initialSize){Edging=SKFontEdging.Alias,Subpixel=false};
         using var paint=new SKPaint{Color=color,IsAntialias=false};
@@ -161,17 +161,22 @@ public sealed class MxlConverter {
             }
             float inkHeight=inkBottom-inkTop;
             if(inkHeight==0){inkHeight=font.Size*0.7f;inkTop=-inkHeight;}
-            // Font-wide Windows ascent/descent reserves unused accents/descenders.
-            // Fit actual glyph ink, then leave explicit spacing between baselines.
-            lineHeight=Math.Max(font.Size,inkHeight+font.Size*0.12f);
+            // Fit visible ink, but align baselines using the face's line metrics.
+            // Centering each word's ink independently makes headers with/without
+            // descenders jump vertically, unlike a 1C spreadsheet row.
+            var metrics=font.Metrics;
+            lineHeight=metrics.Descent-metrics.Ascent+metrics.Leading;
+            if(!float.IsFinite(lineHeight)||lineHeight<=0)throw new InvalidDataException("Некорректные метрики шрифта MXL.");
             totalHeight=inkHeight+(lines.Count-1)*lineHeight;
             if(totalHeight<=rect.Height && maxWidth<=rect.Width)break;
             if(font.Size<=lower+0.01f)throw new InvalidDataException("Текст не помещается в макет: "+text);
             font.Size=Math.Max(lower,font.Size*0.95f);
         }
         if(font.Size<initialSize*0.8f)warnings.Add("Часть текста уменьшена более чем на 20%; проверьте предпросмотр.");
-        float top=vertical switch{24=>rect.MidY-totalHeight/2,8=>rect.Bottom-totalHeight,_=>rect.Top};
-        float y=top-inkTop;
+        var finalMetrics=font.Metrics;
+        float blockHeight=finalMetrics.Descent-finalMetrics.Ascent+(lines.Count-1)*lineHeight;
+        float top=vertical switch{24=>rect.MidY-blockHeight/2,8=>rect.Bottom-padding-blockHeight,_=>rect.Top+padding};
+        float y=top-finalMetrics.Ascent;
         foreach(string line in lines) {
             float w=font.MeasureText(line);float x=horizontal switch{6=>rect.MidX-w/2,2=>rect.Right-w,_=>rect.Left};
             canvas.DrawText(line,x,y,SKTextAlign.Left,font,paint);y+=lineHeight;
@@ -201,7 +206,7 @@ public sealed class MxlConverter {
         }
         return result;
     }
-    private static void DrawPicture(SKCanvas canvas,SKRect rect,MxlDocument document,MxlDrawing drawing,float qpScale) {
+    private static void DrawPicture(SKCanvas canvas,SKRect rect,MxlDocument document,MxlDrawing drawing,float qpScale,int pictureDpi) {
         byte[] bytes=document.Pictures[drawing.Picture-1];
         using var stream=new SKMemoryStream(bytes);
         using var codec=SKCodec.Create(stream)??throw new InvalidDataException("Неизвестный формат изображения MXL.");
@@ -216,11 +221,16 @@ public sealed class MxlConverter {
         // half the frame width. An explicit palette entry with style 0 disables it.
         var content=rect;content.Inflate(-stroke/2,-stroke/2);
         if(content.Width<=0||content.Height<=0)throw new InvalidDataException("Рамка не оставляет места для рисунка MXL.");
+        var clip=content;
         if(drawing.SizeMode is 0 or 2) {
-            float scale=Math.Min(content.Width/image.Width,content.Height/image.Height);
+            // Real-size pictures use an explicit source-pixel density. 120 DPI
+            // reproduces the supplied 1C reference, independently of desktop DPI.
+            // Proportional mode instead fits the complete image to the object.
+            float scale=drawing.SizeMode==0?288f/pictureDpi*qpScale:Math.Min(content.Width/image.Width,content.Height/image.Height);
             float w=image.Width*scale,h=image.Height*scale;content=new(content.MidX-w/2,content.MidY-h/2,content.MidX+w/2,content.MidY+h/2);
         }
-        using var paint=new SKPaint{IsAntialias=false};canvas.DrawBitmap(image,content,paint);
+        using var paint=new SKPaint{IsAntialias=false};
+        canvas.Save();try{canvas.ClipRect(clip);canvas.DrawBitmap(image,content,paint);}finally{canvas.Restore();}
         if(stroke>0) {
             using var border=new SKPaint{Color=SKColors.Black,IsAntialias=false,Style=SKPaintStyle.Stroke,StrokeWidth=stroke};
             using var dots=line.Style==2?SKPathEffect.CreateDash([stroke,2*stroke],0):null;

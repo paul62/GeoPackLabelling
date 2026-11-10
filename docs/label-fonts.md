@@ -15,3 +15,5 @@
 
 Источники: https://github.com/google/fonts/tree/main/ofl/ptsansnarrow и https://github.com/google/fonts/tree/main/ofl/robotocondensed .
 
+
+Обычный Arial проверяется отдельно от его уплотнённых и тяжёлых вариантов. Если загрузчик возвращает внутреннее имя Arial для Arial Narrow, проверяется ширина Condensed; для Arial Black — тяжёлое начертание. Объявленное Regular не считается Bold только из-за собственной насыщенности семейства. Это позволяет использовать настоящий Arial Black Regular без замены шрифта.
