@@ -179,6 +179,7 @@ try {
     Write-Host 'PASS: first-start administrator settings without LocalConfig/SQL/service and masked password round trip at two resolutions.'
     Write-Host 'PASS: service-scoped Windows printer catalog IPC and mixed Windows dropdown/TCP address settings at two resolutions.'
     Write-Host 'PASS: published converter, frozen MXL PNG fetched over IPC, responsive WinForms and proportional previews/equal marker geometry at two resolutions.' 
+    Write-Host 'PASS: local/ERP preview picker, filled raster, frozen Windows print drawing and non-overlapping article/batch/preview/settings/service controls.'
 } finally {
     if ($pipe) { $pipe.Dispose() }
     if ($ui -and !$ui.HasExited) { [void]$ui.CloseMainWindow(); if (!$ui.WaitForExit(5000)) { $ui.Kill() } }

@@ -83,5 +83,16 @@ internal sealed class ArticlePreviewPicker : Form {
         foreach(var control in controls)if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Article picker control clipped.");
         for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Article picker controls overlap.");
     }
-    protected override void Dispose(bool disposing){if(disposing){_stop.Cancel();_stop.Dispose();}base.Dispose(disposing);}
+    internal async Task CheckSourcesAsync() {
+        if(!_client.IsFormTest)return;
+        await LoadAsync();
+        if(_grid.Rows.Count!=100||_total!=235||!_next.Enabled)throw new InvalidOperationException("Local preview picker did not page the complete catalog.");
+        _offset=100;await LoadAsync();
+        if((_grid.Rows[0].Tag as string)!="00000101")throw new InvalidOperationException("Preview picker lost local page codes.");
+        _busy=true;_source.SelectedIndex=1;_busy=false;await LoadAsync();
+        if(_grid.Rows.Count!=1||_erp?.Source!=PreviewArticleSource.ErpCurrent)throw new InvalidOperationException("Preview picker did not display the current ERP row.");
+        var shown=_erp;await ChooseAsync();
+        if(!ReferenceEquals(shown,Selected))throw new InvalidOperationException("ERP selection reread or replaced the displayed candidate.");
+    }
+    protected override void Dispose(bool disposing){if(disposing&&!IsDisposed){_stop.Cancel();_stop.Dispose();}base.Dispose(disposing);}
 }
