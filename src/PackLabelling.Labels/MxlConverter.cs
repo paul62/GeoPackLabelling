@@ -120,11 +120,15 @@ public sealed class MxlConverter {
             // silently replacing it with a solid stroke changes the source layout.
             using var dots=line.Style==2?SKPathEffect.CreateDash([paint.StrokeWidth,2*paint.StrokeWidth],0):null;
             paint.PathEffect=dots;
+            // A cell border occupies the strip to the right/below its grid
+            // coordinate in 1C output. Centering a pen on that coordinate shifts
+            // every edge by half its thickness and shortens the outer corners.
+            float half=paint.StrokeWidth/2,tail=paint.StrokeWidth;
             switch(side) {
-                case 1:canvas.DrawLine(r.Left,r.Top,r.Left,r.Bottom,paint);break;
-                case 2:canvas.DrawLine(r.Left,r.Top,r.Right,r.Top,paint);break;
-                case 3:canvas.DrawLine(r.Right,r.Top,r.Right,r.Bottom,paint);break;
-                case 4:canvas.DrawLine(r.Left,r.Bottom,r.Right,r.Bottom,paint);break;
+                case 1:canvas.DrawLine(r.Left+half,r.Top,r.Left+half,r.Bottom+tail,paint);break;
+                case 2:canvas.DrawLine(r.Left,r.Top+half,r.Right+tail,r.Top+half,paint);break;
+                case 3:canvas.DrawLine(r.Right+half,r.Top,r.Right+half,r.Bottom+tail,paint);break;
+                case 4:canvas.DrawLine(r.Left,r.Bottom+half,r.Right+tail,r.Bottom+half,paint);break;
             }
         }
     }
