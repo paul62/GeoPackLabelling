@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Dotted MXL borders retain ink and gaps in preview and production at three print resolutions",MxlRegressionChecks.DottedBordersPreserveGaps),
     ("Installed fonts resolve by metadata independently of renamed files and share a conversion cache",FontDiscoveryChecks.RenamedFilesAndCache),
     ("TTC styles, DirectWrite width aliases and fresh font discovery preserve the original family",FontDiscoveryChecks.CollectionsAndMissingStyles),
     ("Native Windows per-user font registrations work without a refreshed system font manager",FontDiscoveryChecks.UserRegistryRegistration),

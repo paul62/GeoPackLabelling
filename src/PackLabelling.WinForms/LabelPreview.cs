@@ -55,9 +55,43 @@ internal sealed class LabelPreview : Control {
         double scale=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
         int w=Math.Max(1,(int)(_image.Width*scale)),h=Math.Max(1,(int)(_image.Height*scale));
         var paper=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
-        g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
-        g.DrawImage(_image,paper,0,0,_image.Width,_image.Height,GraphicsUnit.Pixel);
+        // Nearest-neighbour reduction skips source rows/columns completely: a
+        // one-pixel cell border can vanish at a particular window size.
+        g.InterpolationMode=w<_image.Width||h<_image.Height?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode=PixelOffsetMode.Half;
+        using var attributes=new System.Drawing.Imaging.ImageAttributes();
+        attributes.SetWrapMode(WrapMode.TileFlipXY);
+        g.DrawImage(_image,paper,0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
         using var pen=new Pen(Theme.Edge);g.DrawRectangle(pen,paper);
+    }
+    internal static void CheckReducedBorders(string screenshot) {
+        // Exercise this control's actual OnPaint path, rather than just checking
+        // its interpolation setting. Odd source coordinates reveal skipped pixels.
+        foreach(var size in new[]{new Size(180,140),new Size(310,220),new Size(420,300),new Size(860,610)}) {
+            using var view=new LabelPreview(UnitKind.Roll){Compact=true,Size=size};
+            view._image=new Bitmap(1000,700);
+            using(var graphics=Graphics.FromImage(view._image)) {
+                graphics.Clear(Color.White);
+                using var line=new Pen(Color.Black,1);
+                foreach(int x in new[]{101,203,397,601,803,899})graphics.DrawLine(line,x,0,x,699);
+                foreach(int y in new[]{97,199,303,499,603})graphics.DrawLine(line,0,y,999,y);
+            }
+            using var result=new Bitmap(size.Width,size.Height);
+            view.DrawToBitmap(result,new Rectangle(Point.Empty,size));
+            double scale=Math.Min((size.Width-2)/1000d,(size.Height-2)/700d);
+            int w=Math.Max(1,(int)(1000*scale)),h=Math.Max(1,(int)(700*scale));
+            int ox=1+(size.Width-2-w)/2,oy=1+(size.Height-2-h)/2;
+            bool Ink(int x,int y)=>result.GetPixel(x,y).R<245;
+            foreach(int sourceX in new[]{101,203,397,601,803,899}) {
+                int x=ox+(int)Math.Round((sourceX+0.5)*w/1000d),y=oy+(int)(h*0.61);
+                if(!Enumerable.Range(x-2,5).Any(px=>Ink(px,y)))throw new InvalidOperationException("A thin vertical preview border disappeared at "+size+", x="+sourceX);
+            }
+            foreach(int sourceY in new[]{97,199,303,499,603}) {
+                int y=oy+(int)Math.Round((sourceY+0.5)*h/700d),x=ox+(int)(w*0.53);
+                if(!Enumerable.Range(y-2,5).Any(py=>Ink(x,py)))throw new InvalidOperationException("A thin horizontal preview border disappeared at "+size+", y="+sourceY);
+            }
+            result.Save(screenshot+"."+size.Width+"x"+size.Height+".png",System.Drawing.Imaging.ImageFormat.Png);
+        }
     }
     protected override void Dispose(bool disposing){if(disposing){_generation++;_image?.Dispose();_image=null;}base.Dispose(disposing);}
 }
