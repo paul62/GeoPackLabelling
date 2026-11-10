@@ -25,12 +25,15 @@ internal static class MxlTextLayoutChecks {
                 var cell=doc.Rows.Single(r=>r.Index==6).Cells.Single(c=>c.Column==col);var range=doc.CellRange(cell);
                 int left=(int)Math.Ceiling(ox+doc.ColumnPositions[range.Left]*scale),right=(int)Math.Floor(ox+doc.ColumnPositions[range.Right+1]*scale);
                 int top=(int)Math.Ceiling(oy+doc.RowPositions[range.Top]*scale),bottom=(int)Math.Floor(oy+doc.RowPositions[range.Bottom+1]*scale);
-                int first=-1;
-                for(int y=top;y<bottom&&first<0;y++)for(int x=left;x<right;x++)if(result.Raster.Black(x,y)){first=y;break;}
+                int first=-1,last=-1;
+                for(int y=top;y<bottom;y++)for(int x=left;x<right;x++)if(result.Raster.Black(x,y)){if(first<0)first=y;last=y;break;}
                 if(first<0)throw new Exception("Header glyph disappeared.");
-                font.MeasureText(text,out var bounds);return first-bounds.Top;
+                font.MeasureText(text,out var bounds);return (first+last+1)/2d-(bounds.Top+bounds.Bottom)/2d;
             }
-            if(Math.Abs(Baseline(0,"A")-Baseline(2,"g"))>1.25)throw new Exception("Letters with descenders move the header baseline at "+dpi+" DPI.");
+            // Flat glyph tops make the ink-box estimate independent of whether
+            // a triangle's narrow apex falls between two device-pixel centers.
+            double first=Baseline(0,"A"),second=Baseline(2,"g");
+            if(Math.Abs(first-second)>1.25)throw new Exception("Letters with descenders move the header baseline at "+dpi+" DPI: "+first+" / "+second+".");
         }
         return Task.CompletedTask;
         } finally{try{File.Delete(path);}catch(IOException){}}
