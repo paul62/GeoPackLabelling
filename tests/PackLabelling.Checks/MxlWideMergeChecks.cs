@@ -43,4 +43,13 @@ internal static class MxlWideMergeChecks {
         }
         return Task.CompletedTask;
     }
+    public static Task SourcePreviewUsesPhysicalDimensions() {
+        var bytes=SyntheticMxl.Create();var doc=MxlDocument.Load(bytes);var preview=MxlFilePreview.Render(bytes);
+        const int dpi=203;const double margin=1;
+        int expectedWidth=(int)Math.Round((doc.WidthQuarterPoints*25.4/288+2*margin)*dpi/25.4);
+        int expectedHeight=(int)Math.Round((doc.HeightQuarterPoints*25.4/288+2*margin)*dpi/25.4);
+        Check(preview.Raster.Width==expectedWidth&&preview.Raster.Height==expectedHeight,"Source preview silently rescaled the physical MXL page.");
+        Check(Math.Abs(preview.Scale-1)<0.005,"Source preview enlarged the original cells, fonts and lines before printing.");
+        return Task.CompletedTask;
+    }
 }

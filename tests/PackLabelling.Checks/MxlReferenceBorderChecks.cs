@@ -42,7 +42,7 @@ internal static class MxlReferenceBorderChecks {
             Check(Math.Abs(pixels-points*4*scale)<=1.1,"MXL "+points+" pt border has "+pixels+" px at "+dpi+" dpi; expected "+points*4*scale+".");
             int first=Enumerable.Range(y-12,25).First(py=>raster.Black(x,py));
             double edge=oy+doc.RowPositions[6]*scale;
-            Check(Math.Abs(first+0.5-edge)<=0.75,"Cell border shifted above its grid coordinate at "+dpi+" dpi.");
+            Check(Math.Abs(first-edge)<=0.75,"Cell border shifted from its grid coordinate at "+dpi+" dpi: first ink "+first+", edge "+edge+".");
         }
         return Task.CompletedTask;
     }

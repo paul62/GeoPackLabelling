@@ -124,6 +124,18 @@ public sealed class MxlConverter {
             // coordinate in 1C output. Centering a pen on that coordinate shifts
             // every edge by half its thickness and shortens the outer corners.
             float half=paint.StrokeWidth/2,tail=paint.StrokeWidth;
+            if(line.Style==1) {
+                // Solid borders in the reference PDF are filled strips. Draw
+                // those directly to avoid a stroked path's pixel-grid snapping.
+                paint.Style=SKPaintStyle.Fill;
+                var strip=side switch {
+                    1=>new SKRect(r.Left,r.Top,r.Left+tail,r.Bottom+tail),
+                    2=>new SKRect(r.Left,r.Top,r.Right+tail,r.Top+tail),
+                    3=>new SKRect(r.Right,r.Top,r.Right+tail,r.Bottom+tail),
+                    _=>new SKRect(r.Left,r.Bottom,r.Right+tail,r.Bottom+tail)
+                };
+                canvas.DrawRect(strip,paint);continue;
+            }
             switch(side) {
                 case 1:canvas.DrawLine(r.Left+half,r.Top,r.Left+half,r.Bottom+tail,paint);break;
                 case 2:canvas.DrawLine(r.Left,r.Top+half,r.Right+tail,r.Top+half,paint);break;

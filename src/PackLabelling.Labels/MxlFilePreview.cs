@@ -12,12 +12,13 @@ public static class MxlFilePreview {
     }
     internal static LabelProfile ProfileFor(MxlDocument document) {
         var profile=new LabelProfile {WidthMm=100,HeightMm=75,Dpi=203,Language="WindowsDriver",AllowFontSubstitution=true,MarginMm=1};
-        double aspect=document.WidthQuarterPoints/document.HeightQuarterPoints;
-        if(!double.IsFinite(aspect)||aspect<=0)throw new InvalidDataException("Некорректные размеры MXL.");
-        profile.WidthMm=aspect>=1?Math.Min(200,100*aspect):100;
-        profile.HeightMm=profile.WidthMm/aspect;
-        if(profile.HeightMm>500){profile.HeightMm=500;profile.WidthMm=500*aspect;}
-        if(profile.WidthMm<10||profile.HeightMm<10)throw new InvalidDataException("Пропорции MXL выходят за пределы предпросмотра.");
+        // A source preview may be printed. Its physical size must come from
+        // MXL's 1/288-inch units; fitting the window belongs to the UI only.
+        profile.WidthMm=document.WidthQuarterPoints*25.4/288+2*profile.MarginMm;
+        profile.HeightMm=document.HeightQuarterPoints*25.4/288+2*profile.MarginMm;
+        if(!double.IsFinite(profile.WidthMm)||!double.IsFinite(profile.HeightMm)||
+            profile.WidthMm is <10 or >500||profile.HeightMm is <10 or >500)
+            throw new InvalidDataException("Исходный размер MXL с полями выходит за диапазон 10..500 мм.");
         return profile;
     }
 }
