@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("MXL row/column-wide merges and axis-specific exceptions match explicit raster rectangles",MxlWideMergeChecks.RowsColumnsAndExceptions),
+    ("Invalid MXL row/column-wide merge metadata is rejected",MxlWideMergeChecks.InvalidRanges),
     ("Missing MXL border attributes stay absent even with a solid first palette entry",MxlReferenceBorderChecks.AbsentBordersAreNotPaletteZero),
     ("MXL border thickness uses points rather than quarter-points at three print resolutions",MxlReferenceBorderChecks.ThicknessUsesPoints),
     ("Preview selection reads local or current ERP data without changing production or creating identifiers",ArticlePreviewChecks.ReadOnlySources),

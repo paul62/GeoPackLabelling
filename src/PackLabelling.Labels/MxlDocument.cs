@@ -110,14 +110,18 @@ public sealed class MxlDocument {
         cursor.Skip(2);
         var merges=cursor.Next().List;int mergeCount=Bound(merges[0].Int,0,4096,"объединений");
         if(merges.Count!=mergeCount+1)throw new InvalidDataException("Повреждены объединения MXL.");
-        var ranges=new List<MxlRange>();
+        var ranges=new List<MxlRange>();var unmerges=new List<(MxlRange Range,int Axis)>();
         foreach(var node in merges.Skip(1)) {
             var a=node.List;if(a.Count!=5)throw new InvalidDataException("Неизвестное объединение MXL.");
-            if(a[4].Int==0)ranges.Add(Range(a)); // 1/2 describe unmerge history, not active merges.
-            else if(a[4].Int is not (1 or 2))throw new InvalidDataException("Неизвестный вид объединения MXL.");
+            if(a[4].Int==0)ranges.Add(Range(a));
+            else if(a[4].Int is 1 or 2)unmerges.Add((Range(a),a[4].Int));
+            else throw new InvalidDataException("Неизвестный вид объединения MXL.");
         }
-        doc.Merges=ranges;
-        cursor.Skip(2);var named=cursor.Next().List;int namedCount=Bound(named[0].Int,0,256,"имён");
+        // These two blocks are row/column-wide merges. Flags 1/2 above are
+        // exceptions to them, not obsolete edit history.
+        var rowMerges=cursor.Next();var columnMerges=cursor.Next();
+        doc.Merges=MxlMergeResolver.Resolve(doc.ColumnCount,doc.RowCount,ranges,unmerges,rowMerges,columnMerges);
+        var named=cursor.Next().List;int namedCount=Bound(named[0].Int,0,256,"имён");
         if(named.Count!=namedCount*2+1)throw new InvalidDataException("Повреждены именованные области MXL.");
         var names=new List<MxlNamedItem>();
         for(int i=0;i<namedCount;i++) {

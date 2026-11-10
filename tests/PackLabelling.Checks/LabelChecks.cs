@@ -29,7 +29,8 @@ internal static class LabelChecks {
     }
     public static Task SourceLayout() {
         var d=MxlDocument.Load(Source());Check(d.RowCount==14 && d.ColumnCount==9 && d.Pictures.Count==5 && d.Drawings.Count==5,"Layout elements lost.");
-        Check(d.Merges.Count==8 && d.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text=="Предприятие-изготовитель"),"Merges or manufacturer placeholder lost.");
+        Check(d.Merges.Count==11 && d.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text=="Предприятие-изготовитель"),"Merges or manufacturer placeholder lost.");
+        Check(d.Merges.Contains(new(8,11,8,13)),"Row-wide merge at the lower-right outer frame was lost.");
         Check(d.Pictures.All(p=>p.Length<100),"Original enterprise artwork was retained.");
         var synthetic=MxlDocument.Load(SyntheticMxl.Create());
         Check(synthetic.Merges.Count==17 && synthetic.Rows.SelectMany(r=>r.Cells).Any(c=>c.Text.Contains("\"TEST\"")),"Synthetic doubled quotes were not preserved.");
