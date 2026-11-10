@@ -63,6 +63,7 @@ internal sealed class MainForm : Form {
         _articles=new ArticlesPanel(_client,_stop.Token,_batch);
         _settings=new AdministratorSettingsPanel(_client,_stop.Token,()=>_snapshot);
         _batch.Dismissed+=()=>PerformLayout();_batch.Confirmed+=()=>SetTab(0);
+        _articles.BatchRequested+=()=>{if(_snapshot?.BatchChanges?.FirstOrDefault() is {} pending){_batch.ShowRequest(pending);SetTab(1);}};
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
@@ -225,7 +226,7 @@ internal sealed class MainForm : Form {
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
         _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=!_sending;_tabs[5].Enabled=_online&&s is not null;
-        _settings.Observe(s,_online);_articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
+        _settings.Observe(s,_online);_articles.ObserveBatchRequest(_online&&(s?.BatchChanges?.Length??0)>0);_articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null)_manualConfirmation=null;
         else if(_manualConfirmation.HasValue && _manualConfirmation!=pending.JobId)_manualConfirmation=null;
@@ -285,7 +286,7 @@ internal sealed class MainForm : Form {
             if(index>=0)_historyGrid.CurrentCell=_historyGrid[0,index];UpdateHistoryButton();
         }
         if(_batch.Request is null && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
-            string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}";
+            string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}/{change.ShiftKey}";
             if(!_batchPrompts.Add(key))continue;
             if(_batchPrompts.Count>200)_batchPrompts.Clear();
             BeginInvoke(()=>{if(!IsDisposed && Enabled && _batch.Request is null && _snapshot?.BatchChanges?.Contains(change)==true){_batch.ShowRequest(change);_ = OpenTabAsync(1);}});

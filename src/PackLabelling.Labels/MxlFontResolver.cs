@@ -3,7 +3,7 @@ using SkiaSharp;
 namespace PackLabelling.Labels;
 
 public static class MxlFontResolver {
-    public static SKTypeface Resolve(MxlFont spec,bool allowSubstitution=false) {
+    public static SKTypeface Resolve(MxlFont spec) {
         var weight=spec.Bold?SKFontStyleWeight.Bold:SKFontStyleWeight.Normal;
         var slant=spec.Italic?SKFontStyleSlant.Italic:SKFontStyleSlant.Upright;
         bool narrow=spec.Family.Equals("Arial Narrow",StringComparison.OrdinalIgnoreCase);
@@ -23,8 +23,7 @@ public static class MxlFontResolver {
             if(original is not null&&original.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase)&&original.IsBold==spec.Bold&&original.IsItalic==spec.Italic){face?.Dispose();return original;}
             original?.Dispose();
         }
-        if(allowSubstitution&&face is not null)return face;
         face?.Dispose();
-        throw new InvalidDataException("Не установлен исходный шрифт Arial Narrow ("+filename+"). Запустите Install-Arial-Narrow.cmd, выберите папку с лицензированными файлами Arial Narrow и перезапустите приложение и службу. Автоматическая замена в просмотре отключена.");
+        throw new InvalidDataException("Не установлен исходный шрифт Arial Narrow ("+filename+"). Запустите Install-Arial-Narrow.cmd, выберите папку с лицензированными файлами Arial Narrow и перезапустите приложение и службу. Автоматическая замена Arial Narrow отключена.");
     }
 }

@@ -47,7 +47,7 @@ public sealed class MxlConverter {
                     string text=CellText(document,profile,cell,values);
                     if(text.Length==0)continue;
                     var spec=document.Fonts[(int)document.CellValue(cell,0)];
-                    using var face=MxlFontResolver.Resolve(spec,profile.AllowFontSubstitution&&!previewOnly);
+                    using var face=MxlFontResolver.Resolve(spec);
                     if(face is null)throw new InvalidDataException("Не найден шрифт: "+spec.Family);
                     if(!face.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase)) {
                         string warning=$"Шрифт {spec.Family} заменён на {face.FamilyName}.";

@@ -7,7 +7,10 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly DataGridView _grid=new();
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ");
+    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ");
+    private bool _batchPending;
+    public event Action? BatchRequested;
+    public void ObserveBatchRequest(bool pending){_batchPending=pending;UpdateButtons();}
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private readonly BatchChangePanel? _batch;
@@ -39,7 +42,8 @@ internal sealed class ArticlesPanel : UserControl {
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
         _refresh.Click+=async(_,_)=>await RefreshAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add]);
+        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_chooseBatch]);
+        _chooseBatch.Visible=batch is not null;_chooseBatch.Click+=(_,_)=>BatchRequested?.Invoke();
         _add.Click+=(_,_)=>OpenEditor();
         if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
@@ -114,13 +118,15 @@ internal sealed class ArticlesPanel : UserControl {
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
+        _chooseBatch.Enabled=_batchPending&&!_stop.IsCancellationRequested;
         _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
         int top=_batch?.Visible==true?344:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),336);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),44);
-        _count.SetBounds(16,top+54,Math.Max(1,Width-370),44);
+        _count.SetBounds(16,top+54,Math.Max(1,Width-(_batch is null?370:610)),44);
+        _chooseBatch.SetBounds(Width-586,top+48,234,56);
         _add.SetBounds(Width-344,top+48,160,56);
         _refresh.SetBounds(Width-176,top+48,160,56);
         _grid.SetBounds(12,top+112,Math.Max(1,Width-24),Math.Max(80,Height-top-304));
