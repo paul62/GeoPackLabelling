@@ -4,6 +4,9 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Installed fonts resolve by metadata independently of renamed files and share a conversion cache",FontDiscoveryChecks.RenamedFilesAndCache),
+    ("TTC styles, DirectWrite width aliases and fresh font discovery preserve the original family",FontDiscoveryChecks.CollectionsAndMissingStyles),
+    ("Native Windows per-user font registrations work without a refreshed system font manager",FontDiscoveryChecks.UserRegistryRegistration),
     ("Inactive snapshots and admin offline-entry prohibition cannot bypass selection",BatchPolicyChecks.InactiveSnapshotsAndOfflinePermission),
     ("An ambiguous active request cannot become an automatic disabled-marker skip",BatchPolicyChecks.UncertainRequestCannotBeSkipped),
     ("Both pallet sides finish the frozen old batch across a shift boundary",BatchPolicyChecks.PalletFinishesAcrossShiftBoundary),

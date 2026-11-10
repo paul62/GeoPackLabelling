@@ -22,6 +22,7 @@ public sealed class MxlConverter {
         double physicalScale=qpScale*288/profile.Dpi;
         float originX=(float)((width-document.WidthQuarterPoints*qpScale)/2),originY=(float)((height-document.HeightQuarterPoints*qpScale)/2);
         var warnings=new HashSet<string>(document.Warnings,StringComparer.Ordinal);
+        using var fonts=new MxlFontResolver();
         using var bitmap=new SKBitmap(width,height,SKColorType.Bgra8888,SKAlphaType.Opaque);
         using(var canvas=new SKCanvas(bitmap)) {
             canvas.Clear(SKColors.White);
@@ -47,9 +48,9 @@ public sealed class MxlConverter {
                     string text=CellText(document,profile,cell,values);
                     if(text.Length==0)continue;
                     var spec=document.Fonts[(int)document.CellValue(cell,0)];
-                    using var face=MxlFontResolver.Resolve(spec);
+                    var face=fonts.Get(spec);
                     if(face is null)throw new InvalidDataException("Не найден шрифт: "+spec.Family);
-                    if(!face.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase)) {
+                    if(!MxlFontResolver.IsOriginal(spec,face)) {
                         string warning=$"Шрифт {spec.Family} заменён на {face.FamilyName}.";
                         if(!profile.AllowFontSubstitution)throw new InvalidDataException(warning+" Установите исходный шрифт или явно разрешите замену для проверки.");
                         warnings.Add(warning);
@@ -240,4 +241,5 @@ public sealed class MxlConverter {
         return data.ToArray();
     }
 }
+
 

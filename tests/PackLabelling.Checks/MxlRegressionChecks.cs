@@ -7,7 +7,7 @@ internal static class MxlRegressionChecks {
         foreach(bool bold in new[]{false,true}) {
             try {
                 using var face=MxlFontResolver.Resolve(new("Arial Narrow",8,bold,false));
-                Check(face.FamilyName.Equals("Arial Narrow",StringComparison.OrdinalIgnoreCase)&&face.IsBold==bold,"A different family or weight was silently used for Arial Narrow.");
+                Check(MxlFontResolver.IsOriginal(new("Arial Narrow",8,bold,false),face),"A different family or weight was silently used for Arial Narrow.");
             } catch(InvalidDataException ex) {
                 Check(ex.Message.Contains("Install-Arial-Narrow.cmd",StringComparison.Ordinal),"Missing original font has no actionable installation message.");
             }
