@@ -72,6 +72,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _empty.SetBounds(inset,184,Math.Max(1,Width-24),56);
     }
     internal void CheckLayout() {
+        LayoutAudit.Check(this);
         PerformLayout();
         if(AutoScroll||VerticalScroll.Visible||HorizontalScroll.Visible)throw new InvalidOperationException("Service equipment must not scroll.");
         foreach(var button in _outputs.Select(x=>x.Command))if(button.Height<56||!ClientRectangle.Contains(button.Bounds))throw new InvalidOperationException("Service touch controls must fit their equipment column.");

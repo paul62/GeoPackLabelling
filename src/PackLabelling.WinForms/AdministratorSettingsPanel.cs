@@ -258,6 +258,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         CheckLayout();
     }
     internal void CheckLayout() {
+        LayoutAudit.Check(this);
         PerformLayout();foreach(var c in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(c.Bounds))throw new InvalidOperationException("Administrator settings controls are clipped.");
         if(_section.DropDownStyle!=ComboBoxStyle.DropDownList||_save.Height<56)throw new InvalidOperationException("Settings presets or touch controls changed.");
         foreach(DataGridViewRow display in _grid.Rows)if(display.Tag is ApplicationSettingRow {Choices.Length:>0}&&display.Cells[1] is not DataGridViewComboBoxCell)throw new InvalidOperationException("A predefined setting is not a dropdown.");

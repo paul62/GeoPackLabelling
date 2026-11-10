@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Preview selection reads local or current ERP data without changing production or creating identifiers",ArticlePreviewChecks.ReadOnlySources),
+    ("Filled MXL preview uses the chosen fields and identifies missing values without generating QR",ArticlePreviewChecks.FilledRaster),
     ("Dotted MXL borders retain ink and gaps in preview and production at three print resolutions",MxlRegressionChecks.DottedBordersPreserveGaps),
     ("Installed fonts resolve by metadata independently of renamed files and share a conversion cache",FontDiscoveryChecks.RenamedFilesAndCache),
     ("TTC styles, DirectWrite width aliases and fresh font discovery preserve the original family",FontDiscoveryChecks.CollectionsAndMissingStyles),
@@ -128,7 +130,10 @@ foreach(var(name,run)in cases) {
     try{await run();Console.WriteLine("PASS "+name);}
     catch(Exception ex){failed++;Console.WriteLine("FAIL "+name+": "+ex.Message);}
 }
-if(args.Contains("--database-integration"))failed+=await DatabaseIntegrationChecks.RunAsync(Directory.GetCurrentDirectory());
+if(args.Contains("--database-integration")) {
+    failed+=await DatabaseIntegrationChecks.RunAsync(Directory.GetCurrentDirectory());
+    failed+=await CurrentErpPreviewSqlChecks.RunAsync();
+}
 return failed==0?0:1;
 
 static void Check(bool condition,string message){if(!condition)throw new Exception(message);}

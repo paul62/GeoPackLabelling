@@ -54,6 +54,13 @@ internal sealed class FormDemoData {
                         return new(request.Id,true,"",SnapshotCore(),EquipmentSettings:SettingsView());
                     case CommandKind.ListWindowsPrinters:
                         return new(request.Id,true,"",SnapshotCore(),WindowsPrinters:new(["PM43 — Рулон","PM43 — Поддон 1","PM43 — Поддон 2"],"Тестовая служба"));
+                    case CommandKind.ReadArticlePreview:
+                        var previewRow=request.PreviewSource==PreviewArticleSource.ErpCurrent?_articles[1]:_articles.SingleOrDefault(r=>r[10]==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
+                        var previewProduct=new ProductData(previewRow[10]!,previewRow[12]+" · "+previewRow[13],previewRow[1]!,new(2026,10,20));
+                        var fields=ArticleColumns.Select((name,i)=>(name,value:previewRow[i])).Where(p=>p.value is not null&&p.name is not ("local_fields" or "cached_utc")).ToDictionary(p=>p.name,p=>p.value!,StringComparer.Ordinal);
+                        fields["Номенклатура"]=previewProduct.Name;fields["НомерПартии"]=previewProduct.Batch;fields["ДатаВыпускаБезВека"]="20.10.26";
+                        fields["НормативныйДокумент"]="ТУ ТЕСТ";fields["РазмерРулона"]="1 × 10";fields["Масса1квм"]="4,0";fields["ПлощадьРулона"]="10";fields["Бригада"]="2";
+                        return new(request.Id,true,"",SnapshotCore(),ArticlePreview:new(previewProduct,request.Marker??MarkerId.Roll,fields,null,[],request.PreviewSource??PreviewArticleSource.Local));
                     case CommandKind.SaveEquipmentSettings:
                         if(_rollEnabled||_palletEnabled||_markers.Any(m=>m.CanApply))throw new InvalidOperationException("Отключите маркировку рулона и поддона и завершите отпечатки.");
                         if(request.ExpectedSettingsRevision!=_settingsRevision)throw new InvalidOperationException("Нажмите ОБНОВИТЬ и повторите изменение.");

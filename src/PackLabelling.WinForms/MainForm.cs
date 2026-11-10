@@ -225,7 +225,7 @@ internal sealed class MainForm : Form {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
-        _tabs[2].Enabled=_online&&s is not null;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=!_sending;_tabs[5].Enabled=_online&&s is not null;
+        _tabs[2].Enabled=true;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=!_sending;_tabs[5].Enabled=_online&&s is not null;
         _settings.Observe(s,_online);_articles.ObserveBatchRequest(_online&&(s?.BatchChanges?.Length??0)>0);_articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null)_manualConfirmation=null;
@@ -408,7 +408,9 @@ internal sealed class MainForm : Form {
                 if(Application.OpenForms.Count!=windows||Controls.Cast<Control>().SelectMany(Descendants).Any(c=>c is Form))
                     throw new InvalidOperationException("A navigation section opened another window.");
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
+                if(tab==1)_articles.CheckLayout();
                 if(tab==4)_settings.CheckLayout();
+                if(tab==2){await _previews.CheckArticlePreviewAsync();_previews.CheckLayout();}
                 if(tab==5) {
                     _serviceList.PerformLayout();
                     if(_serviceList.AutoScroll||_serviceList.VerticalScroll.Visible||_serviceList.HorizontalScroll.Visible||_serviceList.Controls.Count!=3)
@@ -418,6 +420,7 @@ internal sealed class MainForm : Form {
                 using var image=RenderLayout();image.Save(screenshot+".tab-"+tab+".png",System.Drawing.Imaging.ImageFormat.Png);
             }
             await ArticlesPanel.CheckVirtualCatalogAsync();
+            ArticlesPanel.CheckCompactBatchLayout(_client);
             if(_client.IsFormTest)FormDemoData.Check();
         } finally {SetTab(0);}
         static IEnumerable<Control> Descendants(Control root) {

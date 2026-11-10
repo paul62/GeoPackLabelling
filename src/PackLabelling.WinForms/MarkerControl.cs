@@ -43,6 +43,7 @@ internal sealed class MarkerControl : BorderPanel {
     }
     internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds,b.Enabled}).ToArray()};
     internal void CheckLayout() {
+        LayoutAudit.Check(this);
         var buttons=new[]{_print,_apply,_reset};
         if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top-_printer.Bottom!=6)
             throw new InvalidOperationException("Marker captions must have 12px insets and remain clear of the buttons.");

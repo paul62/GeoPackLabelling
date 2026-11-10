@@ -74,4 +74,5 @@ internal sealed class BatchChangePanel : UserControl {
         _dateCaption.SetBounds(300,202,270,24);_batchDate.SetBounds(300,228,270,34);
         _yes.SetBounds(Math.Max(12,Width-492),272,234,56);_no.SetBounds(Math.Max(258,Width-246),272,234,56);
     }
+    internal void CheckLayout()=>LayoutAudit.Check(this);
 }

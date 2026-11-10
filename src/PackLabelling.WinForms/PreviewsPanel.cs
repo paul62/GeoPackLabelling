@@ -6,78 +6,157 @@ internal sealed class PreviewsPanel : UserControl {
     private readonly EquipmentClient _client;
     private readonly LabelPreview[] _gallery=[new(UnitKind.Roll),new(UnitKind.Pallet),new(UnitKind.Pallet)];
     private readonly LabelPreview _focused=new(UnitKind.Roll);
-    private readonly Button _back=Theme.Button("ВСЕ МАКЕТЫ");
-    private readonly Button _openMxl=Theme.Button("ОТКРЫТЬ MXL"),_openPrn=Theme.Button("ОТКРЫТЬ PRN");
-    private bool _loading;
-    private readonly CancellationTokenSource _filesStop=new();
-    private readonly Label _heading=Theme.Label("ПРОСМОТР",24);
+    private readonly Button _back=Theme.Button("ВСЕ МАКЕТЫ"),_openMxl=Theme.Button("ОТКРЫТЬ MXL"),_openPrn=Theme.Button("ОТКРЫТЬ PRN"),_print=Theme.Button("ПЕЧАТЬ");
+    private readonly Button _fill=Theme.Button("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ"),_source=Theme.Button("ИСХОДНЫЙ МАКЕТ");
+    private readonly ComboBox _marker=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)},_prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
+    private readonly Label _heading=Theme.Label("ПРОСМОТР",24),_article=Theme.Label("",18);
     private readonly TextBox _notes=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(18),BackColor=Theme.Widget};
-    private LabelPreviewImage? _selected;
-    private string? _fileError;
+    private readonly CancellationTokenSource _filesStop=new();
+    private LabelPreviewImage? _selected;private ArticlePreviewData? _data;
+    private byte[]? _mxl;private string? _fileError,_fileName;private bool _loading,_online;
     public PreviewsPanel(EquipmentClient client) {
         _client=client;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="PreviewsPage";
-        Controls.AddRange([.._gallery,_focused,_heading,_notes,_back,_openMxl,_openPrn]);
+        _marker.Items.AddRange(["РУЛОН","ПОДДОН 1","ПОДДОН 2"]);_marker.SelectedIndex=0;
+        _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
+        Controls.AddRange([.._gallery,_focused,_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi]);
         foreach(var view in _gallery)view.Click+=(_,_)=>{if(view.Preview is {} image)ShowImage(image);};
-        _back.Click+=(_,_)=>{_selected=null;_fileError=null;UpdateMode();};UpdateMode();
-        _openMxl.Click+=async(_,_)=>await OpenFileAsync(false);
-        _openPrn.Click+=async(_,_)=>await OpenFileAsync(true);
+        _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;UpdateMode();};
+        _openMxl.Click+=async(_,_)=>await OpenFileAsync(false);_openPrn.Click+=async(_,_)=>await OpenFileAsync(true);
+        _fill.Click+=async(_,_)=>await FillAsync();_source.Click+=async(_,_)=>{_data=null;await RenderMxlAsync();};
+        _print.Click+=(_,_)=>Print();_prnDpi.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
+        _marker.SelectedIndexChanged+=async(_,_)=>{if(_data is not null){_data=null;await RenderMxlAsync();}};
     }
     public void ShowImage(LabelPreviewImage image) {
-        _fileError=null;
-        _focused.FileCaption=null;
-        _selected=image;_focused.ShowPreview(image);
-        _heading.Text=$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}";
-        _notes.Text=string.Join("\r\n",image.Info.Warnings);
-        UpdateMode();
+        _mxl=null;_data=null;_fileName=null;Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
+    }
+    private void Show(LabelPreviewImage image,string caption) {
+        _fileError=null;_selected=image;_focused.FileCaption=caption+" · "+image.Info.Language;_focused.ShowPreview(image);
+        _heading.Text=caption;_notes.Text=string.Join("\r\n",image.Info.Warnings);_focused.Invalidate();UpdateMode();
     }
     private async Task OpenFileAsync(bool prn) {
         if(_loading)return;
-        using var dialog=new OpenFileDialog {Title=prn?"Открыть PRN для просмотра":"Открыть MXL для просмотра",Filter=prn?"Файл печати PRN (*.prn)|*.prn":"Макет 1С MXL (*.mxl)|*.mxl",CheckFileExists=true,Multiselect=false,RestoreDirectory=true};
+        using var dialog=new OpenFileDialog{Title=prn?"Открыть PRN для просмотра":"Открыть MXL для просмотра",Filter=prn?"Файл печати PRN (*.prn)|*.prn":"Макет 1С MXL (*.mxl)|*.mxl",CheckFileExists=true,Multiselect=false,RestoreDirectory=true};
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        _loading=true;_openMxl.Enabled=_openPrn.Enabled=false;
+        _loading=true;UpdateMode();
         try {
-            string path=dialog.FileName;var ct=_filesStop.Token;
-            var image=await Task.Run(async()=> {
-                await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
-                int limit=prn?PrnPreview.MaximumBytes:5*1024*1024;
+            var ct=_filesStop.Token;string path=dialog.FileName;
+            byte[] bytes=await Task.Run(async()=> {
+                await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);int limit=prn?PrnPreview.MaximumBytes:5*1024*1024;
                 if(stream.Length<1||stream.Length>limit)throw new InvalidDataException(prn?"PRN должен иметь размер до 20 МБ.":"MXL должен иметь размер до 5 МБ.");
-                byte[] bytes=new byte[checked((int)stream.Length)];await stream.ReadExactlyAsync(bytes,ct);
-                byte[] png;int width,height,dpi;string language;string[] warnings;
-                if(prn) {var decoded=PrnPreview.Decode(bytes);png=decoded.Png();width=decoded.Raster.Width;height=decoded.Raster.Height;dpi=0;language=decoded.Language;warnings=["Просмотр растра PRN. Физический размер зависит от разрешения принтера."];}
-                else {var converted=MxlFilePreview.Render(bytes,ct);png=converted.Png;width=converted.Raster.Width;height=converted.Raster.Height;dpi=203;language="MXL";warnings=["Просмотр исходного MXL. Номера в квадратных скобках обозначают параметры из списка ниже. Данные артикула не подставляются.",..converted.Warnings];}
-                return new LabelPreviewImage(new(Guid.NewGuid(),MarkerId.Roll,Path.GetFileName(path),"","",0,DateTimeOffset.UtcNow,width,height,dpi,0,language,warnings,LabelIdentity.Hash(bytes),LabelIdentity.Hash(png)),png);
+                byte[] buffer=new byte[checked((int)stream.Length)];await stream.ReadExactlyAsync(buffer,ct);return buffer;
             },ct);
-            if(IsDisposed)return;
-            ShowImage(image);_heading.Text=Path.GetFileName(path);_focused.FileCaption=Path.GetFileName(path)+" · "+image.Info.Language;
-            _focused.Invalidate();
-        } catch(OperationCanceledException) when(_filesStop.IsCancellationRequested) {}
-          catch(Exception ex){if(!IsDisposed){_fileError="Не удалось открыть файл: "+ex.Message;_selected=null;_focused.FileCaption=null;_focused.ShowPreview(null,_fileError);_notes.Text="";_heading.Text="ОШИБКА ПРОСМОТРА";UpdateMode();}}
-        finally{if(!IsDisposed){_loading=false;_openMxl.Enabled=_openPrn.Enabled=true;}}
+            if(IsDisposed)return;_fileName=Path.GetFileName(path);_data=null;_mxl=prn?null:bytes;
+            if(!prn){await RenderMxlCoreAsync();return;}
+            var decoded=await Task.Run(()=>PrnPreview.Decode(bytes),ct);if(IsDisposed)return;
+            byte[] png=decoded.Png();_prnDpi.SelectedIndex=0;
+            Show(Image(bytes,png,decoded.Raster.Width,decoded.Raster.Height,0,"PRN · "+decoded.Language,["Просмотр растра PRN. Перед печатью выберите исходное разрешение растра в списке DPI."]),_fileName);
+        } catch(OperationCanceledException) when(_filesStop.IsCancellationRequested) { }
+          catch(Exception ex){Error(ex.Message);}
+        finally{if(!IsDisposed){_loading=false;UpdateMode();}}
+    }
+    private async Task FillAsync() {
+        if(_loading||_mxl is null||!_online)return;
+        using var picker=new ArticlePreviewPicker(_client,(MarkerId)_marker.SelectedIndex);
+        if(picker.ShowDialog(this)!=DialogResult.OK||picker.Selected is null)return;
+        _data=picker.Selected;await RenderMxlAsync();
+    }
+    private async Task RenderMxlAsync() {
+        if(_loading||_mxl is null)return;_loading=true;UpdateMode();
+        try{await RenderMxlCoreAsync();}
+        catch(OperationCanceledException) when(_filesStop.IsCancellationRequested) { }
+        catch(Exception ex){Error(ex.Message);}
+        finally{if(!IsDisposed){_loading=false;UpdateMode();}}
+    }
+    private async Task RenderMxlCoreAsync() {
+        byte[] bytes=_mxl??throw new InvalidOperationException("Откройте MXL.");var data=_data;string name=_fileName??"MXL";var ct=_filesStop.Token;
+        var rendered=await Task.Run(()=> {
+            if(data is null)return (Image:MxlFilePreview.Render(bytes,ct),Dpi:203);
+            var result=ArticleMxlPreview.Render(bytes,data,ct);return (Image:result.Image,Dpi:result.Dpi);
+        },ct);
+        if(IsDisposed)return;
+        string note=data is null?"Исходный MXL. Номера в квадратных скобках обозначают параметры; данные артикула не подставлены.":
+            $"Данные {(data.Source==PreviewArticleSource.Local?"локального артикула":"текущей продукции ERP")}: {data.Product.Code} · партия {data.Product.Batch} от {data.Product.BatchDate:dd.MM.yyyy}. Рабочая партия линии не изменена.";
+        Show(Image(bytes,rendered.Image.Png,rendered.Image.Raster.Width,rendered.Image.Raster.Height,rendered.Dpi,"MXL",[note,..rendered.Image.Warnings]),name);
+    }
+    private LabelPreviewImage Image(byte[] source,byte[] png,int width,int height,int dpi,string language,string[] warnings)=>
+        new(new(Guid.NewGuid(),_data?.Marker??(MarkerId)_marker.SelectedIndex,_fileName??"MXL",_data?.Product.Code??"","",0,DateTimeOffset.UtcNow,width,height,dpi,0,language,warnings,LabelIdentity.Hash(source),LabelIdentity.Hash(png)),png);
+    private void Error(string message) {
+        if(IsDisposed)return;_fileError="Не удалось открыть макет: "+message;_selected=null;_focused.ShowPreview(null,_fileError);_heading.Text="ОШИБКА ПРОСМОТРА";_notes.Text="";UpdateMode();
+    }
+    private int PrintDpi=>_selected?.Info.Dpi is 203 or 300 or 406?_selected.Info.Dpi:_prnDpi.SelectedIndex switch{1=>203,2=>300,3=>406,_=>0};
+    private void Print() {
+        var image=_selected;if(_loading||image is null||PrintDpi==0)return;
+        _loading=true;UpdateMode();
+        try {
+            // Freeze the displayed PNG before opening the modal printer dialog.
+            using var frozen=new PreviewPrinting(image,PrintDpi);using var document=frozen.CreateDocument(_heading.Text+(_data is null?"":" · "+_data.Product.Code+" · партия "+_data.Product.Batch));
+            using var dialog=new PrintDialog{Document=document,UseEXDialog=true,AllowSomePages=false,AllowSelection=false,AllowCurrentPage=false};
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            var area=document.DefaultPageSettings.PrintableArea;
+            if(area.Width+0.1f<frozen.WidthInches*100||area.Height+0.1f<frozen.HeightInches*100)throw new InvalidOperationException("Этикетка не помещается в печатную область. Выберите размер бумаги в свойствах принтера.");
+            document.Print();_notes.Text+="\r\nПоказанное изображение передано в очередь Windows. Нанесение и завершение изделия не подтверждались.";_notes.Visible=true;
+        } catch(Exception ex){if(!IsDisposed){_notes.Text+="\r\nПечать не подтверждена: "+ex.Message;_notes.Visible=true;}}
+        finally{if(!IsDisposed){_loading=false;UpdateMode();}}
     }
     public void UpdateSnapshot(UiSnapshot? snapshot,bool online) {
+        bool changed=_online!=online;_online=online;
         for(int i=0;i<_gallery.Length;i++) {
-            var marker=(MarkerId)i;var unit=marker==MarkerId.Roll?snapshot?.Roll:snapshot?.Pallet;
-            var info=snapshot?.Previews?.SingleOrDefault(p=>p.Marker==marker);
+            var marker=(MarkerId)i;var unit=marker==MarkerId.Roll?snapshot?.Roll:snapshot?.Pallet;var info=snapshot?.Previews?.SingleOrDefault(p=>p.Marker==marker);
             if(!online||unit is null||info is null||info.UnitSha256!=LabelIdentity.UnitHash(unit))_gallery[i].ShowPreview(null);
             else {var image=_client.CachedPreview(info.JobId);_gallery[i].ShowPreview(image,image is null?"Загрузка сохранённого отпечатка…":null);}
         }
+        if(changed)UpdateMode();
     }
     private void UpdateMode() {
         bool focused=_selected is not null||_fileError is not null;
         foreach(var view in _gallery)view.Visible=!focused;
         _focused.Visible=focused;_back.Visible=focused;_notes.Visible=focused&&!string.IsNullOrWhiteSpace(_notes.Text);
+        _fill.Visible=_source.Visible=_marker.Visible=_mxl is not null;
+        _fill.Enabled=!_loading&&_online&&_mxl is not null;_source.Enabled=!_loading&&_data is not null;_marker.Enabled=!_loading;
+        _openMxl.Enabled=_openPrn.Enabled=_back.Enabled=!_loading;
+        _prnDpi.Visible=_selected is not null&&_selected.Info.Dpi==0;_prnDpi.Enabled=!_loading;
+        _print.Enabled=!_loading&&_selected?.Png is not null&&PrintDpi!=0;
+        _article.Visible=_mxl is not null;_article.Text=_data is null?"Выберите источник данных кнопкой «Заполнить шаблон данными».":$"{(_data.Source==PreviewArticleSource.Local?"Локально":"ERP")} · {_data.Product.Code} · {_data.Product.Name} · партия {_data.Product.Batch} от {_data.Product.BatchDate:dd.MM.yyyy}";
         if(!focused)_heading.Text="ПРОСМОТР · РУЛОН / ПОДДОН 1 / ПОДДОН 2";
         PerformLayout();
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_gallery is null)return;
-        _heading.SetBounds(12,8,Math.Max(1,Width-800),48);_back.SetBounds(Width-268,8,256,56);
-        _openMxl.SetBounds(Width-788,8,248,56);_openPrn.SetBounds(Width-528,8,248,56);
-        int width=Math.Max(1,(Width-48)/3);
-        for(int i=0;i<_gallery.Length;i++)_gallery[i].SetBounds(12+i*(width+12),76,width,Math.Max(1,Height-88));
-        _focused.SetBounds(12,76,Math.Max(1,Width-24),Math.Max(1,Height-(_notes.Visible?202:88)));
-        _notes.SetBounds(12,Math.Max(100,Height-114),Math.Max(1,Width-24),102);
+        base.OnLayout(e);if(_gallery is null)return;int w=Width,h=Height;
+        _heading.SetBounds(12,8,Math.Max(1,w-804),48);int x=w-788;
+        foreach(var button in new[]{_openMxl,_openPrn,_back,_print}){button.SetBounds(x,8,188,56);x+=196;}
+        bool dataRow=_mxl is not null||_prnDpi.Visible;int top=dataRow?178:76;
+        _fill.SetBounds(12,76,392,56);_source.SetBounds(416,76,248,56);_marker.SetBounds(676,84,210,40);
+        _article.SetBounds(12,138,Math.Max(1,w-24),30);_prnDpi.SetBounds(12,84,260,40);
+        int width=Math.Max(1,(w-48)/3);for(int i=0;i<_gallery.Length;i++)_gallery[i].SetBounds(12+i*(width+12),76,width,Math.Max(1,h-88));
+        int notesHeight=_notes.Visible?Math.Min(116,Math.Max(72,h/5)):0;
+        _focused.SetBounds(12,top,Math.Max(1,w-24),Math.Max(1,h-top-12-(notesHeight>0?notesHeight+12:0)));
+        _notes.SetBounds(12,h-notesHeight-12,Math.Max(1,w-24),notesHeight);
+    }
+    internal void CheckLayout() {
+        PerformLayout();foreach(var control in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Preview control clipped: "+control.GetType().Name);
+        var visible=Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+        for(int i=0;i<visible.Length;i++)for(int j=i+1;j<visible.Length;j++)if(visible[i].Bounds.IntersectsWith(visible[j].Bounds))throw new InvalidOperationException("Preview controls overlap: "+visible[i].GetType().Name+" / "+visible[j].GetType().Name);
+    }
+    internal async Task CheckArticlePreviewAsync() {
+        if(!_client.IsFormTest)return;
+        var before=(await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product;
+        string path=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","LabelConvert","Samples","roll-qr.mxl"));
+        _mxl=await File.ReadAllBytesAsync(path);_fileName="МАКЕТ ДЛЯ ПРОВЕРКИ";_data=null;await RenderMxlCoreAsync();CheckLayout();
+        string? original=_selected?.Info.PngSha256;
+        var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductCode:"00000002",PreviewSource:PreviewArticleSource.Local),default);
+        _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckLayout();
+        var image=_selected??throw new InvalidOperationException("Filled preview missing.");
+        if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
+        using(var print=new PreviewPrinting(image,image.Info.Dpi)) {
+            if(Math.Abs(print.WidthInches-(float)image.Info.Width/image.Info.Dpi)>0.00001f)throw new InvalidOperationException("Printer used screen dimensions instead of label DPI.");
+            using var page=new Bitmap((int)Math.Ceiling(print.WidthInches*100),(int)Math.Ceiling(print.HeightInches*100));page.SetResolution(100,100);
+            using(var graphics=Graphics.FromImage(page)){graphics.Clear(Color.White);print.Draw(graphics);}
+            bool ink=false;for(int y=0;y<page.Height&&!ink;y++)for(int x=0;x<page.Width&&!ink;x++)ink=page.GetPixel(x,y).R<128;
+            if(!ink||LabelIdentity.Hash(image.Png!)!=image.Info.PngSha256)throw new InvalidOperationException("Printing changed the frozen PNG or rendered an empty label.");
+        }
+        using(var picker=new ArticlePreviewPicker(_client,MarkerId.Roll))foreach(var size in new[]{new Size(850,550),new Size(1100,650)}){picker.ClientSize=size;picker.CheckLayout();}
+        if((await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product!=before)throw new InvalidOperationException("Preview selection changed the active product.");
+        _selected=null;_mxl=null;_data=null;_fileName=null;UpdateMode();CheckLayout();
     }
     protected override void Dispose(bool disposing){if(disposing){_filesStop.Cancel();_filesStop.Dispose();}base.Dispose(disposing);}
 }
-

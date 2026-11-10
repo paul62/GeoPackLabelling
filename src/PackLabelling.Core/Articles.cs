@@ -26,6 +26,7 @@ public interface IArticleStore {
     Task StoreArticleAsync(ArticleRecord article,CancellationToken ct);
 }
 public interface IErpArticleSource {Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);}
+public interface ICurrentErpArticleSource {Task<ArticleRecord?> ReadCurrentArticleAsync(CancellationToken ct);}
 public sealed class ErpUnavailableException(string message,Exception? inner=null) : IOException(message,inner);
 public sealed class ErpArticleOptions {
     public bool Enabled {get;set;}

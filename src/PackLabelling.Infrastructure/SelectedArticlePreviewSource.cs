@@ -1,0 +1,66 @@
+using System.Globalization;
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+
+namespace PackLabelling.Infrastructure;
+
+public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticleSource remote,RuntimeState state,EquipmentOptions options,string root) : IArticlePreviewSource {
+    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct) {
+        if(!Enum.IsDefined(marker))throw new ArgumentException("Неизвестный маркиратор.");
+        ArticleRecord article;
+        if(source==PreviewArticleSource.Local) {
+            ArticleProductionRepository.RequireCode(code??"");
+            article=await local.ReadArticleAsync(code!,ct)??throw new InvalidDataException("Артикул отсутствует в локальной базе.");
+            if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
+        } else if(source==PreviewArticleSource.ErpCurrent) {
+            if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к ERP не настроено.");
+            article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции ERP.")).ReadCurrentArticleAsync(ct)
+                ??throw new InvalidDataException("В ERP нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
+            ArticleProductionRepository.RequireCode(article.Code);
+        } else throw new ArgumentException("Неизвестный источник артикула.");
+        var product=article.Product();var snapshot=state.Snapshot();
+        var fields=new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+        foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
+        var unit=marker==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
+        // ERP's current row can differ from the production snapshot even if its
+        // code/batch match. Never graft an old unit's fields onto that row.
+        if(source!=PreviewArticleSource.Local||unit?.Product!=product||snapshot.Product!=product||
+            unit.LabelFields is not {} same||article.Fields.Any(p=>p.Value is not null&&same.GetValueOrDefault(p.Key)!=p.Value)||
+            article.LocalFields.Any(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(p.Key)&&same.GetValueOrDefault(p.Key)!=p.Value))unit=null;
+        if(unit?.LabelFields is {} frozen)foreach(var pair in frozen)fields[pair.Key]=pair.Value;
+        fields["PRODUCT_CODE"]=product.Code;fields["PRODUCT_NAME"]=product.Name;fields["BATCH"]=product.Batch;
+        fields["BATCH_DATE"]=product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture);
+        fields["BATCH_DATE_SHORT"]=product.BatchDate.ToString("dd.MM.yy",CultureInfo.InvariantCulture);
+        void Alias(string name,string source){if(!fields.ContainsKey(name)&&fields.TryGetValue(source,out var value))fields[name]=value;}
+        Alias("Номенклатура","PRODUCT_NAME");Alias("НормативныйДокумент","Standart");Alias("РазмерРулона","RollDimensions");Alias("Масса1квм","Mass1sqm");
+        Alias("НомерПартии","BATCH");Alias("ДатаВыпускаБезВека","BATCH_DATE_SHORT");Alias("ДатаВыпуска","BATCH_DATE");
+        Alias("EAN13",marker==MarkerId.Roll?"EANCodeSingle":"EANCodeGroup");
+        if(unit is not null) {
+            fields["UNIT_NUMBER"]=unit.Number;fields["UnitNumber"]=unit.Number;fields["UnitKind"]=unit.Kind.ToString();
+            fields["LENGTH_M"]=unit.LengthMetres.ToString("0.###",CultureInfo.InvariantCulture);fields["ROLL_COUNT"]=unit.RollCount.ToString(CultureInfo.InvariantCulture);
+        }
+        var configured=options.Markers.SingleOrDefault(m=>m.Id==marker)??throw new InvalidDataException("Маркиратор не настроен.");
+        string profileFile=configured.MxlProfileFile;
+        if(options.ErpArticles.Enabled&&article.Value("LabelTemplate") is {Length:>0} template&&options.ErpArticles.Templates.TryGetValue(template,out var mapped))
+            profileFile=marker==MarkerId.Roll?mapped.RollProfile:mapped.PalletProfile;
+        string? json=null;var warnings=new List<string>();
+        if(!string.IsNullOrWhiteSpace(profileFile)) {
+            if(options.MxlProfiles.TryGetValue(profileFile,out var stored))json=stored;
+            else {
+                string directory=Path.GetFullPath(Path.Combine(root,options.TemplatesDirectory))+Path.DirectorySeparatorChar;
+                string path=Path.GetFullPath(Path.Combine(directory,profileFile));
+                if(!path.StartsWith(directory,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Профиль выходит за каталог макетов.");
+                if(File.Exists(path)) {
+                    await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+                    if(stream.Length>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+                    using var reader=new StreamReader(stream);json=await reader.ReadToEndAsync(ct);
+                }
+            }
+        }
+        if(json?.Length>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+        if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");
+        if(unit is null)warnings.Add("Нет данных текущего изделия. Номер изделия и новые QR/логистические коды для просмотра не создаются.");
+        return new(product,marker,fields,json,warnings.ToArray(),source);
+    }
+}

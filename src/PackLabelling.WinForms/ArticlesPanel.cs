@@ -124,14 +124,17 @@ internal sealed class ArticlesPanel : UserControl {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
         int top=_batch?.Visible==true?344:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),336);
-        _heading.SetBounds(16,top+8,Math.Max(1,Width-32),44);
+        _heading.SetBounds(16,top+8,Math.Max(1,Width-32),36);
         _count.SetBounds(16,top+54,Math.Max(1,Width-(_batch is null?370:610)),44);
         _chooseBatch.SetBounds(Width-586,top+48,234,56);
         _add.SetBounds(Width-344,top+48,160,56);
         _refresh.SetBounds(Width-176,top+48,160,56);
-        _grid.SetBounds(12,top+112,Math.Max(1,Width-24),Math.Max(80,Height-top-304));
-        _cellCaption.SetBounds(16,Height-180,Math.Max(1,Width-32),28);
-        _value.SetBounds(12,Height-148,Math.Max(1,Width-24),136);
+        int gridTop=top+112,available=Math.Max(1,Height-gridTop-12);
+        int valueHeight=Math.Min(136,Math.Max(32,(available-52)/2));
+        int gridHeight=Math.Max(1,available-valueHeight-44);
+        _grid.SetBounds(12,gridTop,Math.Max(1,Width-24),gridHeight);
+        _cellCaption.SetBounds(16,_grid.Bottom+8,Math.Max(1,Width-32),28);
+        _value.SetBounds(12,_cellCaption.Bottom+4,Math.Max(1,Width-24),valueHeight);
     }
     internal static async Task CheckVirtualCatalogAsync() {
         string full=new string('Ж',12000)+"\nFULL END";
@@ -157,6 +160,17 @@ internal sealed class ArticlesPanel : UserControl {
         fresh.Size=new(1500,800);Task old=fresh.RefreshAsync();await fresh.RefreshAsync();
         late.SetResult(new(2,0,["ProductCode"],[["old-one"],["old-two"]]));await old;
         if(fresh._grid.RowCount!=1||fresh.Row(0)?[0]!="00000001")throw new InvalidOperationException("An obsolete article response replaced a refreshed catalog.");
+    }
+    internal void CheckLayout() {
+        if(_batch?.Visible==true)_batch.CheckLayout();
+        PerformLayout();var controls=Controls.Cast<Control>().Where(c=>c.Visible&&c!=_editor).ToArray();
+        foreach(var control in controls)if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Article control clipped: "+control.GetType().Name);
+        for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Article controls overlap: "+controls[i].GetType().Name+" / "+controls[j].GetType().Name);
+    }
+    internal static void CheckCompactBatchLayout(EquipmentClient client) {
+        using var batch=new BatchChangePanel(client,default);
+        using var page=new ArticlesPanel(client,default,batch){Size=new(1500,580)};
+        page.CreateControl();batch.ShowRequest(new("roll-line",UnitKind.Roll,1,"00000001","00000001"));page.CheckLayout();
     }
     protected override void Dispose(bool disposing){if(disposing){++_generation;_read?.Cancel();_read?.Dispose();}base.Dispose(disposing);}
 }

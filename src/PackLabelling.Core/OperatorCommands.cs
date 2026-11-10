@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null,IApplicationConfigurationStore? applicationConfiguration=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null,IApplicationConfigurationStore? applicationConfiguration=null,IArticlePreviewSource? articlePreview=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -11,8 +11,16 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.Snapshot)return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot()));
         if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
         if(request.Kind==CommandKind.ListWindowsPrinters)return ReadWindowsPrintersAsync(request,ct);
+        if(request.Kind==CommandKind.ReadArticlePreview)return ReadArticlePreviewAsync(request,ct);
         // Lazy prevents concurrent GetOrAdd factories from executing the same command twice.
         return ExecuteCachedAsync(request,ct);
+    }
+    private async Task<UiReply> ReadArticlePreviewAsync(UiRequest request,CancellationToken ct) {
+        try {
+            if(articlePreview is null)throw new InvalidOperationException("Служба не поддерживает подстановку артикула в просмотре. Обновите службу и интерфейс.");
+            var data=await articlePreview.ReadAsync(request.Marker??MarkerId.Roll,request.ProductCode,request.PreviewSource??PreviewArticleSource.Local,ct);
+            return new(request.Id,true,"",state.Snapshot(),ArticlePreview:data);
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ReadWindowsPrintersAsync(UiRequest request,CancellationToken ct) {
         try {

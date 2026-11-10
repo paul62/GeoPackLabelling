@@ -5,22 +5,26 @@ using Microsoft.Data.SqlClient;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
-public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource {
+public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource,ICurrentErpArticleSource {
     private readonly string _table=QuoteTable(tableName);
     internal static string QuoteTable(string table) {
         if(!System.Text.RegularExpressions.Regex.IsMatch(table,@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}\z"))
             throw new ArgumentException("ErpArticles.TableName: требуется имя schema.table без SQL-выражений.");
         return string.Join(".",table.Split('.').Select(part=>"["+part+"]"));
     }
-    public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
+    public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
         ArticleProductionRepository.RequireCode(code);
+        return ReadAsync(code,ct);
+    }
+    public Task<ArticleRecord?> ReadCurrentArticleAsync(CancellationToken ct)=>ReadAsync(null,ct);
+    private async Task<ArticleRecord?> ReadAsync(string? code,CancellationToken ct) {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(3000);
         bool connected=false;
         try {
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
-            using var q=new SqlCommand("SELECT TOP(2) "+ErpArticleColumns.SqlList+" FROM "+_table+" WHERE ProductCode=@code",c){CommandTimeout=2};
-            q.Parameters.Add("@code",SqlDbType.Char,8).Value=code;
+            using var q=new SqlCommand("SELECT TOP(2) "+ErpArticleColumns.SqlList+" FROM "+_table+(code is null?"":" WHERE ProductCode=@code"),c){CommandTimeout=2};
+            if(code is not null)q.Parameters.Add("@code",SqlDbType.Char,8).Value=code;
             var fetched=DateTimeOffset.UtcNow;
             await using var r=await q.ExecuteReaderAsync(deadline.Token);
             if(!await r.ReadAsync(deadline.Token))return null;
@@ -33,7 +37,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
                     _=>r.GetString(i).TrimEnd(' ')
                 };
             }
-            if(await r.ReadAsync(deadline.Token))throw new InvalidDataException("В ERP несколько строк с ProductCode="+code+". Нужен однозначный артикул.");
+            if(await r.ReadAsync(deadline.Token))throw new InvalidDataException(code is null?"В ERP несколько текущих строк. Уточните текущую продукцию в 1С или выберите локальный артикул.":"В ERP несколько строк с ProductCode="+code+". Нужен однозначный артикул.");
             return new(fields.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),fetched);
         } catch(OperationCanceledException ex) when(!ct.IsCancellationRequested){throw new ErpUnavailableException("ERP не ответила вовремя.",ex);}
           catch(SqlException ex) when(ex.Errors.Cast<SqlError>().Any(e=>e.Number is -2 or 2 or 53 or 64 or 121 or 233 or 258 or 10053 or 10054 or 10060 or 11001 or 40197 or 40501 or 40613) || (!connected && ex.Number is 0 or -1)) {
