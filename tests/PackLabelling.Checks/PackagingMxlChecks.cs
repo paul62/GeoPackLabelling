@@ -28,6 +28,7 @@ internal static class PackagingMxlChecks {
                 Check(rejected,"MXL rendering accepted an invalid canonical logistics code.");
             }
             var print=new MxlConverter().Convert(doc,profile,values);
+            if(dpi==203)Console.WriteLine("ANONYMOUS_PACKAGING_203="+Convert.ToBase64String(print.Png));
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.CODE_128)==values[LogisticsCode.PayloadField],"Packaging Code128 cannot decode at "+dpi);
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.EAN_13)==values["EAN13"],"Packaging EAN13 cannot decode at "+dpi);
             string? output=Environment.GetEnvironmentVariable("PACKLABELLING_PREVIEW_DIRECTORY");
