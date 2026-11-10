@@ -22,6 +22,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;
+        if(!lineOwned&&action is (MarkerAction.PrintOnly or MarkerAction.PrintAndApply)&&state.Batches?.AdmissionReason(state.Snapshot().Product) is not null)return false;
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
         if(!state.TryReserveMarker(Id,lineOwned,requiresMarking:action!=MarkerAction.Reset)){Interlocked.Exchange(ref _reserved,0);return false;}

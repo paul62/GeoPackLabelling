@@ -76,6 +76,7 @@ for(int i=0;i<args.Length;i++) {
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
     var markingSettings=new MarkingSettings(Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
     var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
+    if(options.BatchPolicy.Enabled)_=new BatchCoordinator(options,state);
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
     if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
     IProductionRepository repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);

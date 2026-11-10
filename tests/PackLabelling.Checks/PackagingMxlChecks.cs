@@ -30,9 +30,25 @@ internal static class PackagingMxlChecks {
             var print=new MxlConverter().Convert(doc,profile,values);
             if(dpi==203)Console.WriteLine("ANONYMOUS_PACKAGING_203="+Convert.ToBase64String(print.Png));
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.CODE_128)==values[LogisticsCode.PayloadField],"Packaging Code128 cannot decode at "+dpi);
-            Check(LabelChecks.Decode(print.Raster,BarcodeFormat.EAN_13)==values["EAN13"],"Packaging EAN13 cannot decode at "+dpi);
+            // ZXing.Net's full-page row search can miss a short barcode in a tall
+            // ruled sheet. Scan its actual final-raster region as a physical scanner
+            // would, retaining the generated quiet zones and all printed pixels.
+            var ean=LabelChecks.Decode(print.Raster,BarcodeFormat.EAN_13)??LabelChecks.Decode(BarcodeRegion(doc,profile,print.Raster,"EAN13_1_ОБР_У180"),BarcodeFormat.EAN_13);
+            Check(ean==values["EAN13"],"Packaging EAN13 cannot decode at "+dpi);
             string? output=Environment.GetEnvironmentVariable("PACKLABELLING_PREVIEW_DIRECTORY");
             if(output is not null){Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,$"packaging-{dpi}.png"),print.Png);File.WriteAllBytes(Path.Combine(output,"packaging-unfilled.png"),preview.Png);}
         }
+    }
+    private static MonochromeRaster BarcodeRegion(MxlDocument doc,LabelProfile profile,MonochromeRaster source,string name) {
+        var drawing=doc.Drawings.Single(d=>d.Id==doc.NamedItems.Single(n=>n.Name==name).DrawingId);
+        var range=doc.Merges.First(r=>r.Contains(drawing.BeginRow,drawing.BeginColumn)&&r.Contains(drawing.EndRow,drawing.EndColumn));
+        double margin=profile.MarginMm*profile.Dpi/25.4;
+        double scale=Math.Min((source.Width-2*margin)/doc.WidthQuarterPoints,(source.Height-2*margin)/doc.HeightQuarterPoints);
+        double ox=(source.Width-doc.WidthQuarterPoints*scale)/2,oy=(source.Height-doc.HeightQuarterPoints*scale)/2;
+        int left=(int)Math.Ceiling(ox+doc.ColumnPositions[range.Left]*scale+1),top=(int)Math.Ceiling(oy+doc.RowPositions[range.Top]*scale+1);
+        int right=(int)Math.Floor(ox+doc.ColumnPositions[range.Right+1]*scale-1),bottom=(int)Math.Floor(oy+doc.RowPositions[range.Bottom+1]*scale-1);
+        int w=right-left,h=bottom-top;var result=new MonochromeRaster(w,h,new byte[(w+7)/8*h]);
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)if(source.Black(left+x,top+y))result.Data[y*result.Stride+x/8]|=(byte)(0x80>>(x%8));
+        return result;
     }
 }

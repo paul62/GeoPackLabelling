@@ -118,7 +118,7 @@ internal sealed class ArticlesPanel : UserControl {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
-        int top=_batch?.Visible==true?280:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),272);
+        int top=_batch?.Visible==true?344:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),336);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),44);
         _count.SetBounds(16,top+54,Math.Max(1,Width-370),44);
         _add.SetBounds(Width-344,top+48,160,56);

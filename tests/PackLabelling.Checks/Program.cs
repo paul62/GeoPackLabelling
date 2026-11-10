@@ -4,6 +4,10 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Shift identities honor 08:00/20:00 and overnight dates",BatchPolicyChecks.ShiftEdges),
+    ("Confirmed ERP rows remain frozen locally across restart and shift changes",BatchPolicyChecks.FrozenRowAndRestart),
+    ("Offline batch entry is explicit and stale shift confirmations are rejected",BatchPolicyChecks.OfflineAndStaleConfirmation),
+    ("Disabled markers acknowledge durable skips without printing or pneumatic motion",BatchPolicyChecks.DisabledRequestCompletesWithoutHardware),
     ("Arial Narrow uses the original face or explains installation without substitution",MxlRegressionChecks.OriginalNarrowOrInstallationMessage),
     ("Network and S7 failures are distinct and ping never grants command permits",DeviceAvailabilityChecks.ClassificationAndPermits),
     ("Network observations expire across clock changes and share physical PLC areas",DeviceAvailabilityChecks.ExpiryAndAreas),
@@ -163,7 +167,7 @@ static async Task AutomaticMarkingSwitches() {
     f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
     await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1,4000);
     Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
-    Check(f.LinePlcs[UnitKind.Pallet].Completions==0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet received a false line acknowledgement.");
+    Check(f.LinePlcs[UnitKind.Pallet].Completions>0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet was not acknowledged as an intentional skip.");
     await Eventually(()=>f.State.Snapshot().Marking!.RollCanChange);
     f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);
     await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Completions==1&&f.LinePlcs[UnitKind.Pallet].Second!.Completions==1,4000);

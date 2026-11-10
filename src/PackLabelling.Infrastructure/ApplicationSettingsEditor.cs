@@ -79,7 +79,7 @@ public sealed class ApplicationSettingsEditor {
             if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
-            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
+            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
         }
         foreach(var pair in (JsonObject)_root["profiles"]!)Walk(pair.Value,["profiles",pair.Key],"Профиль MXL: "+pair.Key,rows);
         return rows;
@@ -91,13 +91,15 @@ public sealed class ApplicationSettingsEditor {
         }
         string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
         string[]? choices=Choices(path,kind);
-        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:(field is "simulation" or "stationId" or "qrRandomLength" or "qrLength")||(path.Contains("logistics")&&field is "codeLength" or "dateFormat" or "quantityRule"),Choices:choices,AllowCustom:field is "numberFormat" or "sourceField"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
+        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:(field is "simulation" or "stationId" or "qrRandomLength" or "qrLength")||(path.Contains("logistics")&&field is "codeLength" or "dateFormat" or "quantityRule"),Choices:choices,AllowCustom:field is "numberFormat" or "sourceField" or "dayStart" or "nightStart"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
     }
     private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields" or "profiles";
     private string[]? Choices(string[] path,JsonValueKind kind) {
         string field=path[^1];
         if(kind is JsonValueKind.True or JsonValueKind.False)return ["Да","Нет"];
         return field switch {
+            "dayStart" or "nightStart"=>Enumerable.Range(0,48).Select(n=>$"{n/2:00}:{n%2*30:00}").ToArray(),
+            "timeZoneId"=>["Local",..TimeZoneInfo.GetSystemTimeZones().Select(z=>z.Id)],
             "probeMode"=>["IcmpThenTcp","Icmp","Tcp"],"availabilityMode"=>["Default","IcmpThenTcp","Icmp","Tcp"],
             "authentication"=>["SqlPassword","Windows"],"sourceMode"=>["Поле","Константа"],
             "sourceField"=>ArticleFields.All.Select(f=>f.Name).Concat(["UnitNumber","UNIT_NUMBER","BATCH","ROLL_COUNT","Количество","ПлощадьРулона","КодЗавода","ИдентификаторGCP","ДатаОкончанияХранения","ЕдиницаИзмерения","КодТовара"]).Prepend("").Distinct(StringComparer.Ordinal).ToArray(),"protocol"=>["S7"],"cpu"=>["S71200","S71500"],"transport"=>["Tcp","WindowsDriver","Ftp"],
@@ -111,6 +113,7 @@ public sealed class ApplicationSettingsEditor {
         };
     }
     private static string RowCaption(string[] path) {
+        if(path.Contains("batchPolicy")&&path[^1]=="enabled")return "Обязательное подтверждение партии для каждой смены";
         if(path.Contains("availability")&&path[^1]=="enabled")return "Постоянно проверять доступность устройств";
         if(path.Contains("logistics")) {
             if(path[^1]=="enabled")return "Формировать логистический код для поддона";
@@ -121,6 +124,7 @@ public sealed class ApplicationSettingsEditor {
     }
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
+        ["dayStart"]="Начало дневной смены, ЧЧ:ММ",["nightStart"]="Начало ночной смены, ЧЧ:ММ",["timeZoneId"]="Часовой пояс линии (Local — системный)",["allowOfflineBatchEntry"]="Разрешить ручной ввод партии без ERP",
         ["probeMode"]="Проверка сети (ICMP с резервом TCP / ICMP / TCP)",["availabilityMode"]="Проверка сети устройства (Default — общая)",["pollIntervalMs"]="Интервал проверки сети, мс",["timeoutMs"]="Ожидание проверки сети, мс",["expiryMs"]="Срок актуальности проверки сети, мс",
         ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",
         ["sourceMode"]="Источник",["sourceField"]="Имя поля",["constantValue"]="Постоянное значение",

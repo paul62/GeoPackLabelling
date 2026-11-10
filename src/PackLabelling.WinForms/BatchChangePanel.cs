@@ -8,6 +8,9 @@ internal sealed class BatchChangePanel : UserControl {
     private readonly TextBox _message=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,Font=Theme.Font(20),BackColor=Theme.Widget};
     private readonly DataGridView _row=new();
     private readonly Button _yes=Theme.Button("ДА"),_no=Theme.Button("НЕТ");
+    private readonly Label _batchCaption=Theme.Label("ПАРТИЯ (АВТОНОМНО)",17),_dateCaption=Theme.Label("ДАТА ПАРТИИ",17);
+    private readonly TextBox _batchNumber=new(){Font=Theme.Font(20),MaxLength=10};
+    private readonly DateTimePicker _batchDate=new(){Font=Theme.Font(20),Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
     private BatchProductCandidate? _candidate;
     private bool _invalid,_busy;
     private long _version;
@@ -24,11 +27,12 @@ internal sealed class BatchChangePanel : UserControl {
         _row.Columns[1].FillWeight=260;_row.Visible=false;
         _yes.Click+=async(_,_)=>await AcceptAsync();
         _no.Click+=(_,_)=>{Clear();Dismissed?.Invoke();};
-        Controls.AddRange([_message,_row,_yes,_no]);Visible=false;
+        Controls.AddRange([_message,_row,_yes,_no,_batchCaption,_dateCaption,_batchNumber,_batchDate]);ShowOfflineFields(false);Visible=false;
     }
     public void ShowRequest(BatchChangeRequest request) {
         ++_version;Request=request;_candidate=null;_invalid=false;_busy=false;_row.Visible=false;_row.Rows.Clear();
-        _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\nКод линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}\r\nНайти партию в ERP и сменить продукт?";
+        ShowOfflineFields(false);
+        _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\n{request.Reason??"Поступил запрос выбора продукции."}\r\nКод линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}. Прочитать текущую партию?";
         _yes.Text="ДА";_yes.Enabled=true;_no.Enabled=true;_no.Text="НЕТ";Visible=true;
     }
     public void Observe(UiSnapshot? snapshot,bool online) {
@@ -42,7 +46,8 @@ internal sealed class BatchChangePanel : UserControl {
         long version=_version;_busy=true;_yes.Enabled=false;bool confirming=_candidate is not null;_no.Enabled=!confirming;
         _message.Text=confirming?"Сохранение выбранной партии…":"Поиск в ERP: "+request.LineProductCode+"…";
         try {
-            var reply=await _client.SendAsync(new(Guid.NewGuid(),confirming?CommandKind.ConfirmBatchProduct:CommandKind.LookupBatchProduct,BatchChange:request,SelectionToken:_candidate?.Token),_stop);
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),confirming?CommandKind.ConfirmBatchProduct:CommandKind.LookupBatchProduct,BatchChange:request,SelectionToken:_candidate?.Token,
+                BatchNumber:confirming&&_candidate?.CanEditBatch==true?_batchNumber.Text.Trim():null,BatchDate:confirming&&_candidate?.CanEditBatch==true?DateOnly.FromDateTime(_batchDate.Value):null),_stop);
             if(IsDisposed||_stop.IsCancellationRequested||version!=_version)return;
             if(!reply.Accepted)throw new InvalidDataException(reply.Message);
             if(confirming){Clear();Confirmed?.Invoke();return;}
@@ -50,17 +55,23 @@ internal sealed class BatchChangePanel : UserControl {
             var candidate=reply.BatchProduct??throw new InvalidDataException("Служба не вернула строку ERP.");
             if(candidate.Request!=request||candidate.Product.Code!=request.LineProductCode)throw new InvalidDataException("Строка ERP не соответствует коду линии.");
             _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
-            _message.Text="Подтвердите выбор партии.";
+            ShowOfflineFields(candidate.Offline);_batchNumber.Text=candidate.Product.Batch;_batchDate.Value=candidate.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
+            _batchNumber.ReadOnly=!candidate.CanEditBatch;_batchDate.Enabled=candidate.CanEditBatch;
+            _message.Text=candidate.Offline?(candidate.CanEditBatch?"ERP недоступна. Проверьте локальную продукцию и введите партию для автономной работы.":"ERP недоступна. Ручной ввод партии отключён администратором; новую партию нужно получить из ERP.")+(candidate.NewBatchRequired?" Для новой смены нужна другая партия или дата.":""):
+                candidate.NewBatchRequired?"Началась новая смена. Подтвердите новую партию из ERP; прежняя партия не будет принята.":"Подтвердите выбор партии. Данные будут зафиксированы локально.";
             _yes.Text="ВЫБРАТЬ";_no.Text="ОТМЕНА";
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
-          catch(Exception ex){if(!IsDisposed&&version==_version&&!_invalid){_candidate=null;_row.Rows.Clear();_row.Visible=false;_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}
+          catch(Exception ex){if(!IsDisposed&&version==_version&&!_invalid){_candidate=null;_row.Rows.Clear();_row.Visible=false;ShowOfflineFields(false);_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}
         finally{if(!IsDisposed&&version==_version){_busy=false;_yes.Enabled=!_invalid;_no.Enabled=true;}}
     }
-    private void Clear(){++_version;Request=null;_candidate=null;_busy=false;Visible=false;}
+    private void ShowOfflineFields(bool visible){foreach(var c in new Control[]{_batchCaption,_dateCaption,_batchNumber,_batchDate})c.Visible=visible;}
+    private void Clear(){++_version;Request=null;_candidate=null;_busy=false;ShowOfflineFields(false);Visible=false;}
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_message is null)return;
         _message.SetBounds(12,8,Math.Max(1,Width-24),96);
         _row.SetBounds(12,106,Math.Max(1,Width-24),94);
-        _yes.SetBounds(Math.Max(12,Width-492),208,234,56);_no.SetBounds(Math.Max(258,Width-246),208,234,56);
+        _batchCaption.SetBounds(12,202,270,24);_batchNumber.SetBounds(12,228,270,34);
+        _dateCaption.SetBounds(300,202,270,24);_batchDate.SetBounds(300,228,270,34);
+        _yes.SetBounds(Math.Max(12,Width-492),272,234,56);_no.SetBounds(Math.Max(258,Width-246),272,234,56);
     }
 }

@@ -7,6 +7,8 @@ public sealed class RuntimeState {
     private long _revision, _eventId;
     private readonly Dictionary<string,(DeviceAvailabilityView View,long Timestamp)> _availability=[];
     private readonly EquipmentOptions _options;
+    public BatchCoordinator? Batches {get;private set;}
+    public void UseBatchCoordinator(BatchCoordinator value){lock(_gate){Batches=value;_revision++;}}
     private bool _database;
     private readonly Dictionary<UnitKind,string> _automaticHolds=[];
     private int _serviceWrites;
@@ -31,7 +33,10 @@ public sealed class RuntimeState {
     private ArticleSelectionView? _article;
     private readonly Dictionary<string,BatchChangeRequest> _batchChanges=[];
     public void RequireBatchChange(string line,UnitKind kind,uint sequence,string code) {lock(_gate){
-        _batchChanges[line]=new(line,kind,sequence,code,_product.Code);HoldAutomatic(kind,"Смените партию и подтвердите маркировку чекбоксом.");_revision++;
+        var next=new BatchChangeRequest(line,kind,sequence,code,_product.Code,Batches?.Current.Key,
+            code.Trim()!=_product.Code.Trim()?"Код продукта линии отличается от выбранного.":Batches?.AdmissionReason(_product));
+        if(_batchChanges.TryGetValue(line,out var previous)&&previous==next)return;
+        _batchChanges[line]=next;_revision++;
         Log(kind==UnitKind.Roll?"Рулон":"Поддон",$"Смените партию: код линии {code}, выбран {_product.Code}.","Смена партии");
     }}
     public void Article(ArticleSelectionView value){lock(_gate){_article=value;_revision++;}}
@@ -88,16 +93,17 @@ public sealed class RuntimeState {
         return new(heartbeat,epoch,Enabled(kind),AutomaticBlockReason(kind) is null,area);
     }}
     public bool MarkingStopped {get{lock(_gate)return !_marking.RollEnabled&&!_marking.PalletEnabled;}}
-    public bool AutomaticEnabled(UnitKind kind) {lock(_gate){ExpirePlcs();return AutomaticBlockReason(kind) is null;}}
+    public bool AutomaticEnabled(UnitKind kind,bool frozenContinuation=false) {lock(_gate){ExpirePlcs();return AutomaticBlockReason(kind,ignoreBatch:frozenContinuation) is null;}}
     private static UnitKind KindFor(PlcRole role)=>role is PlcRole.RollLine or PlcRole.RollApplicator?UnitKind.Roll:UnitKind.Pallet;
-    private string? AutomaticBlockReason(UnitKind kind,bool ignoreHold=false) {
+    private string? AutomaticBlockReason(UnitKind kind,bool ignoreHold=false,bool ignoreBatch=false) {
         if(!Enabled(kind))return "Маркировка отключена.";
         if(ConfigurationBlocked)return "Перезапустите службу для применения настроек.";
         if(_serviceWrites>0)return "Выполняется сервисная команда.";
         if(!_database)return "Нет связи с локальной SQL-базой.";
-        if(string.IsNullOrWhiteSpace(_product.Code))return "Выберите артикул при отключённой маркировке.";
+        if(!ignoreBatch&&string.IsNullOrWhiteSpace(_product.Code))return "Подтвердите артикул и партию по запросу линии.";
         if(!ignoreHold&&_automaticHolds.TryGetValue(kind,out var reason))return reason;
-        if(_batchChanges.Values.Any(x=>x.Kind==kind))return "Смените партию по запросу линии.";
+        if(!ignoreBatch&&_batchChanges.Values.Any(x=>x.Kind==kind))return "Смените партию по запросу линии.";
+        if(!ignoreBatch&&Batches?.AdmissionReason(_product) is {} batchReason)return batchReason;
         if(_rollRecoveries.Any(x=>(x.Marker==MarkerId.Roll)==(kind==UnitKind.Roll)))return "Подтвердите результат неудачного нанесения.";
         var plcs=_plcs.Values.Where(p=>KindFor(p.Role)==kind).ToArray();
         if(plcs.Length==0||plcs.Any(p=>!p.CanCommand))return "Нет подтверждённого RUN/heartbeat устройств этого узла.";
@@ -133,13 +139,13 @@ public sealed class RuntimeState {
                 try {
                     _marking=kind==UnitKind.Roll?_marking with{RollEnabled=true}:_marking with{PalletEnabled=true};
                     ExpirePlcs();
-                    if(AutomaticBlockReason(kind,ignoreHold:true) is {} reason)throw new InvalidOperationException(reason);
+                    if(AutomaticBlockReason(kind,ignoreHold:true,ignoreBatch:Batches is not null) is {} reason)throw new InvalidOperationException(reason);
                 } finally {_marking=previous;}
             }
             var next=kind==UnitKind.Roll?_marking with{RollEnabled=enabled}:_marking with{PalletEnabled=enabled};
             _saveMarking?.Invoke(next); // Persist before publishing a successful acknowledgement.
             _marking=next;if(enabled)_automaticHolds.Remove(kind);_revision++;
-            Log(kind==UnitKind.Roll?"Рулон":"Поддон",enabled?"Маркировка включена.":"Маркировка отключена. Новые запросы линии остаются в ожидании.",enabled?"Включено":"Отключено");
+            Log(kind==UnitKind.Roll?"Рулон":"Поддон",enabled?"Маркировка включена.":"Маркировка отключена. Новые необработанные запросы линии будут подтверждены без печати и нанесения.",enabled?"Включено":"Отключено");
         }
     }
     public bool LineBusy(UnitKind kind){lock(_gate)return _lineOperations[kind]>0;}
@@ -150,9 +156,9 @@ public sealed class RuntimeState {
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
-    public IDisposable? TryBeginLine(UnitKind kind,MarkerId? marker=null,bool automatic=false) {
+    public IDisposable? TryBeginLine(UnitKind kind,MarkerId? marker=null,bool automatic=false,bool bypass=false,bool frozenContinuation=false) {
         lock(_gate) {
-            if(_serviceWrites>0||ConfigurationBlocked||!Enabled(kind)||(automatic&&AutomaticBlockReason(kind) is not null))return null;
+            if(_serviceWrites>0||ConfigurationBlocked||(bypass?Enabled(kind):!Enabled(kind))||(automatic&&AutomaticBlockReason(kind,ignoreBatch:frozenContinuation) is not null))return null;
             if(marker is {} id) {
                 if(_lineMarkers.Contains(id)||_markers[id].Busy||_markers[id].CanApply)return null;
                 _lineMarkers.Add(id);
@@ -167,8 +173,13 @@ public sealed class RuntimeState {
     public bool Running {get{lock(_gate){ExpirePlcs();return AutomaticBlockReason(UnitKind.Roll) is null||AutomaticBlockReason(UnitKind.Pallet) is null;}}}
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { if(_database&&!value)foreach(var kind in Enum.GetValues<UnitKind>())HoldAutomatic(kind,"Потеряна связь с SQL. Проверьте результат и выключите/включите маркировку.");_database=value; _revision++; } } }
     public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_product=product;foreach(var id in _batchChanges.Keys.ToArray()){if(_batchChanges[id].LineProductCode.Trim()==product.Code.Trim())_batchChanges.Remove(id);else _batchChanges[id]=_batchChanges[id] with{SelectedProductCode=product.Code};} _revision++; } }
+    public void TryRestoreConfirmedProduct(ProductData product,Action select) {lock(_gate){
+        if(!string.IsNullOrWhiteSpace(_product.Code)||AnyBusy||_markers.Values.Any(m=>m.CanApply)||ConfigurationBlocked)return;
+        select();SetProduct(product);
+    }}
     public PlcPermit RequireBatchProduct(BatchChangeRequest expected,long? generation=null,uint? epoch=null) {lock(_gate) {
-        if(!MarkingStopped)throw new InvalidOperationException("Для смены партии отключите маркировку рулона и поддона.");
+        if(Batches is null&&!MarkingStopped)throw new InvalidOperationException("Для смены партии отключите маркировку рулона и поддона.");
+        Batches?.RequireCurrent(expected);
         if(!_batchChanges.TryGetValue(expected.LineId,out var current) || current!=expected || _product.Code!=expected.SelectedProductCode)
             throw new InvalidOperationException("Запрос смены партии изменился. Повторите поиск по текущему коду линии.");
         var permit=RequirePlc(expected.LineId,generation,epoch);
@@ -195,7 +206,8 @@ public sealed class RuntimeState {
             if(frame is not null && health is null)throw new ArgumentException("PLC frames require a liveness observation.");
             var old=_plcs[id];
             if(frame is not null&&_batchChanges.TryGetValue(id,out var mismatch)) {
-                if(!frame.Request||frame.ProductCode.Trim()==_product.Code.Trim())_batchChanges.Remove(id);
+                if(!frame.Request||frame.RequestSequence!=mismatch.RequestSequence||frame.ProductCode.Trim()!=mismatch.LineProductCode||
+                    frame.ProductCode.Trim()==_product.Code.Trim()&&Batches?.AdmissionReason(_product) is null)_batchChanges.Remove(id);
                 else _batchChanges[id]=mismatch with{RequestSequence=frame.RequestSequence,LineProductCode=frame.ProductCode.Trim(),SelectedProductCode=_product.Code};
             }
             var execution=frame is null?PlcExecutionState.NoConnection:health!.Execution;

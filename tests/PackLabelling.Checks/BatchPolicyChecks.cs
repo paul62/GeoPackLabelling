@@ -1,0 +1,103 @@
+using System.Globalization;
+using System.Text.Json;
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+using PackLabelling.Infrastructure;
+
+internal static class BatchPolicyChecks {
+    private static void Check(bool value,string message){if(!value)throw new Exception(message);}
+    public static Task ShiftEdges() {
+        var p=new BatchPolicyOptions{TimeZoneId="UTC"};p.Validate();
+        DateTimeOffset At(int day,int hour,int minute)=>new(2026,11,day,hour,minute,0,TimeSpan.Zero);
+        var before=p.Shift(At(10,7,59));var day=p.Shift(At(10,8,0));var night=p.Shift(At(10,20,0));
+        Check(before.StartLocal==new DateTime(2026,11,9,20,0,0)&&day.StartLocal==new DateTime(2026,11,10,8,0,0)&&night.StartLocal==new DateTime(2026,11,10,20,0,0),"Shift boundaries or previous-night date are wrong.");
+        Check(p.Shift(At(11,7,59)).Key==night.Key&&day.Key!=night.Key,"Midnight split a night shift or collapsed two shifts.");
+        p.DayStart="07:30";p.NightStart="19:30";Check(p.Shift(At(10,7,30)).Name=="Дневная","Configured boundaries were ignored.");
+        p.DayStart="25:00";bool failed=false;try{p.Validate();}catch(ArgumentException){failed=true;}Check(failed,"Invalid shift times were accepted.");return Task.CompletedTask;
+    }
+    public static async Task FrozenRowAndRestart() {
+        var f=new Context();await f.ConfirmRemote();
+        Check(f.State.AutomaticEnabled(UnitKind.Roll),"An enabled marker did not resume after batch confirmation.");
+        int reads=f.Remote.Reads;f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("Mass1sqm","99")};
+        var first=await f.Repository.GetUnitAsync(UnitKind.Roll,"000001",default);
+        Check(first.LabelFields!["Масса1квм"]=="4,0"&&f.Remote.Reads==reads,"The active ERP snapshot was refreshed between units.");
+        var again=new Context(f.Store,f.Clock);await again.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        Check(again.State.Snapshot().Product==f.State.Snapshot().Product&&again.Remote.Reads==0&&again.State.AutomaticEnabled(UnitKind.Roll),"Restart failed to restore the confirmed row locally without ERP.");
+        var restored=await again.Repository.GetUnitAsync(UnitKind.Roll,"000002",default);
+        Check(restored.LabelFields!["Масса1квм"]=="4,0","Restart changed frozen article fields.");
+        f.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));again.Feed();
+        Check(!f.State.AutomaticEnabled(UnitKind.Roll)&&!again.State.AutomaticEnabled(UnitKind.Roll),"08:00 did not require a new batch after restart.");
+        f.Require();var same=await f.Lookup();var rejected=await f.Confirm(same.BatchProduct!);
+        Check(!rejected.Accepted&&rejected.Message.Contains("1С",StringComparison.Ordinal),"A new shift reused the previous ERP batch.");
+        f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("BatchNumber","43"),CachedUtc=DateTimeOffset.UtcNow.AddMilliseconds(10)};
+        var changed=await f.Lookup();var done=await f.Confirm(changed.BatchProduct!);
+        Check(done.Accepted&&done.Snapshot.Product.Batch=="43"&&f.State.AutomaticEnabled(UnitKind.Roll),"The new ERP batch was not durably selected.");
+        Check(first.Product.Batch=="42"&&first.LabelFields["Масса1квм"]=="4,0","Selecting a new batch changed an already frozen unit.");
+    }
+    public static async Task OfflineAndStaleConfirmation() {
+        var f=new Context();await f.ConfirmRemote();f.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));f.Require();f.Remote.Offline=true;
+        var found=await f.Lookup();Check(found.Accepted&&found.BatchProduct is {Offline:true,CanEditBatch:true,NewBatchRequired:true},"An unavailable ERP did not offer the cached exact product explicitly.");
+        var before=f.State.Snapshot().Product;var invalid=await f.Confirm(found.BatchProduct!,"42",before.BatchDate);
+        Check(!invalid.Accepted&&f.State.Snapshot().Product==before,"Offline confirmation silently reused the old shift batch.");
+        var done=await f.Confirm(found.BatchProduct!,"44",new DateOnly(2026,11,10));
+        Check(done.Accepted&&done.Snapshot.Product.Batch=="44"&&done.Snapshot.Article?.Offline==true,"Manual offline batch did not resume explicitly.");
+        var unit=await f.Repository.GetUnitAsync(UnitKind.Roll,"000003",default);
+        Check(unit.LabelFields!["BatchNumber"]=="44"&&unit.LabelFields["УникКод"].Length==27&&unit.LabelFields.Keys.All(k=>!k.StartsWith("__packlabelling_",StringComparison.Ordinal)),"Offline batch/QR fields leaked metadata or used the old batch.");
+        var restart=new Context(f.Store,f.Clock);await restart.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        Check(restart.State.Snapshot().Product.Batch=="44"&&restart.State.AutomaticEnabled(UnitKind.Roll),"The manually entered batch did not survive restart.");
+        f.MoveTo(new(2026,11,10,19,59,0,TimeSpan.Zero));f.Require();var pending=await f.Lookup();
+        f.Clock.Utc=f.Clock.Utc.AddMinutes(1);f.Feed();
+        Check(!(await f.Confirm(pending.BatchProduct!,"45",new(2026,11,10))).Accepted,"A token from the prior shift was accepted at 20:00.");
+        f.Clock.Utc=new(2026,11,10,7,0,0,TimeSpan.Zero);f.Feed();
+        Check(!f.State.AutomaticEnabled(UnitKind.Roll),"Turning the clock back restored an old batch permit.");
+        var missing=new Context();missing.Remote.Missing=true;missing.Require();Check(!(await missing.Lookup()).Accepted,"An empty ERP row produced a candidate.");
+    }
+    public static async Task DisabledRequestCompletesWithoutHardware() {
+        await using var f=new Fixture(includeLines:true);f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Pallet,false);
+        await f.Start();f.State.SetDatabase(true);
+        using var deadline=new CancellationTokenSource(4000);
+        while(f.LinePlcs[UnitKind.Roll].Completions==0||f.LinePlcs[UnitKind.Pallet].Completions==0)await Task.Delay(20,deadline.Token);
+        Check(f.Printers.Values.All(p=>p.Calls==0)&&f.Repository.Jobs.Length==0&&f.Plcs.Values.All(p=>p.Applications==0),"Disabled requests printed, moved an applicator or created a fake print history.");
+        Check((await f.Repository.AcceptRequestAsync("RollLine/commissioning-1/1",default)).Stage==RequestStage.Completed,"Skipped request was not durable/idempotent.");
+        f.LinePlcs[UnitKind.Roll].Request=true;await Task.Delay(200);
+        Check(f.Repository.Jobs.Length==0&&f.Printers.Values.All(p=>p.Calls==0),"A repeated skipped request was printed.");
+    }
+    internal sealed class Clock:TimeProvider {
+        public DateTimeOffset Utc=new(2026,11,10,7,59,0,TimeSpan.Zero);private long _ticks;
+        public override DateTimeOffset GetUtcNow()=>Utc;public override long TimestampFrequency=>TimeSpan.TicksPerSecond;public override long GetTimestamp()=>Interlocked.Increment(ref _ticks);
+    }
+    private sealed class Store:IArticleStore,IArticleBatchStore {
+        public ArticleRecord? Current;
+        public Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct)=>Task.FromResult(Current?.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey)=="1"?Current:null);
+        public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct)=>Task.FromResult(Current?.Code==code?Current:null);
+        public Task StoreArticleAsync(ArticleRecord row,CancellationToken ct){Current=row with{LocalFields=Current?.LocalFields??row.LocalFields};return Task.CompletedTask;}
+        public Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct){
+            if(Current is null||!Current.Fields.SequenceEqual(expected.Fields))throw new InvalidOperationException("Article changed");
+            Current=Current with{LocalFields=Current.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(confirmation)).SetItem(BatchCoordinator.ActiveKey,"1")};return Task.FromResult(Current);
+        }
+    }
+    private sealed class Remote:IErpArticleSource {
+        public ArticleRecord Article=ArticleChecks.Example();public bool Offline,Missing;public int Reads;
+        public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct){Reads++;if(Offline)throw new ErpUnavailableException("ERP unavailable");return Task.FromResult(Missing?null:Article);}
+    }
+    private sealed class Context {
+        public readonly Store Store;public readonly Remote Remote=new();public readonly Clock Clock;public readonly EquipmentOptions Options;
+        public readonly RuntimeState State;public readonly ArticleProductionRepository Repository;public readonly OperatorCommands Commands;
+        private uint _heartbeat;
+        public Context(Store? store=null,Clock? clock=null) {
+            Store=store??new();Clock=clock??new();Options=EquipmentSettingsChecks.Options(false);Options.ConnectionString="";Options.BatchPolicy.TimeZoneId="UTC";Options.ErpArticles.Enabled=true;
+            State=new(Options,Clock);_=new BatchCoordinator(Options,State);State.SetDatabase(true);Feed();
+            Repository=new(new SimulationRepository(),Store,Remote,Options,State,Clock);Commands=new(State,Repository,[],options:Options);
+        }
+        public void Feed(){foreach(var p in Options.Plcs)State.Plc(p.Id,new(7,p.Role==PlcRole.RollLine,true,false,false,123,0,0,true,++_heartbeat,1,ProductCode:"00001234"),new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.Utc,null));}
+        public void MoveTo(DateTimeOffset value) {
+            // A test clock jump also trips the existing watchdog. Rearm that unrelated
+            // hold explicitly; the persisted batch/shift guard must remain blocked.
+            Clock.Utc=value;Feed();foreach(var kind in Enum.GetValues<UnitKind>()){State.SetMarking(kind,false);State.SetMarking(kind,true);}
+        }
+        public void Require()=>State.RequireBatchChange(PlcRole.RollLine.ToString(),UnitKind.Roll,7,"00001234");
+        public Task<UiReply> Lookup()=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:State.Snapshot().BatchChanges!.Single()),default);
+        public Task<UiReply> Confirm(BatchProductCandidate candidate,string? number=null,DateOnly? date=null)=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,BatchChange:candidate.Request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),default);
+        public async Task ConfirmRemote(){Require();var lookup=await Lookup();Check(lookup.Accepted,"Initial lookup failed: "+lookup.Message);var done=await Confirm(lookup.BatchProduct!);Check(done.Accepted,"Initial confirmation failed: "+done.Message);}
+    }
+}

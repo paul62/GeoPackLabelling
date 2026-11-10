@@ -114,23 +114,25 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Настройте подключение к ERP и ErpArticles.Enabled для поиска партии.");
                 var change=r.BatchChange??throw new ArgumentException("Запрос смены партии не указан.");
                 var permit=state.RequireBatchProduct(change);
-                var article=await articles.ReadRemoteArticleAsync(change.LineProductCode,ct);
+                var found=await articles.ReadBatchCandidateAsync(change.LineProductCode,ct);var article=found.Article;
                 state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
-                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,article.Product());
+                var displayed=found.Offline&&state.Batches is {} batches?batches.ApplyStoredManualBatch(article):article;
+                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,displayed.Product(),found.Offline,state.Batches?.RequiresNewBatch(article)==true,found.Offline&&state.Batches?.AllowOfflineEntry==true);
                 foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
                 if(_batchCandidates.Count>=8)_batchCandidates.Clear();
                 _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp());
-                return new(r.Id,true,"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
+                return new(r.Id,true,found.Offline?"ERP недоступна. Предложен сохранённый локальный артикул; подтвердите партию.":"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
             } else if(r.Kind==CommandKind.ConfirmBatchProduct) {
                 var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Источник ERP не настроен.");
                 if(r.SelectionToken is not {} token || !_batchCandidates.TryGetValue(token,out var selected) ||
                     r.BatchChange!=selected.Candidate.Request || state.Clock.GetElapsedTime(selected.At)>TimeSpan.FromMinutes(2))
                     throw new InvalidOperationException("Результат поиска устарел. Повторите поиск партии.");
                 state.RequireBatchProduct(selected.Candidate.Request,selected.Permit.Generation,selected.Permit.Frame.RunEpoch);
-                if(!state.MarkingStopped || state.AnyBusy || snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены партии отключите маркировку рулона и поддона и завершите задания.");
-                var cached=await articles.CacheRemoteArticleAsync(selected.Article,ct);
+                if((state.Batches is null&&!state.MarkingStopped) || state.AnyBusy || snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены партии завершите задания и нанесение всех подготовленных этикеток.");
+                await RequirePalletFinishedAsync(ct);
+                var cached=state.Batches is null?await articles.CacheRemoteArticleAsync(selected.Article,ct):await articles.ConfirmBatchAsync(selected.Candidate,selected.Article,r.BatchNumber,r.BatchDate,ct);
                 ct.ThrowIfCancellationRequested();
-                state.ConfirmBatchProduct(selected.Candidate.Request,selected.Permit,selected.Candidate.Product,()=>articles.SelectArticle(cached));
+                state.ConfirmBatchProduct(selected.Candidate.Request,selected.Permit,cached.Product(),()=>articles.SelectArticle(cached,selected.Candidate.Offline));
                 _batchCandidates.Remove(token);
                 await RefreshUnitsAsync(ct);
                 state.Log("Продукт","Партия выбрана по коду линии: "+selected.Candidate.Product.Code+".","Готово");
@@ -147,6 +149,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
                 if(r.Kind is CommandKind.Print or CommandKind.Apply) {
+                    if(r.Kind==CommandKind.Print&&state.Batches?.AdmissionReason(snapshot.Product) is {} batchReason)throw new InvalidOperationException(batchReason);
                     options?.Validate();
                     var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
@@ -183,6 +186,17 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             return new(r.Id,true,"Команда принята",state.Snapshot());
         } catch(Exception ex) when(ex is not OperationCanceledException) {return new(r.Id,false,ex.Message,state.Snapshot());}
         finally{_commands.Release();}
+    }
+    private async Task RequirePalletFinishedAsync(CancellationToken ct) {
+        if(state.Batches is null||options is null)return;
+        var snapshot=state.Snapshot();
+        foreach(var line in PlcAreas.Expand(options.Plcs).Where(p=>p.Role==PlcRole.PalletSide2Line)) {
+            if(state.Frame(line.Id) is not {Request:true,RequestSequence:>0} frame||frame.ProductCode.Trim()!=snapshot.Product.Code.Trim())continue;
+            var frozen=await repository.ReadFrozenPalletAsync(frame.UnitNumber.ToString(line.NumberFormat,System.Globalization.CultureInfo.InvariantCulture),snapshot.Product.Code,ct);
+            if(frozen is null||frozen.Product.Batch!=snapshot.Product.Batch||frozen.Product.BatchDate!=snapshot.Product.BatchDate)continue;
+            var request=await repository.AcceptRequestAsync($"{line.Id}/{line.SequenceEpoch}/{frame.RequestSequence}",ct);
+            if(request.Stage!=RequestStage.Completed)throw new InvalidOperationException("Завершите вторую сторону начатого поддона перед сменой партии.");
+        }
     }
     private async Task RefreshUnitsAsync(CancellationToken ct) {
         if(repository is not ArticleProductionRepository || options is null)return;
