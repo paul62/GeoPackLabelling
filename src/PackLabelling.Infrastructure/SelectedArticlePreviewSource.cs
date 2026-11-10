@@ -58,7 +58,9 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 }
             }
         }
-        if(json?.Length>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+        if(json is not null&&System.Text.Encoding.UTF8.GetByteCount(json)>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+        if(fields.Count>128||fields.Any(p=>p.Value.Length>2048)||fields.Values.Sum(v=>v.Length)>65536)
+            throw new InvalidDataException("Данные артикула превышают размер, допустимый для макета.");
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");
         if(unit is null)warnings.Add("Нет данных текущего изделия. Номер изделия и новые QR/логистические коды для просмотра не создаются.");
         return new(product,marker,fields,json,warnings.ToArray(),source);

@@ -33,7 +33,7 @@ internal sealed class PreviewPrinting : IDisposable {
         try {
             graphics.PageUnit=GraphicsUnit.Inch;graphics.PageScale=1;
             graphics.InterpolationMode=InterpolationMode.NearestNeighbor;graphics.PixelOffsetMode=PixelOffsetMode.Half;
-            graphics.DrawImage(_image,new RectangleF(0,0,WidthInches,HeightInches),0,0,_image.Width,_image.Height,GraphicsUnit.Pixel);
+            graphics.DrawImage(_image,new RectangleF(0,0,WidthInches,HeightInches),new RectangleF(0,0,_image.Width,_image.Height),GraphicsUnit.Pixel);
         } finally{graphics.Restore(saved);}
     }
     public void Dispose()=>_image.Dispose();
