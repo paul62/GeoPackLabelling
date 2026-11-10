@@ -57,7 +57,9 @@ internal static class ApplicatorCycleChecks {
     }
     public static async Task ProductMismatch() {
         await using var f=new Fixture(includeLines:true);f.LinePlcs[UnitKind.Roll].ProductCode="OTHER";await f.Start();
-        f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+        // Checkbox admission is active already. A legacy SetRunning(true) here races
+        // with the worker recording the mismatch and correctly throws once it does.
+        f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);
         await Eventually(()=>f.State.Snapshot().BatchChanges?.Length==1);
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
         Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,MarkerId.Roll),default)).Accepted,"Manual print bypassed the product mismatch.");
