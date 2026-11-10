@@ -67,12 +67,15 @@ public sealed class MxlFontResolver : IDisposable {
         if(_metadata.TryGetValue(path,out var known))return known;
         var faces=new List<FontFace>();
         try {
-            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
-            if(stream.Length>64*1024*1024)return _metadata[path]=[];
-            Span<byte> header=stackalloc byte[12];int read=stream.Read(header);int count=1;
-            if(read==12&&header[..4].SequenceEqual("ttcf"u8)) {
-                uint value=BinaryPrimitives.ReadUInt32BigEndian(header[8..]);if(value is <1 or >64)return _metadata[path]=[];count=(int)value;
+            int count=1;
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) {
+                if(stream.Length>64*1024*1024)return _metadata[path]=[];
+                Span<byte> header=stackalloc byte[12];int read=stream.Read(header);
+                if(read==12&&header[..4].SequenceEqual("ttcf"u8)) {
+                    uint value=BinaryPrimitives.ReadUInt32BigEndian(header[8..]);if(value is <1 or >64)return _metadata[path]=[];count=(int)value;
+                }
             }
+            // Close the managed file before the Windows native font loader opens it.
             for(int index=0;index<count;index++) {
                 using var face=SKTypeface.FromFile(path,index);
                 if(face is not null)faces.Add(new(index,face.FamilyName,face.FontWidth,face.IsBold,face.IsItalic));

@@ -3,7 +3,7 @@ using PackLabelling.Labels;
 using SkiaSharp;
 
 internal static class FontDiscoveryChecks {
-    private const string Family="PackLabelling Condensed Fixture";
+    private const string Family="PackLabelling Fixture";
     private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
     private static string DirectoryForTest(){string p=Path.Combine(Path.GetTempPath(),"PackLabelling-font-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(p);return p;}
     private static void Cleanup(string p){try{Directory.Delete(p,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
@@ -12,6 +12,7 @@ internal static class FontDiscoveryChecks {
         try {
             string regular=Path.Combine(dir,"user-font (27).ttf"),bold=Path.Combine(dir,"another-name.ttf");
             File.WriteAllBytes(regular,SyntheticFonts.Regular());File.WriteAllBytes(bold,SyntheticFonts.Bold());int reads=0;
+            using(var direct=SKTypeface.FromFile(bold))Check(direct is not null&&direct.FamilyName==Family&&direct.IsBold,"Native font fixture metadata: "+(direct is null?"file rejected":direct.FamilyName+" / bold="+direct.IsBold));
             using var resolver=new MxlFontResolver(()=>{reads++;return new[]{regular,bold};},_=>null);
             var spec=new MxlFont(Family,8,true,false);var face=resolver.Get(spec);
             Check(face.FamilyName==Family&&face.IsBold&&!face.IsItalic,"An installed file's name determined its family or style.");
