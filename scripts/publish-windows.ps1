@@ -60,7 +60,7 @@ try {
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($output.Length + 1).Replace('\', '/')
-        '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $relative
+        '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $relative
     }
     $manifest | Set-Content (Join-Path $output 'SHA256SUMS.txt') -Encoding utf8
 } finally { Pop-Location }

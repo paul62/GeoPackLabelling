@@ -34,6 +34,11 @@ internal static class DatabaseIntegrationChecks {
                 await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
                 var restored=(await restarted.ReadActiveArticleAsync(default))!;
                 Check(restored.Code==first.Code&&restored.Fields.SequenceEqual(first.Fields)&&batches.Read(restored)?.SourceHash==BatchCoordinator.Fingerprint(restored),"The active row or its hash did not survive SQL restart.");
+                var replacement=restored with{Fields=restored.Fields.SetItem("Mass1sqm","5,0"),CachedUtc=DateTimeOffset.UtcNow.AddMilliseconds(1)};
+                stamp=batches.CreateConfirmation(change,replacement,replacement.Product(),false);
+                await local.SaveBatchConfirmationAsync(replacement,stamp,default,replaceSource:true);
+                first=(await local.ReadArticleAsync(first.Code,default))!;
+                Check(first.Value("Mass1sqm")=="5,0"&&batches.Read(first)?.SourceHash==BatchCoordinator.Fingerprint(first),"Atomic full-row ERP replacement lost fields or its confirmation.");
                 await local.StoreArticleAsync(ArticleChecks.Example("BATCH002"),default);
                 var second=(await local.ReadArticleAsync("BATCH002",default))!;
                 var next=batches.CreateConfirmation(change with{LineProductCode=second.Code},second,second.Product(),false);
@@ -44,6 +49,10 @@ internal static class DatabaseIntegrationChecks {
                 clock.Utc=new(2026,11,10,8,0,0,TimeSpan.Zero);
                 var reused=stamp with{ShiftKey=batches.Current.Key,ShiftStartLocal=batches.Current.StartLocal,ConfirmedUtc=clock.Utc};
                 await Fails<InvalidOperationException>(()=>local.SaveBatchConfirmationAsync(first,reused,default));
+                var rejectedReplacement=first with{Fields=first.Fields.SetItem("Mass1sqm","99"),CachedUtc=DateTimeOffset.UtcNow.AddMilliseconds(2)};
+                reused=reused with{SourceHash=BatchCoordinator.Fingerprint(rejectedReplacement)};
+                await Fails<InvalidOperationException>(()=>local.SaveBatchConfirmationAsync(rejectedReplacement,reused,default,replaceSource:true));
+                Check((await local.ReadArticleAsync(first.Code,default))!.Value("Mass1sqm")=="5,0","Failed shift confirmation partially replaced the frozen ERP row.");
                 Check((await local.ReadActiveArticleAsync(default))?.Code==second.Code,"A reused batch changed the active production row.");
             }),
             ("Manual article insert is durable, unique and protected from ERP overwrite",async()=> {

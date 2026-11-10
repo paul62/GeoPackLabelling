@@ -28,7 +28,6 @@ internal static class PackagingMxlChecks {
                 Check(rejected,"MXL rendering accepted an invalid canonical logistics code.");
             }
             var print=new MxlConverter().Convert(doc,profile,values);
-            if(dpi==203)Console.WriteLine("ANONYMOUS_PACKAGING_203="+Convert.ToBase64String(print.Png));
             Check(LabelChecks.Decode(print.Raster,BarcodeFormat.CODE_128)==values[LogisticsCode.PayloadField],"Packaging Code128 cannot decode at "+dpi);
             // ZXing.Net's full-page row search can miss a short barcode in a tall
             // ruled sheet. Scan its actual final-raster region as a physical scanner

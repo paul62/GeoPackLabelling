@@ -4,6 +4,9 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Inactive snapshots and admin offline-entry prohibition cannot bypass selection",BatchPolicyChecks.InactiveSnapshotsAndOfflinePermission),
+    ("An ambiguous active request cannot become an automatic disabled-marker skip",BatchPolicyChecks.UncertainRequestCannotBeSkipped),
+    ("Both pallet sides finish the frozen old batch across a shift boundary",BatchPolicyChecks.PalletFinishesAcrossShiftBoundary),
     ("Shift identities honor 08:00/20:00 and overnight dates",BatchPolicyChecks.ShiftEdges),
     ("Confirmed ERP rows remain frozen locally across restart and shift changes",BatchPolicyChecks.FrozenRowAndRestart),
     ("Offline batch entry is explicit and stale shift confirmations are rejected",BatchPolicyChecks.OfflineAndStaleConfirmation),
@@ -334,7 +337,7 @@ sealed class Fixture : IAsyncDisposable {
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
-    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false) {
+    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false,Func<IProductionRepository,IProductionRepository>? repositoryFactory=null,TimeProvider? clock=null) {
         var o=new EquipmentOptions{Simulation=true,InitialProductCode="100241",PrintedTimeoutMs=250,ApplyTimeoutMs=500,PrepareAckTimeoutMs=200};Settings=o;
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
@@ -345,13 +348,14 @@ sealed class Fixture : IAsyncDisposable {
             LinePlcs[kind]=new(){Request=true,OfferedSequence=1,UnitNumber=kind==UnitKind.Roll?34827u:1284u};
         }
         if(includeLines)LinePlcs[UnitKind.Pallet].Second=new(){OfferedSequence=11,UnitNumber=1284u};
-        State=new(o);var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>p.Role is PlcRole.RollLine or PlcRole.PalletLine?LinePlcs[p.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet]:Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
+        State=new(o,clock);var production=repositoryFactory?.Invoke(Repository)??Repository;
+        var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>p.Role is PlcRole.RollLine or PlcRole.PalletLine?LinePlcs[p.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet]:Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {
-            var print=new PrintWorker(m,Printers[m.Id],Repository);_workers.Add(print);
-            var marker=new MarkerWorker(m,o,State,Repository,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus,recoveries?Repository:null);_workers.Add(marker);Markers[m.Id]=marker;
+            var print=new PrintWorker(m,Printers[m.Id],production);_workers.Add(print);
+            var marker=new MarkerWorker(m,o,State,production,renderFactory?.Invoke(State)??new SimulationRenderer(),print,bus,recoveries?Repository:null);_workers.Add(marker);Markers[m.Id]=marker;
         }
-        if(includeLines)_workers.AddRange(PlcAreas.Expand(o.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,o,State,Repository,Markers.Values,bus)));
+        if(includeLines)_workers.AddRange(PlcAreas.Expand(o.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,o,State,production,Markers.Values,bus)));
     }
     public async Task Start(){foreach(var w in _workers)await w.StartAsync(default);await WaitReady();}
     private async Task WaitReady(){using var ct=new CancellationTokenSource(2500);while(State.Snapshot().Plcs.Any(p=>!p.CanCommand))await Task.Delay(20,ct.Token);}

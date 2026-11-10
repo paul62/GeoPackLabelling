@@ -62,7 +62,7 @@ $entries=Get-Content (Join-Path $unpacked 'SHA256SUMS.txt')
 foreach($entry in $entries) {
     $parts=$entry -split '  ',2
     if($parts.Count -ne 2 -or $parts[0] -cnotmatch '^[0-9a-f]{64}$' -or $parts[1] -match '(^/|(^|/)\.\.(/|$)|:)' -or
-       (Get-FileHash (Join-Path $unpacked $parts[1]) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $parts[0]){throw 'Invalid ZIP manifest or changed downloaded file.'}
+       (Get-FileHash -LiteralPath (Join-Path $unpacked $parts[1]) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $parts[0]){throw 'Invalid ZIP manifest or changed downloaded file.'}
 }
 if(@(Get-ChildItem $unpacked -File -Recurse).Count -ne $entries.Count+1){throw 'Unlisted package files.'}
 Write-Host 'PASS: downloaded connection ZIP and every internal file checksum verified.'

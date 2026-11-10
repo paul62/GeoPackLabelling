@@ -63,6 +63,69 @@ internal static class BatchPolicyChecks {
         f.LinePlcs[UnitKind.Roll].Request=true;await Task.Delay(200);
         Check(f.Repository.Jobs.Length==0&&f.Printers.Values.All(p=>p.Calls==0),"A repeated skipped request was printed.");
     }
+    public static async Task InactiveSnapshotsAndOfflinePermission() {
+        var f=new Context();await f.ConfirmRemote();
+        var other=ArticleChecks.Example("00005678");
+        var change=new BatchChangeRequest("RollLine",UnitKind.Roll,8,other.Code,f.State.Snapshot().Product.Code,f.State.Batches!.Current.Key);
+        var stamp=f.State.Batches.CreateConfirmation(change,other,other.Product(),false);
+        await f.Store.SaveBatchConfirmationAsync(other,stamp,default,replaceSource:true);
+        var restored=new Context(f.Store,f.Clock);await restored.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        Check(restored.State.Snapshot().Product.Code==""&&restored.Remote.Reads==0,"A previously used inactive product bypassed explicit selection after restart.");
+        var blocked=new Context();await blocked.ConfirmRemote();blocked.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));
+        blocked.Options.BatchPolicy.AllowOfflineBatchEntry=false;blocked.Remote.Offline=true;blocked.Require();
+        var candidate=(await blocked.Lookup()).BatchProduct!;
+        Check(candidate.Offline&&!candidate.CanEditBatch,"Administrator prohibition did not reach the operator form.");
+        Check(!(await blocked.Confirm(candidate,"99",new(2026,11,10))).Accepted,"A raw IPC request bypassed the disabled offline batch entry option.");
+    }
+    public static async Task UncertainRequestCannotBeSkipped() {
+        foreach(var stage in new[]{RequestStage.Running,RequestStage.Uncertain}) {
+            await using var f=new Fixture(includeLines:true);f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Pallet,false);
+            const string key="RollLine/commissioning-1/1";await f.Repository.AcceptRequestAsync(key,default);await f.Repository.SetRequestStageAsync(key,stage,default);
+            await f.Start();f.State.SetDatabase(true);await Task.Delay(500);
+            Check(f.LinePlcs[UnitKind.Roll].Completions==0&&f.Printers.Values.All(p=>p.Calls==0)&&(await f.Repository.AcceptRequestAsync(key,default)).Stage==stage,"Disabling a marker fabricated success for an ambiguous active request.");
+        }
+    }
+    public static async Task PalletFinishesAcrossShiftBoundary() {
+        var article=ArticleChecks.Example("100241");var product=article.Product();var clock=new Clock();
+        await using var f=new Fixture(includeLines:true,clock:clock,repositoryFactory:inner=>new BatchUnits(inner,product));
+        f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Pallet,false);
+        f.LinePlcs[UnitKind.Roll].Request=false;f.LinePlcs[UnitKind.Pallet].Request=false;
+        f.LinePlcs[UnitKind.Pallet].Second!.Request=false;
+        await f.Start();f.State.SetDatabase(true);f.Settings.BatchPolicy.TimeZoneId="UTC";
+        var batches=new BatchCoordinator(f.Settings,f.State);
+        var change=new BatchChangeRequest("PalletLine",UnitKind.Pallet,1,product.Code,"",batches.Current.Key);
+        var stamp=batches.CreateConfirmation(change,article,product,false);
+        var selected=article with{LocalFields=article.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(stamp)).SetItem(BatchCoordinator.ActiveKey,"1")};
+        batches.ObserveSelection(selected);f.State.SetProduct(product);f.State.SetMarking(UnitKind.Pallet,true);
+        var line=f.LinePlcs[UnitKind.Pallet];line.ApplyRequest=true;line.Request=true;
+        using var deadline=new CancellationTokenSource(7000);
+        async Task Until(Func<bool> test){while(!test())await Task.Delay(20,deadline.Token);}
+        await Until(()=>line.Completions==1&&f.State.Snapshot().Marking!.PalletCanChange);
+        clock.Utc=new(2026,11,10,8,0,0,TimeSpan.Zero);
+        await Until(()=>f.State.Snapshot().Plcs.All(p=>p.CanCommand));
+        f.State.SetMarking(UnitKind.Pallet,false);f.State.SetMarking(UnitKind.Pallet,true);
+        Check(!f.State.AutomaticEnabled(UnitKind.Pallet),"A new shift silently renewed the old batch.");
+        line.Second!.ApplyRequest=true;line.Second.ApplySequence=11;line.Second.Request=true;
+        await Until(()=>line.Second.Completions==1);
+        Check(f.Repository.Jobs.Length==2&&f.Repository.Jobs.All(j=>j.Stage==JobStage.Applied&&j.Unit.Product==product),"The two pallet sides used different batches or repeated a label at the shift boundary.");
+        line.OfferedSequence=2;line.UnitNumber=1285;line.ApplySequence=2;line.Request=true;
+        await Until(()=>f.State.Snapshot().BatchChanges!.Any(r=>r.Kind==UnitKind.Pallet));
+        Check(f.Repository.Jobs.Length==2&&f.Printers[MarkerId.PalletSide1].Calls==1&&f.Printers[MarkerId.PalletSide2].Calls==1,"A new pallet printed before the new shift batch was confirmed.");
+    }
+    private sealed class BatchUnits(IProductionRepository inner,ProductData product):IProductionRepository {
+        public Task<ProductData> GetProductAsync(string code,CancellationToken ct)=>Task.FromResult(product);
+        public async Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct)=>(await inner.GetUnitAsync(kind,number,ct)) with{Product=product};
+        public Task<UnitData?> ReadFrozenPalletAsync(string number,string code,CancellationToken ct)=>inner.ReadFrozenPalletAsync(number,code,ct);
+        public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct)=>inner.AcceptRequestAsync(key,ct);
+        public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>inner.TryStartRequestAsync(key,ct);
+        public Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct)=>inner.SetRequestStageAsync(key,stage,ct);
+        public Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct)=>inner.GetOrCreateJobAsync(key,marker,unit,ct);
+        public Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct)=>inner.SetJobStageAsync(id,stage,error,ct);
+        public Task<uint> NextSequenceAsync(CancellationToken ct)=>inner.NextSequenceAsync(ct);
+        public Task RecoverAsync(CancellationToken ct)=>inner.RecoverAsync(ct);
+        public Task<bool> PingAsync(CancellationToken ct)=>inner.PingAsync(ct);
+        public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>inner.ReadHistoryAsync(ct);
+    }
     internal sealed class Clock:TimeProvider {
         public DateTimeOffset Utc=new(2026,11,10,7,59,0,TimeSpan.Zero);private long _ticks;
         public override DateTimeOffset GetUtcNow()=>Utc;public override long TimestampFrequency=>TimeSpan.TicksPerSecond;public override long GetTimestamp()=>Interlocked.Increment(ref _ticks);
