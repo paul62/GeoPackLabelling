@@ -3,6 +3,17 @@ using PackLabelling.Labels;
 
 internal static class MxlRegressionChecks {
     private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    public static Task OriginalNarrowOrInstallationMessage() {
+        foreach(bool bold in new[]{false,true}) {
+            try {
+                using var face=MxlFontResolver.Resolve(new("Arial Narrow",8,bold,false));
+                Check(face.FamilyName.Equals("Arial Narrow",StringComparison.OrdinalIgnoreCase)&&face.IsBold==bold,"A different family or weight was silently used for Arial Narrow.");
+            } catch(InvalidDataException ex) {
+                Check(ex.Message.Contains("Install-Arial-Narrow.cmd",StringComparison.Ordinal),"Missing original font has no actionable installation message.");
+            }
+        }
+        return Task.CompletedTask;
+    }
     public static Task EmptyLocalizedCell() {
         var bytes=SyntheticMxl.Create();string text=Encoding.UTF8.GetString(bytes,16,bytes.Length-16);
         const string populated="{1,1,{\"#\",\"[Номенклатура]\"}}";

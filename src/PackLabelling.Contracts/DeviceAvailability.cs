@@ -1,7 +1,7 @@
 namespace PackLabelling.Contracts;
 
 public enum DeviceProbeStatus { Unknown, Reachable, Unreachable, ProbeError, NotConfigured }
-public enum PlcCommunicationState { NoConnection, Checking, ProtocolError, ProbeError, AwaitingHeartbeat, Running, Stopped, HeartbeatLost }
+public enum PlcCommunicationState { NoConnection, Checking, ProtocolError, ProbeError, AwaitingHeartbeat, Running, Stopped, HeartbeatLost, NotConfigured }
 public sealed record DeviceAvailabilityView(NetworkDeviceKind Kind,string Id,string Endpoint,string Method,DeviceProbeStatus Status,
     DateTimeOffset? CheckedUtc=null,DateTimeOffset? LastSuccessUtc=null,long? RoundTripMs=null,string? Error=null);
 public static class DeviceAvailabilityText {
@@ -15,6 +15,6 @@ public static class DeviceAvailabilityText {
     public static string Plc(PlcCommunicationState status)=>status switch {
         PlcCommunicationState.Running=>"Работа",PlcCommunicationState.ProtocolError=>"Ошибка протокола",PlcCommunicationState.ProbeError=>"Ошибка проверки",
         PlcCommunicationState.Checking=>"Проверка связи",PlcCommunicationState.AwaitingHeartbeat=>"Проверка RUN",PlcCommunicationState.HeartbeatLost=>"Нет heartbeat",
-        PlcCommunicationState.Stopped=>"ПЛК STOP",_=>"Нет связи"
+        PlcCommunicationState.Stopped=>"ПЛК STOP",PlcCommunicationState.NotConfigured=>"Не настроен",_=>"Нет связи"
     };
 }

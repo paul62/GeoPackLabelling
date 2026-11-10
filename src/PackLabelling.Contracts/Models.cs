@@ -37,7 +37,8 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
     public PlcCommunicationState Communication=>Connected?Execution switch {
         PlcExecutionState.Running=>PlcCommunicationState.Running,PlcExecutionState.Stopped=>PlcCommunicationState.Stopped,
         PlcExecutionState.HeartbeatLost=>PlcCommunicationState.HeartbeatLost,PlcExecutionState.AwaitingHeartbeat=>PlcCommunicationState.AwaitingHeartbeat,_=>PlcCommunicationState.Checking
-    }:Availability?.Status==DeviceProbeStatus.Unreachable?PlcCommunicationState.NoConnection:
+    }:Availability?.Status==DeviceProbeStatus.NotConfigured?PlcCommunicationState.NotConfigured:
+        Availability?.Status==DeviceProbeStatus.Unreachable?PlcCommunicationState.NoConnection:
         Execution==PlcExecutionState.HeartbeatLost?PlcCommunicationState.HeartbeatLost:
         Availability?.Status==DeviceProbeStatus.Reachable&&!string.IsNullOrWhiteSpace(Error)?PlcCommunicationState.ProtocolError:
         Availability?.Status==DeviceProbeStatus.ProbeError?PlcCommunicationState.ProbeError:

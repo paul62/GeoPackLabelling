@@ -37,7 +37,7 @@ public static class LabelFontNative {
 $fontDirectory = Join-Path $env:WINDIR 'Fonts'
 $registry = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts'
 foreach ($file in $files) {
-    $collection = New-Object Drawing.Text.PrivateFontCollection
+    $collection = New-Object System.Drawing.Text.PrivateFontCollection
     try {
         $collection.AddFontFile($file.FullName)
         $family = $collection.Families[0].Name

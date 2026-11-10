@@ -11,6 +11,7 @@ public sealed class NetworkDeviceAvailabilityProbe : IDeviceAvailabilityProbe {
     public NetworkDeviceAvailabilityProbe():this(IcmpAsync){}
     public NetworkDeviceAvailabilityProbe(Func<string,int,CancellationToken,Task<DeviceProbeResult>> icmp){_icmp=icmp;}
     public async Task<DeviceProbeResult> CheckAsync(DeviceProbeTarget target,int timeoutMs,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
         if(target.Queue is not null)return await Task.Run(()=>WindowsQueueAvailability.Read(target.Queue),CancellationToken.None);
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(timeoutMs);
         var watch=Stopwatch.StartNew();DeviceProbeResult? ping=null;

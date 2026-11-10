@@ -21,7 +21,8 @@ internal static class DeviceAvailabilityChecks {
         }
         var round=JsonSerializer.Deserialize<PlcView>(JsonSerializer.Serialize(protocol,WireJson.Options),WireJson.Options)!;
         Check(round.Communication==PlcCommunicationState.ProtocolError&&!round.CanCommand,"IPC lost network/protocol classification.");
-        var editor=new ApplicationSettingsEditor(RegisteredApplicationSettings.From(EquipmentSettingsChecks.Options()));
+        var settingsOptions=EquipmentSettingsChecks.Options();settingsOptions.ConnectionString="";
+        var editor=new ApplicationSettingsEditor(RegisteredApplicationSettings.From(settingsOptions));
         Check(editor.Rows().Where(r=>r.Path[^1] is "probeMode" or "availabilityMode").All(r=>r.Choices?.Length>=3),"Probe presets became free text.");
         return Task.CompletedTask;
     }

@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Arial Narrow uses the original face or explains installation without substitution",MxlRegressionChecks.OriginalNarrowOrInstallationMessage),
     ("Network and S7 failures are distinct and ping never grants command permits",DeviceAvailabilityChecks.ClassificationAndPermits),
     ("Network observations expire across clock changes and share physical PLC areas",DeviceAvailabilityChecks.ExpiryAndAreas),
     ("Availability polling remains independent and bounds hung native calls",DeviceAvailabilityChecks.IndependentBoundedPolling),

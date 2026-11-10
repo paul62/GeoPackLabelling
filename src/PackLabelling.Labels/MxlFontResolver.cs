@@ -8,7 +8,7 @@ public static class MxlFontResolver {
         var slant=spec.Italic?SKFontStyleSlant.Italic:SKFontStyleSlant.Upright;
         bool narrow=spec.Family.Equals("Arial Narrow",StringComparison.OrdinalIgnoreCase);
         var face=SKTypeface.FromFamilyName(spec.Family,weight,narrow?SKFontStyleWidth.Condensed:SKFontStyleWidth.Normal,slant);
-        if(face is not null&&face.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase))return face;
+        if(face is not null&&face.FamilyName.Equals(spec.Family,StringComparison.OrdinalIgnoreCase)&&(!narrow||(face.IsBold==spec.Bold&&face.IsItalic==spec.Italic)))return face;
         if(!narrow)return face??throw new InvalidDataException("Не найден шрифт: "+spec.Family);
         // Some Windows font managers do not expose Office's separate Arial Narrow family.
         // Load the installed original face directly, preserving width, weight and slant.

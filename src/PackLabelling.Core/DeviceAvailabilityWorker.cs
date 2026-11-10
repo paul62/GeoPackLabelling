@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
@@ -68,7 +69,9 @@ public sealed class DeviceAvailabilityWorker(EquipmentOptions options,RuntimeSta
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         if(!options.Availability.Enabled||options.Simulation)return;
-        try {while(!stoppingToken.IsCancellationRequested){await PollOnceAsync(stoppingToken);await Task.Delay(options.Availability.PollIntervalMs,stoppingToken);}}
+        try {while(!stoppingToken.IsCancellationRequested){var started=Stopwatch.GetTimestamp();await PollOnceAsync(stoppingToken);
+            var pause=TimeSpan.FromMilliseconds(options.Availability.PollIntervalMs)-Stopwatch.GetElapsedTime(started);
+            if(pause>TimeSpan.Zero)await Task.Delay(pause,stoppingToken);}}
         catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){}
     }
 }

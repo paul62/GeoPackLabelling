@@ -31,6 +31,14 @@ try {
     if(Get-ChildItem $package -Recurse -File | Where-Object {$_.Name -match 'Opc[.]Ua|OPCFoundation|^OpcUa|opcua-|NodeSet2'}){throw 'Unused PLC protocol found in release.'}
     $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw | ConvertFrom-Json
     if(!$licenses.Accepted -or @($licenses.Packages|Where-Object Package -Like 'OPCFoundation*').Count){throw 'Unexpected PLC SDK dependency.'}
+    $fontSources=Get-Content (Join-Path $package 'Fonts/sources.json') -Raw | ConvertFrom-Json
+    foreach($font in $fontSources) {
+        $fontPath=Join-Path $package ('Fonts/'+$font.path)
+        if(!(Test-Path -LiteralPath $fontPath) -or (Get-FileHash -LiteralPath $fontPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $font.sha256){throw ('Missing or changed bundled font/license: '+$font.path)}
+    }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $package 'scripts/install-label-fonts.ps1') -SourceDirectory (Join-Path $package 'Fonts')
+    if($LASTEXITCODE -ne 0){throw 'Bundled font installation failed.'}
+    Write-Host 'PASS: pinned condensed fonts and OFL licenses verified and installed for the Windows service account.'
     Write-Host 'PASS: S7-only release includes current PLC sources, instructions and reviewed dependencies.'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-local-config.ps1') -ConfigScriptPath (Join-Path $package 'scripts/local-config.ps1')
     if($LASTEXITCODE -ne 0){throw 'Published protected configuration writer failed.'}
