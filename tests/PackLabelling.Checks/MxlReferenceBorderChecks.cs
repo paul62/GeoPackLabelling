@@ -8,7 +8,9 @@ internal static class MxlReferenceBorderChecks {
     private static MxlDocument Document(byte[] bytes,string text)=>MxlDocument.Load(bytes[..16].Concat(Encoding.UTF8.GetBytes(text)).ToArray());
     private static LabelProfile Profile(int dpi)=>new(){Dpi=dpi,WidthMm=100,HeightMm=75,Language="WindowsDriver",MarginMm=1};
     public static Task AbsentBordersAreNotPaletteZero() {
-        var bytes=SyntheticMxl.Create();string text=Empty(bytes);
+        // Use the default picture frame so changing an explicitly referenced
+        // palette entry cannot legitimately change a picture in this cell test.
+        var bytes=SyntheticMxl.Create();string text=Empty(bytes).Replace("{0,6},5,","{0,0},5,",StringComparison.Ordinal);
         var before=Document(bytes,text);
         string solid=text.Replace("{4,0,{0},0,1,0,","{4,0,{0},1,1,0,",StringComparison.Ordinal);
         Check(solid!=text,"Synthetic palette did not change.");

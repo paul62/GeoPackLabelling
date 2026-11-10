@@ -218,6 +218,8 @@ public sealed class MxlDocument {
         foreach(var m in Merges)ValidateRange(m);
         foreach(var n in NamedItems)if(n.Range is not null)ValidateRange(n.Range);
         foreach(var d in Drawings) {
+            var format=Format(d.Format);
+            if(format.Has(1)&&(format.Get(1)<0||format.Get(1)>=Lines.Count))throw new InvalidDataException("Неверная рамка рисунка MXL.");
             if(d.Picture<1 || d.Picture>Pictures.Count || d.SizeMode is not (0 or 1 or 2) || d.BeginColumn<0 || d.EndColumn>=ColumnCount ||
                 d.BeginRow<0 || d.EndRow>=RowCount)throw new InvalidDataException("Неподдерживаемая геометрия рисунка MXL.");
         }

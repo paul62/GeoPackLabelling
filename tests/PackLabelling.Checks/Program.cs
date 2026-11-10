@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("MXL default and explicit picture frames preserve physical thickness and object boundaries",MxlPictureFrameChecks.DefaultAndExplicitFrames),
     ("MXL row/column-wide merges and axis-specific exceptions match explicit raster rectangles",MxlWideMergeChecks.RowsColumnsAndExceptions),
     ("Invalid MXL row/column-wide merge metadata is rejected",MxlWideMergeChecks.InvalidRanges),
     ("Missing MXL border attributes stay absent even with a solid first palette entry",MxlReferenceBorderChecks.AbsentBordersAreNotPaletteZero),

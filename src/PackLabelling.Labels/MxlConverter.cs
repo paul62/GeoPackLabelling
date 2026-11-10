@@ -83,7 +83,7 @@ public sealed class MxlConverter {
                         if(!previewOnly)throw new InvalidDataException("Для статического рисунка задайте пропорциональный размер или растяжение: "+drawing.Id);
                         warnings.Add("Рисунок "+drawing.Id+" показан пропорционально в границах области. Проверьте его размер в 1С.");
                     }
-                    DrawPicture(canvas,rect,document.Pictures[drawing.Picture-1],drawing.SizeMode);
+                    DrawPicture(canvas,rect,document,drawing,qpScale);
                 }
             }
         }
@@ -185,17 +185,31 @@ public sealed class MxlConverter {
         }
         return result;
     }
-    private static void DrawPicture(SKCanvas canvas,SKRect rect,byte[] bytes,int sizeMode) {
+    private static void DrawPicture(SKCanvas canvas,SKRect rect,MxlDocument document,MxlDrawing drawing,float qpScale) {
+        byte[] bytes=document.Pictures[drawing.Picture-1];
         using var stream=new SKMemoryStream(bytes);
         using var codec=SKCodec.Create(stream)??throw new InvalidDataException("Неизвестный формат изображения MXL.");
         if(codec.Info.Width<=0 || codec.Info.Height<=0 || (long)codec.Info.Width*codec.Info.Height>4000000)
             throw new InvalidDataException("Встроенное изображение MXL слишком большое.");
         using var image=SKBitmap.Decode(bytes)??throw new InvalidDataException("Повреждено изображение MXL.");
-        if(sizeMode is 0 or 2) {
-            float scale=Math.Min(rect.Width/image.Width,rect.Height/image.Height);
-            float w=image.Width*scale,h=image.Height*scale;rect=new(rect.MidX-w/2,rect.MidY-h/2,rect.MidX+w/2,rect.MidY+h/2);
+        var format=document.Format(drawing.Format);
+        var line=format.Has(1)?document.Lines[(int)format.Get(1)]:new MxlLine(1,1);
+        if(line.Style is not (0 or 1 or 2))throw new InvalidDataException("Неподдерживаемый тип рамки рисунка MXL: "+line.Style);
+        float stroke=line.Style==0?0:Math.Max(1,line.Width*4*qpScale);
+        // 1C centers the frame on the object boundary and insets its bitmap by
+        // half the frame width. An explicit palette entry with style 0 disables it.
+        var content=rect;content.Inflate(-stroke/2,-stroke/2);
+        if(content.Width<=0||content.Height<=0)throw new InvalidDataException("Рамка не оставляет места для рисунка MXL.");
+        if(drawing.SizeMode is 0 or 2) {
+            float scale=Math.Min(content.Width/image.Width,content.Height/image.Height);
+            float w=image.Width*scale,h=image.Height*scale;content=new(content.MidX-w/2,content.MidY-h/2,content.MidX+w/2,content.MidY+h/2);
         }
-        using var paint=new SKPaint{IsAntialias=false};canvas.DrawBitmap(image,rect,paint);
+        using var paint=new SKPaint{IsAntialias=false};canvas.DrawBitmap(image,content,paint);
+        if(stroke>0) {
+            using var border=new SKPaint{Color=SKColors.Black,IsAntialias=false,Style=SKPaintStyle.Stroke,StrokeWidth=stroke};
+            using var dots=line.Style==2?SKPathEffect.CreateDash([stroke,2*stroke],0):null;
+            border.PathEffect=dots;canvas.DrawRect(rect,border);
+        }
     }
     private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value) {
         if(binding.Symbology=="Qr")QrRules.Validate(value);
