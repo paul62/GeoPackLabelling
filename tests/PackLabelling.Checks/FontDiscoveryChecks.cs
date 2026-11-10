@@ -24,6 +24,12 @@ internal static class FontDiscoveryChecks {
         string dir=DirectoryForTest();
         try {
             string path=Path.Combine(dir,"shared-fonts.ttc");File.WriteAllBytes(path,SyntheticFonts.Collection());
+            int index=0;
+            foreach(var expected in new[]{(false,false),(true,false),(false,true),(true,true)}) {
+                using var direct=SKTypeface.FromFile(path,index++);
+                Check(direct is not null&&direct.FamilyName==Family&&direct.IsBold==expected.Item1&&direct.IsItalic==expected.Item2,
+                    "Native TTC fixture face "+(index-1)+": "+(direct is null?"file rejected":direct.FamilyName+" / bold="+direct.IsBold+" / italic="+direct.IsItalic));
+            }
             using(var resolver=new MxlFontResolver(()=>new[]{path},_=>null))foreach(var style in new[]{(false,false),(true,false),(false,true),(true,true)}) {
                 var face=resolver.Get(new(Family,8,style.Item1,style.Item2));
                 Check(face.FamilyName==Family&&face.IsBold==style.Item1&&face.IsItalic==style.Item2,"A TTC collection lost a non-zero face index.");
