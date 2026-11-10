@@ -22,6 +22,30 @@ internal static class DatabaseIntegrationChecks {
         UnitData? roll=null;
         int failed=0;
         var cases=new (string,Func<Task>)[] {
+            ("Confirmed full article snapshot, active selection and shift uniqueness survive real SQL restart",async()=> {
+                var options=new EquipmentOptions{StationId="ci-station"};options.BatchPolicy.TimeZoneId="UTC";
+                var clock=new BatchPolicyChecks.Clock();var state=new RuntimeState(options,clock);var batches=new BatchCoordinator(options,state);
+                await local.StoreArticleAsync(ArticleChecks.Example("BATCH001"),default);
+                var first=(await local.ReadArticleAsync("BATCH001",default))!;
+                var change=new BatchChangeRequest("sql-batch",UnitKind.Roll,1,first.Code,"",batches.Current.Key);
+                var stamp=batches.CreateConfirmation(change,first,first.Product(),false);
+                var selected=await local.SaveBatchConfirmationAsync(first,stamp,default);batches.ObserveSelection(selected);
+                Check(batches.AdmissionReason(selected.Product()) is null,"Real SQL confirmation was not authoritative.");
+                await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
+                var restored=(await restarted.ReadActiveArticleAsync(default))!;
+                Check(restored.Code==first.Code&&restored.Fields.SequenceEqual(first.Fields)&&batches.Read(restored)?.SourceHash==BatchCoordinator.Fingerprint(restored),"The active row or its hash did not survive SQL restart.");
+                await local.StoreArticleAsync(ArticleChecks.Example("BATCH002"),default);
+                var second=(await local.ReadArticleAsync("BATCH002",default))!;
+                var next=batches.CreateConfirmation(change with{LineProductCode=second.Code},second,second.Product(),false);
+                await local.SaveBatchConfirmationAsync(second,next,default);
+                Check((await local.ReadActiveArticleAsync(default))?.Code==second.Code&&(await local.ReadArticleAsync(first.Code,default))!.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey) is null,"Selecting another product left two active snapshots.");
+                await Fails<InvalidOperationException>(()=>local.SaveBatchConfirmationAsync(second with{CachedUtc=second.CachedUtc.AddTicks(1)},next,default));
+                Check((await local.ReadActiveArticleAsync(default))?.Code==second.Code,"A failed compare-and-save cleared the active snapshot.");
+                clock.Utc=new(2026,11,10,8,0,0,TimeSpan.Zero);
+                var reused=stamp with{ShiftKey=batches.Current.Key,ShiftStartLocal=batches.Current.StartLocal,ConfirmedUtc=clock.Utc};
+                await Fails<InvalidOperationException>(()=>local.SaveBatchConfirmationAsync(first,reused,default));
+                Check((await local.ReadActiveArticleAsync(default))?.Code==second.Code,"A reused batch changed the active production row.");
+            }),
             ("Manual article insert is durable, unique and protected from ERP overwrite",async()=> {
                 var draft=ManualArticleChecks.Draft();
                 await local.CreateManualArticleAsync(draft,default);

@@ -165,14 +165,17 @@ static async Task AutomaticMarkingSwitches() {
     await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);
     f.LinePlcs[UnitKind.Roll].ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].Second!.Request=true;f.LinePlcs[UnitKind.Pallet].Second!.ApplyRequest=true;f.LinePlcs[UnitKind.Pallet].Second!.ApplySequence=11;
     f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
-    await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1,4000);
+    await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1&&f.LinePlcs[UnitKind.Pallet].Completions>0,4000);
     Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
     Check(f.LinePlcs[UnitKind.Pallet].Completions>0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet was not acknowledged as an intentional skip.");
-    await Eventually(()=>f.State.Snapshot().Marking!.RollCanChange);
+    await Eventually(()=>f.State.Snapshot().Marking is {RollCanChange:true,PalletCanChange:true}&&f.LinePlcs[UnitKind.Pallet].Second!.Completions>0);
     f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);
-    await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Completions==1&&f.LinePlcs[UnitKind.Pallet].Second!.Completions==1,4000);
+    // The old pallet was deliberately skipped. Enabling marking must never print it.
+    var pallet=f.LinePlcs[UnitKind.Pallet];pallet.OfferedSequence=2;pallet.UnitNumber=1285;pallet.ApplySequence=2;pallet.Request=true;
+    pallet.Second!.OfferedSequence=12;pallet.Second.UnitNumber=1285;pallet.Second.ApplySequence=12;pallet.Second.Request=true;
+    await Eventually(()=>pallet.Completions==2&&pallet.Second.Completions==2&&f.LinePlcs[UnitKind.Roll].Completions==2,4000);
     Check(f.Repository.Jobs.Length==3&&f.Repository.Jobs.All(j=>j.Stage==JobStage.Applied),"Re-enabled pallet did not complete both sides exactly once.");
-    Check(f.Printers.Values.All(p=>p.Calls==1)&&f.LinePlcs[UnitKind.Roll].Completions==1&&f.LinePlcs[UnitKind.Roll].Rejections==0,"Switching duplicated output or acknowledged a disabled roll request.");
+    Check(f.Printers.Values.All(p=>p.Calls==1)&&f.LinePlcs[UnitKind.Roll].Completions==2&&f.LinePlcs[UnitKind.Roll].Rejections==0,"Switching duplicated output or lost a disabled roll bypass.");
 }
 static async Task Framing() {
     using var data=new MemoryStream();

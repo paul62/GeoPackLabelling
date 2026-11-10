@@ -17,7 +17,7 @@ internal static class BatchPolicyChecks {
     }
     public static async Task FrozenRowAndRestart() {
         var f=new Context();await f.ConfirmRemote();
-        Check(f.State.AutomaticEnabled(UnitKind.Roll),"An enabled marker did not resume after batch confirmation.");
+        Check(f.State.AutomaticEnabled(UnitKind.Roll),"An enabled marker did not resume after batch confirmation: "+f.State.Snapshot().Marking?.RollMessage+"; hash="+f.State.Batches!.Read(f.Store.Current!)?.SourceHash+" / "+BatchCoordinator.Fingerprint(f.Store.Current!));
         int reads=f.Remote.Reads;f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("Mass1sqm","99")};
         var first=await f.Repository.GetUnitAsync(UnitKind.Roll,"000001",default);
         Check(first.LabelFields!["Масса1квм"]=="4,0"&&f.Remote.Reads==reads,"The active ERP snapshot was refreshed between units.");
@@ -44,7 +44,7 @@ internal static class BatchPolicyChecks {
         var unit=await f.Repository.GetUnitAsync(UnitKind.Roll,"000003",default);
         Check(unit.LabelFields!["BatchNumber"]=="44"&&unit.LabelFields["УникКод"].Length==27&&unit.LabelFields.Keys.All(k=>!k.StartsWith("__packlabelling_",StringComparison.Ordinal)),"Offline batch/QR fields leaked metadata or used the old batch.");
         var restart=new Context(f.Store,f.Clock);await restart.Repository.TryRestoreConfirmedProductAsync("00001234",default);
-        Check(restart.State.Snapshot().Product.Batch=="44"&&restart.State.AutomaticEnabled(UnitKind.Roll),"The manually entered batch did not survive restart.");
+        Check(restart.State.Snapshot().Product.Batch=="44"&&restart.State.AutomaticEnabled(UnitKind.Roll),"The manually entered batch did not survive restart: "+restart.State.Snapshot().Marking?.RollMessage+"; "+restart.State.Snapshot().Product.Batch);
         f.MoveTo(new(2026,11,10,19,59,0,TimeSpan.Zero));f.Require();var pending=await f.Lookup();
         f.Clock.Utc=f.Clock.Utc.AddMinutes(1);f.Feed();
         Check(!(await f.Confirm(pending.BatchProduct!,"45",new(2026,11,10))).Accepted,"A token from the prior shift was accepted at 20:00.");
@@ -73,7 +73,7 @@ internal static class BatchPolicyChecks {
         public Task StoreArticleAsync(ArticleRecord row,CancellationToken ct){Current=row with{LocalFields=Current?.LocalFields??row.LocalFields};return Task.CompletedTask;}
         public Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct){
             if(Current is null||!Current.Fields.SequenceEqual(expected.Fields))throw new InvalidOperationException("Article changed");
-            Current=Current with{LocalFields=Current.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(confirmation)).SetItem(BatchCoordinator.ActiveKey,"1")};return Task.FromResult(Current);
+            Current=BatchCoordinator.WithBatch(Current,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=Current.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(confirmation)).SetItem(BatchCoordinator.ActiveKey,"1")};return Task.FromResult(Current);
         }
     }
     private sealed class Remote:IErpArticleSource {
