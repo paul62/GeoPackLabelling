@@ -8,6 +8,7 @@ internal sealed class MainForm : Form {
     private readonly EquipmentClient _client;
     private readonly CancellationTokenSource _stop=new();
     private UiSnapshot? _snapshot;
+    private long _snapshotRevision=-1;
     private bool _online,_sending,_ready,_historyLoading;
     private int _selectedTab;
     private long _journalVersion=-1;
@@ -42,7 +43,7 @@ internal sealed class MainForm : Form {
     private readonly Panel _tabSurface=new(){BackColor=Theme.Canvas};
     private readonly ArticlesPanel _articles;
     private readonly DataGridView _historyGrid=new();
-    private readonly Label _serviceState=Theme.Label("ОБОРУДОВАНИЕ",24);
+    private readonly Label _serviceState=Theme.Label("ОБОРУДОВАНИЕ · лампы: зелёный — 1, серый — 0, жёлтый — нет данных",24);
     private readonly TableLayoutPanel _serviceList=new(){AutoScroll=false,ColumnCount=3,RowCount=1,GrowStyle=TableLayoutPanelGrowStyle.FixedSize,BackColor=Theme.Canvas};
     private readonly ServiceEquipmentCard[] _serviceCards=[new("РУЛОН"),new("ПОДДОН 1"),new("ПОДДОН 2")];
     private readonly PreviewsPanel _previews;
@@ -116,12 +117,12 @@ internal sealed class MainForm : Form {
         _grid.CellValueNeeded+=(_,e)=>{if(e.RowIndex>=_rows.Length)return;var r=_rows[e.RowIndex];
             e.Value=e.ColumnIndex switch{0=>r.Time.ToLocalTime().ToString("HH:mm:ss"),1=>r.Zone,2=>r.Message,3=>r.State,_=>""};};
         for(int i=0;i<_tabs.Length;i++){int index=i;_tabs[i].Click+=async(_,_)=>await OpenTabAsync(index);}
-        _rollDisabled.Click+=async(_,_)=>await SendAsync(CommandKind.SetMarking,unitKind:UnitKind.Roll,enabled:_rollDisabled.Checked);
-        _palletDisabled.Click+=async(_,_)=>await SendAsync(CommandKind.SetMarking,unitKind:UnitKind.Pallet,enabled:_palletDisabled.Checked);
+        _rollDisabled.Click+=async(_,_)=>await ChangeMarkingAsync(UnitKind.Roll,_rollDisabled);
+        _palletDisabled.Click+=async(_,_)=>await ChangeMarkingAsync(UnitKind.Pallet,_palletDisabled);
         foreach(var marker in _markers)marker.Command=async(id,kind)=>await SendAsync(kind,id);
         foreach(var preview in new[]{_rollPreview,_palletPreview})preview.Click+=(_,_)=>{if(preview.Preview is {} image)ShowImage(image);};
-        _client.SnapshotReceived+=snapshot=>OnUi(()=>{_snapshot=snapshot;Render();});
-        _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
+        _client.SnapshotReceived+=snapshot=>OnUi(()=>ObserveSnapshot(snapshot));
+        _client.ConnectionChanged+=online=>OnUi(()=>{if(!online||!_online)_snapshotRevision=-1;_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
         _clock.Tick+=(_,_)=>{_statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");UpdateExchangeAge();};
         Shown+=async(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();if(openSettings)await OpenTabAsync(4);};
@@ -254,9 +255,8 @@ internal sealed class MainForm : Form {
         _statusLabels[5].Text=s?.Simulation==true?"Синхронизация: имитация":s?.Databases?.Error is not null?"Синхронизация: ошибка":s?.Databases?.RemoteConnected!=true?"Синхронизация: ожидание":s.Databases.PendingRecords>0?"Синхронизация: передача":"Синхронизация: завершена";
         _statusLabels[5].ForeColor=s?.Simulation!=true&&s?.Databases?.Error is not null?Theme.Red:Theme.Ink;
         _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
-        _rollDisabled.Checked=s?.Marking?.RollEnabled==false;_palletDisabled.Checked=s?.Marking?.PalletEnabled==false;
-        _rollDisabled.Enabled=_online&&!_sending&&s?.Marking?.RollCanChange==true;
-        _palletDisabled.Enabled=_online&&!_sending&&s?.Marking?.PalletCanChange==true;
+        _rollDisabled.ObserveMode(s?.Marking?.RollEnabled!=false);_palletDisabled.ObserveMode(s?.Marking?.PalletEnabled!=false);
+        _rollDisabled.Enabled=_palletDisabled.Enabled=_online&&!_sending&&s?.Marking is not null&&s.Configuration?.Blocked!=true;
         ShowMode(_rollMode,_rollDisabled,s?.Marking?.RollEnabled==true,s?.Marking?.RollAutomaticReady==true,s?.Marking?.RollMessage);
         ShowMode(_palletMode,_palletDisabled,s?.Marking?.PalletEnabled==true,s?.Marking?.PalletAutomaticReady==true,s?.Marking?.PalletMessage);
         foreach(var marker in _markers) {
@@ -344,6 +344,23 @@ internal sealed class MainForm : Form {
         catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)ShowNotice("Связь со службой прервана. Проверьте журнал перед повтором команды.");}
         finally{if(!IsDisposed){_sending=false;Render();}}
     }
+    private void ObserveSnapshot(UiSnapshot snapshot) {
+        if(snapshot.Revision<_snapshotRevision)return;
+        _snapshotRevision=snapshot.Revision;_snapshot=snapshot;Render();
+    }
+    private async Task ChangeMarkingAsync(UnitKind kind,MarkingCheckBox box) {
+        if(!_online||_sending||box.Pending)return;
+        bool enabled=box.BeginChange();_sending=true;Render();
+        try {
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SetMarking,UnitKind:kind,Enabled:enabled),_stop.Token);
+            if(IsDisposed)return;ObserveSnapshot(reply.Snapshot);
+            if(!reply.Accepted)ShowNotice((enabled?"Маркировка не включена: ":"Маркировка не отключена: ")+reply.Message);
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+          catch(Exception){if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Переключение не подтверждено: нет ответа службы. Проверьте состояние и журнал перед повтором.");}
+        finally {
+            if(!IsDisposed){box.EndChange(kind==UnitKind.Roll?_snapshot?.Marking?.RollEnabled!=false:_snapshot?.Marking?.PalletEnabled!=false);_sending=false;Render();}
+        }
+    }
     // Render the actual child controls at their layout bounds. A CI desktop can clamp a top-level
     // native window even when its requested client layout is larger than the monitor.
     internal Bitmap RenderLayout() {
@@ -406,6 +423,9 @@ internal sealed class MainForm : Form {
         return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletDisabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
+        MarkingCheckBox.CheckPendingDisplay();
+        SignalLamp.CheckStates();
+        await CheckMarkingSwitchesAsync();
         LabelPreview.CheckReducedBorders(screenshot+".thin-borders");
         int windows=Application.OpenForms.Count;
         try {
@@ -436,6 +456,18 @@ internal sealed class MainForm : Form {
         } finally {SetTab(0);}
         static IEnumerable<Control> Descendants(Control root) {
             yield return root;foreach(Control child in root.Controls)foreach(var item in Descendants(child))yield return item;
+        }
+    }
+    private async Task CheckMarkingSwitchesAsync() {
+        if(!_client.IsFormTest||_snapshot is null)return;
+        foreach(var pair in new[]{(UnitKind.Roll,_rollDisabled),(UnitKind.Pallet,_palletDisabled)}) {
+            var before=_snapshot;bool checkedBefore=pair.Item2.Checked;
+            await ChangeMarkingAsync(pair.Item1,pair.Item2);
+            if(pair.Item2.Checked==checkedBefore||pair.Item2.Pending)throw new InvalidOperationException("A marking checkbox did not switch after acknowledgement.");
+            ObserveSnapshot(before);
+            if(pair.Item2.Checked==checkedBefore)throw new InvalidOperationException("An older snapshot undid a confirmed marking switch.");
+            await ChangeMarkingAsync(pair.Item1,pair.Item2);
+            if(pair.Item2.Checked!=checkedBefore||pair.Item2.Pending)throw new InvalidOperationException("A marking checkbox could not switch back.");
         }
     }
     protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
