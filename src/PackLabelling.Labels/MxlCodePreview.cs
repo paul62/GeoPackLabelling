@@ -18,6 +18,7 @@ public static class MxlCodePreview {
         }).ToArray();
     }
     public static void Validate(PreviewCode code) {
+        if(string.IsNullOrWhiteSpace(code.Value))throw new InvalidDataException("Введите значение кода «"+code.Name+"».");
         if(code.Symbology is not ("Qr" or "Ean13" or "Code128"))throw new InvalidDataException("Выберите тип кода «"+code.Name+"».");
         if(code.Symbology=="Qr")QrRules.Validate(code.Value);
         if(code.Symbology=="Ean13"&&!MxlConverter.ValidEan13(code.Value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");

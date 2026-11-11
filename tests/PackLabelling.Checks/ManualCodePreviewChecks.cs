@@ -18,7 +18,7 @@ internal static class ManualCodePreviewChecks {
             if(type=="Code128")LogisticsRules.Validate(value);
         }
         Reject(()=>MxlCodePreview.Generate(""));
-        foreach(var code in new[]{new PreviewCode("x","Qr",new string('x',26)),new("x","Ean13","1234567890123"),new("x","Code128","тест"),new("x","Code128","abc\n"),new("x","","123")})Reject(()=>MxlCodePreview.Validate(code));
+        foreach(var code in new[]{new PreviewCode("x","Qr",new string('x',26)),new("x","Qr",new string(' ',27)),new("x","Code128","   "),new("x","Ean13","1234567890123"),new("x","Code128","тест"),new("x","Code128","abc\n"),new("x","","123")})Reject(()=>MxlCodePreview.Validate(code));
         return Task.CompletedTask;
     }
     public static Task RenderAndDecode() {
