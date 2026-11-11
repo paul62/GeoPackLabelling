@@ -17,8 +17,8 @@ public static class ArticleMxlPreview {
             if(values.TryGetValue(binding.Key,out var existing)&&existing!=value)throw new InvalidDataException("Поле артикула конфликтует с привязкой профиля: "+binding.Key);
             values[binding.Key]=value;
         }
-        MxlCodePreview.Apply(document,profile,values,codes);
-        missing.RemoveWhere(field=>values.TryGetValue(field,out var value)&&!string.IsNullOrWhiteSpace(value));
+        var filled=MxlCodePreview.Apply(document,profile,values,codes);
+        missing.ExceptWith(filled);
         // A file opened by the operator need not contain every named item from
         // the selected marker's profile. Only apply bindings to items in this file.
         foreach(string name in profile.NamedTextFields.Keys.ToArray())if(!document.NamedItems.Any(n=>n.Name==name&&n.Range is not null))profile.NamedTextFields.Remove(name);

@@ -52,6 +52,10 @@ internal static class ManualCodePreviewChecks {
         var expectedFields=new Dictionary<string,string>(aliased){["УникКод"]=codes[0].Value,["EAN13"]=codes[1].Value,["EAN_SOURCE"]=codes[1].Value,["EAN_CAPTION"]=codes[1].Value};
         var expected=new MxlConverter().Convert(MxlDocument.Load(bytes),profile,expectedFields,previewOnly:true);
         Check(aliasResult.Image.Png.SequenceEqual(expected.Png)&&aliased["EAN_SOURCE"]==fields["EAN13"],"Manual code and caption aliases diverged or mutated the source.");
+        profile.JobBindings["EAN13"]="ABSENT_ERP_FIELD";
+        var incomplete=data with{ProfileJson=JsonSerializer.Serialize(profile)};
+        Check(MxlCodePreview.Render(bytes,incomplete,[codes[0]]).MissingFields.Contains("EAN13"),"An unrelated manual QR enabled a stale EAN fallback.");
+        Check(!MxlCodePreview.Render(bytes,incomplete,codes).MissingFields.Contains("EAN13"),"An explicit EAN override did not fill a missing profile binding.");
         var restored=MxlCodePreview.Render(bytes,data,[]).Image;
         Check(restored.Png.SequenceEqual(ArticleMxlPreview.Render(bytes,data).Image.Png),"Clearing manual codes did not restore the article raster.");
         return Task.CompletedTask;

@@ -33,8 +33,9 @@ public static class MxlCodePreview {
         }
         throw new InvalidDataException("Сначала выберите тип кода.");
     }
-    internal static void Apply(MxlDocument document,LabelProfile profile,Dictionary<string,string> values,IReadOnlyList<PreviewCode>? codes) {
-        if(codes is null)return;
+    internal static HashSet<string> Apply(MxlDocument document,LabelProfile profile,Dictionary<string,string> values,IReadOnlyList<PreviewCode>? codes) {
+        var filled=new HashSet<string>(StringComparer.Ordinal);
+        if(codes is null)return filled;
         var used=new Dictionary<string,string>(StringComparer.Ordinal);var names=new HashSet<string>(StringComparer.Ordinal);
         foreach(var code in codes) {
             if(!names.Add(code.Name))throw new InvalidDataException("Повторная привязка кода: "+code.Name);
@@ -47,10 +48,11 @@ public static class MxlCodePreview {
             if(binding.Field==LogisticsRules.PayloadField)LogisticsRules.Validate(code.Value);
             string field=profile.JobBindings.GetValueOrDefault(binding.Field,binding.Field);
             if(used.TryGetValue(field,out var previous)&&previous!=code.Value)throw new InvalidDataException("Рисунки с общим полем должны содержать одинаковое значение: "+field);
-            used[field]=code.Value;values[binding.Field]=values[field]=code.Value;
-            foreach(var alias in profile.JobBindings.Where(b=>b.Value==field||b.Value==binding.Field))values[alias.Key]=code.Value;
-            if(binding.Field==LogisticsRules.PayloadField)values[LogisticsRules.CaptionField]=code.Value;
+            used[field]=code.Value;values[binding.Field]=values[field]=code.Value;filled.Add(binding.Field);filled.Add(field);
+            foreach(var alias in profile.JobBindings.Where(b=>b.Value==field||b.Value==binding.Field)){values[alias.Key]=code.Value;filled.Add(alias.Key);}
+            if(binding.Field==LogisticsRules.PayloadField){values[LogisticsRules.CaptionField]=code.Value;filled.Add(LogisticsRules.CaptionField);}
         }
+        return filled;
     }
     public static ArticleMxlPreviewResult Render(byte[] bytes,ArticlePreviewData? data,IReadOnlyList<PreviewCode> codes,CancellationToken ct=default) {
         if(data is null) {
