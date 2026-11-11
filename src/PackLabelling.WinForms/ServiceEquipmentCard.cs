@@ -16,6 +16,8 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=false;
         Controls.AddRange([_title,_status,_heartbeat,_replyAge,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
+        _empty.Visible=false;
     }
     public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite) {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
@@ -58,7 +60,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
             _inputs.Clear();_outputs.Clear();_inputNames=inputs;_outputNames=outputs;
             foreach(string name in inputs){var label=new SignalLamp{Text=name,Font=Theme.Font(18)};_inputs.Add(label);Controls.Add(label);}
             foreach(string name in outputs) {
-                var label=Theme.Label(name,19);var state=new SignalLamp{Font=Theme.Font(18)};var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(18);
+                var label=Theme.Label(name,19);var state=new SignalLamp{Font=Theme.Font(18),AccessibleName=name};var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(18);command.Enabled=false;
                 string captured=name;
                 command.Click+=async(_,_)=> {
                     var view=_view;var signal=view?.Outputs.FirstOrDefault(x=>x.Name==captured);
