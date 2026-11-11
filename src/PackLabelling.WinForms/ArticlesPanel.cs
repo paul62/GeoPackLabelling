@@ -1,4 +1,5 @@
 using PackLabelling.Contracts;
+using PackLabelling.Infrastructure;
 namespace PackLabelling.WinForms;
 
 internal sealed class ArticlesPanel : UserControl {
@@ -7,12 +8,16 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly DataGridView _grid=new();
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ");
+    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ");
     private bool _batchPending;
     public event Action? BatchRequested;
     public void ObserveBatchRequest(bool pending){_batchPending=pending;UpdateButtons();}
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
+    private EquipmentClient? _client;
+    private bool _editing;
+    private Func<bool> _administrator=()=>false;
+    private bool Administrator=>_administrator();
     private readonly BatchChangePanel? _batch;
     private readonly Dictionary<int,ArticleTablePage> _pages=[];
     private readonly HashSet<int> _pending=[],_failed=[];
@@ -28,6 +33,8 @@ internal sealed class ArticlesPanel : UserControl {
             return reply.Accepted&&reply.Articles is not null?reply.Articles:throw new InvalidDataException(reply.Message);
         },stop,batch) {
         _create=draft=>client.SendAsync(new(Guid.NewGuid(),CommandKind.CreateManualArticle,ManualArticle:draft),stop);
+        _client=client;
+        _administrator=()=>client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
         UpdateButtons();
     }
     private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop,BatchChangePanel? batch=null) {
@@ -42,9 +49,10 @@ internal sealed class ArticlesPanel : UserControl {
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
         _refresh.Click+=async(_,_)=>await RefreshAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_chooseBatch]);
+        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_chooseBatch]);
         _chooseBatch.Visible=batch is not null;_chooseBatch.Click+=(_,_)=>BatchRequested?.Invoke();
         _add.Click+=(_,_)=>OpenEditor();
+        _edit.Click+=async(_,_)=>await EditAsync();
         if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
     }
@@ -115,20 +123,40 @@ internal sealed class ArticlesPanel : UserControl {
         _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();};
         Controls.Add(_editor);_editor.BringToFront();
     }
+    private string? SelectedCode {
+        get {int column=Array.IndexOf(_columns,"ProductCode");var row=_grid.CurrentCell is {} cell?Row(cell.RowIndex):null;return column>=0&&row is not null?row[column]:null;}
+    }
+    private async Task EditAsync() {
+        if(!Administrator||_client is null||_editor is not null||_editing||SelectedCode is not {} code)return;
+        _editing=true;UpdateButtons();
+        try {
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticleForEdit,ProductCode:code),_stop);
+            if(IsDisposed)return;
+            if(!reply.Accepted||reply.ArticleEdit is not {} article)throw new InvalidOperationException(reply.Message);
+            _editor=new ArticleEditor(draft=>_client.SendAsync(new(Guid.NewGuid(),CommandKind.UpdateLocalArticle,ProductCode:article.ProductCode,
+                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+            _editor.Saved+=()=>_ = RefreshAsync();_editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
+            Controls.Add(_editor);_editor.BringToFront();
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+          catch(Exception ex){if(!IsDisposed)_count.Text=ex.Message;}
+        finally{if(!IsDisposed){_editing=false;UpdateButtons();}}
+    }
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
         _chooseBatch.Enabled=_batchPending&&!_stop.IsCancellationRequested;
         _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
+        _edit.Enabled=Administrator&&!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
+        _edit.AccessibleDescription=Administrator?"Редактирование выбранного локального артикула":"Доступно только администратору компьютера. Запустите программу от имени администратора.";
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
         int top=_batch?.Visible==true?344:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),336);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),36);
-        _count.SetBounds(16,top+54,Math.Max(1,Width-(_batch is null?370:610)),44);
-        _chooseBatch.SetBounds(Width-586,top+48,234,56);
-        _add.SetBounds(Width-344,top+48,160,56);
-        _refresh.SetBounds(Width-176,top+48,160,56);
+        Button[] buttons=_batch is null?[_edit,_add,_refresh]:[_chooseBatch,_edit,_add,_refresh];
+        int buttonWidth=228,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
+        _count.SetBounds(16,top+54,Math.Max(1,x-24),44);
+        foreach(var button in buttons){button.Font=Theme.Font(18);button.SetBounds(x,top+48,buttonWidth,56);x+=buttonWidth+8;}
         int gridTop=top+112,available=Math.Max(1,Height-gridTop-12);
         int valueHeight=Math.Min(136,Math.Max(32,(available-52)/2));
         int gridHeight=Math.Max(1,available-valueHeight-44);
@@ -166,6 +194,25 @@ internal sealed class ArticlesPanel : UserControl {
         PerformLayout();var controls=Controls.Cast<Control>().Where(c=>c.Visible&&c!=_editor).ToArray();
         foreach(var control in controls)if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Article control clipped: "+control.GetType().Name);
         for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Article controls overlap: "+controls[i].GetType().Name+" / "+controls[j].GetType().Name);
+        if(new[]{_edit,_add,_refresh}.Append(_chooseBatch).Where(b=>b.Visible).Any(b=>b.Size!=_refresh.Size))throw new InvalidOperationException("Neighboring article buttons have different sizes.");
+    }
+    internal async Task CheckEditingAsync() {
+        if(_client?.IsFormTest!=true)return;
+        await RefreshAsync();_grid.CurrentCell=_grid[0,0];
+        var before=(await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot;
+        var savedPermission=_administrator;
+        try {
+            _administrator=()=>false;UpdateButtons();await EditAsync();
+            if(_edit.Enabled||_editor is not null)throw new InvalidOperationException("An operator can open the article editor.");
+            _administrator=()=>true;UpdateButtons();string code=SelectedCode??throw new InvalidOperationException("No selected article.");
+            await EditAsync();var editor=_editor??throw new InvalidOperationException("An administrator cannot open the article editor.");
+            await editor.CheckEditingAsync(code);await RefreshAsync();
+            var read=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticleForEdit,ProductCode:code),default);
+            var after=read.Snapshot;
+            if(read.ArticleEdit?.Fields.GetValueOrDefault("ProductCategory")!="ПРАВКА АДМИНИСТРАТОРА"||_editor is not null||after.Product!=before.Product||after.Roll!=before.Roll||after.Pallet!=before.Pallet)
+                throw new InvalidOperationException("Article editing lost its change or altered active production.");
+        } finally{_administrator=savedPermission;UpdateButtons();}
+        CheckLayout();
     }
     internal static void CheckCompactBatchLayout(EquipmentClient client) {
         using var batch=new BatchChangePanel(client,default);

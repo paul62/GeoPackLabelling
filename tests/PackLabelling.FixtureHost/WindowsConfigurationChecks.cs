@@ -41,20 +41,22 @@ internal static class WindowsConfigurationChecks {
     }
     private static async Task PipeAuthorizationAsync(SafeAccessTokenHandle restricted) {
         var options=new EquipmentOptions{Simulation=true,PipeName="PackLabelling.AdminCheck."+Guid.NewGuid().ToString("N")};
-        var state=new RuntimeState(options,marking:new(false,false));var saved=new SaveStore();var catalog=new Catalog();
-        var commands=new OperatorCommands(state,new SimulationRepository(),[],settings:new(null,options,state),windowsPrinters:catalog,applicationConfiguration:saved);
+        var state=new RuntimeState(options,marking:new(false,false));state.SetDatabase(true);var saved=new SaveStore();var catalog=new Catalog();var articles=new EditableCatalog();
+        var commands=new OperatorCommands(state,new SimulationRepository(),[],settings:new(null,options,state),catalog:articles,windowsPrinters:catalog,applicationConfiguration:saved);
         using var server=new PipeServer(options,commands,state);var stopped=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);server.ShutdownRequested+=()=>stopped.TrySetResult();await server.StartAsync(default);
         try {
             UiReply Call(CommandKind kind) {
                 using var pipe=new NamedPipeClientStream(".",options.PipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);pipe.Connect(5000);
-                var request=new UiRequest(Guid.NewGuid(),kind,ApplicationSettingsJson:"{}",ExpectedConfigurationRevision:0);
+                var request=new UiRequest(Guid.NewGuid(),kind,ApplicationSettingsJson:"{}",ExpectedConfigurationRevision:0,ProductCode:"TEST0001",ManualArticle:new(new(){["ProductCode"]="TEST0001"}),ExpectedArticleVersion:"version");
                 using var timeout=new CancellationTokenSource(5000);
                 PipeWire.WriteAsync(pipe,request,timeout.Token).GetAwaiter().GetResult();return PipeWire.ReadAsync<UiReply>(pipe,timeout.Token).GetAwaiter().GetResult();
             }
-            foreach(var kind in new[]{CommandKind.GetEquipmentSettings,CommandKind.SaveEquipmentSettings,CommandKind.ListWindowsPrinters,CommandKind.SaveApplicationSettings,CommandKind.StopForSettings})
+            foreach(var kind in new[]{CommandKind.GetEquipmentSettings,CommandKind.SaveEquipmentSettings,CommandKind.ListWindowsPrinters,CommandKind.SaveApplicationSettings,CommandKind.StopForSettings,CommandKind.ReadArticleForEdit,CommandKind.UpdateLocalArticle})
                 WindowsIdentity.RunImpersonated(restricted,()=>Check(!Call(kind).Accepted,"A raw non-admin pipe request bypassed the settings UI: "+kind));
-            Check(saved.Calls==0&&catalog.Calls==0,"Rejected requests reached the registry or printer catalog.");
+            Check(saved.Calls==0&&catalog.Calls==0&&articles.Calls==0,"Rejected requests reached the registry, article editor or printer catalog.");
             WindowsIdentity.RunImpersonated(restricted,()=>Check(Call(CommandKind.Snapshot).Accepted,"An operator lost ordinary snapshot access."));
+            WindowsIdentity.RunImpersonated(restricted,()=>Check(Call(CommandKind.ListLocalArticles).Accepted,"An operator lost read-only article catalog access."));
+            Check(Call(CommandKind.ReadArticleForEdit).Accepted&&Call(CommandKind.UpdateLocalArticle).Accepted&&articles.Calls==2,"An administrator cannot edit local articles through the real pipe.");
             Check(Call(CommandKind.GetEquipmentSettings).Accepted,"An administrator cannot read settings.");
             Check(Call(CommandKind.ListWindowsPrinters).Accepted&&catalog.Calls==1&&catalog.Impersonation==TokenImpersonationLevel.None,"Printer enumeration did not run under the service identity.");
             Check(Call(CommandKind.SaveApplicationSettings).Accepted&&saved.Calls==1&&state.ConfigurationBlocked,"An admin save did not reserve configuration and require restart.");
@@ -63,6 +65,12 @@ internal static class WindowsConfigurationChecks {
         } finally {await server.StopAsync(default);}
     }
     private sealed class SaveStore:IApplicationConfigurationStore {public int Calls;public Task SaveAsync(string configuration,long revision,CancellationToken ct){Calls++;return Task.CompletedTask;}}
+    private sealed class EditableCatalog:ILocalArticleCatalog,IEditableArticleCatalog {
+        public int Calls;
+        public Task<ArticleTablePage> ListArticlesAsync(int offset,int size,CancellationToken ct)=>Task.FromResult(new ArticleTablePage(1,0,["ProductCode"],[["TEST0001"]]));
+        public Task<ArticleEditView> ReadArticleForEditAsync(string code,CancellationToken ct){Calls++;return Task.FromResult(new ArticleEditView(code,"version",new(){["ProductCode"]=code}));}
+        public Task UpdateLocalArticleAsync(string code,string expected,ManualArticleDraft draft,CancellationToken ct){Calls++;return Task.CompletedTask;}
+    }
     private sealed class Catalog:IWindowsPrinterCatalog {public int Calls;public TokenImpersonationLevel Impersonation;public Task<WindowsPrinterCatalogView> ReadAsync(CancellationToken ct){Calls++;using var identity=WindowsIdentity.GetCurrent();Impersonation=identity.ImpersonationLevel;return Task.FromResult(new WindowsPrinterCatalogView(["fixture queue"],identity.Name));}}
     private static SafeAccessTokenHandle RestrictedToken() {
         using var identity=WindowsIdentity.GetCurrent(TokenAccessLevels.Duplicate|TokenAccessLevels.Query|TokenAccessLevels.Impersonate);

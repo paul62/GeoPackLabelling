@@ -26,7 +26,8 @@ internal sealed class FormDemoData {
     public FormDemoData() {
         _roll=new(UnitKind.Roll,"034827",_product,850,1);_pallet=new(UnitKind.Pallet,"001527",_product,0,24);
         var roles=new[]{("roll-line",PlcRole.RollLine),("pallet-line",PlcRole.PalletLine),("roll-app",PlcRole.RollApplicator),("pallet-app-1",PlcRole.PalletSide1Applicator),("pallet-app-2",PlcRole.PalletSide2Applicator)};
-        _plcs=roles.Select(p=>new PlcView(p.Item1,p.Item2,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running,10,1,1)).ToArray();
+        _plcs=roles.Select(p=>new PlcView(p.Item1,p.Item2,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running,10,1,1,Exchange:new(20,DateTimeOffset.UtcNow,true,false,
+            [new("Запрос",false),new("Готов",true),new("Этикетка готова",false),new("Запрос нанесения",false),new("Печать завершена",false),new("Авария",false)],true))).ToArray();
         _io=_plcs.Skip(2).Select(p=>new PlcServiceIoView(p.Id,true,[new("Дома",true),new("Этикетка",false),new("Подушка",false),new("Нижнее положение",false)],
             [new("Поддув",false),new("Вакуум",false),new("Вперёд",false),new("Назад",false)])).ToArray();
         _settings=new(1,[.._plcs.Select((p,i)=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,"192.0.2."+(10+i),102)),
@@ -47,6 +48,17 @@ internal sealed class FormDemoData {
                     case CommandKind.ListLocalArticles:
                         if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
                         return new(request.Id,true,"Тестовые данные формы",SnapshotCore(),Articles:new(_articles.Length,request.Offset,ArticleColumns,_articles.Skip(request.Offset).Take(request.PageSize).ToArray()));
+                    case CommandKind.ReadArticleForEdit:
+                        var editable=_articles.Single(r=>r[10]==request.ProductCode);
+                        return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(editable[10]!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
+                            ArticleFields.All.ToDictionary(f=>f.Name,f=>editable[Array.IndexOf(ArticleColumns,f.Name)],StringComparer.Ordinal)));
+                    case CommandKind.UpdateLocalArticle:
+                        var edited=_articles.Single(r=>r[10]==request.ProductCode);
+                        if(request.ExpectedArticleVersion!=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(edited,WireJson.Options)))throw new InvalidOperationException("Тестовая версия артикула устарела.");
+                        var draft=request.ManualArticle??throw new ArgumentException("Нет полей.");
+                        if(draft.Fields.GetValueOrDefault("ProductCode")!=request.ProductCode)throw new ArgumentException("Код изменён.");
+                        foreach(var field in ArticleFields.All)edited[Array.IndexOf(ArticleColumns,field.Name)]=draft.Fields.GetValueOrDefault(field.Name);
+                        Log("Артикул","Изменён только тестовый каталог.");return Reply(request);
                     case CommandKind.Preview:
                         if(request.JobId is not {} job||!_images.TryGetValue(job,out var image))throw new InvalidOperationException("Тестовый отпечаток не найден.");
                         return new(request.Id,true,"Тестовый макет",SnapshotCore(),Preview:image);

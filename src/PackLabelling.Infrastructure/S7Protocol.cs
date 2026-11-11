@@ -23,7 +23,7 @@ internal sealed class S7Protocol(PlcOptions options,
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await _gate.WaitAsync(ct);
-        try {return ToFrame((await ReadStateAsync(ct)).Status);}finally {_gate.Release();}
+        try {var value=await ReadStateAsync(ct);return ToFrame(value.Status) with{PcHeartbeatHealthy=value.Diagnostics.Get<bool>("PcHeartbeatHealthy")};}finally {_gate.Release();}
     }
     public async Task<LabellerUdtValue> ReadDiagnosticsAsync(CancellationToken ct) {
         await _gate.WaitAsync(ct);

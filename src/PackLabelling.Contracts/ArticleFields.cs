@@ -2,6 +2,7 @@ namespace PackLabelling.Contracts;
 
 public sealed record ArticleField(string Name,string Caption,string Type,int Length=0,bool Required=false);
 public sealed record ManualArticleDraft(Dictionary<string,string?> Fields);
+public sealed record ArticleEditView(string ProductCode,string Version,Dictionary<string,string?> Fields);
 public static class ArticleFields {
     public const string ManualOriginKey="__packlabelling_manual";
     public static readonly ArticleField[] All=[

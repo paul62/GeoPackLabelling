@@ -27,8 +27,10 @@ internal static class S7ProtocolChecks {
             memory.Set(memory.Value("HMI_STS").With(change));await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Bad S7 status was repaired by the PC.");
         }
         var data=new S7Checks.Memory();data.Set(data.Value("HMI_STS").With(("ServiceModeActive",true),("VacuumActive",true),("PadContact",true)));
+        data.Set(data.Value("HMI_DIAG").With(("PcHeartbeatHealthy",true)));
         await using var live=new S7Transport(S7Checks.Options(),data);await live.ConnectAsync(default);var frame=await live.ReadAsync(default);
         Check(frame.ServiceModeActive&&frame.ServiceOutputs.Single(s=>s.Name=="Вакуум").Active&&frame.ServiceInputs.Single(s=>s.Name=="Подушка").Active,"Service did not expose the physical readback from the same snapshot.");
+        Check(frame.PcHeartbeatHealthy==true,"PLC acknowledgement of the PC heartbeat did not come from HMI_DIAG.");
     }
     public static async Task SettingsGuardsAndFailures() {
         foreach(string fault in new[]{"busy","output","manual","epoch","revision","watchdog"}) {

@@ -150,7 +150,7 @@ internal sealed class PreviewsPanel : UserControl {
         }
         bool focused=_selected is not null||_fileError is not null,prn=_selected is not null&&_selected.Info.Dpi==0,mxl=_mxl is not null;
         Place(_heading,88);Place(_print,56);Place(_openMxl,56);Place(_openPrn,56);Place(_back,56,focused);
-        Place(_fill,78,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
+        Place(_fill,56,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
         Place(_article,112,mxl||prn);Place(_notes,200,focused&&!string.IsNullOrWhiteSpace(_notes.Text));
         _actions.AutoScrollMinSize=new Size(0,y);
     }

@@ -96,6 +96,18 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 state.Log(plc,"Сервисная команда: "+output+" = "+(active?"ВКЛ":"ВЫКЛ")+
                     ". Проверьте фактическое состояние выхода.","Сервис");
                 return new(r.Id,true,"Команда отправлена; состояние будет считано с ПЛК.",state.Snapshot());
+            } else if(r.Kind==CommandKind.ReadArticleForEdit) {
+                if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой. Обновите службу и интерфейс.");
+                var article=await editable.ReadArticleForEditAsync(r.ProductCode??throw new ArgumentException("Выберите артикул."),ct);
+                return new(r.Id,true,"",state.Snapshot(),ArticleEdit:article);
+            } else if(r.Kind==CommandKind.UpdateLocalArticle) {
+                if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой.");
+                if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
+                await editable.UpdateLocalArticleAsync(r.ProductCode??throw new ArgumentException("Выберите артикул."),
+                    r.ExpectedArticleVersion??throw new ArgumentException("Повторно откройте артикул для редактирования."),
+                    r.ManualArticle??throw new ArgumentException("Данные артикула не переданы."),ct);
+                state.Log("Артикул","Изменён локальный артикул: "+r.ProductCode+". Рабочий снимок партии не изменён.","Сохранено");
+                return new(r.Id,true,"Изменения сохранены локально. Для работы с ними повторно подтвердите артикул и партию. Следующее подтверждение из ERP обновит локальные данные.",state.Snapshot());
             } else if(r.Kind==CommandKind.CreateManualArticle) {
                 if(catalog is not IManualArticleCatalog manual)throw new InvalidOperationException("Ручное добавление артикулов недоступно.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");

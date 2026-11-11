@@ -68,6 +68,26 @@ internal static class DatabaseIntegrationChecks {
                 await Task.WhenAll(Enumerable.Range(0,8).Select(async _=>{try{await local.CreateManualArticleAsync(ManualArticleChecks.Draft("MAN00002"),default);Interlocked.Increment(ref successes);}catch(InvalidOperationException){Interlocked.Increment(ref duplicates);}}));
                 Check(successes==1&&duplicates==7,"Concurrent manual inserts were duplicated or lost.");
             }),
+            ("Local article edits are durable, versioned and preserve frozen production data",async()=> {
+                var source=ArticleChecks.Example("EDIT0001") with{LocalFields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add("Custom","keep").Add(BatchCoordinator.ActiveKey,"1").Add(BatchCoordinator.MetadataKey,"old-confirmation")};
+                await local.StoreArticleAsync(source,default);
+                await using(var c=new SqlConnection(pg)){await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.LabelData SET local_fields=@local WHERE ProductCode=N'EDIT0001'",c);q.Parameters.AddWithValue("local",JsonSerializer.Serialize(source.LocalFields,WireJson.Options));await q.ExecuteNonQueryAsync();}
+                var frozen=await local.ReadArticleAsync(source.Code,default);var edit=await local.ReadArticleForEditAsync(source.Code,default);
+                var changed=new ManualArticleDraft(new(edit.Fields,StringComparer.Ordinal){["ProductCategory"]="Правка администратора",["EANCodeSingle"]=null});
+                await local.UpdateLocalArticleAsync(source.Code,edit.Version,changed,default);
+                await using var restarted=new LocalSqlRepository(pg,"ci-station",48);var saved=(await restarted.ReadArticleAsync(source.Code,default))!;
+                Check(saved.Value("ProductCategory")=="Правка администратора"&&saved.Value("EANCodeSingle") is null&&saved.LocalFields.GetValueOrDefault("Custom")=="keep"&&!saved.IsManual,"Edit lost NULL/local fields, was not durable or converted an ERP article to manual.");
+                Check(!saved.LocalFields.ContainsKey(BatchCoordinator.ActiveKey)&&!saved.LocalFields.ContainsKey(BatchCoordinator.MetadataKey)&&frozen!.Value("ProductCategory")==source.Value("ProductCategory"),"Editing reused an old batch confirmation or mutated the frozen record.");
+                await Fails<InvalidOperationException>(()=>local.UpdateLocalArticleAsync(source.Code,edit.Version,changed,default));
+                var current=await restarted.ReadArticleForEditAsync(source.Code,default);
+                await Fails<InvalidOperationException>(()=>local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["ProductCode"]="EDIT0002"}),default));
+                await Fails<ArgumentException>(()=>local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["EANCodeSingle"]="4601234567890"}),default));
+                int success=0,conflict=0;
+                await Task.WhenAll(Enumerable.Range(0,4).Select(async i=>{try{await local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["ProductCategory"]="Concurrent "+i}),default);Interlocked.Increment(ref success);}catch(InvalidOperationException){Interlocked.Increment(ref conflict);}}));
+                Check(success==1&&conflict==3,"Concurrent editors overwrote each other instead of reporting a version conflict.");
+                var manual=await local.ReadArticleForEditAsync("MAN00001",default);await local.UpdateLocalArticleAsync(manual.ProductCode,manual.Version,new(new(manual.Fields){["ProductCategory"]="Правка ручного артикула"}),default);
+                Check((await local.ReadArticleAsync(manual.ProductCode,default))!.IsManual,"Editing lost manual origin and its ERP overwrite protection.");
+            }),
             ("Real SQL remains connected with an empty catalog and never supplies a sample product",async()=> {
                 var options=new EquipmentOptions{Simulation=false,StationId="ci-station",InitialProductCode="not-in-cache"};
                 var state=new RuntimeState(options);

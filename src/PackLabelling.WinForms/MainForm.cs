@@ -54,7 +54,7 @@ internal sealed class MainForm : Form {
     private PrintHistoryRow[] _history=[];
     private readonly Panel _notice=new(){BackColor=Theme.Widget,Visible=false};
     private readonly TextBox _noticeText=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(20),BackColor=Theme.Widget,BorderStyle=BorderStyle.None};
-    private readonly Button _dismissNotice=Theme.Button("ПОНЯТНО");
+    private readonly Button _dismissNotice=Theme.Button("ЗАКРЫТЬ");
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
     public MainForm(string pipeName,bool formTest=false,bool openSettings=false) {
         _client=new(pipeName,formTest);
@@ -123,7 +123,7 @@ internal sealed class MainForm : Form {
         _client.SnapshotReceived+=snapshot=>OnUi(()=>{_snapshot=snapshot;Render();});
         _client.ConnectionChanged+=online=>OnUi(()=>{_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
-        _clock.Tick+=(_,_)=>_statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
+        _clock.Tick+=(_,_)=>{_statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");UpdateExchangeAge();};
         Shown+=async(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();if(openSettings)await OpenTabAsync(4);};
         foreach(var label in new[]{_rollTitle,_palletTitle}.Concat(_rollLabels).Concat(_palletLabels))label.TextAlign=ContentAlignment.MiddleCenter;
         _ready=true;SetTab(0);PerformLayout();
@@ -183,7 +183,7 @@ internal sealed class MainForm : Form {
         int mainTop=166,mainHeight=Math.Max(350,journalTop-gap-mainTop);
         int markerWidth=(usable-6*gap)/3,rollWidth=markerWidth+2*gap;
         _roll.SetBounds(margin,mainTop,rollWidth,mainHeight);_pallet.SetBounds(margin+rollWidth+gap,mainTop,usable-rollWidth-gap,mainHeight);
-        const int inset=12,dataWidth=124,markerHeight=134;
+        const int inset=12,dataWidth=124,markerHeight=164;
         int markerTop=mainHeight-gap-markerHeight,previewLeft=inset+dataWidth+inset;
         int rw=Math.Min(474,_roll.Width-previewLeft-inset),rh=(int)Math.Round(rw*.75);
         int ph=Math.Min(492,markerTop-inset-gap),pwPreview=(int)Math.Round(ph*1.5);
@@ -269,6 +269,7 @@ internal sealed class MainForm : Form {
         }
         RenderPlc(_rollPlc,"ПЛК УПАКОВКИ",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
         RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",s?.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
+        UpdateExchangeAge();
         if(s is null)return;
         if(s.Configuration?.RestartRequired==true)_statusLabels[1].Text="Перезапуск";
         _productCaption.Text="ПРОДУКТ";
@@ -278,7 +279,7 @@ internal sealed class MainForm : Form {
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
         RenderPreview(_palletPreview,s,side,s.Pallet);
-        UpdateJournal();UpdateService(s);
+        UpdateJournal();
         if(!_history.SequenceEqual(s.History)) {
             Guid? selected=_historyGrid.CurrentCell is {} old&&old.RowIndex<_history.Length?_history[old.RowIndex].Id:null;
             _history=s.History;_historyGrid.RowCount=_history.Length;_historyGrid.Invalidate();
@@ -304,6 +305,11 @@ internal sealed class MainForm : Form {
                 s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite);
         }
+    }
+    private void UpdateExchangeAge() {
+        PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
+        for(int i=0;i<roles.Length;i++)_markers[i].SetExchange(_snapshot?.Plcs.SingleOrDefault(p=>p.Role==roles[i]),_online);
+        if(_snapshot is {} snapshot)UpdateService(snapshot);
     }
     private void ShowMode(Label label,Control checkbox,bool enabled,bool automatic,string? reason) {
         label.Text=!_online?"Нет связи":!enabled?"Отключена":automatic?"Приём заданий":"Ожидание";
@@ -408,7 +414,7 @@ internal sealed class MainForm : Form {
                 if(Application.OpenForms.Count!=windows||Controls.Cast<Control>().SelectMany(Descendants).Any(c=>c is Form))
                     throw new InvalidOperationException("A navigation section opened another window.");
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
-                if(tab==1)_articles.CheckLayout();
+                if(tab==1){await _articles.CheckEditingAsync();_articles.CheckLayout();}
                 if(tab==4)_settings.CheckLayout();
                 if(tab==2){await _previews.CheckArticlePreviewAsync();_previews.CheckLayout();}
                 if(tab==5) {
@@ -416,6 +422,11 @@ internal sealed class MainForm : Form {
                     if(_serviceList.AutoScroll||_serviceList.VerticalScroll.Visible||_serviceList.HorizontalScroll.Visible||_serviceList.Controls.Count!=3)
                         throw new InvalidOperationException("Service equipment must occupy three columns without scrolling.");
                     foreach(var card in _serviceCards){card.CheckLayout();if(!_serviceList.ClientRectangle.Contains(card.Bounds))throw new InvalidOperationException("Service equipment column is clipped.");}
+                    if(_client.IsFormTest&&_snapshot is {} serviceSnapshot) {
+                        PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
+                        for(int i=0;i<roles.Length;i++){var plc=serviceSnapshot.Plcs.Single(p=>p.Role==roles[i]);_serviceCards[i].CheckStaleSignals(plc,serviceSnapshot.ServiceIo?.Single(x=>x.PlcId==plc.Id));}
+                        UpdateService(serviceSnapshot);
+                    }
                 }
                 using var image=RenderLayout();image.Save(screenshot+".tab-"+tab+".png",System.Drawing.Imaging.ImageFormat.Png);
             }

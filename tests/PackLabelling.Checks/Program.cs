@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Applicator indicators expose successful PC writes and expire stale protocol signals",ExchangeIndicatorChecks.SuccessfulWritesAndLostReplies),
     ("QR L/M/Q/H protection is encoded in the final readable print raster at three printer DPIs",QrCorrectionChecks.FinalRasterLevels),
     ("Legacy QR protection stays M and invalid values are rejected",QrCorrectionChecks.LegacyAndInvalidValues),
     ("MXL words with different glyph ink extents share the same row baseline",MxlTextLayoutChecks.SharedBaseline),

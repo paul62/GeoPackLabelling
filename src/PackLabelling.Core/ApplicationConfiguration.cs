@@ -7,5 +7,6 @@ public interface IApplicationConfigurationStore {
 public static class ApplicationConfigurationPolicy {
     public static bool RequiresAdministrator(PackLabelling.Contracts.CommandKind kind)=>kind is
         PackLabelling.Contracts.CommandKind.GetEquipmentSettings or PackLabelling.Contracts.CommandKind.SaveEquipmentSettings or
-        PackLabelling.Contracts.CommandKind.ListWindowsPrinters or PackLabelling.Contracts.CommandKind.SaveApplicationSettings or PackLabelling.Contracts.CommandKind.StopForSettings;
+        PackLabelling.Contracts.CommandKind.ListWindowsPrinters or PackLabelling.Contracts.CommandKind.SaveApplicationSettings or PackLabelling.Contracts.CommandKind.StopForSettings or
+        PackLabelling.Contracts.CommandKind.ReadArticleForEdit or PackLabelling.Contracts.CommandKind.UpdateLocalArticle;
 }

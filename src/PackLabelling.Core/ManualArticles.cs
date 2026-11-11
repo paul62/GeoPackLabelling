@@ -6,7 +6,13 @@ namespace PackLabelling.Core;
 public interface IManualArticleCatalog {
     Task CreateManualArticleAsync(ManualArticleDraft draft,CancellationToken ct);
 }
+public interface IEditableArticleCatalog {
+    Task<ArticleEditView> ReadArticleForEditAsync(string code,CancellationToken ct);
+    Task UpdateLocalArticleAsync(string code,string expectedVersion,ManualArticleDraft draft,CancellationToken ct);
+}
 public static class ManualArticles {
+    public static string Version(ArticleRecord article)=>LabelIdentity.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(article,WireJson.Options));
+    public static ArticleEditView ForEdit(ArticleRecord article)=>new(article.Code,Version(article),article.Fields.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal));
     public static ArticleRecord Validate(ManualArticleDraft draft) {
         if(draft.Fields is null||draft.Fields.Count>ArticleFields.All.Length||draft.Fields.Keys.Any(key=>!ArticleFields.All.Any(f=>f.Name==key)))
             throw new ArgumentException("В артикуле переданы неизвестные поля.");

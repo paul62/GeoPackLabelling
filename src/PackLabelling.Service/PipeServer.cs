@@ -50,7 +50,7 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 if(requiresAdmin)try {
                     pipe.RunAsClient(()=>{using var identity=WindowsIdentity.GetCurrent(true);administrator=identity is not null&&new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);});
                 } catch(UnauthorizedAccessException) { }
-                var reply=requiresAdmin&&!administrator?new UiReply(request.Id,false,"Настройки доступны только администратору компьютера.",state.Snapshot()):await commands.ExecuteAsync(request,timeout.Token);
+                var reply=requiresAdmin&&!administrator?new UiReply(request.Id,false,"Эта операция доступна только администратору компьютера.",state.Snapshot()):await commands.ExecuteAsync(request,timeout.Token);
                 await PipeWire.WriteAsync(pipe,reply,timeout.Token);
                 if(request.Kind==CommandKind.StopForSettings&&reply.Accepted){ShutdownRequested?.Invoke();return;}
             }

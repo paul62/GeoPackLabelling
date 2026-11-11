@@ -239,7 +239,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         int w=Width,h=Height;_title.SetBounds(16,8,360,36);_section.SetBounds(390,8,Math.Max(1,w-406),40);
         _grid.SetBounds(16,56,Math.Max(1,w-32),Math.Max(80,h-260));
         int row=h-196;_key.SetBounds(16,row,Math.Max(160,w-760),40);_fixedKey.SetBounds(_key.Left,_key.Top,_key.Width,_key.Height);
-        _add.SetBounds(Math.Max(190,w-736),row,228,44);_remove.SetBounds(Math.Max(426,w-500),row,228,44);_profile.SetBounds(Math.Max(662,w-264),row,248,44);
+        int actionX=w-716;foreach(var button in new[]{_add,_remove,_profile}){button.Font=Theme.Font(18);button.SetBounds(actionX,row,228,44);actionX+=236;}
         _message.SetBounds(16,h-144,Math.Max(1,w-32),44);_queueStatus.SetBounds(16,h-100,Math.Max(1,w-32),28);
         int width=Math.Max(1,(w-16*2-5*8)/6),x=16;
         foreach(var button in new[]{_template,_recover,_start,_printers,_reload,_save}){button.Font=Theme.Font(18);button.SetBounds(x,h-64,width,56);x+=width+8;}

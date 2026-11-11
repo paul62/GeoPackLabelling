@@ -75,8 +75,10 @@ internal sealed class ArticlePreviewPicker : Form {
         base.OnLayout(e);if(_grid is null)return;int w=ClientSize.Width,h=ClientSize.Height;
         _title.SetBounds(12,8,w-24,36);_source.SetBounds(12,56,260,40);_code.SetBounds(284,56,240,40);_find.SetBounds(536,48,160,56);
         _status.SetBounds(12,108,w-24,48);_grid.SetBounds(12,168,w-24,Math.Max(80,h-260));
-        _previous.SetBounds(12,h-76,128,56);_next.SetBounds(148,h-76,128,56);_page.SetBounds(288,h-76,Math.Max(1,w-704),56);
-        _choose.SetBounds(w-400,h-76,184,56);_cancel.SetBounds(w-204,h-76,184,56);
+        const int button=160;int right=w-12-2*button-8;
+        _previous.SetBounds(12,h-76,button,56);_next.SetBounds(20+button,h-76,button,56);
+        _page.SetBounds(28+2*button,h-76,Math.Max(1,right-(28+2*button)-8),56);
+        _choose.SetBounds(right,h-76,button,56);_cancel.SetBounds(right+button+8,h-76,button,56);
     }
     internal void CheckLayout() {
         PerformLayout();var controls=Controls.Cast<Control>().ToArray();

@@ -6,7 +6,36 @@ using PackLabelling.Contracts;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
-public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCatalog, IManualArticleCatalog {
+public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCatalog, IManualArticleCatalog,IEditableArticleCatalog {
+    public async Task<ArticleEditView> ReadArticleForEditAsync(string code,CancellationToken ct) {
+        ArticleProductionRepository.RequireCode(code);
+        return ManualArticles.ForEdit(await ReadArticleAsync(code,ct)??throw new InvalidOperationException("Артикул удалён или не найден. Обновите список."));
+    }
+    public async Task UpdateLocalArticleAsync(string code,string expectedVersion,ManualArticleDraft draft,CancellationToken ct) {
+        ArticleProductionRepository.RequireCode(code);var updated=ManualArticles.Validate(draft);
+        if(updated.Code!=code)throw new InvalidOperationException("Код существующего артикула менять нельзя. Создайте новый артикул.");
+        await using var c=await OpenAsync(ct);
+        await using var tx=(Microsoft.Data.SqlClient.SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        var current=await ReadArticleInTransactionAsync(c,tx,code,ct,locked:true)??throw new InvalidOperationException("Артикул удалён. Обновите список.");
+        if(ManualArticles.Version(current)!=expectedVersion)throw new InvalidOperationException("Артикул изменился после открытия. Закройте редактор, обновите список и повторите правку.");
+        if(current.Fields.SequenceEqual(updated.Fields)){await tx.CommitAsync(ct);return;}
+        // A catalog edit never rewrites frozen jobs or the in-memory production
+        // snapshot. Changed fields require a new explicit batch confirmation.
+        var local=current.LocalFields.Remove(BatchCoordinator.ActiveKey).Remove(BatchCoordinator.MetadataKey);
+        string fields=string.Join(",",ErpArticleColumns.All.Select((column,i)=>(column,i)).Where(p=>p.column.Name!="ProductCode").Select(p=>"["+p.column.Name+"]=@p"+p.i));
+        await using var save=Command(c,"UPDATE dbo.LabelData SET "+fields+",cached_utc=@cached,local_fields=@local WHERE ProductCode=@code",tx);
+        for(int i=0;i<ErpArticleColumns.All.Length;i++) {
+            var field=ErpArticleColumns.All[i];string? value=updated.Fields[field.Name];
+            var parameter=save.Parameters.Add("@p"+i,field.Type switch{"int"=>SqlDbType.Int,"date"=>SqlDbType.Date,_=>SqlDbType.NVarChar});
+            if(field.Length>0)parameter.Size=field.Length;
+            parameter.Value=value is null?DBNull.Value:field.Type switch{"int"=>int.Parse(value,CultureInfo.InvariantCulture),"date"=>DateOnly.ParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue),_=>value};
+        }
+        save.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=code;
+        save.Parameters.Add("@cached",SqlDbType.DateTime2).Value=updated.CachedUtc.UtcDateTime;
+        save.Parameters.Add("@local",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(local,WireJson.Options);
+        if(await save.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Артикул не сохранён. Обновите список.");
+        await tx.CommitAsync(ct);
+    }
     public async Task CreateManualArticleAsync(ManualArticleDraft draft,CancellationToken ct) {
         var article=ManualArticles.Validate(draft);
         await using var connection=await OpenAsync(ct);
@@ -58,7 +87,10 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
 
     public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT "+ErpArticleColumns.SqlList+",cached_utc,local_fields FROM dbo.LabelData WHERE [ProductCode]=@code");
+        return await ReadArticleInTransactionAsync(c,null,code,ct);
+    }
+    private static async Task<ArticleRecord?> ReadArticleInTransactionAsync(Microsoft.Data.SqlClient.SqlConnection c,Microsoft.Data.SqlClient.SqlTransaction? tx,string code,CancellationToken ct,bool locked=false) {
+        await using var q=Command(c,"SELECT "+ErpArticleColumns.SqlList+",cached_utc,local_fields FROM dbo.LabelData "+(locked?"WITH(UPDLOCK,HOLDLOCK) ":"")+"WHERE [ProductCode]=@code",tx);
         q.Parameters.AddWithValue("code",code);
         await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return null;
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string?>(StringComparer.Ordinal);

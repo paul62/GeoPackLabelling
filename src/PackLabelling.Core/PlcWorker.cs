@@ -54,10 +54,14 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                         // The same serial worker publishes status even in pause and during RUN qualification.
                         // It never reuses a production command or requires Ready/no Fault to recover a watchdog.
                         _pcHeartbeat=unchecked(_pcHeartbeat+1);
-                        if(frame!.ProgramRunning&&frame.RunEpoch!=0&&health.Execution!=PlcExecutionState.HeartbeatLost)
-                            await IoAsync(ct=>transport.PublishPcStatusAsync(state.PcStatus(options.Role,_pcHeartbeat,frame.RunEpoch),ct),transport,stoppingToken);
-                        if(second is {ProgramRunning:true,RunEpoch:>0}&&secondHealth!.Execution!=PlcExecutionState.HeartbeatLost)
-                            await IoAsync(ct=>transport.PublishPcStatusAsync(state.PcStatus(options.Role,_pcHeartbeat,second.RunEpoch,1),ct),transport,stoppingToken);
+                        if(frame!.ProgramRunning&&frame.RunEpoch!=0&&health.Execution!=PlcExecutionState.HeartbeatLost) {
+                            var sent=state.PcStatus(options.Role,_pcHeartbeat,frame.RunEpoch);
+                            await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(Id,sent);
+                        }
+                        if(second is {ProgramRunning:true,RunEpoch:>0}&&secondHealth!.Execution!=PlcExecutionState.HeartbeatLost) {
+                            var sent=state.PcStatus(options.Role,_pcHeartbeat,second.RunEpoch,1);
+                            await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(PlcAreas.SecondId(Id),sent);
+                        }
                         reconnect=300;
                         if(health.Execution!=PlcExecutionState.Running || (secondHealth is not null&&secondHealth.Execution!=PlcExecutionState.Running)) {
                             FailQueued(new IOException($"ПЛК {Id}: {health.Error}"));

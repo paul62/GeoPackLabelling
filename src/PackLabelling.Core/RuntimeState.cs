@@ -93,6 +93,12 @@ public sealed class RuntimeState {
         return new(heartbeat,epoch,Enabled(kind),AutomaticBlockReason(kind) is null,area);
     }}
     public bool MarkingStopped {get{lock(_gate)return !_marking.RollEnabled&&!_marking.PalletEnabled;}}
+    public void PcStatusSent(string id,PcPlcStatus sent) {lock(_gate){
+        if(!_plcs.TryGetValue(id,out var plc)||!plc.Connected||plc.RunEpoch!=sent.RunEpoch)return;
+        var exchange=plc.Exchange??new(null,null,null,null,[]);
+        _plcs[id]=plc with{Exchange=exchange with{PcHeartbeat=sent.Heartbeat,PcStatusSentUtc=Clock.GetUtcNow(),MarkingEnabled=sent.MarkingEnabled,AutomaticEnabled=sent.AutomaticEnabled}};
+        _revision++;
+    }}
     public bool AutomaticEnabled(UnitKind kind,bool frozenContinuation=false) {lock(_gate){ExpirePlcs();return AutomaticBlockReason(kind,ignoreBatch:frozenContinuation) is null;}}
     private static UnitKind KindFor(PlcRole role)=>role is PlcRole.RollLine or PlcRole.RollApplicator?UnitKind.Roll:UnitKind.Pallet;
     private string? AutomaticBlockReason(UnitKind kind,bool ignoreHold=false,bool ignoreBatch=false) {
@@ -217,7 +223,10 @@ public sealed class RuntimeState {
             string? reason=Limit(error??health?.Error,500);
             _plcs[id] = old with { Connected=frame is not null,LastSeen=frame is null?old.LastSeen:Clock.GetUtcNow(),
                 Error=reason,Execution=execution,Heartbeat=frame?.Heartbeat,RunEpoch=frame?.RunEpoch,
-                Generation=old.Generation+(interrupted?1:0) };
+                Generation=old.Generation+(interrupted?1:0),Exchange=frame is null?null:
+                    new(old.RunEpoch==frame.RunEpoch?old.Exchange?.PcHeartbeat:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.PcStatusSentUtc:null,
+                        old.RunEpoch==frame.RunEpoch?old.Exchange?.MarkingEnabled:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.AutomaticEnabled:null,
+                        [new("Запрос",frame.Request),new("Готов",frame.Ready),new("Этикетка готова",frame.LabelReady),new("Запрос нанесения",frame.ApplyRequest),new("Печать завершена",frame.PrintFinished),new("Авария",frame.Fault)],frame.PcHeartbeatHealthy) };
             if(allowed){_frames[id]=frame!;_heartbeatAt[id]=(health!.LastHeartbeatTimestamp,health.LastHeartbeatUtc);}
             else {_frames.Remove(id);_heartbeatAt.Remove(id);}
             if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");
@@ -254,7 +263,7 @@ public sealed class RuntimeState {
             var view=_plcs[id];
             if(!view.CanCommand)continue;
             const string reason="Истёк срок подтверждения heartbeat ПЛК.";
-            _plcs[id]=view with {Execution=PlcExecutionState.HeartbeatLost,Error=reason,Generation=view.Generation+1};
+            _plcs[id]=view with {Execution=PlcExecutionState.HeartbeatLost,Error=reason,Generation=view.Generation+1,Exchange=null};
             _frames.Remove(id);_heartbeatAt.Remove(id);
             foreach(var m in _options.Markers.Where(m=>m.ApplicatorPlcId==id))
                 _markers[m.Id]=_markers[m.Id] with {Applicator="Нет heartbeat",CanApply=false};
