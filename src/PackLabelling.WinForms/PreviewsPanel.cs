@@ -171,10 +171,10 @@ internal sealed class PreviewsPanel : UserControl {
         if(!_client.IsFormTest)return;
         var before=(await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product;
         string path=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","LabelConvert","Samples","roll-qr.mxl"));
-        _mxl=await File.ReadAllBytesAsync(path);_fileName="МАКЕТ ДЛЯ ПРОВЕРКИ";_data=null;await RenderMxlCoreAsync();CheckLayout();
+        _mxl=await File.ReadAllBytesAsync(path);_fileName="МАКЕТ ДЛЯ ПРОВЕРКИ";_data=null;await RenderMxlCoreAsync();CheckSidebarSizes();
         string? original=_selected?.Info.PngSha256;
         var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductCode:"00000002",PreviewSource:PreviewArticleSource.Local),default);
-        _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckLayout();
+        _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
         if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         using(var print=new PreviewPrinting(image,image.Info.Dpi)) {
@@ -190,6 +190,17 @@ internal sealed class PreviewsPanel : UserControl {
         }
         if((await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product!=before)throw new InvalidOperationException("Preview selection changed the active product.");
         _selected=null;_mxl=null;_data=null;_fileName=null;UpdateMode();CheckLayout();
+    }
+    private void CheckSidebarSizes() {
+        var original=Size;
+        try {
+            foreach(var size in new[]{new Size(1280,620),new Size(1920,850)}) {
+                Size=size;_actions.AutoScrollPosition=Point.Empty;CheckLayout();
+                _actions.AutoScrollPosition=new Point(0,10000);CheckLayout();
+                if(_notes.Visible&&!_actions.ClientRectangle.IntersectsWith(_notes.Bounds))
+                    throw new InvalidOperationException("Preview notes cannot be reached by scrolling the sidebar.");
+            }
+        } finally{_actions.AutoScrollPosition=Point.Empty;Size=original;PerformLayout();}
     }
     protected override void Dispose(bool disposing){if(disposing&&!IsDisposed){_filesStop.Cancel();_filesStop.Dispose();}base.Dispose(disposing);}
 }
