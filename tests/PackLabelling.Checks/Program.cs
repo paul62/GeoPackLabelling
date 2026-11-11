@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Manual preview samples have valid QR/EAN/Code128 payloads and reject invalid input",ManualCodePreviewChecks.SamplesAndValidation),
+    ("Manual MXL codes decode exactly and leave article fields and production profile unchanged",ManualCodePreviewChecks.RenderAndDecode),
     ("Applicator indicators expose successful PC writes and expire stale protocol signals",ExchangeIndicatorChecks.SuccessfulWritesAndLostReplies),
     ("QR L/M/Q/H protection is encoded in the final readable print raster at three printer DPIs",QrCorrectionChecks.FinalRasterLevels),
     ("Legacy QR protection stays M and invalid values are rejected",QrCorrectionChecks.LegacyAndInvalidValues),

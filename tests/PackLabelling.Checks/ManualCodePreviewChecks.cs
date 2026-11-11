@@ -1,0 +1,50 @@
+using System.Text.Json;
+using PackLabelling.Contracts;
+using PackLabelling.Labels;
+using ZXing;
+
+internal static class ManualCodePreviewChecks {
+    private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    private static void Reject(Action action) {
+        try{action();}catch(InvalidDataException){return;}throw new Exception("Invalid manual preview code was accepted.");
+    }
+    public static Task SamplesAndValidation() {
+        var seen=new HashSet<string>();
+        foreach(string type in new[]{"Qr","Ean13","Code128"})for(int i=0;i<50;i++) {
+            string value=MxlCodePreview.Generate(type);MxlCodePreview.Validate(new("test",type,value));
+            Check(seen.Add(type+":"+value),"Sample generation repeated a payload.");
+            if(type=="Qr")Check(value.Length==QrRules.Length,"QR sample length changed.");
+            if(type=="Ean13")Check(MxlConverter.ValidEan13(value),"Sample EAN checksum is invalid.");
+            if(type=="Code128")LogisticsRules.Validate(value);
+        }
+        Reject(()=>MxlCodePreview.Generate(""));
+        foreach(var code in new[]{new PreviewCode("x","Qr",new string('x',26)),new("x","Ean13","1234567890123"),new("x","Code128","тест"),new("x","Code128","abc\n"),new("x","","123")})Reject(()=>MxlCodePreview.Validate(code));
+        return Task.CompletedTask;
+    }
+    public static Task RenderAndDecode() {
+        var bytes=LabelChecks.Source();var profile=LabelChecks.Profile(203,"WindowsDriver");profile.JobBindings.Clear();
+        var fields=LabelChecks.Values();string fieldsBefore=JsonSerializer.Serialize(fields),profileJson=JsonSerializer.Serialize(profile);
+        var data=new ArticlePreviewData(new("00001234","ТЕСТ","42",new(2026,10,16)),MarkerId.Roll,fields,profileJson,[]);
+        var described=MxlCodePreview.Describe(bytes,data);Check(described.Length==2&&described.All(c=>c.Value.Length>0),"Configured code values not shown in the editor.");
+        var codes=new[]{new PreviewCode("QRкод1","Qr",MxlCodePreview.Generate("Qr")),new("EAN13_Доп_0_ОБР_У0","Ean13",MxlCodePreview.Generate("Ean13"))};
+        var rendered=MxlCodePreview.Render(bytes,data,codes);
+        Check(LabelChecks.Decode(rendered.Image.Raster,BarcodeFormat.QR_CODE)==codes[0].Value,"Manual QR differs from decoded raster.");
+        Check(LabelChecks.Decode(rendered.Image.Raster,BarcodeFormat.EAN_13)==codes[1].Value,"Manual EAN differs from decoded raster.");
+        Check(JsonSerializer.Serialize(fields)==fieldsBefore&&data.ProfileJson==profileJson,"Manual codes changed article fields or production profile.");
+        // A source file can be filled and printed without the service, ERP, or an article.
+        var source=MxlCodePreview.Render(bytes,null,codes);
+        Check(LabelChecks.Decode(source.Image.Raster,BarcodeFormat.QR_CODE)==codes[0].Value,"Source-only manual QR did not render.");
+        Check(LabelChecks.Decode(source.Image.Raster,BarcodeFormat.EAN_13)==codes[1].Value,"Source-only manual EAN did not render.");
+        Check(MxlCodePreview.Describe(bytes,null).All(c=>c.Symbology==""),"Unconfigured drawings silently guessed a barcode type.");
+        var linear=new PreviewCode(codes[1].Name,"Code128","123456789012");
+        var code128=MxlCodePreview.Render(bytes,data,[codes[0],linear]);
+        Check(LabelChecks.Decode(code128.Image.Raster,BarcodeFormat.CODE_128)==linear.Value,"Manual Code 128 differs from raster.");
+        Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0] with{Value="bad"}]));
+        Reject(()=>MxlCodePreview.Render(bytes,data,[codes[1] with{Value="1234567890123"}]));
+        Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0] with{Name="missing"}]));
+        Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0],codes[0]]));
+        var restored=MxlCodePreview.Render(bytes,data,[]).Image;
+        Check(restored.Png.SequenceEqual(ArticleMxlPreview.Render(bytes,data).Image.Png),"Clearing manual codes did not restore the article raster.");
+        return Task.CompletedTask;
+    }
+}

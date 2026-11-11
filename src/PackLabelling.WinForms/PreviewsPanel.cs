@@ -8,6 +8,8 @@ internal sealed class PreviewsPanel : UserControl {
     private readonly LabelPreview _focused=new(UnitKind.Roll){Compact=true,AutoRotateToFit=true,FileCaption="Макет"};
     private readonly Panel _actions=new(){AutoScroll=true,Name="PreviewActions"};
     private readonly Button _back=Theme.Button("ВСЕ МАКЕТЫ"),_openMxl=Theme.Button("ОТКРЫТЬ MXL"),_openPrn=Theme.Button("ОТКРЫТЬ PRN"),_print=Theme.Button("ПЕЧАТЬ");
+    private readonly Button _editCodes=Theme.Button("ШТРИХКОДЫ И QR");
+    private PreviewCode[] _codes=[];
     private readonly Button _fill=Theme.Button("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ"),_source=Theme.Button("ИСХОДНЫЙ МАКЕТ");
     private readonly ComboBox _marker=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)},_prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
     private readonly Label _heading=Theme.Label("ПРОСМОТР",24),_article=Theme.Label("",18);
@@ -19,24 +21,25 @@ internal sealed class PreviewsPanel : UserControl {
         _client=client;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="PreviewsPage";
         _heading.Font=Theme.Font(20);_heading.AutoEllipsis=true;
         _article.AutoEllipsis=true;
-        foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source})button.Font=Theme.Font(18);
+        foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source,_editCodes})button.Font=Theme.Font(18);
         _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";_fill.Font=Theme.Font(18);
         _notes.Font=Theme.Font(16);
         _marker.Items.AddRange(["РУЛОН","ПОДДОН 1","ПОДДОН 2"]);_marker.SelectedIndex=0;
         _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
         Controls.AddRange([.._gallery,_focused,_actions]);
-        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi]);
+        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi,_editCodes]);
         _actions.ClientSizeChanged+=(_,_)=>PerformLayout();
         foreach(var view in _gallery)view.AutoRotateToFit=true;
         foreach(var view in _gallery)view.Click+=(_,_)=>{if(view.Preview is {} image)ShowImage(image);};
-        _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;UpdateMode();};
+        _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;_codes=[];UpdateMode();};
         _openMxl.Click+=async(_,_)=>await OpenFileAsync(false);_openPrn.Click+=async(_,_)=>await OpenFileAsync(true);
-        _fill.Click+=async(_,_)=>await FillAsync();_source.Click+=async(_,_)=>{_data=null;await RenderMxlAsync();};
+        _fill.Click+=async(_,_)=>await FillAsync();_source.Click+=async(_,_)=>{_data=null;_codes=[];await RenderMxlAsync();};
+        _editCodes.Click+=async(_,_)=>await EditCodesAsync();
         _print.Click+=(_,_)=>Print();_prnDpi.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
-        _marker.SelectedIndexChanged+=async(_,_)=>{if(_data is not null){_data=null;await RenderMxlAsync();}};
+        _marker.SelectedIndexChanged+=async(_,_)=>{if(_data is not null||_codes.Length>0){_data=null;_codes=[];await RenderMxlAsync();}};
     }
     public void ShowImage(LabelPreviewImage image) {
-        _mxl=null;_data=null;_fileName=null;Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
+        _mxl=null;_data=null;_codes=[];_fileName=null;Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
     }
     private void Show(LabelPreviewImage image,string caption) {
         _fileError=null;_selected=image;_focused.FileCaption=caption+" · "+image.Info.Language;_focused.ShowPreview(image);
@@ -56,7 +59,7 @@ internal sealed class PreviewsPanel : UserControl {
                 if(stream.Length<1||stream.Length>limit)throw new InvalidDataException(prn?"PRN должен иметь размер до 20 МБ.":"MXL должен иметь размер до 5 МБ.");
                 byte[] buffer=new byte[checked((int)stream.Length)];await stream.ReadExactlyAsync(buffer,ct);return buffer;
             },ct);
-            if(IsDisposed)return;_fileName=Path.GetFileName(path);_data=null;_mxl=prn?null:bytes;
+            if(IsDisposed)return;_fileName=Path.GetFileName(path);_data=null;_codes=[];_mxl=prn?null:bytes;
             if(!prn){await RenderMxlCoreAsync();return;}
             var decoded=await Task.Run(()=>PrnPreview.Decode(bytes),ct);if(IsDisposed)return;
             byte[] png=decoded.Png();_prnDpi.SelectedIndex=0;
@@ -69,7 +72,15 @@ internal sealed class PreviewsPanel : UserControl {
         if(_loading||_mxl is null||!_online)return;
         using var picker=new ArticlePreviewPicker(_client,(MarkerId)_marker.SelectedIndex);
         if(picker.ShowDialog(this)!=DialogResult.OK||picker.Selected is null)return;
-        _data=picker.Selected;await RenderMxlAsync();
+        _data=picker.Selected;_codes=[];await RenderMxlAsync();
+    }
+    private async Task EditCodesAsync() {
+        if(_loading||_mxl is null)return;
+        try {
+            using var editor=new PreviewCodeEditor(MxlCodePreview.Describe(_mxl,_data,_codes));
+            if(editor.ShowDialog(this)!=DialogResult.OK)return;
+            _codes=editor.Result;await RenderMxlAsync();
+        } catch(Exception ex){_notes.Text="Коды: "+ex.Message;UpdateMode();}
     }
     private async Task RenderMxlAsync() {
         if(_loading||_mxl is null)return;_loading=true;UpdateMode();
@@ -79,8 +90,9 @@ internal sealed class PreviewsPanel : UserControl {
         finally{if(!IsDisposed){_loading=false;UpdateMode();}}
     }
     private async Task RenderMxlCoreAsync() {
-        byte[] bytes=_mxl??throw new InvalidOperationException("Откройте MXL.");var data=_data;string name=_fileName??"MXL";var ct=_filesStop.Token;
+        byte[] bytes=_mxl??throw new InvalidOperationException("Откройте MXL.");var data=_data;var codes=_codes.ToArray();string name=_fileName??"MXL";var ct=_filesStop.Token;
         var rendered=await Task.Run(()=> {
+            if(codes.Length>0){var manual=MxlCodePreview.Render(bytes,data,codes,ct);return (Image:manual.Image,Dpi:manual.Dpi);}
             if(data is null)return (Image:MxlFilePreview.Render(bytes,ct),Dpi:203);
             var result=ArticleMxlPreview.Render(bytes,data,ct);return (Image:result.Image,Dpi:result.Dpi);
         },ct);
@@ -123,8 +135,8 @@ internal sealed class PreviewsPanel : UserControl {
         bool focused=_selected is not null||_fileError is not null;
         foreach(var view in _gallery)view.Visible=!focused;
         _focused.Visible=focused;_back.Visible=focused;_notes.Visible=focused&&!string.IsNullOrWhiteSpace(_notes.Text);
-        _fill.Visible=_source.Visible=_marker.Visible=_mxl is not null;
-        _fill.Enabled=!_loading&&_online&&_mxl is not null;_source.Enabled=!_loading&&_data is not null;_marker.Enabled=!_loading;
+        _editCodes.Visible=_fill.Visible=_source.Visible=_marker.Visible=_mxl is not null;
+        _fill.Enabled=!_loading&&_online&&_mxl is not null;_source.Enabled=!_loading&&(_data is not null||_codes.Length>0);_editCodes.Enabled=!_loading&&_mxl is not null;_marker.Enabled=!_loading;
         _openMxl.Enabled=_openPrn.Enabled=_back.Enabled=!_loading;
         _prnDpi.Visible=_selected is not null&&_selected.Info.Dpi==0;_prnDpi.Enabled=!_loading;
         _print.Enabled=!_loading&&_selected?.Png is not null&&PrintDpi!=0;
@@ -150,7 +162,7 @@ internal sealed class PreviewsPanel : UserControl {
         }
         bool focused=_selected is not null||_fileError is not null,prn=_selected is not null&&_selected.Info.Dpi==0,mxl=_mxl is not null;
         Place(_heading,88);Place(_print,56);Place(_openMxl,56);Place(_openPrn,56);Place(_back,56,focused);
-        Place(_fill,56,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
+        Place(_editCodes,56,mxl);Place(_fill,56,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
         Place(_article,112,mxl||prn);Place(_notes,200,focused&&!string.IsNullOrWhiteSpace(_notes.Text));
         _actions.AutoScrollMinSize=new Size(0,y);
     }
@@ -177,6 +189,12 @@ internal sealed class PreviewsPanel : UserControl {
         _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
         if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
+        var descriptions=MxlCodePreview.Describe(_mxl,_data);
+        using(var editor=new PreviewCodeEditor(descriptions))foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}
+        var qr=descriptions.Single(c=>c.Name=="QRкод1") with{Symbology="Qr"};
+        _codes=[qr with{Value=MxlCodePreview.Generate("Qr")}];await RenderMxlCoreAsync();CheckSidebarSizes();
+        image=_selected??throw new InvalidOperationException("Manual code preview missing.");
+        if(image.Info.PngSha256==original||!image.Info.Warnings.Any(w=>w.Contains("образцы",StringComparison.Ordinal)))throw new InvalidOperationException("Manual preview was not identified.");
         using(var print=new PreviewPrinting(image,image.Info.Dpi)) {
             if(Math.Abs(print.WidthInches-(float)image.Info.Width/image.Info.Dpi)>0.00001f)throw new InvalidOperationException("Printer used screen dimensions instead of label DPI.");
             using var page=new Bitmap((int)Math.Ceiling(print.WidthInches*100),(int)Math.Ceiling(print.HeightInches*100));page.SetResolution(100,100);
@@ -189,7 +207,7 @@ internal sealed class PreviewsPanel : UserControl {
             await picker.CheckSourcesAsync();
         }
         if((await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product!=before)throw new InvalidOperationException("Preview selection changed the active product.");
-        _selected=null;_mxl=null;_data=null;_fileName=null;UpdateMode();CheckLayout();
+        _selected=null;_mxl=null;_data=null;_fileName=null;_codes=[];UpdateMode();CheckLayout();
     }
     private void CheckSidebarSizes() {
         var original=Size;
