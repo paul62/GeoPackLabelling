@@ -1,9 +1,12 @@
 using System.Drawing.Drawing2D;
+using System.ComponentModel;
 namespace PackLabelling.WinForms;
 
 internal sealed class SignalLamp : Control {
     private bool? _active;
+    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Alarm {get;init;}
+    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool? Active {
         get=>_active;
         set {if(_active==value)return;_active=value;AccessibleDescription=value switch{true=>"Сигнал включён",false=>"Сигнал выключен",_=>"Состояние неизвестно"};Invalidate();}
