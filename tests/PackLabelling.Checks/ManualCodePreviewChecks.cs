@@ -43,6 +43,15 @@ internal static class ManualCodePreviewChecks {
         Reject(()=>MxlCodePreview.Render(bytes,data,[codes[1] with{Value="1234567890123"}]));
         Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0] with{Name="missing"}]));
         Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0],codes[0]]));
+        // Manual overrides must also reach caption aliases without modifying the article.
+        profile.JobBindings["EAN13"]="EAN_SOURCE";profile.JobBindings["EAN_CAPTION"]="EAN_SOURCE";
+        profile.NamedTextFields["EAN13_Доп_0_ОБР_У0_text"]="EAN_CAPTION";
+        var aliased=new Dictionary<string,string>(fields){["EAN_SOURCE"]=fields["EAN13"],["EAN_CAPTION"]=fields["EAN13"]};
+        var aliasData=data with{Fields=aliased,ProfileJson=JsonSerializer.Serialize(profile)};
+        var aliasResult=MxlCodePreview.Render(bytes,aliasData,codes);
+        var expectedFields=new Dictionary<string,string>(aliased){["УникКод"]=codes[0].Value,["EAN13"]=codes[1].Value,["EAN_SOURCE"]=codes[1].Value,["EAN_CAPTION"]=codes[1].Value};
+        var expected=new MxlConverter().Convert(MxlDocument.Load(bytes),profile,expectedFields,previewOnly:true);
+        Check(aliasResult.Image.Png.SequenceEqual(expected.Png)&&aliased["EAN_SOURCE"]==fields["EAN13"],"Manual code and caption aliases diverged or mutated the source.");
         var restored=MxlCodePreview.Render(bytes,data,[]).Image;
         Check(restored.Png.SequenceEqual(ArticleMxlPreview.Render(bytes,data).Image.Png),"Clearing manual codes did not restore the article raster.");
         return Task.CompletedTask;

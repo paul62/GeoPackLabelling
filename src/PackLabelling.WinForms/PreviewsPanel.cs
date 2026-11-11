@@ -192,6 +192,8 @@ internal sealed class PreviewsPanel : UserControl {
         var descriptions=MxlCodePreview.Describe(_mxl,_data);
         using(var editor=new PreviewCodeEditor(descriptions))foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}
         var qr=descriptions.Single(c=>c.Name=="QRкод1") with{Symbology="Qr"};
+        _codes=[qr with{Value="invalid"}];await RenderMxlAsync();
+        if(_selected is not null||_print.Enabled)throw new InvalidOperationException("Invalid manual code left an old image printable.");
         _codes=[qr with{Value=MxlCodePreview.Generate("Qr")}];await RenderMxlCoreAsync();CheckSidebarSizes();
         image=_selected??throw new InvalidOperationException("Manual code preview missing.");
         if(image.Info.PngSha256==original||!image.Info.Warnings.Any(w=>w.Contains("образцы",StringComparison.Ordinal)))throw new InvalidOperationException("Manual preview was not identified.");

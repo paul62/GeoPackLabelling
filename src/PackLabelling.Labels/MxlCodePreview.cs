@@ -45,9 +45,10 @@ public static class MxlCodePreview {
             string captionName=code.Name+"_text";
             if(!profile.NamedTextFields.ContainsKey(captionName)&&document.NamedItems.Any(n=>n.Name==captionName&&n.Range is not null))profile.NamedTextFields[captionName]=binding.Field;
             if(binding.Field==LogisticsRules.PayloadField)LogisticsRules.Validate(code.Value);
-            if(used.TryGetValue(binding.Field,out var previous)&&previous!=code.Value)throw new InvalidDataException("Рисунки с общим полем должны содержать одинаковое значение: "+binding.Field);
-            used[binding.Field]=code.Value;values[binding.Field]=code.Value;
-            foreach(var alias in profile.JobBindings.Where(b=>b.Value==binding.Field))values[alias.Key]=code.Value;
+            string field=profile.JobBindings.GetValueOrDefault(binding.Field,binding.Field);
+            if(used.TryGetValue(field,out var previous)&&previous!=code.Value)throw new InvalidDataException("Рисунки с общим полем должны содержать одинаковое значение: "+field);
+            used[field]=code.Value;values[binding.Field]=values[field]=code.Value;
+            foreach(var alias in profile.JobBindings.Where(b=>b.Value==field||b.Value==binding.Field))values[alias.Key]=code.Value;
             if(binding.Field==LogisticsRules.PayloadField)values[LogisticsRules.CaptionField]=code.Value;
         }
     }
