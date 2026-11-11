@@ -13,6 +13,8 @@ internal sealed class LabelPreview : Control {
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Compact {get;set;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool AutoRotateToFit {get;set;}
+    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string? FileCaption {get;set;}
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -50,21 +52,33 @@ internal sealed class LabelPreview : Control {
         AccessibleDescription=caption;
         using var outline=Theme.Outline(new(0,0,Width-1,Height-1));using var frame=new Pen(Theme.Edge);g.DrawPath(frame,outline);
         var area=Compact?new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)):new Rectangle(8,48,Math.Max(1,Width-16),Math.Max(1,Height-56));
-        if(_image is null){string message=Compact?(_kind==UnitKind.Roll?"100 × 75 мм":"150 × 100 мм")+"\n"+_message:_message;
+        if(_image is null){string message=Compact&&FileCaption is null?(_kind==UnitKind.Roll?"100 × 75 мм":"150 × 100 мм")+"\n"+_message:_message;
             TextRenderer.DrawText(g,message,font,area,Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);return;}
-        double scale=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
-        int w=Math.Max(1,(int)(_image.Width*scale)),h=Math.Max(1,(int)(_image.Height*scale));
+        double normal=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
+        double turned=Math.Min((double)area.Width/_image.Height,(double)area.Height/_image.Width);
+        bool rotate=AutoRotateToFit&&turned>normal+0.000001;
+        double scale=rotate?turned:normal;
+        int w=Math.Max(1,(int)((rotate?_image.Height:_image.Width)*scale)),h=Math.Max(1,(int)((rotate?_image.Width:_image.Height)*scale));
         var paper=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
         // Nearest-neighbour reduction skips source rows/columns completely: a
         // one-pixel cell border can vanish at a particular window size.
-        g.InterpolationMode=w<_image.Width||h<_image.Height?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
+        g.InterpolationMode=scale<1?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
         g.PixelOffsetMode=PixelOffsetMode.Half;
         using var attributes=new System.Drawing.Imaging.ImageAttributes();
         attributes.SetWrapMode(WrapMode.TileFlipXY);
-        g.DrawImage(_image,paper,0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
+        var saved=g.Save();
+        try {
+            if(rotate) {
+                // Rotate the screen drawing only. The frozen PNG and print
+                // dimensions retain the orientation configured in the profile.
+                g.TranslateTransform(paper.Right,paper.Top);g.RotateTransform(90);
+                g.DrawImage(_image,new Rectangle(0,0,paper.Height,paper.Width),0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
+            } else g.DrawImage(_image,paper,0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
+        } finally{g.Restore(saved);}
         using var pen=new Pen(Theme.Edge);g.DrawRectangle(pen,paper);
     }
     internal static void CheckReducedBorders(string screenshot) {
+        CheckAutomaticOrientation();
         // Exercise this control's actual OnPaint path, rather than just checking
         // its interpolation setting. Odd source coordinates reveal skipped pixels.
         foreach(var size in new[]{new Size(180,140),new Size(310,220),new Size(420,300),new Size(860,610)}) {
@@ -91,6 +105,23 @@ internal sealed class LabelPreview : Control {
                 if(!Enumerable.Range(y-2,5).Any(py=>Ink(x,py)))throw new InvalidOperationException("A thin horizontal preview border disappeared at "+size+", y="+sourceY);
             }
             result.Save(screenshot+"."+size.Width+"x"+size.Height+".png",System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+    private static void CheckAutomaticOrientation() {
+        foreach(var size in new[]{new Size(640,360),new Size(360,640)}) {
+            using var view=new LabelPreview(UnitKind.Pallet){Compact=true,AutoRotateToFit=true,Size=size};
+            view._image=new Bitmap(80,160);
+            using(var graphics=Graphics.FromImage(view._image)){graphics.Clear(Color.White);graphics.FillRectangle(Brushes.Black,0,0,20,40);}
+            using var output=new Bitmap(size.Width,size.Height);view.DrawToBitmap(output,new Rectangle(Point.Empty,size));
+            bool rotate=size.Width>size.Height;
+            double scale=Math.Min((size.Width-2)/(rotate?160d:80d),(size.Height-2)/(rotate?80d:160d));
+            int w=(int)((rotate?160:80)*scale),h=(int)((rotate?80:160)*scale),ox=1+(size.Width-2-w)/2,oy=1+(size.Height-2-h)/2;
+            int blackX=ox+(int)(w*(rotate?0.9:0.1)),blackY=oy+(int)(h*0.1);
+            int whiteX=ox+(int)(w*(rotate?0.1:0.9));
+            if(output.GetPixel(blackX,blackY).R>50||output.GetPixel(whiteX,blackY).R<240)
+                throw new InvalidOperationException("Automatic preview orientation did not maximize the paper or rotated it incorrectly.");
+            if(view._image.Width!=80||view._image.Height!=160||view._image.GetPixel(5,5).R!=0)
+                throw new InvalidOperationException("Screen rotation mutated the source image used for printing.");
         }
     }
     protected override void Dispose(bool disposing){if(disposing){_generation++;_image?.Dispose();_image=null;}base.Dispose(disposing);}

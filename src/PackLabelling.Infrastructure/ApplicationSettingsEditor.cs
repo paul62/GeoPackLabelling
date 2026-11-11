@@ -12,6 +12,9 @@ public sealed record ApplicationSettingRow(string[] Path,string Group,string Cap
 // Typed values are edited as fields; dictionaries are expanded and managed with Add/Delete.
 public sealed class ApplicationSettingsEditor {
     private readonly JsonObject _root;
+    private static readonly Dictionary<string,string> QrProtection=new(StringComparer.Ordinal) {
+        ["L"]="L — около 7%",["M"]="M — около 15%",["Q"]="Q — около 25%",["H"]="H — около 30%"
+    };
     public ApplicationSettingsEditor(RegisteredApplicationSettings settings) {
         _root=(JsonSerializer.SerializeToNode(settings,WireJson.Options) as JsonObject)??throw new InvalidDataException("Пустые настройки.");
         var profiles=new JsonObject();foreach(var pair in settings.Application.MxlProfiles)profiles[pair.Key]=JsonSerializer.SerializeToNode(JsonSerializer.Deserialize<LabelProfile>(pair.Value,WireJson.Options)??new(),WireJson.Options);
@@ -23,6 +26,9 @@ public sealed class ApplicationSettingsEditor {
     public string[] ProfileNames=>((_root["profiles"] as JsonObject)?.Select(x=>x.Key)??[]).ToArray();
     private JsonNode? Node(IEnumerable<string> path){JsonNode? n=_root;foreach(string key in path)n=n is JsonArray a?a[int.Parse(key,CultureInfo.InvariantCulture)]:n?[key];return n;}
     public string Value(ApplicationSettingRow row) {
+        if(row.Path.Length==3&&row.Path[0]=="profiles"&&row.Path[^1]=="qrErrorCorrection") {
+            string level=Node(row.Path)?.GetValue<string>()??"M";return QrProtection.GetValueOrDefault(level,level);
+        }
         if(row.Path.Contains("logistics")&&row.Path[^1]=="quantityRule")return "Отбросить дробную часть";
         if(row.Path.Contains("logistics")&&row.Path[^1]=="dateFormat")return "ГГММДД";
         if(row.Path[^1]=="sourceMode")return Node(row.Path)?.GetValue<string>()=="Constant"?"Константа":"Поле";
@@ -37,6 +43,10 @@ public sealed class ApplicationSettingsEditor {
     }
     public void Set(ApplicationSettingRow row,string text) {
         if(row.ReadOnly||row.Map)return;
+        if(row.Path.Length==3&&row.Path[0]=="profiles"&&row.Path[^1]=="qrErrorCorrection") {
+            text=QrProtection.FirstOrDefault(x=>x.Value==text).Key??text;
+            if(!QrProtection.ContainsKey(text))throw new InvalidDataException("Выберите L, M, Q или H из списка защиты QR.");
+        }
         if(row.Path[^1]=="sourceMode")text=text switch{"Поле"=>"Field","Константа"=>"Constant",_=>throw new InvalidDataException("Выберите Поле или Константа.")};
         JsonNode? value;
         if(row.Kind is JsonValueKind.True or JsonValueKind.False)value=JsonValue.Create(text switch{"Да"=>true,"Нет"=>false,_=>throw new InvalidDataException("Выберите Да или Нет.")});
@@ -105,6 +115,7 @@ public sealed class ApplicationSettingsEditor {
             "sourceField"=>ArticleFields.All.Select(f=>f.Name).Concat(["UnitNumber","UNIT_NUMBER","BATCH","ROLL_COUNT","Количество","ПлощадьРулона","КодЗавода","ИдентификаторGCP","ДатаОкончанияХранения","ЕдиницаИзмерения","КодТовара"]).Prepend("").Distinct(StringComparer.Ordinal).ToArray(),"protocol"=>["S7"],"cpu"=>["S71200","S71500"],"transport"=>["Tcp","WindowsDriver","Ftp"],
             "windowsDpi" or "dpi"=>["203","300","406"],"language"=>["Fingerprint","ZSim","WindowsDriver"],"rotation"=>["0","90","180","270"],"symbology"=>["Qr","Ean13","Code128"],
             "pictureDpi"=>["72","96","120","144","192","203","300","406","600","1200"],
+            "qrErrorCorrection" when path.Length==3&&path[0]=="profiles"=>QrProtection.Values.ToArray(),
             "role"=>Enum.GetNames<PlcRole>(),"id" when path.Contains("markers")=>Enum.GetNames<MarkerId>(),
             "applicatorPlcId"=>((JsonArray)_root["application"]!["plcs"]!).Select(p=>p!["id"]!.GetValue<string>()).ToArray(),
             "windowsPrinterName"=>["",..PrinterNames],"encoding"=>["utf-8","us-ascii","windows-1251","cp866","utf-16"],
@@ -125,6 +136,7 @@ public sealed class ApplicationSettingsEditor {
     }
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
+        ["qrErrorCorrection"]="Защита QR от повреждений",
         ["dayStart"]="Начало дневной смены, ЧЧ:ММ",["nightStart"]="Начало ночной смены, ЧЧ:ММ",["timeZoneId"]="Часовой пояс линии (Local — системный)",["allowOfflineBatchEntry"]="Разрешить ручной ввод партии без ERP",
         ["probeMode"]="Проверка сети (ICMP с резервом TCP / ICMP / TCP)",["availabilityMode"]="Проверка сети устройства (Default — общая)",["pollIntervalMs"]="Интервал проверки сети, мс",["timeoutMs"]="Ожидание проверки сети, мс",["expiryMs"]="Срок актуальности проверки сети, мс",
         ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",

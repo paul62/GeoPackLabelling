@@ -76,7 +76,7 @@ public sealed class MxlConverter {
                             ??throw new InvalidDataException("Для кода «"+name+"» не найдена объединённая ячейка.");
                         rect=Area(range);rect.Inflate(-0.5f,-0.5f);
                     }
-                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field]));
+                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field],profile.QrErrorCorrection));
                 }
                 else {
                     DrawPicture(canvas,rect,document,drawing,qpScale,profile.PictureDpi);
@@ -237,14 +237,20 @@ public sealed class MxlConverter {
             border.PathEffect=dots;canvas.DrawRect(rect,border);
         }
     }
-    private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value) {
+    private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value,string qrErrorCorrection) {
         if(binding.Symbology=="Qr")QrRules.Validate(value);
         if(binding.Symbology=="Code128"&&binding.Field==LogisticsRules.PayloadField)LogisticsRules.Validate(value);
         if(binding.Symbology=="Ean13" && !ValidEan13(value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");
         // ZXing.Net applies the 1D margin on EACH side. EAN-13 needs at least
         // 11 modules on the left and 7 on the right; use 11 symmetrically.
         var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?4:11}};
-        if(binding.Symbology=="Qr") {hints[EncodeHintType.CHARACTER_SET]="UTF-8";hints[EncodeHintType.ERROR_CORRECTION]=ErrorCorrectionLevel.M;}
+        if(binding.Symbology=="Qr") {
+            hints[EncodeHintType.CHARACTER_SET]="UTF-8";
+            hints[EncodeHintType.ERROR_CORRECTION]=qrErrorCorrection switch {
+                "L"=>ErrorCorrectionLevel.L,"M"=>ErrorCorrectionLevel.M,"Q"=>ErrorCorrectionLevel.Q,"H"=>ErrorCorrectionLevel.H,
+                _=>throw new InvalidDataException("Неизвестный уровень защиты QR.")
+            };
+        }
         BitMatrix matrix=new MultiFormatWriter().encode(value,binding.Symbology switch{"Qr"=>BarcodeFormat.QR_CODE,"Ean13"=>BarcodeFormat.EAN_13,"Code128"=>BarcodeFormat.CODE_128,_=>throw new InvalidDataException("Неизвестный вид штрихкода.")},0,0,hints);
         int scale=(int)Math.Floor(box.Width/matrix.Width);
         if(binding.Symbology=="Qr")scale=Math.Min(scale,(int)Math.Floor(box.Height/matrix.Height));

@@ -5,7 +5,8 @@ namespace PackLabelling.WinForms;
 internal sealed class PreviewsPanel : UserControl {
     private readonly EquipmentClient _client;
     private readonly LabelPreview[] _gallery=[new(UnitKind.Roll),new(UnitKind.Pallet),new(UnitKind.Pallet)];
-    private readonly LabelPreview _focused=new(UnitKind.Roll);
+    private readonly LabelPreview _focused=new(UnitKind.Roll){Compact=true,AutoRotateToFit=true,FileCaption="Макет"};
+    private readonly Panel _actions=new(){AutoScroll=true,Name="PreviewActions"};
     private readonly Button _back=Theme.Button("ВСЕ МАКЕТЫ"),_openMxl=Theme.Button("ОТКРЫТЬ MXL"),_openPrn=Theme.Button("ОТКРЫТЬ PRN"),_print=Theme.Button("ПЕЧАТЬ");
     private readonly Button _fill=Theme.Button("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ"),_source=Theme.Button("ИСХОДНЫЙ МАКЕТ");
     private readonly ComboBox _marker=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)},_prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
@@ -16,9 +17,17 @@ internal sealed class PreviewsPanel : UserControl {
     private byte[]? _mxl;private string? _fileError,_fileName;private bool _loading,_online;
     public PreviewsPanel(EquipmentClient client) {
         _client=client;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="PreviewsPage";
+        _heading.Font=Theme.Font(20);_heading.AutoEllipsis=true;
+        _article.AutoEllipsis=true;
+        foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source})button.Font=Theme.Font(18);
+        _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";_fill.Font=Theme.Font(18);
+        _notes.Font=Theme.Font(16);
         _marker.Items.AddRange(["РУЛОН","ПОДДОН 1","ПОДДОН 2"]);_marker.SelectedIndex=0;
         _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
-        Controls.AddRange([.._gallery,_focused,_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi]);
+        Controls.AddRange([.._gallery,_focused,_actions]);
+        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi]);
+        _actions.ClientSizeChanged+=(_,_)=>PerformLayout();
+        foreach(var view in _gallery)view.AutoRotateToFit=true;
         foreach(var view in _gallery)view.Click+=(_,_)=>{if(view.Preview is {} image)ShowImage(image);};
         _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;UpdateMode();};
         _openMxl.Click+=async(_,_)=>await OpenFileAsync(false);_openPrn.Click+=async(_,_)=>await OpenFileAsync(true);
@@ -31,7 +40,7 @@ internal sealed class PreviewsPanel : UserControl {
     }
     private void Show(LabelPreviewImage image,string caption) {
         _fileError=null;_selected=image;_focused.FileCaption=caption+" · "+image.Info.Language;_focused.ShowPreview(image);
-        _heading.Text=caption;_notes.Text=string.Join("\r\n",image.Info.Warnings);
+        _heading.Text=caption+(image.Info.Warnings.Length>0?"\nЕсть замечания":"");_notes.Text=string.Join("\r\n",image.Info.Warnings);
         if(image.Info.Dpi is 203 or 300 or 406)_notes.Text+="\r\nРазмер печати: "+PhysicalSize;
         _focused.Invalidate();UpdateMode();
     }
@@ -128,20 +137,35 @@ internal sealed class PreviewsPanel : UserControl {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_gallery is null)return;int w=Width,h=Height;
-        _heading.SetBounds(12,8,Math.Max(1,w-804),48);int x=w-788;
-        foreach(var button in new[]{_openMxl,_openPrn,_back,_print}){button.SetBounds(x,8,188,56);x+=196;}
-        bool dataRow=_mxl is not null||_prnDpi.Visible;int top=dataRow?178:76;
-        _fill.SetBounds(12,76,392,56);_source.SetBounds(416,76,248,56);_marker.SetBounds(676,84,210,40);
-        _article.SetBounds(12,138,Math.Max(1,w-24),30);_prnDpi.SetBounds(12,84,260,40);
-        int width=Math.Max(1,(w-48)/3);for(int i=0;i<_gallery.Length;i++)_gallery[i].SetBounds(12+i*(width+12),76,width,Math.Max(1,h-88));
-        int notesHeight=_notes.Visible?Math.Min(116,Math.Max(72,h/5)):0;
-        _focused.SetBounds(12,top,Math.Max(1,w-24),Math.Max(1,h-top-12-(notesHeight>0?notesHeight+12:0)));
-        _notes.SetBounds(12,h-notesHeight-12,Math.Max(1,w-24),notesHeight);
+        int side=Math.Clamp(w/5,280,340),imageWidth=Math.Max(1,w-side-36);
+        _actions.SetBounds(w-side-12,12,side,Math.Max(1,h-24));
+        _focused.SetBounds(12,12,imageWidth,Math.Max(1,h-24));
+        int width=Math.Max(1,(imageWidth-24)/3);
+        for(int i=0;i<_gallery.Length;i++)_gallery[i].SetBounds(12+i*(width+12),12,width,Math.Max(1,h-24));
+        int y=8,contentWidth=Math.Max(1,_actions.ClientSize.Width-16);
+        Point scroll=_actions.AutoScrollPosition;
+        void Place(Control control,int height,bool visible=true) {
+            if(!visible)return;
+            control.SetBounds(8+scroll.X,y+scroll.Y,contentWidth,height);y+=height+8;
+        }
+        bool focused=_selected is not null||_fileError is not null,prn=_selected is not null&&_selected.Info.Dpi==0,mxl=_mxl is not null;
+        Place(_heading,88);Place(_print,56);Place(_openMxl,56);Place(_openPrn,56);Place(_back,56,focused);
+        Place(_fill,78,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
+        Place(_article,112,mxl||prn);Place(_notes,200,focused&&!string.IsNullOrWhiteSpace(_notes.Text));
+        _actions.AutoScrollMinSize=new Size(0,y);
     }
     internal void CheckLayout() {
         PerformLayout();foreach(var control in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Preview control clipped: "+control.GetType().Name);
         var visible=Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
         for(int i=0;i<visible.Length;i++)for(int j=i+1;j<visible.Length;j++)if(visible[i].Bounds.IntersectsWith(visible[j].Bounds))throw new InvalidOperationException("Preview controls overlap: "+visible[i].GetType().Name+" / "+visible[j].GetType().Name);
+        var actions=_actions.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+        for(int i=0;i<actions.Length;i++) {
+            var bounds=actions[i].Bounds;bounds.Offset(-_actions.AutoScrollPosition.X,-_actions.AutoScrollPosition.Y);
+            if(bounds.Left<0||bounds.Right>_actions.ClientSize.Width||bounds.Top<0||bounds.Bottom>_actions.AutoScrollMinSize.Height)
+                throw new InvalidOperationException("Preview sidebar action clipped: "+actions[i].GetType().Name);
+            for(int j=i+1;j<actions.Length;j++)if(actions[i].Bounds.IntersectsWith(actions[j].Bounds))throw new InvalidOperationException("Preview sidebar actions overlap.");
+        }
+        if(_focused.Visible&&(_focused.Top!=12||_focused.Bottom!=Height-12||_focused.Right>_actions.Left-12))throw new InvalidOperationException("Focused preview does not use its full available height.");
     }
     internal async Task CheckArticlePreviewAsync() {
         if(!_client.IsFormTest)return;

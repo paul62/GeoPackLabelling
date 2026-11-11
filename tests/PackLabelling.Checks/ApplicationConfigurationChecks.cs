@@ -37,9 +37,13 @@ internal static class ApplicationConfigurationChecks {
         var transports=rows.Where(r=>r.Path[^1]=="transport").ToArray();editor.Set(transports[0],"WindowsDriver");
         var dpi=rows.First(r=>r.Path[^1]=="dpi");editor.Set(dpi,"300");
         var pictureDpi=rows.Single(r=>r.Path[^1]=="pictureDpi");Check(editor.Value(pictureDpi)=="120"&&pictureDpi.Choices!.Contains("96"),"Picture density is not independently editable with calibrated defaults.");editor.Set(pictureDpi,"96");
+        var qr=rows.Single(r=>r.Path[^1]=="qrErrorCorrection");
+        Check(qr.Choices?.Length==4&&!qr.AllowCustom&&editor.Value(qr)=="M — около 15%","QR protection is not a typed dropdown with a compatible default.");
+        editor.Set(qr,"H — около 30%");
         var bindings=rows.Single(r=>r.Map&&r.Path[^1]=="unitBindings");editor.Add(bindings,"Roll");var binding=editor.Rows().Single(r=>r.Path[^1]=="Roll"&&r.Path.Contains("unitBindings"));editor.Set(binding,"ProductCode");
         var built=editor.Build();Check(built.Application.Markers[0].Transport=="WindowsDriver"&&built.Application.ErpArticles.UnitBindings["Roll"]=="ProductCode"&&JsonSerializer.Deserialize<LabelProfile>(built.Application.MxlProfiles["roll.json"],WireJson.Options)!.Dpi==300,"Typed edits or dictionary changes did not survive serialization.");
         Check(JsonSerializer.Deserialize<LabelProfile>(built.Application.MxlProfiles["roll.json"],WireJson.Options)!.PictureDpi==96,"Picture density was overwritten with printer DPI.");
+        Check(JsonSerializer.Deserialize<LabelProfile>(built.Application.MxlProfiles["roll.json"],WireJson.Options)!.QrErrorCorrection=="H","QR protection did not survive the saved settings round trip.");
         editor.Delete(binding);Check(editor.Build().Application.ErpArticles.UnitBindings.Count==0,"Deleted dictionary binding survived.");
         return Task.CompletedTask;
     }
