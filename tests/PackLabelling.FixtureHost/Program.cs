@@ -8,6 +8,7 @@ using PackLabelling.Service;
 
 // CI-only executable. It is never copied to the production ZIP.
 Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+if(args.Length==2&&args[0]=="--check-diagnostic-worker-failure"){await ServiceDiagnosticFixture.RunAsync(args[1]);return;}
 if(args.SequenceEqual(new[]{"--check-admin-settings"})){await WindowsConfigurationChecks.RunAsync();return;}
 string serviceDirectory=Path.GetFullPath(args.Single());
 var options=JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(Path.Combine(serviceDirectory,"appsettings.json")),WireJson.Options)!;

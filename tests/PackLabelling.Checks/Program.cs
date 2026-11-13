@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Startup diagnostics survive unavailable directories and retain redacted nested exceptions and host errors",ServiceDiagnosticChecks.EarlyFailuresAndFallback),
+    ("Startup diagnostics bound file size and prune old crash-loop sessions",ServiceDiagnosticChecks.RotationAndRetention),
     ("Manual preview samples have valid QR/EAN/Code128 payloads and reject invalid input",ManualCodePreviewChecks.SamplesAndValidation),
     ("Manual MXL codes decode exactly and leave article fields and production profile unchanged",ManualCodePreviewChecks.RenderAndDecode),
     ("Applicator indicators expose successful PC writes and expire stale protocol signals",ExchangeIndicatorChecks.SuccessfulWritesAndLostReplies),

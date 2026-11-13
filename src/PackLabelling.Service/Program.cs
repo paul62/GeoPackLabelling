@@ -1,30 +1,40 @@
 using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 using PackLabelling.Service;
 
-// Keep diagnostics, redirected output and stderr independent of the Windows OEM code page.
-Console.OutputEncoding=new System.Text.UTF8Encoding(false);
-System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-
+// Start before console setup, configuration, SQL and Windows host construction.
+using var diagnostics=ServiceDiagnostics.Open();
+diagnostics.AttachProcessEvents();
 try {
+    diagnostics.Stage("console-and-encoding");
+    try { Console.OutputEncoding=new System.Text.UTF8Encoding(false); }
+    catch(Exception ex){diagnostics.Write("WARNING","Console encoding could not be set; continuing with file diagnostics.",ex);}
+    System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+    diagnostics.Stage("single-instance-mutex");
     using var instance=new Mutex(false,@"Global\PackLabelling.Equipment");
     if(!instance.WaitOne(0))throw new InvalidOperationException("Служба оборудования уже запущена.");
-    try { RunServiceAsync(args).GetAwaiter().GetResult(); }
+    try { RunServiceAsync(args,diagnostics).GetAwaiter().GetResult(); }
     finally { instance.ReleaseMutex(); }
+    diagnostics.Write("EXIT","Orderly completion; code="+Environment.ExitCode);
 } catch(Exception ex) {
-    Console.Error.WriteLine(ex.Message);
+    diagnostics.Failure("Service startup or host failed.",ex);
     Environment.ExitCode=1;
+    try { Console.Error.WriteLine(diagnostics.Sanitize(ex.Message)+"\nЖурнал запуска: "+(diagnostics.LogPath??"не удалось создать; запустите Collect-Service-Diagnostics.cmd")); }
+    catch(Exception) { }
 }
+diagnostics.Write("EXIT","Main completed; code="+Environment.ExitCode);
 
-static async Task RunServiceAsync(string[] args) {
+static async Task RunServiceAsync(string[] args,ServiceDiagnostics diagnostics) {
 if(args.Contains("--print-test",StringComparer.OrdinalIgnoreCase)) {
     Environment.ExitCode=await PrintBench.RunAsync(args);
     return;
 }
+diagnostics.Stage("read-registry-or-file-configuration");
 bool explicitConfig=args.Contains("--config",StringComparer.Ordinal);
 bool diagnostic=args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)||args.Contains("--probe-plc",StringComparer.OrdinalIgnoreCase);
 string config=File.Exists(Path.Combine(AppContext.BaseDirectory,"LocalConfig","appsettings.Local.json"))?"LocalConfig/appsettings.Local.json":"appsettings.json";
@@ -32,6 +42,7 @@ for(int i=0;i<args.Length;i++)if(args[i]=="--config"&&i+1<args.Length)config=arg
 string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirectory,config);
 var registered=diagnostic&&explicitConfig?null:new WindowsRegistrySettings().Read();
 var options=registered?.Application??JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
+diagnostics.Protect(options.ConnectionString,options.LocalSqlConnectionString);
 options.Simulation=false;
 if(registered is not null) {
     options.LocalSqlConnectionString=registered.LocalDatabase.Build();options.ConnectionString=registered.RemoteDatabase.Build(allowEmpty:true);
@@ -39,7 +50,10 @@ if(registered is not null) {
     options.ConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_SQL_CONNECTION")??options.ConnectionString;
     options.LocalSqlConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_LOCAL_SQL_CONNECTION")??options.LocalSqlConnectionString;
 }
+diagnostics.Protect(options.ConnectionString,options.LocalSqlConnectionString);
+foreach(var marker in options.Markers)if(!string.IsNullOrEmpty(marker.PasswordEnvironment))diagnostics.Protect(Environment.GetEnvironmentVariable(marker.PasswordEnvironment));
 if(args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)) {
+    diagnostics.Stage("read-only-connection-check");
     Environment.ExitCode=await ConnectionProbe.RunAsync(options,args);
     return;
 }
@@ -59,11 +73,13 @@ for(int i=0;i<args.Length;i++) {
 }
 
 {
+    diagnostics.Stage("validate-local-database-identity");
     if(string.IsNullOrWhiteSpace(options.LocalSqlConnectionString))throw new InvalidOperationException("Настройте реальную локальную SQL Server Express: Setup-Local-Database.cmd или существующий Service/LocalConfig/appsettings.Local.json.");
     options.ValidateStationIdentity();
     await using var localRepository=new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
     string? settingsSchemaWarning=null;
     if(localRepository is not null&&(registered?.UseSavedDeviceAddresses??true)) {
+        diagnostics.Stage("read-local-sql-equipment-settings");
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try {
             var saved=await localRepository.ReadEquipmentSettingsAsync(deadline.Token);
@@ -71,14 +87,18 @@ for(int i=0;i<args.Length;i++) {
         } catch(EquipmentSettingsSchemaException ex){settingsSchemaWarning=ex.Message;}
     }
     // Saved addresses are authoritative and are applied before transports and workers are created.
+    diagnostics.Stage("validate-equipment-options");
     options.Validate(allowUnconfiguredDevices:true);
     var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
+    builder.Logging.AddProvider(diagnostics);
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
+    diagnostics.Stage("load-marking-mode-file");
     var markingSettings=new MarkingSettings(Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
     var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
     if(options.BatchPolicy.Enabled)_=new BatchCoordinator(options,state);
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
     if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
+    diagnostics.Stage("construct-equipment-workers");
     IProductionRepository repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);
     IPrintArtifactStore artifacts=localRepository;
     IPreparedPrintRenderer preparing=new MxlPrintRenderer(options,AppContext.BaseDirectory);
@@ -101,10 +121,16 @@ for(int i=0;i<args.Length;i++) {
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     var pipeServer=new PipeServer(options,commands,state);hosted.Add(pipeServer);
-    foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>()));
+    foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>(),diagnostics));
     state.Log("Система","Служба оборудования запущена. Используется реальная локальная SQL Server. Подтвердите маркировку чекбоксами.","Ожидание");
+    diagnostics.Stage("build-windows-host");
     using var host=builder.Build();
+    var lifetime=host.Services.GetRequiredService<IHostApplicationLifetime>();
+    lifetime.ApplicationStarted.Register(()=>diagnostics.Stage("host-started"));
+    lifetime.ApplicationStopping.Register(()=>diagnostics.Stage("host-stopping"));
+    lifetime.ApplicationStopped.Register(()=>diagnostics.Stage("host-stopped"));
     pipeServer.ShutdownRequested+=()=>host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+    diagnostics.Stage("start-windows-host");
     await host.RunAsync();
 }
 }

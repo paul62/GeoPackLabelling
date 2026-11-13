@@ -4,6 +4,8 @@
     <ProjectReference Include="../../src/PackLabelling.Infrastructure/PackLabelling.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.12" />
+    <Compile Include="../../src/PackLabelling.Service/ServiceDiagnostics.cs" Link="ServiceDiagnostics.cs" />
+    <Compile Include="../../src/PackLabelling.Service/GuardedHostedService.cs" Link="GuardedHostedService.cs" />
     <Compile Include="../../src/PackLabelling.Service/PipeServer.cs" Link="PipeServer.cs" />
     <Compile Include="../../src/PackLabelling.Service/WindowsPrinterCatalog.cs" Link="WindowsPrinterCatalog.cs" />
   </ItemGroup>

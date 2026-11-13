@@ -12,7 +12,7 @@ try {
         $start=[Diagnostics.ProcessStartInfo]::new()
         $start.FileName=Join-Path $package 'Service/PackLabelling.Service.exe'
         $start.Arguments='--config "'+$temporary+'"'
-        $start.UseShellExecute=$false
+        $start.UseShellExecute=$false;$start.CreateNoWindow=$true
         $start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
         $start.StandardOutputEncoding=[Text.UTF8Encoding]::new($false,$true)
         $start.StandardErrorEncoding=$start.StandardOutputEncoding
@@ -25,8 +25,13 @@ try {
             if(!$child.WaitForExit(15000)){$child.Kill();$child.WaitForExit();throw 'Production service fell back to a simulated host without SQL.'}
             $text=$stderr.GetAwaiter().GetResult()
             if($child.ExitCode -ne 1 -or !$text.Contains('Настройте реальную локальную SQL Server Express')){throw 'Production mode did not require the real local SQL database.'}
+            $logLine=@($text -split "`n" | Where-Object {$_ -like 'Журнал запуска: *'})
+            if($logLine.Count -ne 1){throw 'A startup failure did not report an independent log file.'}
+            $logPath=$logLine[0].Substring('Журнал запуска: '.Length).Trim()
+            $log=[IO.File]::ReadAllText($logPath,[Text.Encoding]::UTF8)
+            if(!$log.Contains('pid='+$child.Id) -or !$log.Contains('stage=validate-local-database-identity') -or !$log.Contains('InvalidOperationException') -or !$log.Contains('Main completed; code=1')){throw 'Early production failure lost its stage, exception or exit code.'}
             [void]$stdout.GetAwaiter().GetResult()
         } finally {$child.Dispose()}
     }
-    Write-Host 'PASS: production EXE requires real SQL with an omitted or legacy Simulation flag; no simulated startup.'
+    Write-Host 'PASS: production EXE requires real SQL and logs early failure, stage, full exception and exit code without a visible console.'
 } finally {if(Test-Path -LiteralPath $temporary){Remove-Item -LiteralPath $temporary}}

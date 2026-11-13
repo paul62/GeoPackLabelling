@@ -23,7 +23,7 @@ try {
         if (!$runtime.runtimeOptions.includedFrameworks -or $runtime.runtimeOptions.framework -or $runtime.runtimeOptions.frameworks) { throw "$name requires a shared runtime" }
     }
     foreach($relative in @('Setup-Local-Database.cmd','Start-PackLabelling.cmd','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','WINDOWS-STARTUP.md',
-        'scripts/setup-local-db.ps1','scripts/setup-sql-express.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql',
+        'Collect-Service-Diagnostics.cmd','SERVICE-DIAGNOSTICS.md','scripts/collect-service-diagnostics.ps1','scripts/setup-local-db.ps1','scripts/setup-sql-express.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql',
         'Service/appsettings.ConnectionCheck.S7.example.json','Service/appsettings.Production.example.json',
         'plc/labeller-s7/Labeller_S7_V44_V45_V46.scl','plc/labeller-s7/FB_Line_S7.scl','plc/labeller-s7/s7-contract.json','plc/labeller-s7/s7-offsets.tsv','ThirdPartyLicenses/inventory.json')) {
         if(!(Test-Path (Join-Path $package $relative))){throw ('Missing release component: '+$relative)}
@@ -72,6 +72,7 @@ try {
     $fixtureRoot=Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/FixtureHost'
     & dotnet publish (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests/PackLabelling.FixtureHost') -c Release -r win-x64 --self-contained true -o $fixtureRoot
     if($LASTEXITCODE -ne 0){throw 'CI fixture host build failed.'}
+    & (Join-Path $PSScriptRoot 'check-service-diagnostics.ps1') -PackageDirectory $package -FixtureDirectory $fixtureRoot
     & (Join-Path $fixtureRoot 'PackLabelling.FixtureHost.exe') --check-admin-settings
     if($LASTEXITCODE -ne 0){throw 'Administrator/registry/pipe checks failed.'}
     $service = Start-Process (Join-Path $fixtureRoot 'PackLabelling.FixtureHost.exe') -ArgumentList ('"'+(Join-Path $package 'Service')+'"') -WorkingDirectory (Join-Path $package 'Service') -PassThru
