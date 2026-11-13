@@ -9,6 +9,7 @@ public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? 
 
 public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings,RuntimeState state,
     IProductionRepository repository,IPrintRenderer renderer,PrintWorker printer,PlcBus bus,IRollRecoveryStore? recovery=null) : BackgroundService {
+    private readonly ApplicatorPrintPreparation _preparation=new(options,settings,state,renderer,bus);
     private readonly Channel<MarkerWork> _queue=Channel.CreateBounded<MarkerWork>(new BoundedChannelOptions(1) {SingleReader=true});
     private int _reserved;
     private PrintJob? _lastPrinted;
@@ -93,6 +94,9 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await ApplyAsync(pending,_lastPrintedPermit??throw new IOException("Нет разрешения текущего запуска ПЛК."),ct);
             return;
         }
+        await PrintNewAsync(work,permit,ct);
+    }
+    private async Task PrintNewAsync(MarkerWork work,PlcPermit permit,CancellationToken ct) {
         if(_lastPrinted is not null) throw new InvalidOperationException("Предыдущий отпечаток ещё не нанесён.");
         var unit=work.Unit??throw new InvalidOperationException("Нет данных продукта.");
         if(unit.Kind!=(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Неверный тип изделия для маркиратора.");
@@ -111,25 +115,16 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             bool possiblyPrinted=false,preparationConfirmed=false;
             try {
                 Phase($"Подготовка · {attempt}/{options.MaxPrintAttempts}","Подготовка");
-                byte[] bytes=await renderer.RenderAsync(job,ct);
-                await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence),ct,permit);
-                // This acknowledgement means the PLC has checked sensors and enabled the air assist.
-                await bus.WaitAsync(options.ApplicatorPlcId,f=>f.PrintPermitSequence==job.Sequence&&f.Cycle==ApplicatorStep.Printing,
-                    settings.PrepareAckTimeoutMs,ct,permit);
-                var beforeSend=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
-                if(beforeSend.Fault||!beforeSend.HomePosition||beforeSend.PadContact||beforeSend.LowerPosition||beforeSend.LabelPresent)
-                    throw new IOException("Датчики аппликатора изменились до отправки печати.");
+                var bytes=await _preparation.PrepareAsync(job,permit,"Датчики аппликатора изменились до отправки печати.",ct);
                 Phase($"Печать · {attempt}/{options.MaxPrintAttempts}","Печатает");
                 await printer.SendAsync(new(job,bytes),ct);possiblyPrinted=true;
                 Phase("Ожидание отпечатка","Данные переданы");
-                await bus.WaitAsync(options.ApplicatorPlcId,f=>f.LabelReady&&f.LabelPresent&&f.PrintedSequence==job.Sequence&&f.Cycle==ApplicatorStep.AwaitingApply,
-                    settings.PrintedTimeoutMs,ct,permit);
+                await _preparation.WaitForLabelAsync(job,permit,ct);
                 preparationConfirmed=true;
-                await repository.SetJobStageAsync(job.Id,JobStage.Printed,null,ct);
-                _lastPrinted=job with {Stage=JobStage.Printed};_lastPrintedPermit=permit;
+                var printed=await RememberPrintedAsync(job,permit,ct);
                 state.Marker(Id,v=>v with {Phase="Ожидание запроса",Printer="Готов",CanApply=true,Error=null});
                 state.Log(Zone,unit.Number+" — отпечаток на подушке, вакуум включён.","Подготовлено");
-                if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(_lastPrinted,permit,ct);
+                if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(printed,permit,ct);
                 return;
             } catch(Exception ex) {
                 if(ex is PrintDeliveryException delivery)possiblyPrinted=delivery.PossiblyDelivered;
@@ -217,22 +212,23 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             throw new IOException("Линия изменила запрос или изделие. Повтор запрещён.");
     }
     private async Task PrepareRetryAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
-        bool sent=false;
         try {
             RequireRetryUnit(job);
-            Phase("Повторная подготовка","Подготовка");var bytes=await renderer.RenderAsync(job,ct);
-            await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence),ct,permit);
-            await bus.WaitAsync(options.ApplicatorPlcId,f=>f.PrintPermitSequence==job.Sequence&&f.Cycle==ApplicatorStep.Printing,settings.PrepareAckTimeoutMs,ct,permit);
-            var frame=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
-            if(!frame.HomePosition||frame.LabelPresent||frame.PadContact||frame.LowerPosition||frame.Fault)throw new IOException("Датчики изменились до повторной печати.");
-            await printer.SendAsync(new(job,bytes),ct);sent=true;
-            await bus.WaitAsync(options.ApplicatorPlcId,f=>f.LabelReady&&f.LabelPresent&&f.PrintedSequence==job.Sequence&&f.Cycle==ApplicatorStep.AwaitingApply,settings.PrintedTimeoutMs,ct,permit);
-            await repository.SetJobStageAsync(job.Id,JobStage.Printed,null,ct);
-            _lastPrinted=job with{Stage=JobStage.Printed};_lastPrintedPermit=permit;
+            Phase("Повторная подготовка","Подготовка");
+            var bytes=await _preparation.PrepareAsync(job,permit,"Датчики изменились до повторной печати.",ct);
+            await printer.SendAsync(new(job,bytes),ct);
+            await _preparation.WaitForLabelAsync(job,permit,ct);
+            await RememberPrintedAsync(job,permit,ct);
         } catch(Exception ex) {
             using var save=new CancellationTokenSource(3000);
             await repository.SetJobStageAsync(job.Id,JobStage.Uncertain,ex.Message,save.Token);throw;
         }
+    }
+    private async Task<PrintJob> RememberPrintedAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
+        await repository.SetJobStageAsync(job.Id,JobStage.Printed,null,ct);
+        _lastPrinted=job with {Stage=JobStage.Printed};
+        _lastPrintedPermit=permit;
+        return _lastPrinted;
     }
     private async Task ApplyOnceAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
         try {

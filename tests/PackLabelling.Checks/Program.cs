@@ -60,6 +60,7 @@ var cases=new (string,Func<Task>)[] {
     ("Production defaults expose an empty catalog and allow offline device configuration",ProductionStartupChecks.DefaultsAndConfiguration),
     ("An unconfigured PLC factory stays disconnected and retries without stopping the host",ProductionStartupChecks.FactoryRetry),
     ("Application retries keep the original code and stop after two attempts",ApplicationRecoveryChecks.TwoAttempts),
+    ("Application retry preparation requires PLC permission and confirmation and never repeats uncertain delivery",ApplicationRecoveryChecks.RetryPreparationFailures),
     ("Both pallet applicators use independent retry counters",ApplicationRecoveryChecks.PalletSides),
     ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
     ("S7 stable revisions are checked before decoding torn strings",S7ProtocolChecks.RevisionsAndTornStrings),
