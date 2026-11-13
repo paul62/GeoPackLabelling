@@ -423,6 +423,7 @@ internal sealed class MainForm : Form {
         return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletDisabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
+        LabelPrinterSetupForm.CheckLayoutSizes();
         MarkingCheckBox.CheckPendingDisplay();
         SignalLamp.CheckStates();
         await CheckMarkingSwitchesAsync();

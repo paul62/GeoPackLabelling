@@ -22,7 +22,7 @@ try {
     Copy-Item scripts/install-label-fonts.cmd (Join-Path $output 'Install-Label-Fonts.cmd')
     Copy-Item scripts/install-arial-narrow.cmd (Join-Path $output 'Install-Arial-Narrow.cmd')
     New-Item -ItemType Directory (Join-Path $output 'docs') | Out-Null
-    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','release-v0.3.10.md','release-v0.3.11.md','release-v0.3.12.md','release-v0.3.13.md','release-v0.3.14.md','release-v0.3.15.md','release-v0.3.16.md','release-v0.3.17.md','release-v0.3.18.md','release-v0.3.19.md','service-diagnostics.md','batch-and-shifts.md','device-availability.md','label-fonts.md','logistics-code.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
+    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','release-v0.3.10.md','release-v0.3.11.md','release-v0.3.12.md','release-v0.3.13.md','release-v0.3.14.md','release-v0.3.15.md','release-v0.3.16.md','release-v0.3.17.md','release-v0.3.18.md','release-v0.3.19.md','release-v0.3.20.md','label-printer-setup.md','service-diagnostics.md','batch-and-shifts.md','device-availability.md','label-fonts.md','logistics-code.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
         Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
     Copy-Item plc (Join-Path $output 'plc') -Recurse
@@ -47,6 +47,8 @@ try {
     Copy-Item docs/standalone-print-test.md (Join-Path $output 'PRINT-TEST.md')
     Copy-Item docs/windows-service-printer-setup.md (Join-Path $output 'WINDOWS-PRINTER-SETUP.md')
     Copy-Item docs/windows-startup.md (Join-Path $output 'WINDOWS-STARTUP.md')
+    Copy-Item scripts/configure-label-printers.cmd (Join-Path $output 'Configure-Label-Printers.cmd')
+    Copy-Item docs/label-printer-setup.md (Join-Path $output 'LABEL-PRINTER-SETUP.md')
     Copy-Item scripts/collect-service-diagnostics.cmd (Join-Path $output 'Collect-Service-Diagnostics.cmd')
     Copy-Item docs/service-diagnostics.md (Join-Path $output 'SERVICE-DIAGNOSTICS.md')
     Copy-Item scripts/start-application.cmd (Join-Path $output 'Start-PackLabelling.cmd')

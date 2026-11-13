@@ -7,6 +7,17 @@ internal static class Program {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
+        if(args.SequenceEqual(new[]{"--configure-label-printers"})) {
+            try {
+                if(!PackLabelling.Infrastructure.WindowsRegistrySettings.IsAdministrator) {
+                    var start=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory};
+                    start.ArgumentList.Add("--configure-label-printers");System.Diagnostics.Process.Start(start);return;
+                }
+                Application.Run(new LabelPrinterSetupForm());
+            } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){ }
+              catch(Exception ex){MessageBox.Show("Не удалось открыть настройку принтеров: "+ex.Message,"PackLabelling",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            return;
+        }
         string pipe=PackLabelling.Infrastructure.WindowsRegistrySettings.ReadPipeName();
         for(int i=0;i<args.Length;i++)if(args[i]=="--pipe"&&i+1<args.Length)pipe=args[++i];
 #if FORM_TEST_ONLY
