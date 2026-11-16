@@ -20,11 +20,12 @@ internal sealed class MxlBindingsForm:Form {
         _apply=Theme.Button("ПРИМЕНИТЬ"),_cancel=Theme.Button("ОТМЕНА");
     private readonly Label _status=Theme.Label("",16),_typeLabel=Theme.Label("Тип штрихкода",17);
     private ArticlePreviewData? _data;
+    private readonly ComboBox _qrLevel=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(17)},_qrSource=new(){DropDownStyle=ComboBoxStyle.DropDown,Font=Theme.Font(17),MaxLength=128};
     private readonly CancellationTokenSource _stop=new();
     private bool _rendering;
     internal string ProfileJson=>_model.ProfileJson;
-    internal MxlBindingsForm(byte[] mxl,string profileJson,EquipmentClient client,MarkerId marker,string caption) {
-        _model=new(mxl,profileJson);_client=client;_marker=marker;
+    internal MxlBindingsForm(byte[] mxl,string profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false) {
+        _model=new(mxl,profileJson,shared);_client=client;_marker=marker;
         Text="Подстановка параметров · "+caption;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;
         ClientSize=new(1200,800);MinimumSize=new(900,620);StartPosition=FormStartPosition.CenterParent;MinimizeBox=false;
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new(8)};
@@ -37,6 +38,11 @@ internal sealed class MxlBindingsForm:Form {
         Add(Theme.Label("Выберите зелёную область на макете или элемент из списка. Повторный щелчок переключает перекрывающиеся области.",17),90);
         Add(_targets,36);Add(Theme.Label("Поле задания / ERP (можно ввести имя)",17),44);Add(_source,36);
         Add(_typeLabel,28);Add(_type,36);Add(_bind,48);Add(_remove,48);Add(_article,48);Add(_original,48);
+        Add(Theme.Label("Защита QR от повреждений · по умолчанию",17),44);Add(_qrLevel,36);
+        Add(Theme.Label("Поле ERP для защиты QR (пусто — постоянный уровень)",17),56);Add(_qrSource,36);
+        _qrLevel.Items.AddRange(["L — около 7%","M — около 15%","Q — около 25%","H — около 30%"]);
+        _qrLevel.SelectedIndex=_model.QrErrorCorrection switch{"L"=>0,"Q"=>2,"H"=>3,_=>1};
+        _qrSource.Items.AddRange(["","QRErrorCorrection"]);_qrSource.Text=_model.QrErrorCorrectionField;
         Add(Theme.Label("Колесо — масштаб; правая кнопка — перемещение; двойной щелчок — весь макет. MXL не изменяется. «Применить» переносит профиль в настройки; затем нажмите «Сохранить».",16),124);
         Add(_status,180);
         _type.Items.AddRange(["QR","EAN-13","Code 128"]);_type.SelectedIndex=0;
@@ -53,7 +59,7 @@ internal sealed class MxlBindingsForm:Form {
         _article.Click+=async(_,_)=>await ChooseArticleAsync();_original.Click+=async(_,_)=>{_data=null;await RenderAsync();};
         _cancel.Click+=(_,_)=>{DialogResult=DialogResult.Cancel;Close();};CancelButton=_cancel;
         _apply.Click+=(_,_)=>{
-            try {_model.ValidateForPrinting();DialogResult=DialogResult.OK;Close();}
+            try {ConfigureQr();_model.ValidateForPrinting();DialogResult=DialogResult.OK;Close();}
             catch(Exception ex){_status.Text="Профиль не готов к печати: "+ex.Message;}
         };
         if(_targets.Items.Count>0)_targets.SelectedIndex=0;
@@ -86,11 +92,13 @@ internal sealed class MxlBindingsForm:Form {
             using var picker=new ArticlePreviewPicker(_client,_marker);
             if(picker.ShowDialog(this)!=DialogResult.OK||picker.Selected is null)return;
             _data=picker.Selected;
+            ConfigureQr();
             foreach(string name in _data.Fields.Keys.Order(StringComparer.Ordinal))
                 if(!_source.Items.Cast<FieldChoice>().Any(f=>f.Name==name))_source.Items.Add(new FieldChoice(name,"Поле выбранного артикула"));
             await RenderAsync();
         } catch(Exception ex){_status.Text=ex.Message;}
     }
+    private void ConfigureQr()=>_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},_qrSource.Text);
     private async Task RenderAsync() {
         if(_rendering||IsDisposed)return;
         _rendering=true;_tools.Enabled=_apply.Enabled=false;

@@ -116,11 +116,15 @@ internal sealed class PreviewsPanel : UserControl {
             using var frozen=new PreviewPrinting(image,PrintDpi);using var document=frozen.CreateDocument(_heading.Text+(_data is null?"":" · "+_data.Product.Code+" · партия "+_data.Product.Batch)+" · "+PhysicalSize);
             using var dialog=new PrintDialog{Document=document,UseEXDialog=true,AllowSomePages=false,AllowSelection=false,AllowCurrentPage=false};
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-            var area=document.DefaultPageSettings.PrintableArea;
-            if(area.Width+0.1f<frozen.WidthInches*100||area.Height+0.1f<frozen.HeightInches*100)throw new InvalidOperationException("Этикетка не помещается в печатную область. Выберите размер бумаги в свойствах принтера.");
-            document.Print();_notes.Text+="\r\nПоказанное изображение передано в очередь Windows. Нанесение и завершение изделия не подтверждались.";_notes.Visible=true;
-        } catch(Exception ex){if(!IsDisposed){_notes.Text+="\r\nПечать не подтверждена: "+ex.Message;_notes.Visible=true;}}
+            if(!document.PrinterSettings.IsValid)throw new InvalidOperationException("Выбранный принтер Windows недоступен. Проверьте очередь и установленный драйвер.");
+            frozen.ValidatePage(document.DefaultPageSettings);
+            document.Print();PrintNotice("Изображение передано в очередь «"+document.PrinterSettings.PrinterName+"». Документ: "+document.DocumentName+". Физическая печать и нанесение не подтверждались.");
+        } catch(Exception ex){if(!IsDisposed){PrintNotice("Не удалось отправить изображение в очередь: "+ex.Message);MessageBox.Show(this,ex.Message,"Печать из просмотра не выполнена",MessageBoxButtons.OK,MessageBoxIcon.Error);}}
         finally{if(!IsDisposed){_loading=false;UpdateMode();}}
+    }
+    private void PrintNotice(string message) {
+        _notes.AppendText("\r\n"+message);_notes.Visible=true;PerformLayout();
+        _actions.ScrollControlIntoView(_notes);_notes.SelectionStart=_notes.TextLength;_notes.ScrollToCaret();
     }
     public void UpdateSnapshot(UiSnapshot? snapshot,bool online) {
         bool changed=_online!=online;_online=online;
@@ -189,6 +193,7 @@ internal sealed class PreviewsPanel : UserControl {
         _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
         using(var bindings=new MxlBindingsForm(_mxl,_data.ProfileJson??System.Text.Json.JsonSerializer.Serialize(new LabelProfile{Dpi=203,Language="WindowsDriver",AllowFontSubstitution=true}),_client,MarkerId.Roll,"Проверка привязок"))
             await bindings.CheckEditorAsync();
+        using(var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],Path.GetTempPath(),_client)){profiles.CheckLayoutSizes();profiles.CheckEditing();}
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
         if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);

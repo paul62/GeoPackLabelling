@@ -78,6 +78,11 @@ public sealed class ApplicationSettingsEditor {
         var value=JsonSerializer.Deserialize<LabelProfile>(json,WireJson.Options)??throw new InvalidDataException("Пустой профиль.");value.Validate();
         ((JsonObject)_root["profiles"]!)[name]=JsonSerializer.SerializeToNode(value,WireJson.Options);
     }
+    public void ImportDataProfiles(EquipmentOptions options) {
+        MxlDataProfiles.Validate(options);
+        _root["application"]!["mxlDataProfiles"]=JsonSerializer.SerializeToNode(options.MxlDataProfiles,WireJson.Options);
+        _root["application"]!["mxlTemplateProfiles"]=JsonSerializer.SerializeToNode(options.MxlTemplateProfiles,WireJson.Options);
+    }
     public RegisteredApplicationSettings Build() {
         var value=JsonSerializer.Deserialize<RegisteredApplicationSettings>(_root.ToJsonString(),WireJson.Options)??throw new InvalidDataException("Пустые настройки.");
         value.Application.MxlProfiles=((JsonObject)_root["profiles"]!).ToDictionary(p=>p.Key,p=>p.Value?.ToJsonString()??throw new InvalidDataException("Пустой профиль."));return value;
@@ -86,7 +91,7 @@ public sealed class ApplicationSettingsEditor {
         var rows=new List<ApplicationSettingRow>();
         foreach(string name in new[]{"localDatabase","remoteDatabase"})Walk(Node([name]),[name],name=="localDatabase"?"Локальная SQL-база":"Удалённая SQL-база",rows);
         foreach(var pair in (JsonObject)_root["application"]!) {
-            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles")continue;
+            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
             } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
@@ -97,7 +102,12 @@ public sealed class ApplicationSettingsEditor {
     private void Walk(JsonNode? value,string[] path,string group,List<ApplicationSettingRow> rows) {
         if(value is JsonObject obj) {
             if(IsMap(path))rows.Add(new(path,group,Caption(path[^1]),JsonValueKind.Object,ReadOnly:true,Map:true));
-            foreach(var child in obj)Walk(child.Value,[..path,child.Key],group,rows);return;
+            foreach(var child in obj) {
+                if(path.Length==2&&path[0]=="profiles"&&Node(["application","mxlDataProfiles"]) is JsonObject {Count:>0}&&
+                    child.Key is "jobBindings" or "barcodes" or "namedTextFields" or "qrErrorCorrection" or "qrErrorCorrectionField")continue;
+                Walk(child.Value,[..path,child.Key],group,rows);
+            }
+            return;
         }
         string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
         string[]? choices=Choices(path,kind);
@@ -137,6 +147,7 @@ public sealed class ApplicationSettingsEditor {
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
         ["qrErrorCorrection"]="Защита QR от повреждений",
+        ["qrErrorCorrectionField"]="Поле ERP для защиты QR (пусто — постоянный уровень)",
         ["dayStart"]="Начало дневной смены, ЧЧ:ММ",["nightStart"]="Начало ночной смены, ЧЧ:ММ",["timeZoneId"]="Часовой пояс линии (Local — системный)",["allowOfflineBatchEntry"]="Разрешить ручной ввод партии без ERP",
         ["probeMode"]="Проверка сети (ICMP с резервом TCP / ICMP / TCP)",["availabilityMode"]="Проверка сети устройства (Default — общая)",["pollIntervalMs"]="Интервал проверки сети, мс",["timeoutMs"]="Ожидание проверки сети, мс",["expiryMs"]="Срок актуальности проверки сети, мс",
         ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",

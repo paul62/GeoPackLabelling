@@ -12,12 +12,13 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
     public async Task<PreparedPrint> PrepareAsync(PrintJob job,CancellationToken ct) {
         var marker=options.Markers.Single(m=>m.Id==job.Marker);
         string templateFile=marker.TemplateFile,profileFile=marker.MxlProfileFile;
-        if(options.ErpArticles.Enabled && job.Unit.LabelFields?.GetValueOrDefault("LabelTemplate") is {Length:>0} name) {
+        if(job.Unit.LabelFields?.GetValueOrDefault("LabelTemplate") is {Length:>0} name) {
             if(!options.ErpArticles.Templates.TryGetValue(name,out var mapped))throw new InvalidDataException("Нет привязки макета ERP LabelTemplate: "+name);
             bool roll=job.Marker==PackLabelling.Contracts.MarkerId.Roll;
             templateFile=roll?mapped.RollMxl:mapped.PalletMxl;profileFile=roll?mapped.RollProfile:mapped.PalletProfile;
             if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Для привязки макета ERP требуется MXL и профиль.");
         }
+        if(string.IsNullOrWhiteSpace(templateFile))throw new InvalidDataException("У артикула не указан макет LabelTemplate. Выберите артикул с назначенным макетом.");
         if(!Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase)) {
             if(marker.Transport=="WindowsDriver")throw new InvalidDataException("WindowsDriver принимает только макеты .mxl, не .prn.");
             return new(await _raw.RenderAsync(job,ct));
@@ -26,6 +27,8 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         byte[] bytes=await ReadAsync(template,5*1024*1024,ct),profileBytes=options.MxlProfiles.TryGetValue(profileFile,out var configuredProfile)?System.Text.Encoding.UTF8.GetBytes(configuredProfile):await ReadAsync(profilePath,65536,ct);
         if(profileBytes.Length>65536)throw new InvalidDataException("MXL profile is too large.");
         var profile=JsonSerializer.Deserialize<LabelProfile>(profileBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Empty MXL profile.");
+        var document=MxlDocument.Load(bytes);
+        profile=MxlDataProfiles.Apply(options,templateFile,profile,document);
         if(marker.Transport=="WindowsDriver") {
             if(profile.Language!="WindowsDriver")throw new InvalidDataException("Для WindowsDriver выберите Language=WindowsDriver в профиле MXL.");
             if(profile.Dpi!=marker.WindowsDpi)throw new InvalidDataException("Разрешение профиля MXL должно совпадать с WindowsDpi принтера.");
@@ -42,11 +45,11 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         };
         foreach(var binding in profile.JobBindings) {
             if(!common.TryGetValue(binding.Value,out var value) && !(job.Unit.LabelFields?.TryGetValue(binding.Value,out value)??false))throw new InvalidDataException("Unknown job binding: "+binding.Value);
-            if(values.TryGetValue(binding.Key,out var existing) && existing!=value)
+            if(!profile.AllowDataBindingOverrides&&values.TryGetValue(binding.Key,out var existing) && existing!=value)
                 throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
             values[binding.Key]=value;
         }
-        var result=await Task.Run(()=>new MxlConverter().Convert(MxlDocument.Load(bytes),profile,values,ct),ct);
+        var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct),ct);
         return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray());
     }
     private string Inside(string file) {

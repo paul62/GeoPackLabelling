@@ -23,7 +23,12 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
         try {
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
-            using var q=new SqlCommand("SELECT TOP(2) "+ErpArticleColumns.SqlList+" FROM "+_table+(code is null?"":" WHERE ProductCode=@code"),c){CommandTimeout=2};
+            // Older ERP installations need not add the optional QR field immediately.
+            using var metadata=new SqlCommand("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name=N'QRErrorCorrection'",c){CommandTimeout=2};
+            metadata.Parameters.AddWithValue("@table",_table);
+            bool hasProtection=Convert.ToInt32(await metadata.ExecuteScalarAsync(deadline.Token),CultureInfo.InvariantCulture)>0;
+            string columns=hasProtection?ErpArticleColumns.SqlList:ErpArticleColumns.SqlList.Replace("[QRErrorCorrection]","CAST(NULL AS nvarchar(1)) AS [QRErrorCorrection]",StringComparison.Ordinal);
+            using var q=new SqlCommand("SELECT TOP(2) "+columns+" FROM "+_table+(code is null?"":" WHERE ProductCode=@code"),c){CommandTimeout=2};
             if(code is not null)q.Parameters.Add("@code",SqlDbType.Char,8).Value=code;
             var fetched=DateTimeOffset.UtcNow;
             await using var r=await q.ExecuteReaderAsync(deadline.Token);
@@ -37,6 +42,8 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
                     _=>r.GetString(i).TrimEnd(' ')
                 };
             }
+            if(fields.GetValueOrDefault("QRErrorCorrection") is {Length:>0} level&&level is not ("L" or "M" or "Q" or "H"))
+                throw new InvalidDataException("ERP QRErrorCorrection: допустимы L, M, Q или H.");
             if(await r.ReadAsync(deadline.Token))throw new InvalidDataException(code is null?"В ERP несколько текущих строк. Уточните текущую продукцию в 1С или выберите локальный артикул.":"В ERP несколько строк с ProductCode="+code+". Нужен однозначный артикул.");
             return new(fields.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),fetched);
         } catch(OperationCanceledException ex) when(!ct.IsCancellationRequested){throw new ErpUnavailableException("ERP не ответила вовремя.",ex);}

@@ -14,7 +14,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     private readonly ToolTip _notes=new();
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
-        _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=false;
+        _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=true;
         Controls.AddRange([_title,_status,_heartbeat,_replyAge,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
@@ -73,29 +73,47 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
-        const int inset=12,gap=6;
-        _title.SetBounds(inset,8,Math.Max(1,Width-278),36);_status.SetBounds(Width-254,12,242,30);
-        _heartbeat.SetBounds(inset,48,Math.Max(1,Width-24),50);_replyAge.SetBounds(inset,102,Math.Max(1,Width-24),24);
-        int exchangeWidth=Math.Max(1,(Width-2*inset-gap)/2);
-        for(int i=0;i<_exchange.Length;i++)_exchange[i].SetBounds(inset+(i%2)*(exchangeWidth+gap),132+i/2*26,exchangeWidth,24);
-        _mode.SetBounds(inset,266,Math.Max(1,Width-24),26);_inputsTitle.SetBounds(inset,298,Math.Max(1,Width-24),26);
-        int inputRows=(_inputs.Count+1)/2,inputWidth=Math.Max(1,(Width-2*inset-gap)/2);
-        for(int i=0;i<_inputs.Count;i++)_inputs[i].SetBounds(inset+(i%2)*(inputWidth+gap),328+(i/2)*30,inputWidth,28);
-        int outputTop=334+inputRows*30;
-        _outputsTitle.SetBounds(inset,outputTop,Math.Max(1,Width-24),26);outputTop+=32;
+        const int inset=12,gap=8;
+        int w=ClientSize.Width;var scroll=AutoScrollPosition;
+        void Place(Control c,int x,int y,int width,int height)=>c.SetBounds(x+scroll.X,y+scroll.Y,Math.Max(1,width),height);
+        Place(_title,inset,8,w-278,36);Place(_status,w-254,12,242,30);
+        Place(_heartbeat,inset,48,w-24,50);Place(_replyAge,inset,102,w-24,24);
+        int exchangeWidth=Math.Max(1,(w-2*inset-gap)/2);
+        for(int i=0;i<_exchange.Length;i++)Place(_exchange[i],inset+(i%2)*(exchangeWidth+gap),132+i/2*28,exchangeWidth,26);
+        Place(_mode,inset,278,w-24,26);Place(_inputsTitle,inset,312,w-24,26);
+        int inputRows=(_inputs.Count+1)/2,inputWidth=Math.Max(1,(w-2*inset-gap)/2);
+        for(int i=0;i<_inputs.Count;i++)Place(_inputs[i],inset+(i%2)*(inputWidth+gap),346+(i/2)*32,inputWidth,28);
+        int outputTop=354+inputRows*32;
+        Place(_outputsTitle,inset,outputTop,w-24,26);outputTop+=34;
         for(int i=0;i<_outputs.Count;i++) {
-            var row=_outputs[i];int y=outputTop+i*56;
-            row.Name.SetBounds(inset,y,Math.Max(1,Width-180),24);row.State.SetBounds(inset,y+26,Math.Max(1,Width-180),24);
-            row.Command.SetBounds(Width-156,y,144,56);
+            var row=_outputs[i];int y=outputTop+i*64;
+            Place(row.Name,inset,y,w-192,24);Place(row.State,inset,y+28,w-192,24);
+            Place(row.Command,w-164,y,152,56);
         }
-        _empty.SetBounds(inset,440,Math.Max(1,Width-24),56);
+        Place(_empty,inset,450,w-24,56);
+        AutoScrollMinSize=new(0,Math.Max(518,outputTop+_outputs.Count*64+12));
     }
     internal void CheckLayout() {
-        LayoutAudit.Check(this);
-        PerformLayout();
-        if(AutoScroll||VerticalScroll.Visible||HorizontalScroll.Visible)throw new InvalidOperationException("Service equipment must not scroll.");
-        foreach(var button in _outputs.Select(x=>x.Command))if(button.Height<56||!ClientRectangle.Contains(button.Bounds))throw new InvalidOperationException("Service touch controls must fit their equipment column.");
-        foreach(var label in _inputs)if(!ClientRectangle.Contains(label.Bounds))throw new InvalidOperationException("Service input is clipped.");
+        PerformLayout();var scroll=AutoScrollPosition;
+        var content=new Rectangle(0,0,ClientSize.Width,Math.Max(ClientSize.Height,AutoScrollMinSize.Height));
+        var controls=Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+        foreach(var control in controls) {
+            var r=control.Bounds;r.Offset(-scroll.X,-scroll.Y);
+            if(!content.Contains(r))throw new InvalidOperationException("Service control is outside its scrollable column.");
+        }
+        for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)
+            if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Service controls overlap: "+controls[i].GetType().Name+" / "+controls[j].GetType().Name);
+        foreach(var button in _outputs.Select(x=>x.Command))if(button.Height<56)throw new InvalidOperationException("Service touch controls are too small.");
+        if(HorizontalScroll.Visible)throw new InvalidOperationException("Service equipment must not scroll horizontally.");
+    }
+    internal static void CheckResponsiveLayout() {
+        using var card=new ServiceEquipmentCard("ПОДДОН 1");
+        foreach(var size in new[]{new Size(430,460),new Size(500,600),new Size(620,820)}) {
+            card.Size=size;card.AutoScrollPosition=Point.Empty;card.CheckLayout();
+            card.AutoScrollPosition=new Point(0,10000);card.CheckLayout();
+            if(card._outputs.Count>0&&!card.ClientRectangle.IntersectsWith(card._outputs[^1].Command.Bounds))
+                throw new InvalidOperationException("Last service output cannot be reached by scrolling.");
+        }
     }
     internal void CheckStaleSignals(PlcView? plc,PlcServiceIoView? io) {
         if(plc is null||io is null)return;

@@ -10,6 +10,7 @@ public static class ArticleFields {
         new("ProductMark","Марка","text",100),new("ProductType","Тип продукции","text",100),
         new("BatchNumber","Номер партии","int",0,true),new("BatchDate","Дата партии","date",0,true),
         new("LabelTemplate","Макет этикетки","text",100),new("QREnabled","QR включён 0 или 1","bool"),
+        new("QRErrorCorrection","Защита QR: L, M, Q или H","text",1),
         new("QRSiteAddress","Адрес сайта для QR","text",15),new("QRManufacturer","Производитель для QR","text",2),
         new("EANCodeSingle","EAN одиночной упаковки","ean",13),new("EANCodeGroup","EAN групповой упаковки","ean",13),
         new("SinglePackQuantity","Количество в одиночной упаковке","int"),new("GroupPackQuantity","Количество в групповой упаковке","int"),

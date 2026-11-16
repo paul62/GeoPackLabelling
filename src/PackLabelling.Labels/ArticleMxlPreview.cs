@@ -10,11 +10,12 @@ public static class ArticleMxlPreview {
         var profile=data.ProfileJson is null?MxlFilePreview.ProfileFor(document):
             JsonSerializer.Deserialize<LabelProfile>(data.ProfileJson,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Пустой профиль MXL.");
         profile.Language="WindowsDriver";profile.Validate();
+        profile=MxlDataProfile.Read(JsonSerializer.Serialize(profile)).Apply(profile,document);
         var values=new Dictionary<string,string>(data.Fields,StringComparer.Ordinal);
         var missing=new HashSet<string>(StringComparer.Ordinal);var warnings=new List<string>(data.Warnings);
         foreach(var binding in profile.JobBindings) {
-            if(!values.TryGetValue(binding.Value,out var value)||string.IsNullOrWhiteSpace(value)){missing.Add(binding.Key);continue;}
-            if(values.TryGetValue(binding.Key,out var existing)&&existing!=value)throw new InvalidDataException("Поле артикула конфликтует с привязкой профиля: "+binding.Key);
+            if(!data.Fields.TryGetValue(binding.Value,out var value)||string.IsNullOrWhiteSpace(value)){missing.Add(binding.Key);continue;}
+            if(!profile.AllowDataBindingOverrides&&values.TryGetValue(binding.Key,out var existing)&&existing!=value)throw new InvalidDataException("Поле артикула конфликтует с привязкой профиля: "+binding.Key);
             values[binding.Key]=value;
         }
         var filled=MxlCodePreview.Apply(document,profile,values,codes);

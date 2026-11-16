@@ -345,8 +345,8 @@ internal static class DatabaseIntegrationChecks {
         cases=cases.Concat(new (string,Func<Task>)[]{("ERP char/nchar article cache refresh and offline selection",async()=> {
             var erp=new ErpArticleSource(ms);
             await using(var c=new SqlConnection(ms)) {
-                await c.OpenAsync();using var q=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,BatchNumber,BatchDate,ProductCategory,ProductMark,ProductType,Mass1sqm,QREnabled,QRSiteAddress,QRManufacturer,EANCodeSingle,ProductMaterialEN)
-VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'test.invalid','00','4601234567893',N'Unicode ✓')",c);await q.ExecuteNonQueryAsync();
+                await c.OpenAsync();using var q=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,BatchNumber,BatchDate,ProductCategory,ProductMark,ProductType,Mass1sqm,QREnabled,QRSiteAddress,QRManufacturer,EANCodeSingle,ProductMaterialEN,QRErrorCorrection)
+VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'test.invalid','00','4601234567893',N'Unicode ✓',N'H')",c);await q.ExecuteNonQueryAsync();
             }
             var record=(await erp.ReadArticleAsync("00001234",default))!;
             Check(record.Code=="00001234"&&record.Value("ProductMark")=="МАРКА"&&record.Value("ProductMaterialEN")=="Unicode ✓"&&record.Value("StandartNotify") is null,"ERP padding, Unicode or NULL values changed.");
@@ -359,7 +359,7 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
                 await c.OpenAsync();await using var q=new SqlCommand("UPDATE dbo.LabelData SET local_fields=N'{"+"\"Бригада\":\"2\""+"}' WHERE [ProductCode]='00001234'",c);await q.ExecuteNonQueryAsync();
             }
             await using(var c=new SqlConnection(ms)) {
-                await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.BF_LabelData SET Mass1sqm='5,0',StandartNotify=NULL WHERE ProductCode='00001234'",c);await q.ExecuteNonQueryAsync();
+                await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.BF_LabelData SET Mass1sqm='5,0',StandartNotify=NULL,QRErrorCorrection=N'L' WHERE ProductCode='00001234'",c);await q.ExecuteNonQueryAsync();
             }
             await repository.GetProductAsync(record.Code,default);
             Check((await local.ReadArticleAsync(record.Code,default))!.Value("Mass1sqm")=="5,0","Online reselect did not upsert the article.");
@@ -369,6 +369,7 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             await offline.GetProductAsync(record.Code,default);
             var next=await offline.GetUnitAsync(UnitKind.Roll,"000008",default);
             Check(next.LabelFields!["Масса1квм"]=="5,0"&&next.LabelFields["Бригада"]=="2"&&state.Snapshot().Article!.Offline,"Restart/offline selection lost ERP or local values.");
+            Check(next.LabelFields!["QRErrorCorrection"]=="L"&&frozen.Unit.LabelFields!["QRErrorCorrection"]=="H","ERP QR protection did not persist offline or changed a frozen job.");
             Check(frozen.Unit.LabelFields!["Масса1квм"]=="4,0","ERP refresh changed historical job data.");
             Check(next.LabelFields!["УникКод"].StartsWith("test.invalid00",StringComparison.Ordinal)&&next.LabelFields["УникКод"].Length==27,"Actual SQL offline selection did not produce autonomous QR.");
             var offlineJob=await offline.GetOrCreateJobAsync("erp-offline-qr",MarkerId.Roll,next,default);

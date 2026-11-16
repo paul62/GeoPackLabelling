@@ -31,6 +31,7 @@ public static class ManualArticles {
                 if(field.Type=="date"&&!DateOnly.TryParseExact(text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
                     throw new ArgumentException("Дата партии должна быть в формате ГГГГ-ММ-ДД.");
                 if(field.Type=="ean"&&!ValidEan(text))throw new ArgumentException("Проверьте 13 цифр и контрольную цифру в поле: "+field.Caption+".");
+                if(field.Name=="QRErrorCorrection"&&text is not ("L" or "M" or "Q" or "H"))throw new ArgumentException("Защита QR: выберите L, M, Q или H.");
             }
             result[field.Name]=text;
         }

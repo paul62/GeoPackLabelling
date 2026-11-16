@@ -20,6 +20,8 @@ public sealed class EquipmentOptions {
     public string InitialProductCode { get; set; } = "";
     public string TemplatesDirectory { get; set; } = "Templates";
     public Dictionary<string,string> MxlProfiles {get;set;}=[];
+    public Dictionary<string,string> MxlDataProfiles {get;set;}=[];
+    public Dictionary<string,string> MxlTemplateProfiles {get;set;}=[];
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
     public LogisticsCodeOptions Logistics {get;set;}=new();
@@ -84,12 +86,12 @@ public sealed class EquipmentOptions {
                     m.WindowsDpi is not (203 or 300 or 406))
                     throw new ArgumentException("Для WindowsDriver задайте очередь WindowsPrinterName и её DPI (203/300/406).");
             } else if(m.Port<1||m.Port>65535)throw new ArgumentException("Invalid printer port.");
-            if (!Simulation && ((m.Transport!="WindowsDriver" && ((!allowUnconfiguredDevices&&string.IsNullOrWhiteSpace(m.Host))||m.Host.Contains("REPLACE"))) || string.IsNullOrWhiteSpace(m.TemplateFile)))
+            if (!Simulation && ((m.Transport!="WindowsDriver" && ((!allowUnconfiguredDevices&&string.IsNullOrWhiteSpace(m.Host))||m.Host.Contains("REPLACE"))) || (string.IsNullOrWhiteSpace(m.TemplateFile)&&ErpArticles.Templates.Count==0)))
                 throw new ArgumentException($"Configure printer and template for {m.Id}.");
             if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
                 throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");
             if (m.Transport is not ("Ftp" or "Tcp" or "WindowsDriver")) throw new ArgumentException("Transport must be Ftp, Tcp or WindowsDriver.");
-            if(m.Transport=="WindowsDriver"&&!Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+            if(m.Transport=="WindowsDriver"&&!string.IsNullOrWhiteSpace(m.TemplateFile)&&!Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Для печати через драйвер Windows требуется .mxl макет.");
             if(!Simulation && Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(m.MxlProfileFile))
                 throw new ArgumentException("Configure MxlProfileFile for "+m.Id+".");

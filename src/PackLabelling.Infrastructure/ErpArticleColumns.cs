@@ -30,7 +30,8 @@ internal static class ErpArticleColumns {
         ("ProductMaterialEN","nchar",250),
         ("PalletNotifyEN","nchar",250),
         ("ExpDate","nchar",15),
-        ("ExpDateEN","nchar",150)
+        ("ExpDateEN","nchar",150),
+        ("QRErrorCorrection","nvarchar",1)
     ];
     internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
 }

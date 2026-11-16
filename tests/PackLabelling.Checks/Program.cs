@@ -4,6 +4,10 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Shared data profiles migrate independently of printer geometry and retain template references",SharedDataProfileChecks.CatalogAndMigration),
+    ("Offline articles choose their layouts with shared scoped substitutions and require assignments",SharedDataProfileChecks.SharedProfileInProduction),
+    ("ERP QR protection overrides the profile without changing its fallback and rejects invalid levels",SharedDataProfileChecks.ErpQrProtection),
+    ("Preview printing permits white hardware margins and rejects clipped content or wrong paper",PreviewPrintChecks.HardwareMarginsAndWrongMedia),
     ("Visual MXL bindings preserve 1C source bytes, hit regions and legacy profile compatibility",MxlBindingChecks.GeometryAndCompatibility),
     ("Visual MXL bindings persist through settings and resolve in preview and production",MxlBindingChecks.ProductionAndPreview),
     ("Startup diagnostics survive unavailable directories and retain redacted nested exceptions and host errors",ServiceDiagnosticChecks.EarlyFailuresAndFallback),

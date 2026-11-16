@@ -23,14 +23,21 @@ public sealed class MxlBindingEditor {
     private readonly byte[] _bytes;
     private readonly MxlDocument _document;
     private LabelProfile _profile;
+    private readonly bool _shared;
     public IReadOnlyList<MxlBindingTarget> Targets {get;}
-    public MxlBindingEditor(byte[] bytes,string profileJson) {
+    public MxlBindingEditor(byte[] bytes,string profileJson,bool shared=false) {
+        _shared=shared;
         _bytes=bytes.ToArray();_document=MxlDocument.Load(_bytes);
         _profile=JsonSerializer.Deserialize<LabelProfile>(profileJson,Json)??throw new InvalidDataException("Пустой профиль MXL.");
         _profile.Validate();Targets=Describe().AsReadOnly();
     }
     public string ProfileJson=>JsonSerializer.Serialize(_profile);
-    public void ValidateForPrinting(){_profile.Validate();_profile.ValidateNames(_document);}
+    public string QrErrorCorrection=>_profile.QrErrorCorrection;
+    public string QrErrorCorrectionField=>_profile.QrErrorCorrectionField;
+    public void ConfigureQr(string level,string source) {
+        var next=Copy();next.QrErrorCorrection=level;next.QrErrorCorrectionField=source.Trim();Commit(next);
+    }
+    public void ValidateForPrinting(){_profile.Validate();(_shared?MxlDataProfile.Read(ProfileJson).Apply(_profile,_document):_profile).ValidateNames(_document);}
     public string Source(MxlBindingTarget target) {
         RequireTarget(target);
         string? field=target.Kind switch {
@@ -70,7 +77,7 @@ public sealed class MxlBindingEditor {
     }
     public LabelConversion Render(ArticlePreviewData? data=null,CancellationToken ct=default) {
         if(data is null)return MxlFilePreview.Render(_bytes,ct);
-        var preview=Copy();var physical=MxlFilePreview.ProfileFor(_document);
+        var preview=Copy();if(_shared)preview=MxlDataProfile.Read(ProfileJson).Apply(preview,_document,allowOverrides:true);var physical=MxlFilePreview.ProfileFor(_document);
         // Geometry must match hit testing, independently of the printer's rotation/DPI.
         preview.WidthMm=physical.WidthMm;preview.HeightMm=physical.HeightMm;preview.MarginMm=physical.MarginMm;
         preview.Dpi=physical.Dpi;preview.Rotation=0;preview.Language="WindowsDriver";preview.AllowFontSubstitution=true;

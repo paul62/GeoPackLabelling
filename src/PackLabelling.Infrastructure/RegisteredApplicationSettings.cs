@@ -19,6 +19,7 @@ public sealed class RegisteredApplicationSettings {
         ValidateProfiles();
     }
     public void ValidateProfiles() {
+        MxlDataProfiles.Validate(Application);
         var profiles=new Dictionary<string,PackLabelling.Labels.LabelProfile>(StringComparer.Ordinal);
         foreach(var pair in Application.MxlProfiles) {
             var profile=JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(pair.Value,WireJson.Options)??throw new InvalidDataException("Пустой профиль MXL: "+pair.Key);
@@ -32,7 +33,7 @@ public sealed class RegisteredApplicationSettings {
         }
         foreach(var marker in Application.Markers) {
             if(Path.GetExtension(marker.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))RequireProfile(marker.MxlProfileFile,marker);
-            if(Application.ErpArticles.Enabled)foreach(var mapped in Application.ErpArticles.Templates.Values)RequireProfile(marker.Id==MarkerId.Roll?mapped.RollProfile:mapped.PalletProfile,marker);
+            foreach(var mapped in Application.ErpArticles.Templates.Values)RequireProfile(marker.Id==MarkerId.Roll?mapped.RollProfile:mapped.PalletProfile,marker);
         }
     }
     public static RegisteredApplicationSettings From(EquipmentOptions options) {

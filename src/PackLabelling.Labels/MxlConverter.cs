@@ -12,6 +12,11 @@ public sealed record LabelConversion(byte[] Prn,byte[] Png,MonochromeRaster Rast
 public sealed class MxlConverter {
     public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default,bool includePreview=true,bool previewOnly=false) {
         profile.Validate();if(!previewOnly)profile.ValidateNames(document);ct.ThrowIfCancellationRequested();
+        string qrProtection=profile.QrErrorCorrection;
+        if(!string.IsNullOrWhiteSpace(profile.QrErrorCorrectionField)&&values.TryGetValue(profile.QrErrorCorrectionField,out var protection)&&!string.IsNullOrWhiteSpace(protection)) {
+            qrProtection=protection.Trim();
+            if(qrProtection is not ("L" or "M" or "Q" or "H"))throw new InvalidDataException("Поле ERP «"+profile.QrErrorCorrectionField+"» должно содержать L, M, Q или H.");
+        }
         string[] missing=profile.RequiredFields(document).Where(f=>!values.TryGetValue(f,out var v) || string.IsNullOrWhiteSpace(v)).ToArray();
         if(missing.Length!=0)throw new InvalidDataException("Не заполнены поля макета: "+string.Join(", ",missing));
         if(values.Count>128 || values.Any(v=>v.Value is null || v.Value.Length>2048) || values.Sum(v=>v.Value.Length)>65536)
@@ -76,7 +81,7 @@ public sealed class MxlConverter {
                             ??throw new InvalidDataException("Для кода «"+name+"» не найдена объединённая ячейка.");
                         rect=Area(range);rect.Inflate(-0.5f,-0.5f);
                     }
-                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field],profile.QrErrorCorrection));
+                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field],qrProtection));
                 }
                 else {
                     DrawPicture(canvas,rect,document,drawing,qpScale,profile.PictureDpi);

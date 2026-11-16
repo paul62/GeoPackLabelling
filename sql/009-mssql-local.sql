@@ -121,6 +121,8 @@ CREATE TABLE dbo.LabelData(
  [ExpDateEN] nvarchar(150) NULL,
  cached_utc datetime2(7) NOT NULL,
  local_fields nvarchar(max) NOT NULL DEFAULT(N'{}') CHECK(ISJSON(local_fields)=1 AND LEFT(LTRIM(local_fields),1)=N'{'));
+IF COL_LENGTH(N'dbo.LabelData',N'QRErrorCorrection') IS NULL
+ ALTER TABLE dbo.LabelData ADD [QRErrorCorrection] nvarchar(1) NULL;
 -- A one-time, non-destructive migration from the previous local cache.
 INSERT INTO dbo.LabelData ([LabelTemplate],[BatchNumber],[BatchDate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields)
 SELECT [LabelTemplate],[BatchNumber],[BatchDate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields FROM marking.articles old

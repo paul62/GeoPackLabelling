@@ -38,8 +38,12 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         }
         var configured=options.Markers.SingleOrDefault(m=>m.Id==marker)??throw new InvalidDataException("Маркиратор не настроен.");
         string profileFile=configured.MxlProfileFile;
-        if(options.ErpArticles.Enabled&&article.Value("LabelTemplate") is {Length:>0} template&&options.ErpArticles.Templates.TryGetValue(template,out var mapped))
+        string templateFile=configured.TemplateFile;
+        if(article.Value("LabelTemplate") is {Length:>0} template) {
+            if(!options.ErpArticles.Templates.TryGetValue(template,out var mapped))throw new InvalidDataException("Нет привязки макета артикула LabelTemplate: "+template);
             profileFile=marker==MarkerId.Roll?mapped.RollProfile:mapped.PalletProfile;
+            templateFile=marker==MarkerId.Roll?mapped.RollMxl:mapped.PalletMxl;
+        }
         string? json=null;var warnings=new List<string>();
         if(!string.IsNullOrWhiteSpace(profileFile)) {
             if(options.MxlProfiles.TryGetValue(profileFile,out var stored))json=stored;
@@ -55,6 +59,14 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             }
         }
         if(json is not null&&System.Text.Encoding.UTF8.GetByteCount(json)>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+        if(json is not null&&Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase)&&
+            (options.MxlDataProfiles.Count>0||options.MxlTemplateProfiles.Count>0)) {
+            string name=MxlDataProfiles.Assigned(options,templateFile)??throw new InvalidDataException("Макету «"+templateFile+"» не назначен профиль замены данных.");
+            if(!options.MxlDataProfiles.TryGetValue(name,out var substitutions))throw new InvalidDataException("Профиль замены данных не найден: "+name);
+            var printing=System.Text.Json.JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(json,new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
+            var dataProfile=PackLabelling.Labels.MxlDataProfile.Read(substitutions);dataProfile.Validate();
+            json=System.Text.Json.JsonSerializer.Serialize(dataProfile.Apply(printing,allowOverrides:true));
+        }
         var boundTargets=json is null?new HashSet<string>(StringComparer.Ordinal):
             (System.Text.Json.JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(json,new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true})
                 ??throw new InvalidDataException("Пустой профиль MXL.")).JobBindings.Keys.ToHashSet(StringComparer.Ordinal);

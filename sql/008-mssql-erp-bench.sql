@@ -30,5 +30,6 @@ CREATE TABLE dbo.BF_LabelData(
     [ProductMaterialEN] nchar(250) NULL,
     [PalletNotifyEN] nchar(250) NULL,
     [ExpDate] nchar(15) NULL,
-    [ExpDateEN] nchar(150) NULL
+    [ExpDateEN] nchar(150) NULL,
+    [QRErrorCorrection] nvarchar(1) NULL
 );

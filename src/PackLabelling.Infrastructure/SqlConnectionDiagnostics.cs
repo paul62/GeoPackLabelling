@@ -27,6 +27,7 @@ OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL AND
 OBJECT_ID(N'dbo.LabelData',N'U') IS NOT NULL AND
+COL_LENGTH(N'dbo.LabelData',N'QRErrorCorrection') IS NOT NULL AND
 EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
 THEN 1 ELSE 0 END",connection){CommandTimeout=5}) {
             if(Convert.ToInt32(await schema.ExecuteScalarAsync(ct))!=1)

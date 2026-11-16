@@ -424,6 +424,7 @@ internal sealed class MainForm : Form {
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
         LabelPrinterSetupForm.CheckLayoutSizes();
+        ServiceEquipmentCard.CheckResponsiveLayout();
         MarkingCheckBox.CheckPendingDisplay();
         SignalLamp.CheckStates();
         await CheckMarkingSwitchesAsync();
