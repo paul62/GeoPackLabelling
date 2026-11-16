@@ -109,10 +109,10 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     internal static void CheckResponsiveLayout() {
         using var card=new ServiceEquipmentCard("ПОДДОН 1");
         foreach(var size in new[]{new Size(430,460),new Size(500,600),new Size(620,820)}) {
-            card.Size=size;card.AutoScrollPosition=Point.Empty;card.CheckLayout();
+            card.Size=size;card.CreateControl();card.AutoScrollPosition=Point.Empty;card.CheckLayout();
             card.AutoScrollPosition=new Point(0,10000);card.CheckLayout();
             if(card._outputs.Count>0&&!card.ClientRectangle.IntersectsWith(card._outputs[^1].Command.Bounds))
-                throw new InvalidOperationException("Last service output cannot be reached by scrolling.");
+                throw new InvalidOperationException($"Last service output cannot be reached by scrolling: viewport={card.ClientRectangle}, position={card.AutoScrollPosition}, content={card.AutoScrollMinSize}, button={card._outputs[^1].Command.Bounds}.");
         }
     }
     internal void CheckStaleSignals(PlcView? plc,PlcServiceIoView? io) {

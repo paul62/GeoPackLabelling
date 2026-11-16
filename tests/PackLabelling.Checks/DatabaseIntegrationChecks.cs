@@ -457,7 +457,7 @@ END",c)) {
                 using(var q=new SqlCommand("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.LabelData') ORDER BY column_id",c)) {
                     await using var r=await q.ExecuteReaderAsync();while(await r.ReadAsync())schemaColumns.Add(r.GetString(0));
                 }
-                Check(first.Columns.SequenceEqual(schemaColumns)&&first.Columns.Length==33,"Catalog omitted ERP, local or additional database columns.");
+                Check(first.Columns.SequenceEqual(schemaColumns)&&first.Columns.Length==ArticleFields.All.Length+3,"Catalog omitted ERP, local or additional database columns.");
                 int code=Array.IndexOf(first.Columns,"ProductCode"),fields=Array.IndexOf(first.Columns,"local_fields"),extra=Array.IndexOf(first.Columns,"ExtraCatalogField"),template=Array.IndexOf(first.Columns,"LabelTemplate");
                 var all=new List<string?[]>();
                 for(int offset=0;offset<first.Total;) {

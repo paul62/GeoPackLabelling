@@ -162,7 +162,7 @@ internal sealed class MxlDataProfilesForm:Form {
         _rules.Rows.Add("QR","QRкод1","УникКод");
         _qr.SelectedIndex=3;_qrField.Text="QRErrorCorrection";SaveRules();
         string original=_editing??throw new InvalidOperationException("No selected shared profile.");
-        _templates.Rows.Add("test.mxl",original);
+        int row=_templates.Rows.Add("test.mxl","");_templates.Rows[row].Cells[1].Value=original;
         _name.Text="Общий переименованный";Rename();
         var saved=Result;var data=MxlDataProfile.Read(saved.MxlDataProfiles["Общий переименованный"]);
         if(saved.MxlTemplateProfiles["test.mxl"]!="Общий переименованный"||data.QrErrorCorrection!="H"||data.QrErrorCorrectionField!="QRErrorCorrection"||data.JobBindings["Номенклатура"]!="PRODUCT_NAME"||!data.Barcodes.ContainsKey("QRкод1"))
