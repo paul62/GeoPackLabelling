@@ -14,7 +14,8 @@ internal sealed class PreviewsPanel : UserControl {
     private string? _bindingProfile;
     private PreviewCode[] _codes=[];
     private readonly Button _fill=Theme.Button("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ"),_source=Theme.Button("ИСХОДНЫЙ МАКЕТ");
-    private readonly ComboBox _marker=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)},_prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
+    private MarkerId PreviewMarker=>_data?.Marker??MarkerId.Roll;
+    private readonly ComboBox _prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
     private readonly Label _heading=Theme.Label("ПРОСМОТР",24),_article=Theme.Label("",18);
     private readonly TextBox _notes=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(18),BackColor=Theme.Widget};
     private readonly CancellationTokenSource _filesStop=new();
@@ -27,10 +28,9 @@ internal sealed class PreviewsPanel : UserControl {
         foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source,_editCodes,_bindings,_rotate})button.Font=Theme.Font(18);
         _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";_fill.Font=Theme.Font(18);
         _notes.Font=Theme.Font(16);
-        _marker.Items.AddRange(["РУЛОН","ПОДДОН 1","ПОДДОН 2"]);_marker.SelectedIndex=0;
         _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
         Controls.AddRange([.._gallery,_focused,_actions]);
-        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi,_editCodes,_bindings,_rotate]);
+        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_article,_prnDpi,_editCodes,_bindings,_rotate]);
         _actions.ClientSizeChanged+=(_,_)=>PerformLayout();
         foreach(var view in _gallery)view.Click+=(_,_)=>{if(view.Preview is {} image)ShowImage(image);};
         _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;_bindingProfile=null;_codes=[];UpdateMode();};
@@ -40,7 +40,6 @@ internal sealed class PreviewsPanel : UserControl {
         _bindings.Click+=async(_,_)=>await EditBindingsAsync();
         _rotate.Click+=(_,_)=>{_focused.RotateView();_rotate.Text="ПОВЕРНУТЬ ВИД · "+_focused.ViewRotation+"°";};
         _print.Click+=(_,_)=>Print();_prnDpi.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
-        _marker.SelectedIndexChanged+=async(_,_)=>{if(_data is not null||_codes.Length>0){_data=null;_codes=[];await RenderMxlAsync();}};
     }
     public void ShowImage(LabelPreviewImage image) {
         _mxl=null;_data=null;_codes=[];_fileName=null;_bindingProfile=null;ResetOrientation();Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
@@ -75,7 +74,7 @@ internal sealed class PreviewsPanel : UserControl {
     }
     private async Task FillAsync() {
         if(_loading||_mxl is null||!_online)return;
-        using var picker=new ArticlePreviewPicker(_client,(MarkerId)_marker.SelectedIndex);
+        using var picker=new ArticlePreviewPicker(_client,PreviewMarker,_fileName);
         if(picker.ShowDialog(this)!=DialogResult.OK||picker.Selected is null)return;
         _data=picker.Selected;_codes=[];await RenderMxlAsync();
     }
@@ -93,7 +92,7 @@ internal sealed class PreviewsPanel : UserControl {
         if(_loading||_mxl is null)return;
         try {
             string? profile=_bindingProfile??_data?.ProfileJson;
-            using var editor=new MxlBindingsForm(_mxl,profile,_client,(MarkerId)_marker.SelectedIndex,_fileName??"MXL",shared:true,data:_data,preview:true);
+            using var editor=new MxlBindingsForm(_mxl,profile,_client,PreviewMarker,_fileName??"MXL",shared:true,data:_data,preview:true,templateFile:_fileName);
             if(editor.ShowDialog(this)!=DialogResult.OK)return;
             _bindingProfile=editor.ProfileJson;_data=editor.PreviewData;_codes=[];
             await RenderMxlAsync();
@@ -120,7 +119,7 @@ internal sealed class PreviewsPanel : UserControl {
         Show(Image(bytes,rendered.Image.Png,rendered.Image.Raster.Width,rendered.Image.Raster.Height,rendered.Dpi,"MXL",[note,..rendered.Image.Warnings]),name);
     }
     private LabelPreviewImage Image(byte[] source,byte[] png,int width,int height,int dpi,string language,string[] warnings)=>
-        new(new(Guid.NewGuid(),_data?.Marker??(MarkerId)_marker.SelectedIndex,_fileName??"MXL",_data?.Product.Code??"","",0,DateTimeOffset.UtcNow,width,height,dpi,0,language,warnings,LabelIdentity.Hash(source),LabelIdentity.Hash(png)),png);
+        new(new(Guid.NewGuid(),PreviewMarker,_fileName??"MXL",_data?.Product.Code??"","",0,DateTimeOffset.UtcNow,width,height,dpi,0,language,warnings,LabelIdentity.Hash(source),LabelIdentity.Hash(png)),png);
     private void Error(string message) {
         if(IsDisposed)return;_fileError="Не удалось открыть макет: "+message;_selected=null;_focused.ShowPreview(null,_fileError);_heading.Text="ОШИБКА ПРОСМОТРА";_notes.Text="";UpdateMode();
     }
@@ -158,9 +157,9 @@ internal sealed class PreviewsPanel : UserControl {
         foreach(var view in _gallery)view.Visible=!focused;
         _focused.Visible=focused;_back.Visible=focused;_notes.Visible=focused&&!string.IsNullOrWhiteSpace(_notes.Text);
         _rotate.Visible=focused;_rotate.Enabled=!_loading&&_selected is not null;
-        _bindings.Visible=_editCodes.Visible=_fill.Visible=_source.Visible=_marker.Visible=_mxl is not null;
+        _bindings.Visible=_editCodes.Visible=_fill.Visible=_source.Visible=_mxl is not null;
         _bindings.Enabled=!_loading&&_mxl is not null;
-        _fill.Enabled=!_loading&&_online&&_mxl is not null;_source.Enabled=!_loading&&(_data is not null||_codes.Length>0);_editCodes.Enabled=!_loading&&_mxl is not null;_marker.Enabled=!_loading;
+        _fill.Enabled=!_loading&&_online&&_mxl is not null;_source.Enabled=!_loading&&(_data is not null||_codes.Length>0);_editCodes.Enabled=!_loading&&_mxl is not null;
         _openMxl.Enabled=_openPrn.Enabled=_back.Enabled=!_loading;
         _prnDpi.Visible=_selected is not null&&_selected.Info.Dpi==0;_prnDpi.Enabled=!_loading;
         _print.Enabled=!_loading&&_selected?.Png is not null&&PrintDpi!=0;
@@ -186,7 +185,7 @@ internal sealed class PreviewsPanel : UserControl {
         }
         bool focused=_selected is not null||_fileError is not null,prn=_selected is not null&&_selected.Info.Dpi==0,mxl=_mxl is not null;
         Place(_heading,88);Place(_print,56);Place(_rotate,56,focused);Place(_openMxl,56);Place(_openPrn,56);Place(_back,56,focused);
-        Place(_bindings,56,mxl);Place(_editCodes,56,mxl);Place(_fill,56,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
+        Place(_bindings,56,mxl);Place(_editCodes,56,mxl);Place(_fill,56,mxl);Place(_source,56,mxl);Place(_prnDpi,42,prn);
         Place(_article,112,mxl||prn);Place(_notes,200,focused&&!string.IsNullOrWhiteSpace(_notes.Text));
         _actions.AutoScrollMinSize=new Size(0,y);
     }

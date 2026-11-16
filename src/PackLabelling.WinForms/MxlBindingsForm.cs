@@ -21,14 +21,15 @@ internal sealed class MxlBindingsForm:Form {
     private readonly Label _status=Theme.Label("",16),_typeLabel=Theme.Label("Тип штрихкода",17);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(16)};
     private readonly bool _preview;
+    private readonly string? _templateFile;
     private ArticlePreviewData? _data;
     private readonly ComboBox _qrLevel=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(17)},_qrSource=new(){DropDownStyle=ComboBoxStyle.DropDown,Font=Theme.Font(17),MaxLength=128};
     private readonly CancellationTokenSource _stop=new();
     private bool _rendering;
     internal string ProfileJson=>_model.ProfileJson;
     internal ArticlePreviewData? PreviewData=>_data is null?null:_model.ApplyTo(_data);
-    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false) {
-        _model=new(mxl,profileJson,shared);_client=client;_marker=marker;_preview=preview;_data=data;
+    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null) {
+        _model=new(mxl,profileJson,shared);_client=client;_marker=marker;_preview=preview;_data=data;_templateFile=templateFile;
         Text="Подстановка параметров · "+caption;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;
         ClientSize=new(1200,800);MinimumSize=new(900,620);StartPosition=FormStartPosition.CenterParent;MinimizeBox=false;
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new(8)};
@@ -110,7 +111,7 @@ internal sealed class MxlBindingsForm:Form {
     private async Task ChooseArticleAsync() {
         if(_rendering)return;
         try {
-            using var picker=new ArticlePreviewPicker(_client,_marker);
+            using var picker=new ArticlePreviewPicker(_client,_data?.Marker??_marker,_templateFile);
             if(picker.ShowDialog(this)!=DialogResult.OK||picker.Selected is null)return;
             _data=picker.Selected;
             ConfigureQr();

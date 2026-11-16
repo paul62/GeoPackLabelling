@@ -5,7 +5,7 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticleSource remote,RuntimeState state,EquipmentOptions options,string root) : IArticlePreviewSource {
-    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct) {
+    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct,string? previewTemplate=null) {
         if(!Enum.IsDefined(marker))throw new ArgumentException("Неизвестный маркиратор.");
         ArticleRecord article;
         if(source==PreviewArticleSource.Local) {
@@ -18,6 +18,20 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 ??throw new InvalidDataException("В ERP нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
             ArticleProductionRepository.RequireCode(article.Code);
         } else throw new ArgumentException("Неизвестный источник артикула.");
+        bool templateKnown=true;
+        if(!string.IsNullOrWhiteSpace(previewTemplate)) {
+            if(previewTemplate.Length>260||previewTemplate.Any(char.IsControl))throw new InvalidDataException("Некорректное имя макета для просмотра.");
+            bool Same(string file)=>!string.IsNullOrWhiteSpace(file)&&string.Equals(Path.GetFileName(file.Replace('\\','/')),Path.GetFileName(previewTemplate.Replace('\\','/')),StringComparison.OrdinalIgnoreCase);
+            var candidates=new HashSet<MarkerId>();
+            void Add(ArticleTemplate mapped){if(Same(mapped.RollMxl))candidates.Add(MarkerId.Roll);if(Same(mapped.PalletMxl))candidates.Add(MarkerId.PalletSide1);}
+            if(article.Value("LabelTemplate") is {} name&&options.ErpArticles.Templates.TryGetValue(name,out var assigned))Add(assigned);
+            if(candidates.Count==0) {
+                foreach(var configuredMarker in options.Markers.Where(m=>Same(m.TemplateFile)))candidates.Add(configuredMarker.Id==MarkerId.Roll?MarkerId.Roll:MarkerId.PalletSide1);
+                foreach(var mapped in options.ErpArticles.Templates.Values)Add(mapped);
+            }
+            if(candidates.Count>1)throw new InvalidDataException("Макет назначен и рулону, и поддону. Разделите назначения файлов для автоматического выбора данных.");
+            if(candidates.Count==1)marker=candidates.Single();else templateKnown=false;
+        }
         var product=article.Product();var snapshot=state.Snapshot();
         var fields=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
@@ -80,6 +94,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         if(fields.Count>128||fields.Any(p=>p.Value.Length>2048)||fields.Values.Sum(v=>v.Length)>65536)
             throw new InvalidDataException("Данные артикула превышают размер, допустимый для макета.");
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");
+        if(!templateKnown)warnings.Add("Открытый файл не найден в назначениях макетов. Используется контекст данных по умолчанию: "+marker+".");
         if(unit is null)warnings.Add("Нет данных текущего изделия. Номер изделия и новые QR/логистические коды для просмотра не создаются.");
         return new(product,marker,fields,json,warnings.ToArray(),source);
     }

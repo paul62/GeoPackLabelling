@@ -34,6 +34,23 @@ internal static class ArticlePreviewChecks {
         var configured=await source.ReadAsync(MarkerId.Roll,article.Code,PreviewArticleSource.Local,default);
         Check(!configured.Fields.ContainsKey("Номенклатура"),"A convenience alias overrode the explicit profile binding.");
         Check(ArticleMxlPreview.Render(LabelChecks.Source(),configured).Image.Png.Length>100,"An explicit profile binding conflicted with a fallback alias.");
+        options.Markers[0].TemplateFile="roll.mxl";
+        options.Markers.Add(new(){Id=MarkerId.PalletSide1,TemplateFile="pallet.mxl",MxlProfileFile="pallet.json"});
+        var palletProfile=LabelChecks.Profile(300,"WindowsDriver");options.MxlProfiles["pallet.json"]=JsonSerializer.Serialize(palletProfile);
+        var automatic=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,ProductCode:article.Code,PreviewTemplate:"PALLET.MXL"),default);
+        Check(automatic.Accepted&&automatic.ArticlePreview?.Marker==MarkerId.PalletSide1&&
+            JsonSerializer.Deserialize<LabelProfile>(automatic.ArticlePreview.ProfileJson!)!.Dpi==300,
+            "Opening a pallet template defaulted to roll data after removing the marker selector.");
+        var unknown=await source.ReadAsync(MarkerId.Roll,article.Code,PreviewArticleSource.Local,default,"external.mxl");
+        Check(unknown.Warnings.Any(w=>w.Contains("не найден в назначениях",StringComparison.Ordinal)),"Unregistered MXL silently claimed a known printer context.");
+        options.Markers[0].TemplateFile="pallet.mxl";
+        var ambiguous=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,ProductCode:article.Code,PreviewTemplate:"pallet.mxl"),default);
+        Check(!ambiguous.Accepted,"An ambiguous roll/pallet template guessed its data context.");
+        local.Value=article with{Fields=article.Fields.SetItem("LabelTemplate","mapped")};
+        options.ErpArticles.Templates["mapped"]=new(){RollMxl="other-roll.mxl",RollProfile="preview-fixture.json",PalletMxl="pallet.mxl",PalletProfile="pallet.json"};
+        var assigned=await source.ReadAsync(MarkerId.Roll,article.Code,PreviewArticleSource.Local,default,"pallet.mxl");
+        Check(assigned.Marker==MarkerId.PalletSide1&&JsonSerializer.Deserialize<LabelProfile>(assigned.ProfileJson!)!.Dpi==300,
+            "The selected article's ERP assignment did not take precedence over marker fallbacks.");
     }
     public static Task FilledRaster() {
         var bytes=LabelChecks.Source();var profile=LabelChecks.Profile(203,"WindowsDriver");profile.JobBindings.Clear();

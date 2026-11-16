@@ -3,6 +3,7 @@ namespace PackLabelling.WinForms;
 
 internal sealed class ArticlePreviewPicker : Form {
     private readonly EquipmentClient _client;private readonly MarkerId _marker;
+    private readonly string? _templateFile;
     private readonly CancellationTokenSource _stop=new();
     private readonly ComboBox _source=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
     private readonly TextBox _code=new(){Font=Theme.Font(20),MaxLength=8,PlaceholderText="Код локального артикула"};
@@ -11,8 +12,8 @@ internal sealed class ArticlePreviewPicker : Form {
     private readonly DataGridView _grid=new(){ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(18)};
     private bool _busy;private int _offset;private long _total;private ArticlePreviewData? _erp;
     public ArticlePreviewData? Selected {get;private set;}
-    public ArticlePreviewPicker(EquipmentClient client,MarkerId marker) {
-        _client=client;_marker=marker;Text="Выбор данных для макета";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterParent;
+    public ArticlePreviewPicker(EquipmentClient client,MarkerId marker,string? templateFile=null) {
+        _client=client;_marker=marker;_templateFile=templateFile;Text="Выбор данных для макета";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterParent;
         ClientSize=new(1100,650);MinimumSize=new(850,550);MaximizeBox=false;MinimizeBox=false;
         _source.Items.AddRange(["Локальные артикулы","Текущая продукция ERP"]);_source.SelectedIndex=0;
         foreach(string name in new[]{"Артикул","Продукт","Партия","Дата партии"})_grid.Columns.Add(name,name);
@@ -48,7 +49,7 @@ internal sealed class ArticlePreviewPicker : Form {
                 _page.Text=$"{(_total==0?0:_offset+1)}–{_offset+_grid.Rows.Count} из {_total}";
                 _status.Text="Выберите строку или введите точный код артикула. Рабочая партия линии не изменяется.";
             } else {
-                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,PreviewSource:PreviewArticleSource.ErpCurrent),_stop.Token);
+                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,PreviewSource:PreviewArticleSource.ErpCurrent,PreviewTemplate:_templateFile),_stop.Token);
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
                 if(IsDisposed)return;_erp=reply.ArticlePreview;var p=_erp.Product;
                 _grid.Rows.Add(p.Code,p.Name,p.Batch,p.BatchDate.ToString("dd.MM.yyyy"));_total=1;_page.Text="ERP · 1 строка";
@@ -64,7 +65,7 @@ internal sealed class ArticlePreviewPicker : Form {
         code??=_grid.CurrentRow?.Tag as string;if(string.IsNullOrWhiteSpace(code))return;
         Busy(true);
         try {
-            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,ProductCode:code,PreviewSource:PreviewArticleSource.Local),_stop.Token);
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,ProductCode:code,PreviewSource:PreviewArticleSource.Local,PreviewTemplate:_templateFile),_stop.Token);
             if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
             if(IsDisposed)return;Selected=reply.ArticlePreview;DialogResult=DialogResult.OK;Close();
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }

@@ -18,7 +18,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
     private async Task<UiReply> ReadArticlePreviewAsync(UiRequest request,CancellationToken ct) {
         try {
             if(articlePreview is null)throw new InvalidOperationException("Служба не поддерживает подстановку артикула в просмотре. Обновите службу и интерфейс.");
-            var data=await articlePreview.ReadAsync(request.Marker??MarkerId.Roll,request.ProductCode,request.PreviewSource??PreviewArticleSource.Local,ct);
+            var data=await articlePreview.ReadAsync(request.Marker??MarkerId.Roll,request.ProductCode,request.PreviewSource??PreviewArticleSource.Local,ct,request.PreviewTemplate);
             return new(request.Id,true,"",state.Snapshot(),ArticlePreview:data);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
