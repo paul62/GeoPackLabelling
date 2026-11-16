@@ -44,7 +44,7 @@ internal sealed class PreviewCodeEditor : Form {
     }
     private void Apply() {
         try {
-            var result=_entries.Where(r=>r.Value.Text.Length>0).Select(r=>new PreviewCode(r.Name.Text,Symbology(r.Types),r.Value.Text)).ToArray();
+            var result=_entries.Where(r=>r.Value.Text.Length>0&&Symbology(r.Types).Length>0).Select(r=>new PreviewCode(r.Name.Text,Symbology(r.Types),r.Value.Text)).ToArray();
             foreach(var code in result)MxlCodePreview.Validate(code);
             _result=result;DialogResult=DialogResult.OK;Close();
         } catch(Exception ex){_status.Text=ex.Message;}
@@ -89,5 +89,7 @@ internal sealed class PreviewCodeEditor : Form {
         _entries[1].Types[2].Checked=true;Generate();
         MxlCodePreview.Validate(new("EAN","Ean13",_entries[0].Value.Text));
         MxlCodePreview.Validate(new("Code128","Code128",_entries[1].Value.Text));
+        _entries[1].Types[2].Checked=false;Apply();
+        if(Result.Length!=1||Result[0].Name!=_entries[0].Name.Text)throw new InvalidOperationException("An unchecked code did not return to article data.");
     }
 }
