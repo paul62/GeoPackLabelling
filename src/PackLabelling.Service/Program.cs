@@ -89,6 +89,8 @@ for(int i=0;i<args.Length;i++) {
     // Saved addresses are authoritative and are applied before transports and workers are created.
     diagnostics.Stage("validate-equipment-options");
     options.Validate(allowUnconfiguredDevices:true);
+    diagnostics.Stage("prepare-shared-template-store");
+    TemplateStorage.PrepareShared(options,AppContext.BaseDirectory);
     var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
     builder.Logging.AddProvider(diagnostics);
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");

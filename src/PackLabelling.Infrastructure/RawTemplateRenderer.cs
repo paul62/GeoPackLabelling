@@ -8,7 +8,7 @@ namespace PackLabelling.Infrastructure;
 public sealed class RawTemplateRenderer(EquipmentOptions options,string root) : IPrintRenderer {
     public async Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct) {
         var marker=options.Markers.Single(m=>m.Id==job.Marker);
-        var basePath=Path.GetFullPath(Path.Combine(root,options.TemplatesDirectory))+Path.DirectorySeparatorChar;
+        var basePath=TemplateStorage.Resolve(options,root)+Path.DirectorySeparatorChar;
         var path=Path.GetFullPath(Path.Combine(basePath,marker.TemplateFile));
         if(!path.StartsWith(basePath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Template path is outside the template directory.");
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);

@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Shared template storage preserves 1C bytes, survives application moves and rejects overwrite conflicts",TemplateStorageChecks.SharedMigration),
     ("Shared data profiles migrate independently of printer geometry and retain template references",SharedDataProfileChecks.CatalogAndMigration),
     ("Offline articles choose their layouts with shared scoped substitutions and require assignments",SharedDataProfileChecks.SharedProfileInProduction),
     ("ERP QR protection overrides the profile without changing its fallback and rejects invalid levels",SharedDataProfileChecks.ErpQrProtection),

@@ -62,7 +62,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         if(!string.IsNullOrWhiteSpace(profileFile)) {
             if(options.MxlProfiles.TryGetValue(profileFile,out var stored))json=stored;
             else {
-                string directory=Path.GetFullPath(Path.Combine(root,options.TemplatesDirectory))+Path.DirectorySeparatorChar;
+                string directory=TemplateStorage.Resolve(options,root)+Path.DirectorySeparatorChar;
                 string path=Path.GetFullPath(Path.Combine(directory,profileFile));
                 if(!path.StartsWith(directory,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Профиль выходит за каталог макетов.");
                 if(File.Exists(path)) {

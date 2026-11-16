@@ -1,5 +1,6 @@
 using PackLabelling.Contracts;
 using PackLabelling.Labels;
+using PackLabelling.Infrastructure;
 namespace PackLabelling.WinForms;
 
 internal sealed class PreviewsPanel : UserControl {
@@ -53,7 +54,8 @@ internal sealed class PreviewsPanel : UserControl {
     }
     private async Task OpenFileAsync(bool prn) {
         if(_loading)return;
-        using var dialog=new OpenFileDialog{Title=prn?"Открыть PRN для просмотра":"Открыть MXL для просмотра",Filter=prn?"Файл печати PRN (*.prn)|*.prn":"Макет 1С MXL (*.mxl)|*.mxl",CheckFileExists=true,Multiselect=false,RestoreDirectory=true};
+        using var dialog=new OpenFileDialog{Title=prn?"Открыть PRN для просмотра":"Открыть MXL для просмотра",Filter=prn?"Файл печати PRN (*.prn)|*.prn":"Макет 1С MXL (*.mxl)|*.mxl",CheckFileExists=true,Multiselect=false,RestoreDirectory=true,
+            InitialDirectory=Directory.Exists(TemplateStorage.SharedDirectory)?TemplateStorage.SharedDirectory:""};
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         _loading=true;UpdateMode();
         try {

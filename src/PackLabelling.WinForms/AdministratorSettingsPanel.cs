@@ -90,6 +90,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.GetEquipmentSettings),_stop);
                 if(reply.Accepted&&reply.EquipmentSettings is {} saved)LocalConfigurationRecovery.ImportAddresses(_loaded.Application,saved.Values);
             }
+            if(!_client.IsFormTest)TemplateStorage.PrepareShared(_loaded.Application,_serviceDirectory);
             LoadProfiles(_loaded.Application);_model=new(_loaded){PrinterNames=_queues};DiscoverTemplates();_model.TemplateNames=_templates;
             PopulateSections();_activated=true;Notice(registered is null?"Настройки ещё не сохранены в реестре. Проверьте подключение к локальной базе.":"Настройки загружены из реестра. Изменения потребуют перезапуска службы.");
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
@@ -99,7 +100,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     }
     private void LoadProfiles(EquipmentOptions options) {
         var paths=options.Markers.Select(m=>m.MxlProfileFile).Concat(options.ErpArticles.Templates.Values.SelectMany(t=>new[]{t.RollProfile,t.PalletProfile})).Where(s=>!string.IsNullOrWhiteSpace(s)).Distinct();
-        string root=Path.GetFullPath(Path.Combine(_serviceDirectory,options.TemplatesDirectory))+Path.DirectorySeparatorChar;
+        string root=TemplateStorage.Resolve(options,_serviceDirectory)+Path.DirectorySeparatorChar;
         foreach(string file in paths) {
             if(options.MxlProfiles.ContainsKey(file))continue;
             string path=Path.GetFullPath(Path.Combine(root,file));if(!path.StartsWith(root,StringComparison.OrdinalIgnoreCase)||!File.Exists(path)||new FileInfo(path).Length>65536)continue;
@@ -113,7 +114,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         return options;
     }
     private void DiscoverTemplates() {
-        if(_model is null)return;if(_client.IsFormTest){_templates=["roll.mxl","pallet.mxl"];return;}string root=Path.GetFullPath(Path.Combine(_serviceDirectory,_model.Build().Application.TemplatesDirectory));
+        if(_model is null)return;if(_client.IsFormTest){_templates=["roll.mxl","pallet.mxl"];return;}string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);
         _templates=Directory.Exists(root)?Directory.EnumerateFiles(root,"*",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Take(4000).Where(p=>Path.GetExtension(p).Equals(".mxl",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(p).Equals(".prn",StringComparison.OrdinalIgnoreCase)).Take(1000).Select(p=>Path.GetRelativePath(root,p)).ToArray():[];
     }
     private void PopulateSections(string? selected=null) {
@@ -147,7 +148,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         if(!Administrator||_busy||_model is null||!_grid.EndEdit())return;
         try {
             var options=_model.Build().Application;
-            using var editor=new MxlDataProfilesForm(options,_templates,Path.Combine(_serviceDirectory,options.TemplatesDirectory),_client);
+            using var editor=new MxlDataProfilesForm(options,_templates,TemplateStorage.Resolve(options,_serviceDirectory),_client);
             if(editor.ShowDialog(this)!=DialogResult.OK)return;
             _model.ImportDataProfiles(editor.Result);
             Notice("Общие профили данных и назначения макетов изменены. Сохраните настройки и перезапустите службу. MXL не изменены.");
@@ -242,7 +243,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         using var dialog=new OpenFileDialog{Filter="Макеты (*.mxl;*.prn)|*.mxl;*.prn",CheckFileExists=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         try {
             if(new FileInfo(dialog.FileName).Length>20*1024*1024)throw new InvalidDataException("Макет превышает 20 МБ.");
-            string root=Path.GetFullPath(Path.Combine(_serviceDirectory,_model.Build().Application.TemplatesDirectory));string folder=Path.Combine(root,"Imported");Directory.CreateDirectory(folder);
+            string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);string folder=Path.Combine(root,"Imported");Directory.CreateDirectory(folder);
             string name=Path.GetFileNameWithoutExtension(dialog.FileName)+"-"+Guid.NewGuid().ToString("N")[..8]+Path.GetExtension(dialog.FileName);File.Copy(dialog.FileName,Path.Combine(folder,name),false);
             DiscoverTemplates();_model.TemplateNames=_templates;PopulateRows();Notice("Макет добавлен: "+Path.Combine("Imported",name)+". Выберите его в строке принтера.");
         } catch(Exception ex){Notice(ex.Message,true);}

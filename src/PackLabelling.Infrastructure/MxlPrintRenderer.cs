@@ -65,7 +65,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
     }
     private string Inside(string file) {
         if(string.IsNullOrWhiteSpace(file))throw new InvalidDataException("MXL profile/template file is not configured.");
-        string directory=Path.GetFullPath(Path.Combine(root,options.TemplatesDirectory))+Path.DirectorySeparatorChar;
+        string directory=TemplateStorage.Resolve(options,root)+Path.DirectorySeparatorChar;
         string path=Path.GetFullPath(Path.Combine(directory,file));
         if(!path.StartsWith(directory,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("MXL profile/template escapes the template directory.");
         return path;
