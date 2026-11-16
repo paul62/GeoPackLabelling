@@ -21,7 +21,7 @@ internal sealed class FormDemoData {
     private readonly PlcView[] _plcs;
     private readonly PlcServiceIoView[] _io;
     private EquipmentConnectionSettings _settings;
-    internal static readonly string[] ArticleColumns=["LabelTemplate","BatchNumber","BatchDate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","cached_utc","local_fields"];
+    internal static readonly string[] ArticleColumns=["LabelTemplate","BatchNumber","BatchDate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
     private readonly string?[][] _articles=Enumerable.Range(1,235).Select(ArticleRow).ToArray();
     public FormDemoData() {
         _roll=new(UnitKind.Roll,"034827",_product,850,1);_pallet=new(UnitKind.Pallet,"001527",_product,0,24);
@@ -136,7 +136,7 @@ internal sealed class FormDemoData {
     private static string?[] ArticleRow(int number) {
         var values=ArticleColumns.ToDictionary(c=>c,c=>(string?)null,StringComparer.Ordinal);
         values["ProductCode"]=number.ToString("D8");values["LabelTemplate"]="FORM-TEST";values["BatchNumber"]=(525+number).ToString();values["BatchDate"]="2026-10-20";
-        values["QREnabled"]=number%2==0?"1":"0";values["ProductEKN"]="TEST";values["ProductCategory"]="Тестовый материал";values["ProductMark"]="TEST-"+number.ToString("D3");
+        values["QREnabled"]=number%2==0?"1":"0";values["QRErrorCorrection"]=number%2==0?"H":"M";values["ProductEKN"]="TEST";values["ProductCategory"]="Тестовый материал";values["ProductMark"]="TEST-"+number.ToString("D3");
         values["ProductType"]="Для проверки интерфейса";values["Standart"]="Тестовый документ";values["RollDimensions"]="1000 × 850";values["ProductMaterial"]="Демонстрационные данные";
         values["Mass1sqm"]="3,5";values["SinglePackQuantity"]="1";values["GroupPackQuantity"]="24";values["ProductCategoryEN"]="Demo material";values["ProductMarkEN"]="TEST-"+number;
         values["cached_utc"]="2026-10-20 06:00:00.0000000";values["local_fields"]=JsonSerializer.Serialize(new{Комментарий=number==235?new string('Ж',12000)+" КОНЕЦ ПОЛЯ":"Тестовая строка "+number});
@@ -144,7 +144,7 @@ internal sealed class FormDemoData {
     }
     internal static void Check() {
         var demo=new FormDemoData();var page=demo.Handle(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:200,PageSize:100));
-        if(page.Articles is not {Total:235,Columns.Length:32,Rows.Length:35}||page.Articles.Rows[^1][10]!="00000235")throw new InvalidOperationException("Form-only article data is incomplete.");
+        if(page.Articles is not {Total:235,Rows.Length:35}||page.Articles.Columns.Length!=ArticleColumns.Length||ArticleFields.All.Any(f=>!ArticleColumns.Contains(f.Name,StringComparer.Ordinal))||page.Articles.Rows[^1][10]!="00000235")throw new InvalidOperationException("Form-only article data is incomplete.");
         var snapshot=demo.Snapshot();foreach(var preview in snapshot.Previews??[]) {
             var image=demo.Handle(new(Guid.NewGuid(),CommandKind.Preview,JobId:preview.JobId)).Preview;
             if(image?.Png is null||LabelIdentity.Hash(image.Png)!=preview.PngSha256)throw new InvalidOperationException("Form-only PNG validation failed.");
