@@ -15,6 +15,7 @@ internal static class CurrentErpPreviewSqlChecks {
                 if((await source.ReadCurrentArticleAsync(default))?.Value("QRErrorCorrection")!="H")throw new Exception("ERP QR protection was not read.");
                 using(var oldSchema=new SqlCommand("ALTER TABLE dbo.PreviewCurrentTest DROP COLUMN QRErrorCorrection",c))await oldSchema.ExecuteNonQueryAsync();
                 if((await source.ReadCurrentArticleAsync(default))?.Value("QRErrorCorrection") is not null)throw new Exception("Legacy ERP without the optional QR field did not fall back.");
+                if(!await new MsSqlRemoteStore(connection,false,true,"dbo.PreviewCurrentTest").PingAsync(default))throw new Exception("Connection diagnostics rejected legacy ERP without the optional QR field.");
                 using(var insert=new SqlCommand("INSERT dbo.PreviewCurrentTest(ProductCode,BatchNumber,BatchDate,ProductCategory) VALUES('00000072',72,'20261110','SECOND')",c))await insert.ExecuteNonQueryAsync();
                 bool rejected=false;try{await source.ReadCurrentArticleAsync(default);}catch(InvalidDataException){rejected=true;}
                 if(!rejected)throw new Exception("Multiple current ERP rows were silently accepted.");

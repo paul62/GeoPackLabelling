@@ -31,7 +31,8 @@ public sealed class MsSqlRemoteStore(string connectionString,bool readLabelField
         }
         if(erpArticles) {
             // Verify the configured table/view and SELECT rights, not a hard-coded default.
-            using var source=Command(c,"SELECT TOP(0) "+ErpArticleColumns.SqlList+" FROM "+_erpTable);
+            string columns=await ErpArticleColumns.ProjectionAsync(c,_erpTable,ct);
+            using var source=Command(c,"SELECT TOP(0) "+columns+" FROM "+_erpTable);
             await using var reader=await source.ExecuteReaderAsync(ct);
         }
         return true;

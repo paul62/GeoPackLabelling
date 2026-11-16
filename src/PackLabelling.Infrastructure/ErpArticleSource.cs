@@ -24,10 +24,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
             // Older ERP installations need not add the optional QR field immediately.
-            using var metadata=new SqlCommand("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name=N'QRErrorCorrection'",c){CommandTimeout=2};
-            metadata.Parameters.AddWithValue("@table",_table);
-            bool hasProtection=Convert.ToInt32(await metadata.ExecuteScalarAsync(deadline.Token),CultureInfo.InvariantCulture)>0;
-            string columns=hasProtection?ErpArticleColumns.SqlList:ErpArticleColumns.SqlList.Replace("[QRErrorCorrection]","CAST(NULL AS nvarchar(1)) AS [QRErrorCorrection]",StringComparison.Ordinal);
+            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token);
             using var q=new SqlCommand("SELECT TOP(2) "+columns+" FROM "+_table+(code is null?"":" WHERE ProductCode=@code"),c){CommandTimeout=2};
             if(code is not null)q.Parameters.Add("@code",SqlDbType.Char,8).Value=code;
             var fetched=DateTimeOffset.UtcNow;

@@ -1,3 +1,5 @@
+using Microsoft.Data.SqlClient;
+
 namespace PackLabelling.Infrastructure;
 internal static class ErpArticleColumns {
     internal static readonly (string Name,string Type,int Length)[] All=[
@@ -34,4 +36,10 @@ internal static class ErpArticleColumns {
         ("QRErrorCorrection","nvarchar",1)
     ];
     internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
+    internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct) {
+        using var metadata=new SqlCommand("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name=N'QRErrorCorrection'",connection){CommandTimeout=2};
+        metadata.Parameters.AddWithValue("@table",table);
+        return Convert.ToInt32(await metadata.ExecuteScalarAsync(ct))>0?SqlList:
+            SqlList.Replace("[QRErrorCorrection]","CAST(NULL AS nvarchar(1)) AS [QRErrorCorrection]",StringComparison.Ordinal);
+    }
 }
