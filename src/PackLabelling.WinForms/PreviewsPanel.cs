@@ -187,6 +187,8 @@ internal sealed class PreviewsPanel : UserControl {
         string? original=_selected?.Info.PngSha256;
         var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductCode:"00000002",PreviewSource:PreviewArticleSource.Local),default);
         _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
+        using(var bindings=new MxlBindingsForm(_mxl,_data.ProfileJson??System.Text.Json.JsonSerializer.Serialize(new LabelProfile{Dpi=203,Language="WindowsDriver",AllowFontSubstitution=true}),_client,MarkerId.Roll,"Проверка привязок"))
+            await bindings.CheckEditorAsync();
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
         if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);

@@ -24,6 +24,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     private readonly Label _title=Theme.Label("Настройки администратора",22),_message=Theme.Label("",18),_queueStatus=Theme.Label("",16);
     private readonly Button _save=Theme.Button("Сохранить"),_reload=Theme.Button("Обновить"),_printers=Theme.Button("Принтеры"),_recover=Theme.Button("Восстановить доступ"),_start=Theme.Button("Запустить службу");
     private readonly Button _profile=Theme.Button("Добавить профиль"),_template=Theme.Button("Добавить макет"),_add=Theme.Button("Добавить привязку"),_remove=Theme.Button("Удалить привязку");
+    private readonly Button _visual=Theme.Button("ПРИВЯЗКИ НА МАКЕТЕ");
     private readonly TextBox _key=new(){Font=Theme.Font(19),PlaceholderText="Имя новой привязки"};
     private readonly ComboBox _fixedKey=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(19),Visible=false};
     private string[] _templates=[];
@@ -57,10 +58,11 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
         _printers.Click+=async(_,_)=>await PrintersAsync();_recover.Click+=async(_,_)=>await RecoverAsync();_start.Click+=async(_,_)=>await StartServiceAsync();
         _profile.Click+=(_,_)=>ImportProfile();_template.Click+=(_,_)=>ImportTemplate();
+        _visual.Click+=(_,_)=>EditVisualBindings();
         _add.Click+=(_,_)=>{try{if(_model is not null&&Selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(_model is not null&&Selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _fixedKey.Items.AddRange(["Roll","Pallet"]);_fixedKey.SelectedIndex=0;
-        Controls.AddRange([_title,_section,_grid,_message,_queueStatus,_save,_reload,_printers,_recover,_start,_profile,_template,_key,_fixedKey,_add,_remove]);UpdateEnabled();
+        Controls.AddRange([_title,_section,_grid,_message,_queueStatus,_save,_reload,_printers,_recover,_start,_profile,_template,_key,_fixedKey,_add,_remove,_visual]);UpdateEnabled();
     }
     private void UpdateQrContext() {
         if(_model is null)return;var snapshot=_snapshot();
@@ -135,10 +137,52 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         } finally{_populating=false;UpdateBindingControls();}
     }
     private void UpdateBindingControls() {
+        _visual.Enabled=Administrator&&!_busy&&Selected?.Path[0]=="profiles";
         var row=Selected;bool fixedKey=row?.Map==true&&row.Path[^1]=="unitBindings";
         _fixedKey.Visible=fixedKey;_key.Visible=!fixedKey;
         _remove.Text=row?.Path[0]=="profiles"&&!row.Path.Skip(2).Any(p=>p is "jobBindings" or "barcodes" or "namedTextFields")?"Удалить профиль":"Удалить привязку";
         _add.Enabled=!_busy&&Administrator&&row?.Map==true;_remove.Enabled=!_busy&&Administrator&&row is not null&&!row.ReadOnly;
+    }
+    private void EditVisualBindings() {
+        if(!Administrator||_busy||_model is null||!_grid.EndEdit()||Selected is not {} row||row.Path[0]!="profiles")return;
+        try {
+            string profileName=row.Path[1];var options=_model.Build().Application;
+            var candidates=options.Markers.Where(m=>m.MxlProfileFile==profileName).Select(m=>m.TemplateFile)
+                .Concat(options.ErpArticles.Templates.Values.SelectMany(t=>new[]{(t.RollProfile,t.RollMxl),(t.PalletProfile,t.PalletMxl)})
+                    .Where(t=>t.Item1==profileName).Select(t=>t.Item2))
+                .Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if(candidates.Length==0)throw new InvalidOperationException("Сначала назначьте этот профиль и макет MXL принтеру или привязке ERP.");
+            string root=Path.GetFullPath(Path.Combine(_serviceDirectory,options.TemplatesDirectory))+Path.DirectorySeparatorChar;
+            string Inside(string file) {
+                string path=Path.GetFullPath(Path.Combine(root,file));
+                if(!path.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Макет выходит за папку Templates.");
+                return path;
+            }
+            string path=Inside(candidates[0]);
+            if(candidates.Length>1) {
+                using var picker=new OpenFileDialog{Title="Выберите один из MXL, использующих профиль "+profileName,Filter="Макет 1С (*.mxl)|*.mxl",InitialDirectory=root,FileName=path,CheckFileExists=true,RestoreDirectory=true};
+                if(picker.ShowDialog(this)!=DialogResult.OK)return;
+                path=Path.GetFullPath(picker.FileName);
+                if(!candidates.Any(c=>string.Equals(Inside(c),path,StringComparison.OrdinalIgnoreCase)))throw new InvalidOperationException("Выберите макет, которому назначен профиль "+profileName+".");
+            }
+            if(new FileInfo(path).Length is <1 or >5*1024*1024)throw new InvalidDataException("MXL должен иметь размер до 5 МБ.");
+            var marker=options.Markers.FirstOrDefault(m=>m.MxlProfileFile==profileName&&string.Equals(Inside(m.TemplateFile),path,StringComparison.OrdinalIgnoreCase))?.Id
+                ??(options.ErpArticles.Templates.Values.Any(t=>t.PalletProfile==profileName&&string.Equals(Inside(t.PalletMxl),path,StringComparison.OrdinalIgnoreCase))?MarkerId.PalletSide1:MarkerId.Roll);
+            byte[] source=File.ReadAllBytes(path);
+            using var editor=new MxlBindingsForm(source,options.MxlProfiles[profileName],_client,marker,Path.GetFileName(path));
+            if(editor.ShowDialog(this)!=DialogResult.OK)return;
+            if(new FileInfo(path).Length>5*1024*1024||LabelIdentity.Hash(File.ReadAllBytes(path))!=LabelIdentity.Hash(source))
+                throw new InvalidOperationException("MXL изменён после открытия редактора. Откройте его повторно и проверьте привязки.");
+            var edited=JsonSerializer.Deserialize<LabelProfile>(editor.ProfileJson,WireJson.Options)!;
+            foreach(string candidate in candidates) {
+                string shared=Inside(candidate);
+                if(new FileInfo(shared).Length>5*1024*1024)throw new InvalidDataException("MXL должен иметь размер до 5 МБ: "+candidate);
+                try{edited.ValidateNames(MxlDocument.Load(File.ReadAllBytes(shared)));}
+                catch(InvalidDataException ex){throw new InvalidDataException("Общий профиль несовместим с макетом "+candidate+": "+ex.Message,ex);}
+            }
+            _model.ImportProfile(profileName,editor.ProfileJson);PopulateSections("Профиль MXL: "+profileName);
+            Notice("Привязки изменены в профиле. Нажмите «Сохранить» и перезапустите службу. Исходный MXL не изменён.");
+        } catch(Exception ex){Notice(ex.Message,true);}
     }
     private void UpdateEnabled() {
         if(IsDisposed||_stop.IsCancellationRequested)return;
@@ -236,7 +280,8 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
-        int w=Width,h=Height;_title.SetBounds(16,8,360,36);_section.SetBounds(390,8,Math.Max(1,w-406),40);
+        int w=Width,h=Height;_title.SetBounds(16,8,360,36);_section.SetBounds(390,8,Math.Max(1,w-686),40);
+        _visual.Font=Theme.Font(17);_visual.SetBounds(w-280,8,264,40);
         _grid.SetBounds(16,56,Math.Max(1,w-32),Math.Max(80,h-260));
         int row=h-196;_key.SetBounds(16,row,Math.Max(160,w-760),40);_fixedKey.SetBounds(_key.Left,_key.Top,_key.Width,_key.Height);
         int actionX=w-716;foreach(var button in new[]{_add,_remove,_profile}){button.Font=Theme.Font(18);button.SetBounds(actionX,row,228,44);actionX+=236;}

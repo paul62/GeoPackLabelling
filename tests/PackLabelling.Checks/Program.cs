@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Visual MXL bindings preserve 1C source bytes, hit regions and legacy profile compatibility",MxlBindingChecks.GeometryAndCompatibility),
+    ("Visual MXL bindings persist through settings and resolve in preview and production",MxlBindingChecks.ProductionAndPreview),
     ("Startup diagnostics survive unavailable directories and retain redacted nested exceptions and host errors",ServiceDiagnosticChecks.EarlyFailuresAndFallback),
     ("Startup diagnostics bound file size and prune old crash-loop sessions",ServiceDiagnosticChecks.RotationAndRetention),
     ("Manual preview samples have valid QR/EAN/Code128 payloads and reject invalid input",ManualCodePreviewChecks.SamplesAndValidation),
