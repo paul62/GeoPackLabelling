@@ -5,8 +5,8 @@
 ## Скачанный ZIP / SmartScreen
 
 1. Скачайте ZIP и соседний файл `.sha256` из одного релиза GitHub. Репозиторий закрытый: браузер должен быть авторизован под учётной записью с доступом.
-2. Проверьте архив командой `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\PackLabelling-v0.3.6-Windows-x64.zip'` и сравните результат с `.sha256`.
-3. После проверки в свойствах ZIP отметьте «Разблокировать» и примените изменение. Альтернатива в PowerShell: `Unblock-File -LiteralPath 'C:\Downloads\PackLabelling-v0.3.6-Windows-x64.zip'`.
+2. Проверьте архив командой `Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\PackLabelling-v0.3.21-Windows-x64.zip'` и сравните результат с `.sha256`.
+3. После проверки в свойствах ZIP отметьте «Разблокировать» и примените изменение. Альтернатива в PowerShell: `Unblock-File -LiteralPath 'C:\Downloads\PackLabelling-v0.3.21-Windows-x64.zip'`.
 4. Распакуйте ZIP в новую папку, например `C:\PackLabelling`. Для существующей станции предварительно сохраните её LocalConfig и резервную копию локальной БД. Не заменяйте сохранённые StationId, пароли и настройки примерами из архива.
 5. Запустите `Start-PackLabelling.cmd`. Сохранённый LocalConfig поддерживается для переноса; после сохранения на вкладке администратора основным источником становится защищённый реестр. Если старой папки нет, используйте восстановление доступа по ADMINISTRATOR-SETTINGS.md. Для совершенно новой станции без БД требуется первоначальная настройка SQL Server.
 

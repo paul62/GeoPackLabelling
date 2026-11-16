@@ -1,6 +1,9 @@
 ﻿param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/Windows-x64'),[string]$SourceCommit=$env:GITHUB_SHA)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+$version = ([xml](Get-Content (Join-Path $projectRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+$release = Get-Content (Join-Path $projectRoot 'release.json') -Raw | ConvertFrom-Json
+if ($release.tag -cne ('v'+$version)) { throw 'Release tag and application version do not match.' }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path $output) { throw 'Choose an empty output directory for a reproducible package.' }
 New-Item -ItemType Directory -Path $output | Out-Null
@@ -22,7 +25,7 @@ try {
     Copy-Item scripts/install-label-fonts.cmd (Join-Path $output 'Install-Label-Fonts.cmd')
     Copy-Item scripts/install-arial-narrow.cmd (Join-Path $output 'Install-Arial-Narrow.cmd')
     New-Item -ItemType Directory (Join-Path $output 'docs') | Out-Null
-    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','release-v0.3.10.md','release-v0.3.11.md','release-v0.3.12.md','release-v0.3.13.md','release-v0.3.14.md','release-v0.3.15.md','release-v0.3.16.md','release-v0.3.17.md','release-v0.3.18.md','release-v0.3.19.md','release-v0.3.20.md','label-printer-setup.md','service-diagnostics.md','batch-and-shifts.md','device-availability.md','label-fonts.md','logistics-code.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
+    foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','release-v0.3.10.md','release-v0.3.11.md','release-v0.3.12.md','release-v0.3.13.md','release-v0.3.14.md','release-v0.3.15.md','release-v0.3.16.md','release-v0.3.17.md','release-v0.3.18.md','release-v0.3.19.md','release-v0.3.20.md','release-v0.3.21.md','label-printer-setup.md','service-diagnostics.md','batch-and-shifts.md','device-availability.md','label-fonts.md','logistics-code.md','packaging-mxl.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
         Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
     Copy-Item plc (Join-Path $output 'plc') -Recurse
@@ -59,7 +62,8 @@ try {
     [ordered]@{
         Platform = 'win-x64'; SelfContained = $true; Configuration = 'Release'
         Commit = $SourceCommit; CreatedUtc = [DateTime]::UtcNow.ToString('o')
-        WorkflowRun = $env:GITHUB_RUN_ID; Distribution = 'PackLabelling v0.3.13; real SQL; S7 layout 2; PC watchdog; no installer or SQL media'
+        WorkflowRun = $env:GITHUB_RUN_ID; Version = $version; VisualMxlBindings = $true
+        Distribution = "PackLabelling v$version; real SQL; S7 layout 2; PC watchdog; visual MXL bindings; no installer or SQL media"
         PlcNativeLayout = 2; PcWatchdog = $true; ManualArticles = $true; LocalFilePreview = $true; CheckboxOnlyControl = $true; AdministratorSettings = $true; RegistryConfiguration = $true; PackagingMxl = $true; QrLength = 27; CatalogSelection = $false; LogisticsCode = $true; LogisticsLength = 48; LogisticsQuantityRule = 'Truncate'; ContinuousDeviceAvailability = $true; MxlEmptyLocalizedText = $true; MxlBackgroundFirst = $true; CondensedFonts = $true; ShiftBatchConfirmation = $true; FrozenArticleSnapshot = $true; DisabledMarkerBypass = $true
     } | ConvertTo-Json | Set-Content (Join-Path $output 'build-info.json') -Encoding utf8
     $manifest = Get-ChildItem $output -File -Recurse | Sort-Object FullName | ForEach-Object {
