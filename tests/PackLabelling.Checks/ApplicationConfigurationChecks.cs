@@ -29,6 +29,9 @@ internal static class ApplicationConfigurationChecks {
         var editor=new ApplicationSettingsEditor(settings){PrinterNames=["PM43 — Рулон"]};
         editor.QrFields=new Dictionary<string,string>{{"QRSiteAddress","test.invalid"},{"QRManufacturer","00"}};
         var rows=editor.Rows();
+        var line=rows.Single(r=>r.Path.SequenceEqual(new[]{"application","lineNumber"}));
+        Check(line.Group=="ERP и привязки","Line number is not grouped with ERP settings.");
+        editor.Set(line,"17");Check(editor.Build().Application.LineNumber==17,"Moving the line number changed its saved parameter.");
         Check(rows.Where(r=>r.Path[^1] is "qrRandomLength" or "qrLength").All(r=>r.ReadOnly),"QR derived lengths can be edited.");
         var random=rows.Single(r=>r.Path[^1]=="qrRandomLength");Check(editor.Value(random)=="6","QR random length did not derive from article fields.");editor.Set(random,"999");Check(editor.Value(random)=="6","Read-only QR random length was changed.");
         Check(rows.Where(r=>r.Path[^1] is "transport" or "cpu" or "protocol" or "windowsDpi" or "pictureDpi" or "authentication" or "language" or "rotation").All(r=>r.Choices?.Length>0),"Preset settings became untyped text fields.");

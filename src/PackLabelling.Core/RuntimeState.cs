@@ -226,7 +226,7 @@ public sealed class RuntimeState {
                 Generation=old.Generation+(interrupted?1:0),Exchange=frame is null?null:
                     new(old.RunEpoch==frame.RunEpoch?old.Exchange?.PcHeartbeat:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.PcStatusSentUtc:null,
                         old.RunEpoch==frame.RunEpoch?old.Exchange?.MarkingEnabled:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.AutomaticEnabled:null,
-                        [new("Запрос",frame.Request),new("Готов",frame.Ready),new("Этикетка готова",frame.LabelReady),new("Запрос нанесения",frame.ApplyRequest),new("Печать завершена",frame.PrintFinished),new("Авария",frame.Fault)],frame.PcHeartbeatHealthy) };
+                        [new("Запрос",frame.Request),new("Готов",frame.Ready),new("Этикетка готова",frame.LabelReady),new("Запрос нанесения",frame.ApplyRequest),new("Печать завершена",frame.PrintFinished),new("Авария",frame.Fault)],frame.PcHeartbeatHealthy,frame.ProductCode) };
             if(allowed){_frames[id]=frame!;_heartbeatAt[id]=(health!.LastHeartbeatTimestamp,health.LastHeartbeatUtc);}
             else {_frames.Remove(id);_heartbeatAt.Remove(id);}
             if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");

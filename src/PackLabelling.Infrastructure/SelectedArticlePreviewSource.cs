@@ -76,6 +76,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         Alias("Номенклатура","PRODUCT_NAME");Alias("НормативныйДокумент","Standart");Alias("РазмерРулона","RollDimensions");Alias("Масса1квм","Mass1sqm");
         Alias("НомерПартии","BATCH");Alias("ДатаВыпускаБезВека","BATCH_DATE_SHORT");Alias("ДатаВыпуска","BATCH_DATE");
         Alias("EAN13",marker==MarkerId.Roll?"EANCodeSingle":"EANCodeGroup");
+        QrRules.BindVariablePart(fields);
         if(fields.Count>128||fields.Any(p=>p.Value.Length>2048)||fields.Values.Sum(v=>v.Length)>65536)
             throw new InvalidDataException("Данные артикула превышают размер, допустимый для макета.");
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");

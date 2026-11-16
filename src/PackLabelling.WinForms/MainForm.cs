@@ -31,6 +31,7 @@ internal sealed class MainForm : Form {
     private readonly LabelPreview _rollPreview=new(UnitKind.Roll){Compact=true},_palletPreview=new(UnitKind.Pallet){Compact=true};
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
+    private readonly StatusIndicator[] _statusIcons=Enum.GetValues<StatusGlyph>().Select(g=>new StatusIndicator(g)).ToArray();
     private readonly DataGridView _grid=new();
     private readonly Label _rollMode=Theme.Label("",13),_palletMode=Theme.Label("",13);
     private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
@@ -96,6 +97,9 @@ internal sealed class MainForm : Form {
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode,_markers[0]]);
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_palletMode,_markers[1],_markers[2]]);
         _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
+        _status.Controls.AddRange(_statusIcons);
+        for(int i=0;i<4;i++)_statusLabels[i].Visible=false;
+        _statusLabels[6].TextAlign=ContentAlignment.MiddleRight;
         _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_retryApplication,_manualApplied]);
         _rollRecoveryPanel.Visible=false;
         _recoveryHints.SetToolTip(_manualApplied,"Только после фактического ручного наклеивания напечатанной этикетки.");
@@ -219,8 +223,10 @@ internal sealed class MainForm : Form {
         _serviceState.SetBounds(12,6,Math.Max(1,page.Width-24),40);
         _serviceList.SetBounds(6,52,Math.Max(1,page.Width-12),Math.Max(1,page.Height-58));
         if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
-        int[] stops=[9,244,440,680,900,1140,1494,1911];
-        for(int i=0;i<7;i++){int x=stops[i]*w/1920;int right=stops[i+1]*w/1920;_statusLabels[i].SetBounds(x+gap,0,Math.Max(1,right-x-2*gap),40);}
+        for(int i=0;i<_statusIcons.Length;i++)_statusIcons[i].SetBounds(12+i*48,0,40,40);
+        _statusLabels[4].SetBounds(212,0,280,40);
+        _statusLabels[5].SetBounds(500,0,Math.Max(1,w-780),40);
+        _statusLabels[6].SetBounds(w-268,0,256,40);
     }
     private void Render() {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
@@ -255,6 +261,12 @@ internal sealed class MainForm : Form {
         _statusLabels[5].Text=s?.Simulation==true?"Синхронизация: имитация":s?.Databases?.Error is not null?"Синхронизация: ошибка":s?.Databases?.RemoteConnected!=true?"Синхронизация: ожидание":s.Databases.PendingRecords>0?"Синхронизация: передача":"Синхронизация: завершена";
         _statusLabels[5].ForeColor=s?.Simulation!=true&&s?.Databases?.Error is not null?Theme.Red:Theme.Ink;
         _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
+        _statusIcons[0].ShowState(_statusLabels[0].Text,_statusLabels[0].ForeColor);
+        bool automatic=s?.Marking is {RollAutomaticReady:true} or {PalletAutomaticReady:true};
+        _statusIcons[1].ShowState(s?.Configuration?.RestartRequired==true?"Требуется перезапуск службы":_statusLabels[1].Text,
+            !_online?Theme.Red:s?.Configuration?.Blocked==true?Color.DarkOrange:automatic?Theme.Green:Theme.Muted);
+        _statusIcons[2].ShowState(_statusLabels[2].Text,s?.Simulation==true?Theme.Muted:_statusLabels[2].ForeColor);
+        _statusIcons[3].ShowState(_statusLabels[3].Text,_statusLabels[3].ForeColor);
         _rollDisabled.ObserveMode(s?.Marking?.RollEnabled!=false);_palletDisabled.ObserveMode(s?.Marking?.PalletEnabled!=false);
         _rollDisabled.Enabled=_palletDisabled.Enabled=_online&&!_sending&&s?.Marking is not null&&s.Configuration?.Blocked!=true;
         ShowMode(_rollMode,_rollDisabled,s?.Marking?.RollEnabled==true,s?.Marking?.RollAutomaticReady==true,s?.Marking?.RollMessage);
@@ -297,6 +309,7 @@ internal sealed class MainForm : Form {
     private void UpdateService(UiSnapshot s) {
         if(_selectedTab!=5)return;
         PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
+        PlcRole[] lines=[PlcRole.RollLine,PlcRole.PalletLine,PlcRole.PalletSide2Line];
         for(int i=0;i<roles.Length;i++) {
             var plc=s.Plcs.SingleOrDefault(p=>p.Role==roles[i]);
             var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc?.Id);
@@ -304,6 +317,7 @@ internal sealed class MainForm : Form {
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
                 s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite);
+            _serviceCards[i].SetLine(s.Plcs.SingleOrDefault(p=>p.Role==lines[i]),_online,s.Product.Code);
         }
     }
     private void UpdateExchangeAge() {

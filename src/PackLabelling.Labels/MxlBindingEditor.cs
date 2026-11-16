@@ -25,15 +25,25 @@ public sealed class MxlBindingEditor {
     private LabelProfile _profile;
     private readonly bool _shared;
     public IReadOnlyList<MxlBindingTarget> Targets {get;}
-    public MxlBindingEditor(byte[] bytes,string profileJson,bool shared=false) {
+    public MxlBindingEditor(byte[] bytes,string? profileJson=null,bool shared=false) {
         _shared=shared;
         _bytes=bytes.ToArray();_document=MxlDocument.Load(_bytes);
-        _profile=JsonSerializer.Deserialize<LabelProfile>(profileJson,Json)??throw new InvalidDataException("Пустой профиль MXL.");
+        _profile=profileJson is null?MxlFilePreview.ProfileFor(_document):
+            JsonSerializer.Deserialize<LabelProfile>(profileJson,Json)??throw new InvalidDataException("Пустой профиль MXL.");
         _profile.Validate();Targets=Describe().AsReadOnly();
     }
     public string ProfileJson=>JsonSerializer.Serialize(_profile);
     public string QrErrorCorrection=>_profile.QrErrorCorrection;
     public string QrErrorCorrectionField=>_profile.QrErrorCorrectionField;
+    // Preserve the selected article and printer geometry; substitute only this editor's mappings.
+    public ArticlePreviewData ApplyTo(ArticlePreviewData data) {
+        var profile=Copy();
+        if(_shared) {
+            var printing=data.ProfileJson is null?profile:JsonSerializer.Deserialize<LabelProfile>(data.ProfileJson,Json)??throw new InvalidDataException("Пустой профиль MXL.");
+            profile=MxlDataProfile.Read(ProfileJson).Apply(printing,_document,allowOverrides:true);
+        }
+        return data with{ProfileJson=JsonSerializer.Serialize(profile)};
+    }
     public void ConfigureQr(string level,string source) {
         var next=Copy();next.QrErrorCorrection=level;next.QrErrorCorrectionField=source.Trim();Commit(next);
     }

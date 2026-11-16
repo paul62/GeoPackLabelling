@@ -7,6 +7,7 @@ internal sealed class MxlBindingCanvas:Control {
     private float _zoom=1;
     private PointF _offset;
     private Point? _drag;
+    internal bool HasImage=>_image is not null;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal IReadOnlyList<MxlBindingTarget> Targets {get;set;}=[];
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]

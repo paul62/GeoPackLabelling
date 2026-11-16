@@ -18,6 +18,16 @@ internal static class ManualCodePreviewChecks {
             if(type=="Code128")LogisticsRules.Validate(value);
         }
         Reject(()=>MxlCodePreview.Generate(""));
+        string prefix="https://x/01";
+        string sample=MxlCodePreview.Generate("Qr",prefix);
+        Check(sample.Length==QrRules.Length&&sample.StartsWith(prefix,StringComparison.Ordinal),"QR sample discarded its article prefix.");
+        var parts=new Dictionary<string,string>{{"УникКод",sample},{"QRSiteAddress","https://x/"},{"QRManufacturer","01"},{QrRules.VariablePartField,"STALE"}};
+        QrRules.BindVariablePart(parts);
+        Check(parts[QrRules.VariablePartField]==sample[prefix.Length..],"Variable QR text differs from the generated payload.");
+        parts["УникКод"]=new('x',QrRules.Length);QrRules.BindVariablePart(parts);
+        Check(!parts.ContainsKey(QrRules.VariablePartField),"A mismatched QR retained stale protection text.");
+        parts.Remove("QRManufacturer");QrRules.BindVariablePart(parts,sample);
+        Check(!parts.ContainsKey(QrRules.VariablePartField),"Variable QR text was guessed without its prefix.");
         foreach(var code in new[]{new PreviewCode("x","Qr",new string('x',26)),new("x","Qr",new string(' ',27)),new("x","Code128","   "),new("x","Ean13","1234567890123"),new("x","Code128","тест"),new("x","Code128","abc\n"),new("x","","123")})Reject(()=>MxlCodePreview.Validate(code));
         return Task.CompletedTask;
     }
@@ -58,6 +68,20 @@ internal static class ManualCodePreviewChecks {
         Check(!MxlCodePreview.Render(bytes,incomplete,codes).MissingFields.Contains("EAN13"),"An explicit EAN override did not fill a missing profile binding.");
         var restored=MxlCodePreview.Render(bytes,data,[]).Image;
         Check(restored.Png.SequenceEqual(ArticleMxlPreview.Render(bytes,data).Image.Png),"Clearing manual codes did not restore the article raster.");
+        var variableProfile=LabelChecks.Profile(203,"WindowsDriver");variableProfile.JobBindings.Clear();
+        variableProfile.JobBindings["QR_CAPTION"]=QrRules.VariablePartField;
+        variableProfile.NamedTextFields["EAN13_Доп_0_ОБР_У0_text"]="QR_CAPTION";
+        var variableFields=new Dictionary<string,string>(fields){["QRSiteAddress"]="https://x/",["QRManufacturer"]="01"};
+        string qrSample=MxlCodePreview.Generate("Qr","https://x/01");
+        var variableData=data with{Fields=variableFields,ProfileJson=JsonSerializer.Serialize(variableProfile)};
+        var variableCodes=new[]{codes[0] with{Value=qrSample},codes[1]};
+        var variableResult=MxlCodePreview.Render(bytes,variableData,variableCodes);
+        // Prefix length is computed from the actual article, independently of QRUniqueLength.
+        string suffix=qrSample[(variableFields["QRSiteAddress"]+variableFields["QRManufacturer"]).Length..];
+        var expectedVariable=new Dictionary<string,string>(variableFields){["УникКод"]=qrSample,["EAN13"]=codes[1].Value,
+            [QrRules.VariablePartField]=suffix,["QR_CAPTION"]=suffix};
+        var expectedResult=new MxlConverter().Convert(MxlDocument.Load(bytes),variableProfile,expectedVariable,previewOnly:true);
+        Check(variableResult.Image.Png.SequenceEqual(expectedResult.Png)&&variableFields["УникКод"]==fields["УникКод"],"Manual QR and its variable caption diverged or changed the article.");
         return Task.CompletedTask;
     }
 }

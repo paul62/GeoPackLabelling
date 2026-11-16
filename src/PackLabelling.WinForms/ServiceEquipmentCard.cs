@@ -12,12 +12,16 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     private PlcServiceIoView? _view;
     private bool _canWrite;
     private readonly ToolTip _notes=new();
+    private readonly LineSignalsPanel _line=new(){Visible=false};
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=true;
-        Controls.AddRange([_title,_status,_heartbeat,_replyAge,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
+    }
+    internal void SetLine(PlcView? plc,bool online,string productCode) {
+        _line.Visible=plc is not null;_line.SetView(plc,online,productCode);PerformLayout();
     }
     public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite) {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
@@ -75,7 +79,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         base.OnLayout(e);if(_title is null)return;
         const int inset=12,gap=8;
         int w=ClientSize.Width;var scroll=AutoScrollPosition;
-        void Place(Control c,int x,int y,int width,int height)=>c.SetBounds(x+scroll.X,y+scroll.Y,Math.Max(1,width),height);
+        int lineHeight=_line.Visible?LineSignalsPanel.ContentHeight+12:0;
+        _line.SetBounds(inset+scroll.X,8+scroll.Y,Math.Max(1,w-24),LineSignalsPanel.ContentHeight);
+        void Place(Control c,int x,int y,int width,int height)=>c.SetBounds(x+scroll.X,y+scroll.Y+lineHeight,Math.Max(1,width),height);
         Place(_title,inset,8,w-278,36);Place(_status,w-254,12,242,30);
         Place(_heartbeat,inset,48,w-24,50);Place(_replyAge,inset,102,w-24,24);
         int exchangeWidth=Math.Max(1,(w-2*inset-gap)/2);
@@ -91,7 +97,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
             Place(row.Command,w-164,y,152,56);
         }
         Place(_empty,inset,450,w-24,56);
-        AutoScrollMinSize=new(0,Math.Max(518,outputTop+_outputs.Count*64+12));
+        AutoScrollMinSize=new(0,lineHeight+Math.Max(518,outputTop+_outputs.Count*64+12));
     }
     internal void CheckLayout() {
         PerformLayout();var scroll=AutoScrollPosition;
@@ -108,6 +114,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     }
     internal static void CheckResponsiveLayout() {
         using var card=new ServiceEquipmentCard("ПОДДОН 1");
+        card.SetLine(new("line",PlcRole.PalletLine,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running),true,"00000001");
         foreach(var size in new[]{new Size(430,460),new Size(500,600),new Size(620,820)}) {
             card.Size=size;card.CreateControl();card.AutoScrollPosition=Point.Empty;card.CheckLayout();
             card.AutoScrollPosition=new Point(0,10000);card.CheckLayout();
@@ -116,6 +123,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         }
     }
     internal void CheckStaleSignals(PlcView? plc,PlcServiceIoView? io) {
+        _line.CheckUnknown(plc);
         if(plc is null||io is null)return;
         SetView(plc,io,true,true);
         if(!_heartbeat.Text.Contains(plc.Heartbeat?.ToString()??"",StringComparison.Ordinal))throw new InvalidOperationException("PLC heartbeat counter is missing.");

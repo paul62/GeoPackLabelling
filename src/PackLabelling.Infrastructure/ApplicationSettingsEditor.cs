@@ -94,7 +94,7 @@ public sealed class ApplicationSettingsEditor {
             if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
-            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
+            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles" or "lineNumber"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
         }
         foreach(var pair in (JsonObject)_root["profiles"]!)Walk(pair.Value,["profiles",pair.Key],"Профиль MXL: "+pair.Key,rows);
         return rows;

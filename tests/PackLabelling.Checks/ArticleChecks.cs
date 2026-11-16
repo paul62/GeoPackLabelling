@@ -69,6 +69,8 @@ internal static class ArticleChecks {
         var retry=await repository.GetUnitAsync(UnitKind.Roll,"2",default);
         var same=await repository.GetOrCreateJobAsync("qr-frozen",MarkerId.Roll,retry,default);
         Check(same.Unit.LabelFields!["УникКод"]==frozen.Unit.LabelFields!["УникКод"],"Retry regenerated the durable QR.");
+        Check(frozen.Unit.LabelFields[QrRules.VariablePartField]==frozen.Unit.LabelFields["УникКод"]["test.invalid00".Length..]&&
+            same.Unit.LabelFields[QrRules.VariablePartField]==frozen.Unit.LabelFields[QrRules.VariablePartField],"Variable QR caption was not frozen with the exact printed code.");
         options.ErpArticles.Enabled=false;await repository.GetProductAsync("00001234",default);
         Check((await repository.GetUnitAsync(UnitKind.Roll,"5",default)).LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal),"ERP disabled did not select the cached article autonomously.");
         options.ErpArticles.Enabled=true;

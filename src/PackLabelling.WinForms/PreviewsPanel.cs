@@ -5,10 +5,13 @@ namespace PackLabelling.WinForms;
 internal sealed class PreviewsPanel : UserControl {
     private readonly EquipmentClient _client;
     private readonly LabelPreview[] _gallery=[new(UnitKind.Roll),new(UnitKind.Pallet),new(UnitKind.Pallet)];
-    private readonly LabelPreview _focused=new(UnitKind.Roll){Compact=true,AutoRotateToFit=true,FileCaption="Макет"};
+    private readonly LabelPreview _focused=new(UnitKind.Roll){Compact=true,FileCaption="Макет"};
     private readonly Panel _actions=new(){AutoScroll=true,Name="PreviewActions"};
     private readonly Button _back=Theme.Button("ВСЕ МАКЕТЫ"),_openMxl=Theme.Button("ОТКРЫТЬ MXL"),_openPrn=Theme.Button("ОТКРЫТЬ PRN"),_print=Theme.Button("ПЕЧАТЬ");
     private readonly Button _editCodes=Theme.Button("ШТРИХКОДЫ И QR");
+    private readonly Button _bindings=Theme.Button("ПРИВЯЗКИ ПОЛЕЙ");
+    private readonly Button _rotate=Theme.Button("ПОВЕРНУТЬ ВИД · 90°");
+    private string? _bindingProfile;
     private PreviewCode[] _codes=[];
     private readonly Button _fill=Theme.Button("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ"),_source=Theme.Button("ИСХОДНЫЙ МАКЕТ");
     private readonly ComboBox _marker=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)},_prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
@@ -21,26 +24,28 @@ internal sealed class PreviewsPanel : UserControl {
         _client=client;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="PreviewsPage";
         _heading.Font=Theme.Font(20);_heading.AutoEllipsis=true;
         _article.AutoEllipsis=true;
-        foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source,_editCodes})button.Font=Theme.Font(18);
+        foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source,_editCodes,_bindings,_rotate})button.Font=Theme.Font(18);
         _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";_fill.Font=Theme.Font(18);
         _notes.Font=Theme.Font(16);
         _marker.Items.AddRange(["РУЛОН","ПОДДОН 1","ПОДДОН 2"]);_marker.SelectedIndex=0;
         _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
         Controls.AddRange([.._gallery,_focused,_actions]);
-        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi,_editCodes]);
+        _actions.Controls.AddRange([_heading,_notes,_back,_openMxl,_openPrn,_print,_fill,_source,_marker,_article,_prnDpi,_editCodes,_bindings,_rotate]);
         _actions.ClientSizeChanged+=(_,_)=>PerformLayout();
-        foreach(var view in _gallery)view.AutoRotateToFit=true;
         foreach(var view in _gallery)view.Click+=(_,_)=>{if(view.Preview is {} image)ShowImage(image);};
-        _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;_codes=[];UpdateMode();};
+        _back.Click+=(_,_)=>{_selected=null;_fileError=null;_mxl=null;_data=null;_fileName=null;_bindingProfile=null;_codes=[];UpdateMode();};
         _openMxl.Click+=async(_,_)=>await OpenFileAsync(false);_openPrn.Click+=async(_,_)=>await OpenFileAsync(true);
         _fill.Click+=async(_,_)=>await FillAsync();_source.Click+=async(_,_)=>{_data=null;_codes=[];await RenderMxlAsync();};
         _editCodes.Click+=async(_,_)=>await EditCodesAsync();
+        _bindings.Click+=async(_,_)=>await EditBindingsAsync();
+        _rotate.Click+=(_,_)=>{_focused.RotateView();_rotate.Text="ПОВЕРНУТЬ ВИД · "+_focused.ViewRotation+"°";};
         _print.Click+=(_,_)=>Print();_prnDpi.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
         _marker.SelectedIndexChanged+=async(_,_)=>{if(_data is not null||_codes.Length>0){_data=null;_codes=[];await RenderMxlAsync();}};
     }
     public void ShowImage(LabelPreviewImage image) {
-        _mxl=null;_data=null;_codes=[];_fileName=null;Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
+        _mxl=null;_data=null;_codes=[];_fileName=null;_bindingProfile=null;ResetOrientation();Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
     }
+    private void ResetOrientation(){_focused.ResetView();_rotate.Text="ПОВЕРНУТЬ ВИД · 90°";}
     private void Show(LabelPreviewImage image,string caption) {
         _fileError=null;_selected=image;_focused.FileCaption=caption+" · "+image.Info.Language;_focused.ShowPreview(image);
         _heading.Text=caption+(image.Info.Warnings.Length>0?"\nЕсть замечания":"");_notes.Text=string.Join("\r\n",image.Info.Warnings);
@@ -59,7 +64,7 @@ internal sealed class PreviewsPanel : UserControl {
                 if(stream.Length<1||stream.Length>limit)throw new InvalidDataException(prn?"PRN должен иметь размер до 20 МБ.":"MXL должен иметь размер до 5 МБ.");
                 byte[] buffer=new byte[checked((int)stream.Length)];await stream.ReadExactlyAsync(buffer,ct);return buffer;
             },ct);
-            if(IsDisposed)return;_fileName=Path.GetFileName(path);_data=null;_codes=[];_mxl=prn?null:bytes;
+            if(IsDisposed)return;_fileName=Path.GetFileName(path);_data=null;_codes=[];_bindingProfile=null;ResetOrientation();_mxl=prn?null:bytes;
             if(!prn){await RenderMxlCoreAsync();return;}
             var decoded=await Task.Run(()=>PrnPreview.Decode(bytes),ct);if(IsDisposed)return;
             byte[] png=decoded.Png();_prnDpi.SelectedIndex=0;
@@ -77,10 +82,22 @@ internal sealed class PreviewsPanel : UserControl {
     private async Task EditCodesAsync() {
         if(_loading||_mxl is null)return;
         try {
-            using var editor=new PreviewCodeEditor(MxlCodePreview.Describe(_mxl,_data,_codes));
+            using var editor=new PreviewCodeEditor(MxlCodePreview.Describe(_mxl,BindingData,_codes),BindingData);
             if(editor.ShowDialog(this)!=DialogResult.OK)return;
             _codes=editor.Result;await RenderMxlAsync();
         } catch(Exception ex){_notes.Text="Коды: "+ex.Message;UpdateMode();}
+    }
+    private ArticlePreviewData? BindingData=>_data is null?null:_bindingProfile is null?_data:
+        new MxlBindingEditor(_mxl!,_bindingProfile,shared:true).ApplyTo(_data);
+    private async Task EditBindingsAsync() {
+        if(_loading||_mxl is null)return;
+        try {
+            string? profile=_bindingProfile??_data?.ProfileJson;
+            using var editor=new MxlBindingsForm(_mxl,profile,_client,(MarkerId)_marker.SelectedIndex,_fileName??"MXL",shared:true,data:_data,preview:true);
+            if(editor.ShowDialog(this)!=DialogResult.OK)return;
+            _bindingProfile=editor.ProfileJson;_data=editor.PreviewData;_codes=[];
+            await RenderMxlAsync();
+        } catch(Exception ex){_notes.Text="Привязки: "+ex.Message;UpdateMode();}
     }
     private async Task RenderMxlAsync() {
         if(_loading||_mxl is null)return;_loading=true;UpdateMode();
@@ -90,7 +107,7 @@ internal sealed class PreviewsPanel : UserControl {
         finally{if(!IsDisposed){_loading=false;UpdateMode();}}
     }
     private async Task RenderMxlCoreAsync() {
-        byte[] bytes=_mxl??throw new InvalidOperationException("Откройте MXL.");var data=_data;var codes=_codes.ToArray();string name=_fileName??"MXL";var ct=_filesStop.Token;
+        byte[] bytes=_mxl??throw new InvalidOperationException("Откройте MXL.");var data=BindingData;var codes=_codes.ToArray();string name=_fileName??"MXL";var ct=_filesStop.Token;
         var rendered=await Task.Run(()=> {
             if(codes.Length>0){var manual=MxlCodePreview.Render(bytes,data,codes,ct);return (Image:manual.Image,Dpi:manual.Dpi);}
             if(data is null)return (Image:MxlFilePreview.Render(bytes,ct),Dpi:203);
@@ -99,6 +116,7 @@ internal sealed class PreviewsPanel : UserControl {
         if(IsDisposed)return;
         string note=data is null?"Исходный MXL. Номера в квадратных скобках обозначают параметры; данные артикула не подставлены.":
             $"Данные {(data.Source==PreviewArticleSource.Local?"локального артикула":"текущей продукции ERP")}: {data.Product.Code} · партия {data.Product.Batch} от {data.Product.BatchDate:dd.MM.yyyy}. Рабочая партия линии не изменена.";
+        if(_bindingProfile is not null)note+=" Привязки изменены для текущего просмотра; производственные профили не изменены.";
         Show(Image(bytes,rendered.Image.Png,rendered.Image.Raster.Width,rendered.Image.Raster.Height,rendered.Dpi,"MXL",[note,..rendered.Image.Warnings]),name);
     }
     private LabelPreviewImage Image(byte[] source,byte[] png,int width,int height,int dpi,string language,string[] warnings)=>
@@ -139,7 +157,9 @@ internal sealed class PreviewsPanel : UserControl {
         bool focused=_selected is not null||_fileError is not null;
         foreach(var view in _gallery)view.Visible=!focused;
         _focused.Visible=focused;_back.Visible=focused;_notes.Visible=focused&&!string.IsNullOrWhiteSpace(_notes.Text);
-        _editCodes.Visible=_fill.Visible=_source.Visible=_marker.Visible=_mxl is not null;
+        _rotate.Visible=focused;_rotate.Enabled=!_loading&&_selected is not null;
+        _bindings.Visible=_editCodes.Visible=_fill.Visible=_source.Visible=_marker.Visible=_mxl is not null;
+        _bindings.Enabled=!_loading&&_mxl is not null;
         _fill.Enabled=!_loading&&_online&&_mxl is not null;_source.Enabled=!_loading&&(_data is not null||_codes.Length>0);_editCodes.Enabled=!_loading&&_mxl is not null;_marker.Enabled=!_loading;
         _openMxl.Enabled=_openPrn.Enabled=_back.Enabled=!_loading;
         _prnDpi.Visible=_selected is not null&&_selected.Info.Dpi==0;_prnDpi.Enabled=!_loading;
@@ -165,8 +185,8 @@ internal sealed class PreviewsPanel : UserControl {
             control.SetBounds(8+scroll.X,y+scroll.Y,contentWidth,height);y+=height+8;
         }
         bool focused=_selected is not null||_fileError is not null,prn=_selected is not null&&_selected.Info.Dpi==0,mxl=_mxl is not null;
-        Place(_heading,88);Place(_print,56);Place(_openMxl,56);Place(_openPrn,56);Place(_back,56,focused);
-        Place(_editCodes,56,mxl);Place(_fill,56,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
+        Place(_heading,88);Place(_print,56);Place(_rotate,56,focused);Place(_openMxl,56);Place(_openPrn,56);Place(_back,56,focused);
+        Place(_bindings,56,mxl);Place(_editCodes,56,mxl);Place(_fill,56,mxl);Place(_source,56,mxl);Place(_marker,42,mxl);Place(_prnDpi,42,prn);
         Place(_article,112,mxl||prn);Place(_notes,200,focused&&!string.IsNullOrWhiteSpace(_notes.Text));
         _actions.AutoScrollMinSize=new Size(0,y);
     }
@@ -191,13 +211,18 @@ internal sealed class PreviewsPanel : UserControl {
         string? original=_selected?.Info.PngSha256;
         var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductCode:"00000002",PreviewSource:PreviewArticleSource.Local),default);
         _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
-        using(var bindings=new MxlBindingsForm(_mxl,_data.ProfileJson??System.Text.Json.JsonSerializer.Serialize(new LabelProfile{Dpi=203,Language="WindowsDriver",AllowFontSubstitution=true}),_client,MarkerId.Roll,"Проверка привязок"))
+        using(var bindings=new MxlBindingsForm(_mxl,_data.ProfileJson,_client,MarkerId.Roll,"Проверка привязок",shared:true,data:_data,preview:true)) {
             await bindings.CheckEditorAsync();
+            _bindingProfile=bindings.ProfileJson;_data=bindings.PreviewData;await RenderMxlCoreAsync();CheckSidebarSizes();
+        }
         using(var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],Path.GetTempPath(),_client)){profiles.CheckLayoutSizes();profiles.CheckEditing();}
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
         if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);
-        using(var editor=new PreviewCodeEditor(descriptions))foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}
+        using(var editor=new PreviewCodeEditor(descriptions)) {
+            foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}
+            editor.CheckGeneration();
+        }
         var qr=descriptions.Single(c=>c.Name=="QRкод1") with{Symbology="Qr"};
         _codes=[qr with{Value="invalid"}];await RenderMxlAsync();
         if(_selected is not null||_print.Enabled)throw new InvalidOperationException("Invalid manual code left an old image printable.");
@@ -216,7 +241,7 @@ internal sealed class PreviewsPanel : UserControl {
             await picker.CheckSourcesAsync();
         }
         if((await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product!=before)throw new InvalidOperationException("Preview selection changed the active product.");
-        _selected=null;_mxl=null;_data=null;_fileName=null;_codes=[];UpdateMode();CheckLayout();
+        _selected=null;_mxl=null;_data=null;_fileName=null;_bindingProfile=null;_codes=[];UpdateMode();CheckLayout();
     }
     private void CheckSidebarSizes() {
         var original=Size;

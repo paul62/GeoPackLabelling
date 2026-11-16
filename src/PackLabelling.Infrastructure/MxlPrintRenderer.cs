@@ -35,6 +35,8 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         } else if(profile.Language=="WindowsDriver")throw new InvalidDataException("PNG макет WindowsDriver нельзя передавать на FTP/TCP.");
         var values=new Dictionary<string,string>(StringComparer.Ordinal);
         if(job.Unit.LabelFields is not null)foreach(var pair in job.Unit.LabelFields)values.Add(pair.Key,pair.Value);
+        PackLabelling.Contracts.QrRules.BindVariablePart(values);
+        var sources=new Dictionary<string,string>(values,StringComparer.Ordinal);
         var common=new Dictionary<string,string> {
             ["PRODUCT_CODE"]=job.Unit.Product.Code,["PRODUCT_NAME"]=job.Unit.Product.Name,["BATCH"]=job.Unit.Product.Batch,
             ["BATCH_DATE"]=job.Unit.Product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture),
@@ -44,10 +46,19 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             ["JOB_SEQUENCE"]=job.Sequence.ToString(CultureInfo.InvariantCulture)
         };
         foreach(var binding in profile.JobBindings) {
-            if(!common.TryGetValue(binding.Value,out var value) && !(job.Unit.LabelFields?.TryGetValue(binding.Value,out value)??false))throw new InvalidDataException("Unknown job binding: "+binding.Value);
+            if(binding.Value==PackLabelling.Contracts.QrRules.VariablePartField)continue;
+            if(!common.TryGetValue(binding.Value,out var value) && !sources.TryGetValue(binding.Value,out value))throw new InvalidDataException("Unknown job binding: "+binding.Value);
             if(!profile.AllowDataBindingOverrides&&values.TryGetValue(binding.Key,out var existing) && existing!=value)
                 throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
             values[binding.Key]=value;
+        }
+        var qrFields=profile.Barcodes.Values.Where(b=>b.Symbology=="Qr").Select(b=>b.Field).Distinct(StringComparer.Ordinal).ToArray();
+        PackLabelling.Contracts.QrRules.BindVariablePart(values,qrFields.Length==1?values.GetValueOrDefault(qrFields[0]):null);
+        foreach(var binding in profile.JobBindings.Where(b=>b.Value==PackLabelling.Contracts.QrRules.VariablePartField)) {
+            if(!values.TryGetValue(PackLabelling.Contracts.QrRules.VariablePartField,out var part))throw new InvalidDataException("Нельзя определить изменяемую часть QR: проверьте QRSiteAddress, QRManufacturer и готовый QR.");
+            if(!profile.AllowDataBindingOverrides&&values.TryGetValue(binding.Key,out var existing)&&existing!=part)
+                throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
+            values[binding.Key]=part;
         }
         var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct),ct);
         return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray());

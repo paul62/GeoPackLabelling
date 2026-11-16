@@ -12,14 +12,25 @@ public static class ArticleMxlPreview {
         profile.Language="WindowsDriver";profile.Validate();
         profile=MxlDataProfile.Read(JsonSerializer.Serialize(profile)).Apply(profile,document);
         var values=new Dictionary<string,string>(data.Fields,StringComparer.Ordinal);
+        QrRules.BindVariablePart(values);
+        var sources=new Dictionary<string,string>(values,StringComparer.Ordinal);
         var missing=new HashSet<string>(StringComparer.Ordinal);var warnings=new List<string>(data.Warnings);
         foreach(var binding in profile.JobBindings) {
-            if(!data.Fields.TryGetValue(binding.Value,out var value)||string.IsNullOrWhiteSpace(value)){missing.Add(binding.Key);continue;}
+            if(binding.Value==QrRules.VariablePartField)continue;
+            if(!sources.TryGetValue(binding.Value,out var value)||string.IsNullOrWhiteSpace(value)){missing.Add(binding.Key);continue;}
             if(!profile.AllowDataBindingOverrides&&values.TryGetValue(binding.Key,out var existing)&&existing!=value)throw new InvalidDataException("Поле артикула конфликтует с привязкой профиля: "+binding.Key);
             values[binding.Key]=value;
         }
         var filled=MxlCodePreview.Apply(document,profile,values,codes);
         missing.ExceptWith(filled);
+        var qrFields=profile.Barcodes.Values.Where(b=>b.Symbology=="Qr").Select(b=>b.Field).Distinct(StringComparer.Ordinal).ToArray();
+        QrRules.BindVariablePart(values,qrFields.Length==1?values.GetValueOrDefault(qrFields[0]):null);
+        foreach(var binding in profile.JobBindings.Where(b=>b.Value==QrRules.VariablePartField)) {
+            if(!values.TryGetValue(QrRules.VariablePartField,out var part)){missing.Add(binding.Key);continue;}
+            if(!profile.AllowDataBindingOverrides&&sources.TryGetValue(binding.Key,out var existing)&&existing!=part)
+                throw new InvalidDataException("Поле артикула конфликтует с привязкой профиля: "+binding.Key);
+            values[binding.Key]=part;
+        }
         // A file opened by the operator need not contain every named item from
         // the selected marker's profile. Only apply bindings to items in this file.
         foreach(string name in profile.NamedTextFields.Keys.ToArray())if(!document.NamedItems.Any(n=>n.Name==name&&n.Range is not null))profile.NamedTextFields.Remove(name);

@@ -58,6 +58,21 @@ internal static class MxlBindingChecks {
             var product=new ProductData("100241","TEST PRODUCT",fields["НомерПартии"],new(2026,10,16));
             fields["PRODUCT_NAME"]=product.Name;fields["BATCH"]=product.Batch;fields["BATCH_DATE_SHORT"]="16.10.26";
             var data=new ArticlePreviewData(product,MarkerId.Roll,fields,null,[]);
+            // Opening the preview editor with existing ERP aliases must allow a deliberate
+            // replacement without changing the article, frozen fields or printer geometry.
+            var boundFields=new Dictionary<string,string>(fields){["Номенклатура"]="OLD NAME"};
+            var boundData=data with{Fields=boundFields,ProfileJson=JsonSerializer.Serialize(profile)};
+            var previewEditor=new MxlBindingEditor(bytes,boundData.ProfileJson,shared:true);
+            previewEditor.Bind(previewEditor.Targets.First(t=>t.Name=="Номенклатура"),"ProductCategory");
+            var applied=previewEditor.ApplyTo(boundData);
+            var result=ArticleMxlPreview.Render(bytes,applied);
+            Check(!result.Image.Warnings.Any(w=>w.Contains("[?]",StringComparison.Ordinal)),"Preview editor failed to override an existing ERP alias.");
+            Check(applied.Product==boundData.Product&&boundData.Fields["Номенклатура"]=="OLD NAME"&&boundData.ProfileJson==JsonSerializer.Serialize(profile),"Preview binding changed its original article or profile.");
+            var appliedProfile=Profile(applied.ProfileJson!);
+            Check(appliedProfile.WidthMm==profile.WidthMm&&appliedProfile.HeightMm==profile.HeightMm&&appliedProfile.Dpi==profile.Dpi&&appliedProfile.Rotation==profile.Rotation,"Applying preview bindings changed print dimensions.");
+            var nextArticle=boundData with{Fields=new(boundFields){["ProductCategory"]="NEXT ARTICLE"}};
+            Check(LabelIdentity.Hash(ArticleMxlPreview.Render(bytes,previewEditor.ApplyTo(nextArticle)).Image.Png)!=LabelIdentity.Hash(result.Image.Png),"Changing the selected article retained old substitution values.");
+            Check(new MxlBindingEditor(bytes).Targets.Count>0,"Opening bindings without article data requires a profile.");
             var preview=model.Render(data);
             Check(preview.Png.Length>1000&&!preview.Warnings.Any(w=>w.Contains("[?]",StringComparison.Ordinal)),"Visual preview did not resolve the saved sources.");
             fields.Remove("ProductCategory");
@@ -71,6 +86,15 @@ internal static class MxlBindingChecks {
             var job=new PrintJob(Guid.NewGuid(),"visual-bindings",MarkerId.Roll,unit,1,JobStage.Queued);
             var printed=await new MxlPrintRenderer(saved,root).PrepareAsync(job,default);
             Check(printed.Png is {Length:>1000}&&printed.Dpi==203&&printed.Language=="WindowsDriver","Edited profile was not accepted by the production renderer.");
+            var captionProfile=Profile(model.ProfileJson);
+            captionProfile.NamedTextFields[caption.Name]="QR_CAPTION";captionProfile.JobBindings["QR_CAPTION"]=QrRules.VariablePartField;
+            saved.MxlProfiles["roll.json"]=JsonSerializer.Serialize(captionProfile);
+            var captionFields=new Dictionary<string,string>(fields){["QRSiteAddress"]="test.",["QRManufacturer"]="01",
+                ["УникКод"]=MxlCodePreview.Generate("Qr","test.01")};
+            var captionUnit=unit with{LabelFields=LabelFieldsConverter.Parse(JsonSerializer.Serialize(captionFields))};
+            var captionPrint=await new MxlPrintRenderer(saved,root).PrepareAsync(job with{Unit=captionUnit},default);
+            var captionPreview=ArticleMxlPreview.Render(bytes,data with{Fields=captionFields,ProfileJson=saved.MxlProfiles["roll.json"]});
+            Check(captionPrint.Png!.SequenceEqual(captionPreview.Image.Png)&&!captionUnit.LabelFields!.ContainsKey(QrRules.VariablePartField),"Production and preview disagree on the QR suffix, or rendering mutated a frozen unit.");
             Check(LabelIdentity.Hash(await File.ReadAllBytesAsync(path))==hash,"Service or visual editor overwrote the 1C MXL.");
         } finally{Directory.Delete(root,true);}
     }

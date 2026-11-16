@@ -59,7 +59,7 @@ public enum PreviewArticleSource { Local, ErpCurrent }
 public sealed record ArticlePreviewData(ProductData Product,MarkerId Marker,Dictionary<string,string> Fields,string? ProfileJson,string[] Warnings,PreviewArticleSource Source=PreviewArticleSource.Local);
 public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null,ArticlePreviewData? ArticlePreview=null,ArticleEditView? ArticleEdit=null);
 
-public sealed record PlcExchangeView(uint? PcHeartbeat,DateTimeOffset? PcStatusSentUtc,bool? MarkingEnabled,bool? AutomaticEnabled,DiscreteSignal[] Signals,bool? PcHeartbeatHealthy=null);
+public sealed record PlcExchangeView(uint? PcHeartbeat,DateTimeOffset? PcStatusSentUtc,bool? MarkingEnabled,bool? AutomaticEnabled,DiscreteSignal[] Signals,bool? PcHeartbeatHealthy=null,string? ProductCode=null);
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,

@@ -14,6 +14,10 @@ internal sealed class LabelPreview : Control {
     public bool Compact {get;set;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool AutoRotateToFit {get;set;}
+    private int _viewTurns;
+    internal int ViewRotation=>_viewTurns*90;
+    internal void RotateView(){_viewTurns=(_viewTurns+1)%4;Invalidate();}
+    internal void ResetView(){_viewTurns=0;Invalidate();}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string? FileCaption {get;set;}
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
@@ -56,9 +60,10 @@ internal sealed class LabelPreview : Control {
             TextRenderer.DrawText(g,message,font,area,Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);return;}
         double normal=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
         double turned=Math.Min((double)area.Width/_image.Height,(double)area.Height/_image.Width);
-        bool rotate=AutoRotateToFit&&turned>normal+0.000001;
-        double scale=rotate?turned:normal;
-        int w=Math.Max(1,(int)((rotate?_image.Height:_image.Width)*scale)),h=Math.Max(1,(int)((rotate?_image.Width:_image.Height)*scale));
+        int turns=(_viewTurns+(AutoRotateToFit&&turned>normal+0.000001?1:0))%4;
+        bool swap=turns%2!=0;
+        double scale=swap?turned:normal;
+        int w=Math.Max(1,(int)((swap?_image.Height:_image.Width)*scale)),h=Math.Max(1,(int)((swap?_image.Width:_image.Height)*scale));
         var paper=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
         // Nearest-neighbour reduction skips source rows/columns completely: a
         // one-pixel cell border can vanish at a particular window size.
@@ -68,17 +73,18 @@ internal sealed class LabelPreview : Control {
         attributes.SetWrapMode(WrapMode.TileFlipXY);
         var saved=g.Save();
         try {
-            if(rotate) {
+            if(turns!=0) {
                 // Rotate the screen drawing only. The frozen PNG and print
                 // dimensions retain the orientation configured in the profile.
-                g.TranslateTransform(paper.Right,paper.Top);g.RotateTransform(90);
-                g.DrawImage(_image,new Rectangle(0,0,paper.Height,paper.Width),0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
+                g.TranslateTransform(turns is 1 or 2?paper.Right:paper.Left,turns is 2 or 3?paper.Bottom:paper.Top);g.RotateTransform(turns*90);
+                g.DrawImage(_image,new Rectangle(0,0,swap?paper.Height:paper.Width,swap?paper.Width:paper.Height),0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
             } else g.DrawImage(_image,paper,0,0,_image.Width,_image.Height,GraphicsUnit.Pixel,attributes);
         } finally{g.Restore(saved);}
         using var pen=new Pen(Theme.Edge);g.DrawRectangle(pen,paper);
     }
     internal static void CheckReducedBorders(string screenshot) {
         CheckAutomaticOrientation();
+        CheckManualOrientation();
         // Exercise this control's actual OnPaint path, rather than just checking
         // its interpolation setting. Odd source coordinates reveal skipped pixels.
         foreach(var size in new[]{new Size(180,140),new Size(310,220),new Size(420,300),new Size(860,610)}) {
@@ -123,6 +129,24 @@ internal sealed class LabelPreview : Control {
             if(view._image.Width!=80||view._image.Height!=160||view._image.GetPixel(5,5).R!=0)
                 throw new InvalidOperationException("Screen rotation mutated the source image used for printing.");
         }
+    }
+    private static void CheckManualOrientation() {
+        using var view=new LabelPreview(UnitKind.Roll){Compact=true,Size=new(360,640)};
+        view._image=new Bitmap(160,80);
+        using(var graphics=Graphics.FromImage(view._image)){graphics.Clear(Color.White);graphics.FillRectangle(Brushes.Black,0,0,40,20);}
+        for(int turns=0;turns<4;turns++) {
+            using var output=new Bitmap(view.Width,view.Height);view.DrawToBitmap(output,view.ClientRectangle);
+            bool swap=turns%2!=0;
+            double scale=Math.Min((view.Width-2)/(swap?80d:160d),(view.Height-2)/(swap?160d:80d));
+            int w=(int)((swap?80:160)*scale),h=(int)((swap?160:80)*scale);
+            int x=1+(view.Width-2-w)/2+(int)(w*(turns is 1 or 2?0.9:0.1));
+            int y=1+(view.Height-2-h)/2+(int)(h*(turns is 2 or 3?0.9:0.1));
+            if(output.GetPixel(x,y).R>50||view.ViewRotation!=turns*90)
+                throw new InvalidOperationException("Manual preview rotation lost the label orientation.");
+            view.RotateView();
+        }
+        if(view.ViewRotation!=0||view._image.Width!=160||view._image.Height!=80||view._image.GetPixel(5,5).R!=0)
+            throw new InvalidOperationException("Manual rotation changed the source label used for printing.");
     }
     protected override void Dispose(bool disposing){if(disposing){_generation++;_image?.Dispose();_image=null;}base.Dispose(disposing);}
 }

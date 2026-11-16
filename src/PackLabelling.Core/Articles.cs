@@ -143,6 +143,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             var cached=await jobs.GetUnitAsync(kind,number,ct);
             if(cached.LabelFields is not {} saved || !QrEnabled(saved.GetValueOrDefault("QREnabled")))return LogisticsCode.Bind(cached,options.Logistics);
             var frozen=saved.ToBuilder();frozen["УникКод"]=OfflineQrCode.Generate(saved.GetValueOrDefault("QRSiteAddress"),saved.GetValueOrDefault("QRManufacturer"),(timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
+            QrRules.BindVariablePart(frozen);
             return LogisticsCode.Bind(cached with{LabelFields=frozen.ToImmutable()},options.Logistics);
         }
         ct.ThrowIfCancellationRequested();var article=_selected??throw new ReferenceDataUnavailableException("Сначала выберите артикул.");
@@ -166,6 +167,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             });
         }
         if(qrEnabled&&fields.TryGetValue("УникКод",out var generatedQr))QrRules.Validate(generatedQr);
+        QrRules.BindVariablePart(fields);
         decimal length=0;int count=0;
         foreach(var binding in options.ErpArticles.UnitBindings) {
             if(!fields.TryGetValue(binding.Value,out var value))throw new InvalidDataException("Нет параметра изделия: "+binding.Value);

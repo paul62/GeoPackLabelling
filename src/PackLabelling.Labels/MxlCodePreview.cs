@@ -25,9 +25,13 @@ public static class MxlCodePreview {
         if(code.Symbology=="Code128"&&(code.Value.Length is <1 or >128||code.Value.Any(c=>c is <' ' or >'~')))throw new InvalidDataException("Code 128: введите от 1 до 128 печатных символов ASCII.");
     }
     // Samples for manual preview only: no station identity, production counters or database writes.
-    public static string Generate(string symbology) {
+    public static string Generate(string symbology,string? qrPrefix=null) {
         string Random(int count,string alphabet)=>new(Enumerable.Range(0,count).Select(_=>alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)]).ToArray());
-        if(symbology=="Qr")return Random(QrRules.Length,"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        if(symbology=="Qr") {
+            qrPrefix??="";
+            if(qrPrefix.Length>=QrRules.Length)throw new InvalidDataException("Префикс не оставляет места для изменяемой части QR.");
+            return qrPrefix+Random(QrRules.Length-qrPrefix.Length,"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        }
         if(symbology=="Code128")return Random(LogisticsRules.Length,"0123456789");
         if(symbology=="Ean13") {
             string digits=Random(12,"0123456789");int sum=digits.Select((c,i)=>(c-'0')*(i%2==0?1:3)).Sum();return digits+((10-sum%10)%10).ToString(System.Globalization.CultureInfo.InvariantCulture);

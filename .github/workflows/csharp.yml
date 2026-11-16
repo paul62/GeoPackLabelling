@@ -41,6 +41,13 @@ jobs:
         run: ./scripts/publish-windows.ps1
       - name: Check published EXEs, printing, IPC and every form tab
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Upload checked Windows test build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PackLabelling-field-bindings-Windows-x64
+          path: artifacts/Windows-x64/
+          retention-days: 14
+          if-no-files-found: error
   databases:
     runs-on: ubuntu-latest
     timeout-minutes: 15
