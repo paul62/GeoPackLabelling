@@ -12,6 +12,7 @@ public sealed class LabelProfile {
     public int PictureDpi {get;set;}=120;
     public string QrErrorCorrection {get;set;}="M";
     public string QrErrorCorrectionField {get;set;}="";
+    public int QrQuietZoneModules {get;set;}=4;
     public string Language {get;set;}="";
     public int Rotation {get;set;}
     public bool AllowFontSubstitution {get;set;}
@@ -29,6 +30,7 @@ public sealed class LabelProfile {
         if(Dpi is not (203 or 300 or 406))throw new InvalidDataException("Укажите фактическое разрешение PM43: 203, 300 или 406 dpi.");
         if(PictureDpi is <72 or >1200)throw new InvalidDataException("Разрешение исходных рисунков MXL должно быть 72..1200 DPI.");
         if(QrErrorCorrection is not ("L" or "M" or "Q" or "H"))throw new InvalidDataException("Выберите защиту QR от повреждений: L, M, Q или H.");
+        if(QrQuietZoneModules is <0 or >16)throw new InvalidDataException("Отступ QR должен быть от 0 до 16 модулей.");
         if(QrErrorCorrectionField.Length>128||QrErrorCorrectionField.Any(char.IsControl))throw new InvalidDataException("Укажите имя поля ERP для защиты QR до 128 символов.");
         if(Language is not ("Fingerprint" or "ZSim" or "WindowsDriver"))throw new InvalidDataException("Выберите язык: Fingerprint, ZSim или WindowsDriver.");
         if(Rotation is not (0 or 90 or 180 or 270))throw new InvalidDataException("Поворот должен быть 0, 90, 180 или 270.");

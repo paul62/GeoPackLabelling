@@ -35,6 +35,7 @@ public sealed class MxlBindingEditor {
     public string ProfileJson=>JsonSerializer.Serialize(_profile);
     public string QrErrorCorrection=>_profile.QrErrorCorrection;
     public string QrErrorCorrectionField=>_profile.QrErrorCorrectionField;
+    public int QrQuietZoneModules=>_profile.QrQuietZoneModules;
     public Dictionary<string,string> ComputedFields=>new(_profile.ComputedFields,StringComparer.Ordinal);
     public void ConfigureComputedFields(IReadOnlyDictionary<string,string> fields) {
         var next=Copy();next.ComputedFields=new(fields,StringComparer.Ordinal);Commit(next);
@@ -56,8 +57,10 @@ public sealed class MxlBindingEditor {
         }
         return data with{ProfileJson=JsonSerializer.Serialize(profile)};
     }
-    public void ConfigureQr(string level,string source) {
-        var next=Copy();next.QrErrorCorrection=level;next.QrErrorCorrectionField=source.Trim();Commit(next);
+    public void ConfigureQr(string level,string source,int? quietZoneModules=null) {
+        var next=Copy();next.QrErrorCorrection=level;next.QrErrorCorrectionField=source.Trim();
+        if(quietZoneModules is {} margin)next.QrQuietZoneModules=margin;
+        Commit(next);
     }
     public void ValidateForPrinting(){_profile.Validate();(_shared?MxlDataProfile.Read(ProfileJson).Apply(_profile,_document):_profile).ValidateNames(_document);}
     public string Source(MxlBindingTarget target) {

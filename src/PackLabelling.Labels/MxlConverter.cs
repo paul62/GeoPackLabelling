@@ -81,7 +81,7 @@ public sealed class MxlConverter {
                             ??throw new InvalidDataException("Для кода «"+name+"» не найдена объединённая ячейка.");
                         rect=Area(range);rect.Inflate(-0.5f,-0.5f);
                     }
-                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field],qrProtection));
+                    WithRotation(canvas,rect,binding.Rotation,area=>DrawBarcode(canvas,area,binding,values[binding.Field],qrProtection,profile.QrQuietZoneModules));
                 }
                 else {
                     DrawPicture(canvas,rect,document,drawing,qpScale,profile.PictureDpi);
@@ -242,13 +242,13 @@ public sealed class MxlConverter {
             border.PathEffect=dots;canvas.DrawRect(rect,border);
         }
     }
-    private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value,string qrErrorCorrection) {
+    private static void DrawBarcode(SKCanvas canvas,SKRect box,BarcodeBinding binding,string value,string qrErrorCorrection,int qrQuietZoneModules) {
         if(binding.Symbology=="Qr")QrRules.Validate(value);
         if(binding.Symbology=="Code128"&&binding.Field==LogisticsRules.PayloadField)LogisticsRules.Validate(value);
         if(binding.Symbology=="Ean13" && !ValidEan13(value))throw new InvalidDataException("EAN-13 должен содержать 13 цифр с правильной контрольной цифрой.");
         // ZXing.Net applies the 1D margin on EACH side. EAN-13 needs at least
         // 11 modules on the left and 7 on the right; use 11 symmetrically.
-        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?4:11}};
+        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,binding.Symbology=="Qr"?qrQuietZoneModules:11}};
         if(binding.Symbology=="Qr") {
             hints[EncodeHintType.CHARACTER_SET]="UTF-8";
             hints[EncodeHintType.ERROR_CORRECTION]=qrErrorCorrection switch {
@@ -260,7 +260,7 @@ public sealed class MxlConverter {
         if(binding.Symbology=="Qr") {
             // Fill the reserved square, rather than adding unused space from
             // rounding the entire symbol down to an integer module scale.
-            // Snap each module edge to a device pixel; retain the four-module
+            // Snap each module edge to a device pixel; retain the configured
             // quiet zone supplied by the encoder and do not stretch the square.
             int size=Math.Min((int)Math.Floor(box.Right)-(int)Math.Ceiling(box.Left),
                 (int)Math.Floor(box.Bottom)-(int)Math.Ceiling(box.Top));

@@ -17,6 +17,7 @@ internal sealed class MxlDataProfilesForm:Form {
     private readonly DataGridView _rules=Grid(),_templates=Grid();
     private readonly ComboBox _qr=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(18),Width=200};
     private readonly TextBox _qrField=new(){Font=Theme.Font(18),Width=220,MaxLength=128,PlaceholderText="Поле ERP, например QRErrorCorrection"};
+    private readonly NumericUpDown _qrMargin=new(){Font=Theme.Font(18),Width=100,Minimum=0,Maximum=16,Value=4};
     private readonly Label _status=Theme.Label("",17);
     private string? _editing;private bool _loading;
     internal EquipmentOptions Result=>_catalog.Build();
@@ -37,12 +38,14 @@ internal sealed class MxlDataProfilesForm:Form {
         left.Controls.Add(actions,0,3);layout.Controls.Add(left,0,0);
         var tabs=new TabControl{Dock=DockStyle.Fill,Font=Theme.Font(18)};
         var rules=new TabPage("Замена данных");var assignments=new TabPage("Макеты → профиль");tabs.TabPages.AddRange([rules,assignments]);
-        var editing=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2,ColumnCount=1};editing.RowStyles.Add(new(SizeType.Absolute,92));editing.RowStyles.Add(new(SizeType.Percent,100));
+        var editing=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2,ColumnCount=1};editing.RowStyles.Add(new(SizeType.Absolute,140));editing.RowStyles.Add(new(SizeType.Percent,100));
         var qrPanel=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true};
         var qrCaption=Theme.Label("Защита QR · по умолчанию",17);qrCaption.Size=new(210,36);
         var erpCaption=Theme.Label("Брать уровень из поля ERP",17);erpCaption.Size=new(210,36);
-        qrPanel.Controls.AddRange([qrCaption,_qr,erpCaption,_qrField]);
+        var marginCaption=Theme.Label("Отступ QR, модулей",17);marginCaption.Size=new(210,36);
+        qrPanel.Controls.AddRange([qrCaption,_qr,erpCaption,_qrField,marginCaption,_qrMargin]);
         qrPanel.SetFlowBreak(_qr,true);
+        qrPanel.SetFlowBreak(_qrField,true);
         _qr.Items.AddRange(["L — около 7%","M — около 15%","Q — около 25%","H — около 30%"]);_qr.SelectedIndex=1;
         editing.Controls.Add(qrPanel,0,0);editing.Controls.Add(_rules,0,1);rules.Controls.Add(editing);assignments.Controls.Add(_templates);
         _rules.Columns.Add(new DataGridViewComboBoxColumn{Name="kind",HeaderText="Тип",DataSource=new[]{"Параметр","Текстовая область","QR","EAN-13","Code 128"},FillWeight=55});
@@ -99,6 +102,7 @@ internal sealed class MxlDataProfilesForm:Form {
         if(_editing is null){_rules.Enabled=false;return;}_rules.Enabled=true;
         var p=MxlDataProfile.Read(_catalog.Read(_editing));_name.Text=_editing;
         _qr.SelectedIndex=p.QrErrorCorrection switch{"L"=>0,"Q"=>2,"H"=>3,_=>1};_qrField.Text=p.QrErrorCorrectionField;
+        _qrMargin.Value=p.QrQuietZoneModules;
         foreach(var pair in p.JobBindings.Where(p=>!p.Key.StartsWith("__mxl_binding_",StringComparison.Ordinal)&&!p.Key.StartsWith("__data_profile_",StringComparison.Ordinal)))_rules.Rows.Add("Параметр",pair.Key,pair.Value);
         foreach(var pair in p.NamedTextFields)_rules.Rows.Add("Текстовая область",pair.Key,p.JobBindings.GetValueOrDefault(pair.Value,pair.Value));
         foreach(var pair in p.Barcodes)_rules.Rows.Add(pair.Value.Symbology switch{"Ean13"=>"EAN-13","Code128"=>"Code 128",_=>"QR"},pair.Key,p.JobBindings.GetValueOrDefault(pair.Value.Field,pair.Value.Field));
@@ -107,7 +111,7 @@ internal sealed class MxlDataProfilesForm:Form {
         if(_editing is null)return;
         if(!_rules.EndEdit())throw new InvalidDataException("Завершите редактирование привязки.");
         var old=MxlDataProfile.Read(_catalog.Read(_editing));
-        var data=new MxlDataProfile{QrErrorCorrection=_qr.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},QrErrorCorrectionField=_qrField.Text.Trim(),ComputedFields=new(old.ComputedFields,StringComparer.Ordinal)};
+        var data=new MxlDataProfile{QrErrorCorrection=_qr.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},QrErrorCorrectionField=_qrField.Text.Trim(),QrQuietZoneModules=(int)_qrMargin.Value,ComputedFields=new(old.ComputedFields,StringComparer.Ordinal)};
         var used=new HashSet<string>(StringComparer.Ordinal);
         foreach(DataGridViewRow row in _rules.Rows) {
             if(row.IsNewRow)continue;
@@ -166,12 +170,12 @@ internal sealed class MxlDataProfilesForm:Form {
     internal void CheckEditing() {
         _rules.Rows.Add("Параметр","Номенклатура","PRODUCT_NAME");
         _rules.Rows.Add("QR","QRкод1","УникКод");
-        _qr.SelectedIndex=3;_qrField.Text="QRErrorCorrection";SaveRules();
+        _qr.SelectedIndex=3;_qrField.Text="QRErrorCorrection";_qrMargin.Value=1;SaveRules();
         string original=_editing??throw new InvalidOperationException("No selected shared profile.");
         int row=_templates.Rows.Add("test.mxl","");_templates.Rows[row].Cells[1].Value=original;
         _name.Text="Общий переименованный";Rename();
         var saved=Result;var data=MxlDataProfile.Read(saved.MxlDataProfiles["Общий переименованный"]);
-        if(saved.MxlTemplateProfiles["test.mxl"]!="Общий переименованный"||data.QrErrorCorrection!="H"||data.QrErrorCorrectionField!="QRErrorCorrection"||data.JobBindings["Номенклатура"]!="PRODUCT_NAME"||!data.Barcodes.ContainsKey("QRкод1"))
+        if(saved.MxlTemplateProfiles["test.mxl"]!="Общий переименованный"||data.QrErrorCorrection!="H"||data.QrErrorCorrectionField!="QRErrorCorrection"||data.QrQuietZoneModules!=1||data.JobBindings["Номенклатура"]!="PRODUCT_NAME"||!data.Barcodes.ContainsKey("QRкод1"))
             throw new InvalidOperationException("Shared profile editor lost rules, QR protection or renamed assignments.");
     }
 }

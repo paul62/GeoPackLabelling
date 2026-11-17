@@ -44,22 +44,44 @@ internal static class QrCorrectionChecks {
         for(int y=(int)Math.Ceiling(top);y<(int)Math.Floor(bottom);y++)for(int x=(int)Math.Ceiling(left);x<(int)Math.Floor(right);x++)if(raster.Black(x,y)) {
             minX=Math.Min(minX,x);maxX=Math.Max(maxX,x);minY=Math.Min(minY,y);maxY=Math.Max(maxY,y);
         }
-        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,4},{EncodeHintType.CHARACTER_SET,"UTF-8"},
+        var hints=new Dictionary<EncodeHintType,object>{{EncodeHintType.MARGIN,profile.QrQuietZoneModules},{EncodeHintType.CHARACTER_SET,"UTF-8"},
             {EncodeHintType.ERROR_CORRECTION,level switch{"L"=>ErrorCorrectionLevel.L,"M"=>ErrorCorrectionLevel.M,"Q"=>ErrorCorrectionLevel.Q,_=>ErrorCorrectionLevel.H}}};
         int modules=new MultiFormatWriter().encode(payload,BarcodeFormat.QR_CODE,0,0,hints).Width;
-        double side=Math.Min(right-left,bottom-top),ink=side*(modules-8)/modules;
+        double side=Math.Min(right-left,bottom-top),ink=side*(modules-2*profile.QrQuietZoneModules)/modules;
         Check(maxX>=minX&&Math.Abs((maxX-minX+1)-ink)<=2&&Math.Abs((maxY-minY+1)-ink)<=2,
-            "QR retained extra blank space beyond its four-module quiet zone at "+profile.Dpi+" DPI / "+level+".");
+            "QR retained extra blank space beyond its configured quiet zone at "+profile.Dpi+" DPI / "+level+".");
         Check(Math.Abs((minX+maxX+1)/2d-(left+right)/2)<=1&&Math.Abs((minY+maxY+1)/2d-(top+bottom)/2)<=1,
             "QR moved away from the center of its original MXL area.");
     }
     public static Task LegacyAndInvalidValues() {
         var old=JsonSerializer.Deserialize<LabelProfile>("{\"Dpi\":203,\"Language\":\"WindowsDriver\"}")!;
-        Check(old.QrErrorCorrection=="M","Old profiles lost their previously fixed M protection.");old.Validate();
+        Check(old.QrErrorCorrection=="M"&&old.QrQuietZoneModules==4&&MxlDataProfile.Read("{}").QrQuietZoneModules==4,"Old profiles lost their QR protection or four-module quiet zone.");old.Validate();
         foreach(string? invalid in new string?[]{null,"","m","High","X"}) {
             old.QrErrorCorrection=invalid!;bool rejected=false;
             try{old.Validate();}catch(InvalidDataException ex){rejected=ex.Message.Contains("QR",StringComparison.Ordinal);}
             Check(rejected,"Invalid QR protection was silently replaced with a different level.");
+        }
+        return Task.CompletedTask;
+    }
+    public static Task ConfiguredQuietZones() {
+        var bytes=LabelChecks.Source();var doc=MxlDocument.Load(bytes);var fields=LabelChecks.Values();
+        foreach(int dpi in new[]{203,300,406})foreach(int margin in new[]{0,1,2,4,8}) {
+            var profile=LabelChecks.Profile(dpi,"WindowsDriver");profile.QrQuietZoneModules=margin;
+            var raster=new MxlConverter().Convert(doc,profile,fields).Raster;
+            CheckOccupiedArea(doc,profile,raster,fields["УникКод"],profile.QrErrorCorrection);
+            Check(LabelChecks.Decode(raster,BarcodeFormat.QR_CODE)==fields["УникКод"],"Configured QR margin changed the payload or made the sample unreadable: "+dpi+" DPI / "+margin+" modules.");
+        }
+        var printing=LabelChecks.Profile(203,"WindowsDriver");
+        var editor=new MxlBindingEditor(bytes,JsonSerializer.Serialize(printing),shared:true);
+        editor.ConfigureQr("H","QRErrorCorrection",0);editor.ConfigureQr("M","");
+        var saved=MxlDataProfile.Read(editor.ProfileJson);
+        Check(saved.QrQuietZoneModules==0&&saved.Apply(printing,doc).QrQuietZoneModules==0&&printing.QrQuietZoneModules==4,"A shared profile or later QR edit lost the chosen margin or changed printer defaults.");
+        string original=editor.ProfileJson;
+        foreach(int invalid in new[]{-1,17}) {
+            bool rejected=false;try{editor.ConfigureQr("M","",invalid);}catch(InvalidDataException){rejected=true;}
+            Check(rejected&&editor.ProfileJson==original,"Invalid QR margin partially changed the editor profile.");
+            rejected=false;try{new MxlDataProfile{QrQuietZoneModules=invalid}.Validate();}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"A shared profile accepted an invalid QR margin.");
         }
         return Task.CompletedTask;
     }

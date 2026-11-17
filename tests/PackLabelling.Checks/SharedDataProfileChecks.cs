@@ -21,6 +21,9 @@ internal static class SharedDataProfileChecks {
         var saved=settings.Build().Application;MxlDataProfiles.Validate(saved);
         Check(saved.MxlDataProfiles.Count==1&&saved.MxlTemplateProfiles.Count==3,"Shared profile or assignments did not survive settings.");
         Check(options.MxlDataProfiles.Count==0&&options.MxlTemplateProfiles.Count==0,"A cancelled draft changed live settings.");
+        second.QrQuietZoneModules=0;options.MxlProfiles["b.json"]=JsonSerializer.Serialize(second);
+        var differentMargins=new MxlDataProfileCatalog(options);
+        Check(differentMargins.Names.Length==2&&differentMargins.Assigned("a.mxl")!=differentMargins.Assigned("b.mxl"),"Migration merged profiles with different QR margins.");
         return Task.CompletedTask;
     }
     public static async Task SharedProfileInProduction() {
@@ -30,6 +33,7 @@ internal static class SharedDataProfileChecks {
             await File.WriteAllBytesAsync(Path.Combine(root,"Templates","a.mxl"),bytes);await File.WriteAllBytesAsync(Path.Combine(root,"Templates","b.mxl"),bytes);
             var printing=LabelChecks.Profile(203,"WindowsDriver");
             var data=MxlDataProfile.Read(JsonSerializer.Serialize(printing));
+            data.QrQuietZoneModules=0;
             data.JobBindings["Номенклатура"]="ProductCategory";
             data.JobBindings["НеВЭтомМакете"]="MissingERPColumn";
             data.Barcodes["QRДругогоМакета"]=new(){Symbology="Qr",Field="OtherQR"};

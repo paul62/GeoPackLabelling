@@ -67,7 +67,7 @@ public sealed class MxlDataProfileCatalog {
         }
     }
     private static string Signature(MxlDataProfile profile)=>JsonSerializer.Serialize(new {
-        profile.QrErrorCorrection,profile.QrErrorCorrectionField,
+        profile.QrErrorCorrection,profile.QrErrorCorrectionField,profile.QrQuietZoneModules,
         Job=profile.JobBindings.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray(),
         Computed=profile.ComputedFields.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray(),
         Text=profile.NamedTextFields.OrderBy(p=>p.Key,StringComparer.Ordinal).ToArray(),

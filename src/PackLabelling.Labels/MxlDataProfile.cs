@@ -6,6 +6,7 @@ namespace PackLabelling.Labels;
 public sealed class MxlDataProfile {
     public string QrErrorCorrection {get;set;}="M";
     public string QrErrorCorrectionField {get;set;}="";
+    public int QrQuietZoneModules {get;set;}=4;
     public Dictionary<string,string> JobBindings {get;set;}=[];
     public Dictionary<string,string> ComputedFields {get;set;}=[];
     public Dictionary<string,BarcodeBinding> Barcodes {get;set;}=[];
@@ -25,6 +26,7 @@ public sealed class MxlDataProfile {
         result.JobBindings=copy.JobBindings;result.Barcodes=copy.Barcodes;result.NamedTextFields=copy.NamedTextFields;
         result.ComputedFields=copy.ComputedFields;
         result.QrErrorCorrection=copy.QrErrorCorrection;result.QrErrorCorrectionField=copy.QrErrorCorrectionField;
+        result.QrQuietZoneModules=copy.QrQuietZoneModules;
         result.AllowDataBindingOverrides=printing.AllowDataBindingOverrides||allowOverrides;
         if(document is not null) {
             result.Barcodes=result.Barcodes.Where(p=>document.NamedItems.Any(n=>n.Name==p.Key&&n.DrawingId is not null)).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);

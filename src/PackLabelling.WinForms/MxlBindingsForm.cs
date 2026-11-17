@@ -29,6 +29,7 @@ internal sealed class MxlBindingsForm:Form {
     private readonly string? _templateFile;
     private ArticlePreviewData? _data;
     private readonly ComboBox _qrLevel=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(17)},_qrSource=new(){DropDownStyle=ComboBoxStyle.DropDown,Font=Theme.Font(17),MaxLength=128};
+    private readonly NumericUpDown _qrMargin=new(){Minimum=0,Maximum=16,Value=4,Font=Theme.Font(17)};
     private readonly CancellationTokenSource _stop=new();
     private bool _rendering;
     internal string ProfileJson=>_model.ProfileJson;
@@ -53,6 +54,8 @@ internal sealed class MxlBindingsForm:Form {
         _qrLevel.Items.AddRange(["L — около 7%","M — около 15%","Q — около 25%","H — около 30%"]);
         _qrLevel.SelectedIndex=_model.QrErrorCorrection switch{"L"=>0,"Q"=>2,"H"=>3,_=>1};
         _qrSource.Items.AddRange(["","QRErrorCorrection"]);_qrSource.Text=_model.QrErrorCorrectionField;
+        Add(Theme.Label("Отступ QR, модулей",17),28);Add(_qrMargin,36);_qrMargin.Value=_model.QrQuietZoneModules;
+        _qrMargin.ValueChanged+=async(_,_)=>await RefreshQrAsync();
         _qrLevel.SelectedIndexChanged+=async(_,_)=>await RefreshQrAsync();
         _qrSource.TextChanged+=async(_,_)=>await RefreshQrAsync();
         Add(Theme.Label("Колесо — масштаб; правая кнопка — перемещение; двойной щелчок — весь макет. MXL не изменяется. "+
@@ -196,7 +199,7 @@ internal sealed class MxlBindingsForm:Form {
             await RenderAsync();
         } catch(Exception ex){_status.Text=ex.Message;}
     }
-    private void ConfigureQr()=>_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},_qrSource.Text);
+    private void ConfigureQr()=>_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},_qrSource.Text,(int)_qrMargin.Value);
     private async Task RefreshQrAsync() {
         if(_rendering)return;
         try{ConfigureQr();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}

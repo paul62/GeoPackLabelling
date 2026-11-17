@@ -104,7 +104,7 @@ public sealed class ApplicationSettingsEditor {
             if(IsMap(path))rows.Add(new(path,group,Caption(path[^1]),JsonValueKind.Object,ReadOnly:true,Map:true));
             foreach(var child in obj) {
                 if(path.Length==2&&path[0]=="profiles"&&Node(["application","mxlDataProfiles"]) is JsonObject {Count:>0}&&
-                    child.Key is "jobBindings" or "computedFields" or "barcodes" or "namedTextFields" or "qrErrorCorrection" or "qrErrorCorrectionField")continue;
+                    child.Key is "jobBindings" or "computedFields" or "barcodes" or "namedTextFields" or "qrErrorCorrection" or "qrErrorCorrectionField" or "qrQuietZoneModules")continue;
                 Walk(child.Value,[..path,child.Key],group,rows);
             }
             return;
@@ -147,6 +147,7 @@ public sealed class ApplicationSettingsEditor {
     private static string Caption(string name)=>Names.GetValueOrDefault(name,name);
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
         ["qrErrorCorrection"]="Защита QR от повреждений",
+        ["qrQuietZoneModules"]="Отступ QR, модулей",
         ["qrErrorCorrectionField"]="Поле ERP для защиты QR (пусто — постоянный уровень)",
         ["dayStart"]="Начало дневной смены, ЧЧ:ММ",["nightStart"]="Начало ночной смены, ЧЧ:ММ",["timeZoneId"]="Часовой пояс линии (Local — системный)",["allowOfflineBatchEntry"]="Разрешить ручной ввод партии без ERP",
         ["probeMode"]="Проверка сети (ICMP с резервом TCP / ICMP / TCP)",["availabilityMode"]="Проверка сети устройства (Default — общая)",["pollIntervalMs"]="Интервал проверки сети, мс",["timeoutMs"]="Ожидание проверки сети, мс",["expiryMs"]="Срок актуальности проверки сети, мс",

@@ -21,6 +21,7 @@ var cases=new (string,Func<Task>)[] {
     ("Applicator indicators expose successful PC writes and expire stale protocol signals",ExchangeIndicatorChecks.SuccessfulWritesAndLostReplies),
     ("QR L/M/Q/H protection is encoded in the final readable print raster at three printer DPIs",QrCorrectionChecks.FinalRasterLevels),
     ("Legacy QR protection stays M and invalid values are rejected",QrCorrectionChecks.LegacyAndInvalidValues),
+    ("QR margins in modules fill their original area and persist through shared profiles without changing payloads",QrCorrectionChecks.ConfiguredQuietZones),
     ("MXL words with different glyph ink extents share the same row baseline",MxlTextLayoutChecks.SharedBaseline),
     ("MXL real-size pictures keep source density separate from printer DPI in preview and production",MxlNativePictureChecks.PhysicalSizeAndProduction),
     ("Intrinsic heavy regular faces and Arial width/weight aliases retain the requested family",FontDiscoveryChecks.IntrinsicWeightAndArialAliases),
