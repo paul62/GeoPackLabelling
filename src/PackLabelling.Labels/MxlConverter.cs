@@ -257,17 +257,31 @@ public sealed class MxlConverter {
             };
         }
         BitMatrix matrix=new MultiFormatWriter().encode(value,binding.Symbology switch{"Qr"=>BarcodeFormat.QR_CODE,"Ean13"=>BarcodeFormat.EAN_13,"Code128"=>BarcodeFormat.CODE_128,_=>throw new InvalidDataException("Неизвестный вид штрихкода.")},0,0,hints);
+        if(binding.Symbology=="Qr") {
+            // Fill the reserved square, rather than adding unused space from
+            // rounding the entire symbol down to an integer module scale.
+            // Snap each module edge to a device pixel; retain the four-module
+            // quiet zone supplied by the encoder and do not stretch the square.
+            int size=Math.Min((int)Math.Floor(box.Right)-(int)Math.Ceiling(box.Left),
+                (int)Math.Floor(box.Bottom)-(int)Math.Ceiling(box.Top));
+            if(size/matrix.Width<2)throw new InvalidDataException($"Код {binding.Symbology} ({binding.Field}) слишком плотный для выбранных размеров и dpi: требуется не меньше 2 точек на модуль.");
+            int x0=Math.Clamp((int)Math.Round(box.MidX-size/2f),(int)Math.Ceiling(box.Left),(int)Math.Floor(box.Right)-size);
+            int y0=Math.Clamp((int)Math.Round(box.MidY-size/2f),(int)Math.Ceiling(box.Top),(int)Math.Floor(box.Bottom)-size);
+            int Edge(int module)=>(int)Math.Round((double)module*size/matrix.Width);
+            using var background=new SKPaint{Color=SKColors.White};canvas.DrawRect(box,background);
+            using var ink=new SKPaint{Color=SKColors.Black,IsAntialias=false};
+            for(int y=0;y<matrix.Height;y++)for(int x=0;x<matrix.Width;x++)if(matrix[x,y])
+                canvas.DrawRect(x0+Edge(x),y0+Edge(y),Edge(x+1)-Edge(x),Edge(y+1)-Edge(y),ink);
+            return;
+        }
         int scale=(int)Math.Floor(box.Width/matrix.Width);
-        if(binding.Symbology=="Qr")scale=Math.Min(scale,(int)Math.Floor(box.Height/matrix.Height));
         if(scale<2)throw new InvalidDataException($"Код {binding.Symbology} ({binding.Field}) слишком плотный для выбранных размеров и dpi: требуется не меньше 2 точек на модуль.");
         int left=(int)Math.Round(box.MidX-matrix.Width*scale/2f);
         int top=(int)Math.Round(box.Top),h=(int)Math.Floor(box.Height);
-        if(binding.Symbology=="Qr"){h=matrix.Height*scale;top=(int)Math.Round(box.MidY-h/2f);}
         using var white=new SKPaint{Color=SKColors.White};canvas.DrawRect(box,white);
         using var black=new SKPaint{Color=SKColors.Black,IsAntialias=false};
         for(int y=0;y<matrix.Height;y++)for(int x=0;x<matrix.Width;x++)if(matrix[x,y]) {
-            if(binding.Symbology=="Qr")canvas.DrawRect(left+x*scale,top+y*scale,scale,scale,black);
-            else canvas.DrawRect(left+x*scale,top,scale,h,black);
+            canvas.DrawRect(left+x*scale,top,scale,h,black);
         }
     }
     public static bool ValidEan13(string s) {
