@@ -15,6 +15,7 @@ internal static class Theme {
             grid.BackgroundColor=Widget;grid.GridColor=Edge;grid.EnableHeadersVisualStyles=false;
             grid.DefaultCellStyle.BackColor=Widget;grid.DefaultCellStyle.ForeColor=Ink;grid.DefaultCellStyle.SelectionBackColor=BlueFill;grid.DefaultCellStyle.SelectionForeColor=Ink;
             grid.ColumnHeadersDefaultCellStyle.BackColor=Canvas;grid.ColumnHeadersDefaultCellStyle.ForeColor=Muted;grid.RowHeadersDefaultCellStyle.BackColor=Canvas;
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor=BlueFill;grid.ColumnHeadersDefaultCellStyle.SelectionForeColor=Ink;
         }else if(control is TextBoxBase or ComboBox or NumericUpDown or ListBox){control.BackColor=Widget;control.ForeColor=Ink;}
         control.ControlAdded+=(_,e)=>{if(e.Control is {} child)Apply(child);};
         foreach(Control child in control.Controls)Apply(child);
