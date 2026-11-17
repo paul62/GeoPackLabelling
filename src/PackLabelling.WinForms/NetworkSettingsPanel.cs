@@ -51,7 +51,7 @@ internal sealed class NetworkSettingsPanel : UserControl {
         _devices.Rows.Clear();
         foreach(var device in view.Values.Devices) {
             string name=device.Kind==NetworkDeviceKind.Plc?snapshot.Plcs.FirstOrDefault(p=>p.Id==device.Id)?.Role switch {
-                PlcRole.RollLine=>"ПЛК упаковки",PlcRole.PalletLine=>"ПЛК паллетайзера",PlcRole.RollApplicator=>"ПЛК аппликатора рулона",
+                PlcRole.RollLine=>"ПЛК намотчика",PlcRole.PalletLine=>"ПЛК паллетайзера",PlcRole.RollApplicator=>"ПЛК аппликатора рулона",
                 PlcRole.PalletSide1Applicator=>"ПЛК аппликатора поддона 1",PlcRole.PalletSide2Applicator=>"ПЛК аппликатора поддона 2",_=>device.Id
             }:device.Id switch{"Roll"=>"Принтер рулона","PalletSide1"=>"Принтер поддона 1","PalletSide2"=>"Принтер поддона 2",_=>device.Id};
             int row=_devices.Rows.Add(name,device.IpAddress,device.Kind==NetworkDeviceKind.WindowsPrinter?"":device.Port);

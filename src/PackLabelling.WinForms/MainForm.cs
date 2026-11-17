@@ -16,7 +16,9 @@ internal sealed class MainForm : Form {
     private readonly HashSet<string> _batchPrompts=[];
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Color.FromArgb(197,197,197)};
     private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ"),new("НАСТРОЙКИ"),new("СЕРВИС")];
-    private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",16),_palletPlc=Theme.Label("НЕТ СВЯЗИ",16);
+    private readonly BorderPanel _rollPlcGroup=new(){BackColor=Theme.Header,Name="WinderPlcStatus"},_palletPlcGroup=new(){BackColor=Theme.Header,Name="PalletizerPlcStatus"};
+    private readonly Label _rollPlcTitle=Theme.Label("ПЛК НАМОТЧИКА",11),_palletPlcTitle=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА",11);
+    private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",14),_palletPlc=Theme.Label("НЕТ СВЯЗИ",14);
     private readonly Label _rollCpu=Theme.Label("ЦПУ: неизвестно",14),_palletCpu=Theme.Label("ЦПУ: неизвестно",14);
     private readonly ToolTip _deviceNotes=new();
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
@@ -92,7 +94,10 @@ internal sealed class MainForm : Form {
         _historyGrid.SelectionChanged+=(_,_)=>UpdateHistoryButton();
         _historyOpen.Click+=async(_,_)=>await OpenHistoryPreviewAsync();
         _historyGrid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await OpenHistoryPreviewAsync();};
-        _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc,_rollCpu,_palletCpu]);
+        _toolbar.Controls.AddRange([.._tabs,_rollPlcGroup,_palletPlcGroup]);
+        _rollPlcGroup.Controls.AddRange([_rollPlcTitle,_rollPlc,_rollCpu]);
+        _palletPlcGroup.Controls.AddRange([_palletPlcTitle,_palletPlc,_palletCpu]);
+        foreach(var title in new[]{_rollPlcTitle,_palletPlcTitle})title.ForeColor=Color.LightGray;
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode,_markers[0]]);
@@ -179,8 +184,10 @@ internal sealed class MainForm : Form {
         _toolbar.SetBounds(0,0,w,80);
         int[] tabWidths=Enumerable.Repeat(175,_tabs.Length).ToArray();int tx=margin;
         for(int i=0;i<_tabs.Length;i++){bool active=i==_selectedTab;_tabs[i].SetBounds(tx,active?16:22,tabWidths[i],active?64:58);tx+=tabWidths[i]+8;}
-        _rollPlc.SetBounds(w-465,6,228,34);_palletPlc.SetBounds(w-231,6,222,34);
-        _rollCpu.SetBounds(w-465,42,228,30);_palletCpu.SetBounds(w-231,42,222,30);
+        _rollPlcGroup.SetBounds(w-471,4,228,72);_palletPlcGroup.SetBounds(w-237,4,228,72);
+        foreach(var group in new[]{(_rollPlcTitle,_rollPlc,_rollCpu),(_palletPlcTitle,_palletPlc,_palletCpu)}) {
+            group.Item1.SetBounds(8,3,212,18);group.Item2.SetBounds(8,23,212,22);group.Item3.SetBounds(8,47,212,22);
+        }
         _product.SetBounds(margin,86,usable,74);
         int nameWidth=Math.Max(200,usable-822);
         int[] px=[6,6+190+gap+nameWidth+gap,6+190+gap+nameWidth+gap+250+gap];int[] pw=[190,250,Math.Max(1,usable-(px[2]+6))];
@@ -281,10 +288,10 @@ internal sealed class MainForm : Form {
                 _online,s?.Plcs.Any(p=>p.Role==role&&p.CanCommand)==true,id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
                 s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
         }
-        RenderPlc(_rollPlc,"ПЛК УПАКОВКИ",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
+        RenderPlc(_rollPlc,"ПЛК НАМОТЧИКА",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
         RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",s?.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
-        RenderCpu(_rollCpu,"РУЛОН",s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine));
-        RenderCpu(_palletCpu,"ПОДДОН",s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine));
+        RenderCpu(_rollCpu,s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine));
+        RenderCpu(_palletCpu,s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine));
         UpdateExchangeAge();
         if(s is null)return;
         if(s.Configuration?.RestartRequired==true)_statusLabels[1].Text="Перезапуск";
@@ -346,10 +353,10 @@ internal sealed class MainForm : Form {
         label.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
         _deviceNotes.SetToolTip(label,title+"\n"+(_online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
     }
-    private void RenderCpu(Label label,string title,PlcView? plc) {
-        label.Text=title+" · "+PlcCpuText.Display(plc,_online,DateTimeOffset.UtcNow);
+    private void RenderCpu(Label label,PlcView? plc) {
+        label.Text=PlcCpuText.Display(plc,_online,DateTimeOffset.UtcNow);
         label.ForeColor=PlcCpuText.CurrentMode(plc,_online,DateTimeOffset.UtcNow) switch{PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.Orange,_=>Color.LightGray};
-        _deviceNotes.SetToolTip(label,"Фактический режим CPU через S7 ReadStatus.\n"+plc?.Cpu?.Error+"\nПрочитан: "+plc?.Cpu?.ReadUtc?.ToLocalTime().ToString("HH:mm:ss"));
+        _deviceNotes.SetToolTip(label,PlcCpuText.Diagnostics(plc?.Cpu));
     }
     private void UpdateJournal() {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;
@@ -433,7 +440,11 @@ internal sealed class MainForm : Form {
             if(_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
                 throw new InvalidOperationException("Tabs must join the page with 8px gaps.");
         }
-        if(_tabs[^1].Right>_rollPlc.Left-6)throw new InvalidOperationException("Navigation overlaps PLC indicators.");
+        if(_tabs[^1].Right>_rollPlcGroup.Left-6)throw new InvalidOperationException("Navigation overlaps PLC indicators.");
+        foreach(var group in new[]{_rollPlcGroup,_palletPlcGroup}) {
+            if(!_toolbar.ClientRectangle.Contains(group.Bounds))throw new InvalidOperationException("PLC status frame leaves the toolbar.");
+            foreach(Control child in group.Controls)if(!group.ClientRectangle.Contains(child.Bounds))throw new InvalidOperationException("PLC indicator leaves its frame.");
+        }
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
             if(pair.Item1.Left+pair.Item1.Width/2!=pair.Item3[0].Left+pair.Item3[0].Width/2||
                 TextRenderer.MeasureText(pair.Item1.Text,pair.Item1.Font).Width>pair.Item1.Width||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)

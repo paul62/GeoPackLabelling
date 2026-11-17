@@ -13,7 +13,7 @@ internal sealed class LineSignalsPanel:Panel {
     internal void SetView(PlcView? plc,bool online,string selectedProduct) {
         bool known=online&&plc?.CanCommand==true;
         _cpu.Text=PlcCpuText.Display(plc,online,DateTimeOffset.UtcNow);
-        _title.Text=plc?.Role switch{PlcRole.RollLine=>"ПЛК ЛИНИИ РУЛОНА",PlcRole.PalletLine=>"ПЛК ЛИНИИ ПОДДОНА",_=>"ПЛК ЛИНИИ ПОДДОНА 2"};
+        _title.Text=plc?.Role switch{PlcRole.RollLine=>"ПЛК НАМОТЧИКА",PlcRole.PalletLine=>"ПЛК ПАЛЛЕТАЙЗЕРА",PlcRole.PalletSide2Line=>"ПЛК ПАЛЛЕТАЙЗЕРА · СТОРОНА 2",_=>"ПЛК ЛИНИИ"};
         _code.Text="Код продукта ПЛК: "+(known&&!string.IsNullOrWhiteSpace(plc?.Exchange?.ProductCode)?plc.Exchange.ProductCode:"—");
         _selected.Text="Артикул приложения: "+(online&&!string.IsNullOrWhiteSpace(selectedProduct)?selectedProduct:"—");
         string[] names=["Запрос","Готов","Этикетка готова","Запрос нанесения","Печать завершена","Авария","Heartbeat ПЛК","Heartbeat ПК"];

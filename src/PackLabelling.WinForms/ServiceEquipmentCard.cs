@@ -33,7 +33,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _status.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
         _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
         _cpu.Text=PlcCpuText.Display(plc,online,DateTimeOffset.UtcNow);
-        _notes.SetToolTip(_cpu,plc?.Cpu?.Error??"Фактический режим CPU через S7 ReadStatus.");
+        _notes.SetToolTip(_cpu,PlcCpuText.Diagnostics(plc?.Cpu));
         _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
         bool known=online&&plc?.CanCommand==true&&io is not null;
         _heartbeat.Text=PlcExchangeText.Counters(plc,online)+"\n"+PlcExchangeText.PcAcknowledgement(plc,online);

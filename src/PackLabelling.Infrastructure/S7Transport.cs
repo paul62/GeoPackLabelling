@@ -54,7 +54,7 @@ public sealed class S7Transport : IPlcTransport {
         try {
             byte? code=await _bytes.ReadCpuStatusAsync(ct);
             CpuStatus=new(code switch{0x08=>PlcCpuMode.Run,0x04=>PlcCpuMode.Stop,_=>PlcCpuMode.Unknown},DateTimeOffset.UtcNow,
-                code is 0x08 or 0x04?null:"CPU не предоставил известный режим RUN/STOP.");
+                code is 0x08 or 0x04?null:"CPU не предоставил известный режим RUN/STOP.",code);
         } catch(Exception ex) when(ex is NotSupportedException or S7.Net.PlcException or IndexOutOfRangeException) {
             CpuStatus=new(PlcCpuMode.Unknown,DateTimeOffset.UtcNow,ex.Message);
         }

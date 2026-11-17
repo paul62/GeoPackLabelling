@@ -207,9 +207,16 @@ public sealed class RuntimeState {
         if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++;
     } }
     public void PlcCpu(string id,PlcCpuStatus status) {
-        lock(_gate){_plcs[id]=_plcs[id] with{Cpu=status};_revision++;}
+        lock(_gate){
+            var previous=_plcs[id].Cpu;
+            _plcs[id]=_plcs[id] with{Cpu=status};_revision++;
+            if((previous?.Mode??PlcCpuMode.Unknown)!=status.Mode)
+                Log(id,$"ЦПУ: {previous?.Mode??PlcCpuMode.Unknown} → {status.Mode}; S7.Net: "+
+                    (status.ResponseCode is {} code?$"0x{code:X2}":"—")+
+                    $"; ответ: {status.ReadUtc:O}"+(status.Error is {} error?"; "+error:""),"Режим ЦПУ");
+        }
     }
-    public void Plc(string id, PlcFrame? frame, PlcLiveness? health=null,string? error=null) {
+    public void Plc(string id, PlcFrame? frame, PlcLiveness? health=null,string? error=null,bool protocolError=false) {
         lock (_gate) {
             ExpirePlcs();
             if(frame is not null && health is null)throw new ArgumentException("PLC frames require a liveness observation.");
@@ -219,7 +226,7 @@ public sealed class RuntimeState {
                     frame.ProductCode.Trim()==_product.Code.Trim()&&Batches?.AdmissionReason(_product) is null)_batchChanges.Remove(id);
                 else _batchChanges[id]=mismatch with{RequestSequence=frame.RequestSequence,LineProductCode=frame.ProductCode.Trim(),SelectedProductCode=_product.Code};
             }
-            var execution=frame is null?PlcExecutionState.NoConnection:health!.Execution;
+            var execution=frame is null?(protocolError?PlcExecutionState.ProtocolError:PlcExecutionState.NoConnection):health!.Execution;
             bool allowed=frame is not null&&execution==PlcExecutionState.Running;
             if(allowed && (!frame!.ProgramRunning||frame.RunEpoch==0))throw new ArgumentException("Invalid RUN observation.");
             bool interrupted=old.CanCommand&&(!allowed||old.RunEpoch!=frame!.RunEpoch);
@@ -277,7 +284,7 @@ public sealed class RuntimeState {
         HoldAutomatic(KindFor(_plcs[id].Role),reason+" Проверьте результат и выключите/включите маркировку этого узла.");
         Log(id,reason+" Проверьте результат и выключите/включите маркировку этого узла.","Контроль ПЛК");
     }
-    private static string ExecutionText(PlcExecutionState state)=>state==PlcExecutionState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
+    private static string ExecutionText(PlcExecutionState state)=>DeviceAvailabilityText.Execution(state);
     public void Marker(MarkerId id, Func<MarkerView,MarkerView> update) { lock(_gate) { var v=update(_markers[id]);_markers[id]=v with{Error=Limit(v.Error,500)}; _revision++; } }
     public void Log(string zone, string message, string state="") {
         lock(_gate) {

@@ -9,5 +9,14 @@ public static class DeviceAvailabilityText {
         $"{view.Endpoint} · {view.Method}\nПроверено: {view.CheckedUtc?.ToLocalTime():dd.MM.yyyy HH:mm:ss}\nПоследний ответ: {view.LastSuccessUtc?.ToLocalTime():dd.MM.yyyy HH:mm:ss}\nВремя ответа: {view.RoundTripMs?.ToString()??"—"} мс"+
         (view.Error is {} error?"\n"+error:"");
     public static string Status(DeviceProbeStatus status)=>status==DeviceProbeStatus.Reachable?"НА СВЯЗИ":"НЕТ СВЯЗИ";
-    public static string Plc(PlcCommunicationState status)=>status==PlcCommunicationState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
+    public static string Plc(PlcCommunicationState status)=>status switch {
+        PlcCommunicationState.Running=>"НА СВЯЗИ",
+        PlcCommunicationState.ProtocolError or PlcCommunicationState.Stopped or PlcCommunicationState.HeartbeatLost=>"ОШИБКА СВЯЗИ",
+        PlcCommunicationState.AwaitingHeartbeat=>"ПРОВЕРКА СВЯЗИ",
+        _=>"НЕТ СВЯЗИ"
+    };
+    public static string Execution(PlcExecutionState state)=>Plc(state switch {
+        PlcExecutionState.Running=>PlcCommunicationState.Running,PlcExecutionState.Stopped=>PlcCommunicationState.Stopped,
+        PlcExecutionState.HeartbeatLost=>PlcCommunicationState.HeartbeatLost,PlcExecutionState.ProtocolError=>PlcCommunicationState.ProtocolError,
+        PlcExecutionState.AwaitingHeartbeat=>PlcCommunicationState.AwaitingHeartbeat,_=>PlcCommunicationState.NoConnection});
 }

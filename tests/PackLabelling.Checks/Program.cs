@@ -6,6 +6,7 @@ using PackLabelling.Infrastructure;
 var cases=new (string,Func<Task>)[] {
     ("Custom ERP substitutions combine constants and dependencies without mutating fields and reject missing/cyclic input",SubstitutionFieldChecks.ConstantsDependenciesAndMissingFields),
     ("Physical CPU RUN/STOP stays independent from the FB link and stale/unknown modes never become STOP",PlcCpuChecks.IndependentCpuMode),
+    ("CPU transitions retain their answer code without poll spam and protocol errors remain independent",PlcCpuChecks.TransitionsAndProtocolFailure),
     ("Shared template storage preserves 1C bytes, survives application moves and rejects overwrite conflicts",TemplateStorageChecks.SharedMigration),
     ("Shared data profiles migrate independently of printer geometry and retain template references",SharedDataProfileChecks.CatalogAndMigration),
     ("Offline articles choose their layouts with shared scoped substitutions and require assignments",SharedDataProfileChecks.SharedProfileInProduction),

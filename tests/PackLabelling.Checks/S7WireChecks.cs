@@ -17,6 +17,11 @@ internal static class S7WireChecks {
                 await transport.ConnectAsync(deadline.Token);var frame=await transport.ReadAsync(deadline.Token);
                 if(transport.CpuStatus.Mode!=PlcCpuMode.Run)throw new Exception("S7.Net+ did not read the physical CPU status over SZL.");
                 if(frame.ProductCode!="Артикул-123"||frame.RunEpoch!=7||!frame.ProgramRunning)throw new Exception("S7.Net+ wire read differs from native DB.");
+                foreach(byte mode in new byte[]{8,8,4,4,8,0,8}) {
+                    memory.CpuCode=mode;await transport.ReadAsync(deadline.Token);await transport.PollCpuStatusAsync(deadline.Token);
+                    var expected=mode switch{8=>PlcCpuMode.Run,4=>PlcCpuMode.Stop,_=>PlcCpuMode.Unknown};
+                    if(transport.CpuStatus.Mode!=expected||transport.CpuStatus.ResponseCode!=mode)throw new Exception("Interleaved DB reads corrupted a CPU status answer.");
+                }
                 await transport.WriteAsync(new(PlcCommandCode.Apply,42,15,7),deadline.Token);
                 await transport.SetServiceOutputAsync("Вакуум",true,deadline.Token);
                 var cmd=memory.Value("HMI_CMD");
@@ -39,7 +44,7 @@ internal static class S7WireChecks {
                 var response=new byte[45];response[0]=3;BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(2),45);
                 response[4]=2;response[5]=0xF0;response[6]=0x80;response[7]=0x32;response[8]=7;
                 response[11]=request[11];response[12]=request[12];BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(13),8);
-                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(15),20);response[44]=8;
+                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(15),20);response[44]=memory.CpuCode??8;
                 await stream.WriteAsync(response,ct);continue;
             }
             if(request.Length<31)throw new IOException("Short S7 test request.");
