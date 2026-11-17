@@ -69,7 +69,8 @@ internal sealed class MxlBindingsForm:Form {
         _table.Columns.Add(new DataGridViewTextBoxColumn{Name="target",HeaderText="Параметр / область макета",ReadOnly=true,FillWeight=110});
         _table.Columns.Add(new DataGridViewComboBoxColumn{Name="source",HeaderText="Доступная подстановка",ValueMember="Name",DisplayMember="Display",FillWeight=130,DisplayStyle=DataGridViewComboBoxDisplayStyle.DropDownButton});
         _table.Columns.Add(new DataGridViewTextBoxColumn{Name="value",HeaderText="Значение",ReadOnly=true,FillWeight=100});
-        _table.SelectionChanged+=(_,_)=>{if(!_refreshing&&_table.CurrentRow?.Tag is MxlBindingTarget target)_targets.SelectedItem=target;};
+        // SelectionChanged can still expose the previous CurrentRow in WinForms.
+        _table.CurrentCellChanged+=(_,_)=>{if(!_refreshing&&_table.CurrentRow?.Tag is MxlBindingTarget target)_targets.SelectedItem=target;};
         _table.CurrentCellDirtyStateChanged+=(_,_)=>{if(_table.IsCurrentCellDirty)_table.CommitEdit(DataGridViewDataErrorContexts.Commit);};
         _table.CellValueChanged+=(_,e)=>{
             if(_refreshing||e.RowIndex<0||e.ColumnIndex!=1||!IsHandleCreated)return;
