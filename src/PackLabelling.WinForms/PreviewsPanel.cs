@@ -219,7 +219,7 @@ internal sealed class PreviewsPanel : UserControl {
         }
         using(var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],Path.GetTempPath(),_client)){profiles.CheckLayoutSizes();profiles.CheckEditing();}
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
-        if(image.Info.ProductCode!="00000002"||image.Info.PngSha256==original||!_article.Text.Contains("00000002",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
+        if(_data.Product.Code!="00000101"||image.Info.ProductCode!=_data.Product.Code||image.Info.PngSha256==original||!_article.Text.Contains(_data.Product.Code,StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);
         using(var editor=new PreviewCodeEditor(descriptions)) {
             foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}

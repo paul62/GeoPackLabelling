@@ -44,6 +44,16 @@ jobs:
         run: ./scripts/publish-windows.ps1
       - name: Check published EXEs, printing, IPC and every form tab
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Save actual Windows editor screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Windows-editor-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            artifacts/Labels/mxl-bindings-form.png
+            artifacts/Labels/mxl-custom-fields.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Save checked Windows build as an unpublished draft
         if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/preview-field-bindings' && github.event.pull_request.head.repo.full_name == github.repository
         env:
