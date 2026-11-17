@@ -45,15 +45,22 @@ jobs:
       - name: Check published EXEs, printing, IPC and every form tab
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
       - name: Save actual Windows editor screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Windows-editor-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            artifacts/Labels/mxl-bindings-form.png
-            artifacts/Labels/mxl-custom-fields.png
-          if-no-files-found: ignore
-          retention-days: 14
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'release/v0.3.23' || github.head_ref == 'feature/preview-field-bindings')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $images=@('artifacts/Labels/mxl-bindings-form.png','artifacts/Labels/mxl-custom-fields.png') | Where-Object {Test-Path $_}
+          if(!$images){exit 0}
+          $tag='ui-review-'+$env:PREVIEW_COMMIT.Substring(0,12)
+          & gh release view $tag --repo '${{ github.repository }}' --json tagName 2>&1 | Out-Null
+          if($LASTEXITCODE -eq 0) {
+            & gh release upload $tag @images --clobber --repo '${{ github.repository }}'
+          } else {
+            & gh release create $tag @images --draft --target $env:PREVIEW_COMMIT --title ('Windows editor review '+$env:PREVIEW_COMMIT.Substring(0,12)) --notes 'Actual Windows form snapshots using automated fixture data. Unpublished review only.' --repo '${{ github.repository }}'
+          }
+          if($LASTEXITCODE -ne 0){throw 'Could not retain Windows editor screenshots.'}
       - name: Save checked Windows build as an unpublished draft
         if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/preview-field-bindings' && github.event.pull_request.head.repo.full_name == github.repository
         env:
