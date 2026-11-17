@@ -6,6 +6,7 @@ using S7CpuType = S7.Net.CpuType;
 namespace PackLabelling.Infrastructure;
 
 public interface IS7ByteAccess : IDisposable {
+    Task<byte?> ReadCpuStatusAsync(CancellationToken ct)=>Task.FromResult<byte?>(null);
     Task OpenAsync(CancellationToken ct);
     Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct);
     Task WriteAsync(int offset,byte[] bytes,CancellationToken ct);
@@ -23,6 +24,7 @@ public sealed class S7Transport : IPlcTransport {
     private readonly CancellationTokenSource _abort=new();
     private int _aborted;
     private bool _connected;
+    public PlcCpuStatus CpuStatus {get;private set;}=new(PlcCpuMode.Unknown);
     public S7Transport(PlcOptions options,IS7ByteAccess? access=null) {
         options.ValidateConnection();_options=options;_bytes=access??new S7NetBytes(options);
         _protocol=new(options,ReadBytesAsync,WriteBytesAsync,WriteBitAsync);
@@ -34,7 +36,7 @@ public sealed class S7Transport : IPlcTransport {
         }
     }
     public async Task ConnectAsync(CancellationToken ct) {
-        await IoAsync(async token=>{await _bytes.OpenAsync(token);S7NativeCodec.ValidateHeader(await _bytes.ReadAsync(0,28,token));return true;},ct,_options.ConnectTimeoutMs);
+        await IoAsync(async token=>{await _bytes.OpenAsync(token);await ReadCpuCoreAsync(token);S7NativeCodec.ValidateHeader(await _bytes.ReadAsync(0,28,token));return true;},ct,_options.ConnectTimeoutMs);
         _connected=true;
         try {
             await _protocol.ValidateInitialValuesAsync(ct);
@@ -45,6 +47,18 @@ public sealed class S7Transport : IPlcTransport {
         }catch{Abort();throw;}
     }
     public Task<PlcFrame> ReadAsync(CancellationToken ct)=>_protocol.ReadAsync(ct);
+    public async Task PollCpuStatusAsync(CancellationToken ct) {
+        Connected();await IoAsync(async token=>{await ReadCpuCoreAsync(token);return true;},ct);
+    }
+    private async Task ReadCpuCoreAsync(CancellationToken ct) {
+        try {
+            byte? code=await _bytes.ReadCpuStatusAsync(ct);
+            CpuStatus=new(code switch{0x08=>PlcCpuMode.Run,0x04=>PlcCpuMode.Stop,_=>PlcCpuMode.Unknown},DateTimeOffset.UtcNow,
+                code is 0x08 or 0x04?null:"CPU не предоставил известный режим RUN/STOP.");
+        } catch(Exception ex) when(ex is NotSupportedException or S7.Net.PlcException or IndexOutOfRangeException) {
+            CpuStatus=new(PlcCpuMode.Unknown,DateTimeOffset.UtcNow,ex.Message);
+        }
+    }
     public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area switch {0=>_protocol.ReadAsync(ct),1 when _second is not null=>_second.ReadAsync(ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
     public Task WriteAsync(PlcCommand command,CancellationToken ct)=>command.Area switch {0=>_protocol.WriteAsync(command,ct),1 when _second is not null=>_second.WriteAsync(command,ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
     public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct)=>status.Area switch {0=>_protocol.PublishPcStatusAsync(status,ct),1 when _second is not null=>_second.PublishPcStatusAsync(status,ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
@@ -80,6 +94,7 @@ public sealed class S7Transport : IPlcTransport {
                 ReadTimeout=options.IoTimeoutMs,WriteTimeout=options.IoTimeoutMs};
         }
         public Task OpenAsync(CancellationToken ct)=>_client.OpenAsync(ct);
+        public async Task<byte?> ReadCpuStatusAsync(CancellationToken ct)=>(byte)await _client.ReadStatusAsync(ct);
         public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct)=>_client.ReadBytesAsync(S7.Net.DataType.DataBlock,_db,offset,count,ct);
         public Task WriteAsync(int offset,byte[] bytes,CancellationToken ct)=>_client.WriteBytesAsync(S7.Net.DataType.DataBlock,_db,offset,bytes,ct);
         public Task WriteBitAsync(int offset,int bit,bool value,CancellationToken ct)=>_client.WriteBitAsync(S7.Net.DataType.DataBlock,_db,offset,bit,value,ct);

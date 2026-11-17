@@ -34,7 +34,7 @@ if(Test-Path (Join-Path $package 'Start-Demo.cmd')){throw 'Test launcher found i
 if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
 foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','PC-WATCHDOG-AND-TOOLS.md','MARKING-CONTROLS.md','ADMINISTRATOR-SETTINGS.md',
     'Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.S7.example.json',
-    'plc/labeller-s7/Labeller_S7_V44_V45_V46.scl','plc/labeller-s7/FB_Line_S7.scl','plc/labeller-s7/s7-contract.json')) {
+    'plc/labeller-s7/01_Types.scl','plc/labeller-s7/DB_Interface.scl','plc/labeller-s7/02_FB_LABELLER.scl','plc/labeller-s7/ApplicatorExample.scl','plc/labeller-s7/FB_Line_S7.scl','plc/labeller-s7/s7-contract.json')) {
     if(!(Test-Path (Join-Path $package $required))){throw ('Missing release component: '+$required)}
 }
 Compress-Archive -Path (Join-Path $package '*') -DestinationPath $name -CompressionLevel Optimal

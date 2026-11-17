@@ -28,12 +28,23 @@ try {
     foreach($doc in @('s7-bench.md','standalone-print-test.md','windows-service-printer-setup.md','no-cost-components.md','local-database-setup.md','erp-articles-offline.md','database-offline-sync.md','mxl-pm43.md','windows-startup.md','release-v0.3.0.md','release-v0.3.1.md','release-v0.3.2.md','release-v0.3.3.md','release-v0.3.4.md','release-v0.3.5.md','release-v0.3.6.md','release-v0.3.7.md','release-v0.3.8.md','release-v0.3.9.md','release-v0.3.10.md','release-v0.3.11.md','release-v0.3.12.md','release-v0.3.13.md','release-v0.3.14.md','release-v0.3.15.md','release-v0.3.16.md','release-v0.3.17.md','release-v0.3.18.md','release-v0.3.19.md','release-v0.3.20.md','release-v0.3.21.md','release-v0.3.22.md','label-printer-setup.md','service-diagnostics.md','batch-and-shifts.md','device-availability.md','label-fonts.md','logistics-code.md','packaging-mxl.md','preview-field-bindings.md','administrator-settings.md','marking-controls.md','pc-watchdog-and-operator-tools.md')) {
         Copy-Item (Join-Path 'docs' $doc) (Join-Path $output ('docs/'+$doc))
     }
-    Copy-Item plc (Join-Path $output 'plc') -Recurse
+    $plcOutput=Join-Path $output 'plc/labeller-s7'
+    New-Item -ItemType Directory -Path $plcOutput -Force | Out-Null
+    foreach($plcFile in @('FB_Line_S7.scl','LineExchangeExample.scl','PalletLineAreas.scl','s7-contract.json','s7-offsets.tsv','README.md','CYCLE-AND-WIRING.md')) {
+        Copy-Item (Join-Path 'plc/labeller-s7' $plcFile) (Join-Path $plcOutput $plcFile)
+    }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
     Copy-Item scripts/install-label-fonts.ps1 (Join-Path $output 'scripts/install-label-fonts.ps1')
     foreach ($file in @('install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1', 'check-connections.ps1','collect-service-diagnostics.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
+    Copy-Item 'plc/labeller-s7/source/01_Types.scl' (Join-Path $plcOutput '01_Types.scl')
+    Copy-Item 'plc/labeller-s7/source/02_FB_LABELLER.scl' (Join-Path $plcOutput '02_FB_LABELLER.scl')
+    $interface=Get-Content 'plc/labeller-s7/source/03_Interface.scl' -Raw
+    $boundary=$interface.IndexOf('END_DATA_BLOCK')+'END_DATA_BLOCK'.Length
+    if($boundary -lt 'END_DATA_BLOCK'.Length){throw 'PLC interface DB is missing.'}
+    [IO.File]::WriteAllText((Join-Path $plcOutput 'DB_Interface.scl'),$interface.Substring(0,$boundary),[Text.UTF8Encoding]::new($true))
+    [IO.File]::WriteAllText((Join-Path $plcOutput 'ApplicatorExample.scl'),$interface.Substring($boundary),[Text.UTF8Encoding]::new($true))
     Copy-Item README.md (Join-Path $output 'README.md')
     Copy-Item docs/s7-bench.md (Join-Path $output 'START-S7.md')
     Copy-Item docs/pc-watchdog-and-operator-tools.md (Join-Path $output 'PC-WATCHDOG-AND-TOOLS.md')

@@ -29,6 +29,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         var profile=JsonSerializer.Deserialize<LabelProfile>(profileBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Empty MXL profile.");
         var document=MxlDocument.Load(bytes);
         profile=MxlDataProfiles.Apply(options,templateFile,profile,document);
+        profile.ComputedFields=SubstitutionFields.UsedBy(profile.ComputedFields,profile.RequiredFields(document).Concat(profile.JobBindings.Values).Append(profile.QrErrorCorrectionField));
         if(marker.Transport=="WindowsDriver") {
             if(profile.Language!="WindowsDriver")throw new InvalidDataException("Для WindowsDriver выберите Language=WindowsDriver в профиле MXL.");
             if(profile.Dpi!=marker.WindowsDpi)throw new InvalidDataException("Разрешение профиля MXL должно совпадать с WindowsDpi принтера.");
@@ -36,7 +37,6 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         var values=new Dictionary<string,string>(StringComparer.Ordinal);
         if(job.Unit.LabelFields is not null)foreach(var pair in job.Unit.LabelFields)values.Add(pair.Key,pair.Value);
         PackLabelling.Contracts.QrRules.BindVariablePart(values);
-        var sources=new Dictionary<string,string>(values,StringComparer.Ordinal);
         var common=new Dictionary<string,string> {
             ["PRODUCT_CODE"]=job.Unit.Product.Code,["PRODUCT_NAME"]=job.Unit.Product.Name,["BATCH"]=job.Unit.Product.Batch,
             ["BATCH_DATE"]=job.Unit.Product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture),
@@ -45,6 +45,10 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             ["ROLL_COUNT"]=job.Unit.RollCount.ToString(CultureInfo.InvariantCulture),["JOB_ID"]=job.Id.ToString("N"),
             ["JOB_SEQUENCE"]=job.Sequence.ToString(CultureInfo.InvariantCulture)
         };
+        var sourceFields=new Dictionary<string,string>(values,StringComparer.Ordinal);
+        foreach(var pair in common)sourceFields.TryAdd(pair.Key,pair.Value);
+        var sources=SubstitutionFields.Evaluate(profile.ComputedFields,sourceFields).Fields;
+        foreach(string computedName in profile.ComputedFields.Keys)values[computedName]=sources[computedName];
         foreach(var binding in profile.JobBindings) {
             if(binding.Value==PackLabelling.Contracts.QrRules.VariablePartField)continue;
             if(!common.TryGetValue(binding.Value,out var value) && !sources.TryGetValue(binding.Value,out value))throw new InvalidDataException("Unknown job binding: "+binding.Value);

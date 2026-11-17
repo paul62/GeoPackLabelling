@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Custom ERP substitutions combine constants and dependencies without mutating fields and reject missing/cyclic input",SubstitutionFieldChecks.ConstantsDependenciesAndMissingFields),
+    ("Physical CPU RUN/STOP stays independent from the FB link and stale/unknown modes never become STOP",PlcCpuChecks.IndependentCpuMode),
     ("Shared template storage preserves 1C bytes, survives application moves and rejects overwrite conflicts",TemplateStorageChecks.SharedMigration),
     ("Shared data profiles migrate independently of printer geometry and retain template references",SharedDataProfileChecks.CatalogAndMigration),
     ("Offline articles choose their layouts with shared scoped substitutions and require assignments",SharedDataProfileChecks.SharedProfileInProduction),
@@ -87,8 +89,8 @@ var cases=new (string,Func<Task>)[] {
     ("S7 manual writes preserve adjacent bits and reject status writes",S7Checks.ManualBitsAndWriteBoundary),
     ("S7 line commands and whole settings use the same versioned DB",S7Checks.LineCommandsAndSettings),
     ("Saved local SQL device addresses preserve S7 protocol and DB",S7Checks.SavedSettingsAndValidation),
-    ("Connection probe confirms RUN without writing commands or service outputs",ConnectionProbeChecks.RunningWithoutWrites),
-    ("Connection probe cannot pass with stale heartbeat, final STOP or restart",ConnectionProbeChecks.StoppedOrStaleCannotPass),
+    ("Read-only probe reports physical CPU mode without claiming an echo round trip",ConnectionProbeChecks.RunningWithoutWrites),
+    ("Read-only probe does not invent CPU RUN for STOP, unknown mode or an inactive FB",ConnectionProbeChecks.StoppedOrStaleCannotPass),
     ("Connection probe aborts blocked I/O",ConnectionProbeChecks.BlockedReadIsAborted),
     ("Windows printer queues persist without requiring an IP or port",EquipmentSettingsChecks.WindowsPrinterQueue),
     ("Connection settings validate all devices, numeric IPs, ports and station identity",EquipmentSettingsChecks.Validation),
@@ -125,7 +127,7 @@ var cases=new (string,Func<Task>)[] {
     ("Transport success is not print confirmation",NoFalsePrintConfirmation),
     ("Uncertain print is not retried",NoDuplicatePrint),
     ("Both pallet sides run independently",PalletIndependence),
-    ("RUN requires two heartbeat changes",HeartbeatChecks.Startup),
+    ("Working link requires an exact fresh echo of the PC challenge",HeartbeatChecks.Startup),
     ("Good stale values cannot keep RUN alive",HeartbeatChecks.StaleGoodValues),
     ("Heartbeat rollover and wall-clock changes are safe",HeartbeatChecks.RolloverAndClock),
     ("Late responses require a new qualification",HeartbeatChecks.LateResponse),
@@ -312,7 +314,7 @@ sealed class CountingPrinter : IPrinterTransport {
     public Task SendAsync(byte[] b,Guid id,CancellationToken ct){ct.ThrowIfCancellationRequested();Interlocked.Increment(ref Calls);if(Fail)throw new IOException("Injected lost acknowledgement.");Completed?.Invoke();return Task.CompletedTask;}
 }
 sealed class FakePlc : IPlcTransport {
-    public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.CompletedTask;}
+    public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();if(status.Area==1&&Second is not null)return Second.PublishPcStatusAsync(status with{Area=0},ct);_heartbeat=status.Heartbeat;return Task.CompletedTask;}
     private int _active;
     public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations;
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest;
@@ -339,7 +341,7 @@ sealed class FakePlc : IPlcTransport {
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await Operation(ct);Interlocked.Increment(ref Reads);if(FailReads)throw new IOException("Injected disconnect.");
-        return new(OfferedSequence,Request,true,_label,_fault,UnitNumber,_printed,_applied,true,++_heartbeat,Epoch,
+        return new(OfferedSequence,Request,true,_label,_fault,UnitNumber,_printed,_applied,true,_heartbeat,Epoch,
             ProductCode:ProductCode,ApplyRequest:ApplyRequest,ApplyRequestSequence:ApplySequence,
             PrintPermitSequence:IssuePrintPermit?_announced:0,Cycle:_fault?ApplicatorStep.Fault:_label?ApplicatorStep.AwaitingApply:_announced!=0&&_announced!=_applied?ApplicatorStep.Printing:ApplicatorStep.Idle,
             FaultCode:_faultCode,LabelPresent:_label);

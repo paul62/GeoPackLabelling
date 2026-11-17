@@ -17,10 +17,12 @@ public sealed class LabelProfile {
     public bool AllowFontSubstitution {get;set;}
     public float MinimumFontPoints {get;set;}=5;
     public Dictionary<string,string> JobBindings {get;set;}=[];
+    public Dictionary<string,string> ComputedFields {get;set;}=[];
     public Dictionary<string,BarcodeBinding> Barcodes {get;set;}=[];
     public Dictionary<string,string> NamedTextFields {get;set;}=[];
 
     public void Validate() {
+        SubstitutionFields.Validate(ComputedFields);
         if(!double.IsFinite(WidthMm) || !double.IsFinite(HeightMm) || !double.IsFinite(MarginMm) ||
             WidthMm is < 10 or > 500 || HeightMm is < 10 or > 500 || MarginMm<1 || MarginMm*2>=Math.Min(WidthMm,HeightMm))
             throw new InvalidDataException("Задайте размеры макета 10..500 мм и поля не меньше 1 мм.");

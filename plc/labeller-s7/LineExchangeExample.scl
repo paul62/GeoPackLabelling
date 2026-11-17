@@ -1,0 +1,49 @@
+// Import 01_Types.scl, DB_Interface.scl, then FB_Line_S7.scl. Assign actual DB numbers in TIA.
+// Write only LINE_IN from the existing machine program. Never feed HMI_STS back.
+DATA_BLOCK "DB_LINE_DATA"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+   VAR
+      Inputs : "UDT_LINE_INPUTS";
+      LineMarkingEnabled : Bool := TRUE;
+      PcConnected : Bool;
+      MarkingAvailable : Bool;
+      CommandPulse : Bool;
+      CommandCode : USInt;
+      JobSequence : UDInt;
+      RequestSequence : UDInt;
+   END_VAR
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "DB_LINE_EXCHANGE_INSTANCE"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+"FB_Line_S7"
+BEGIN
+END_DATA_BLOCK
+
+// Call unconditionally once per OB1. FirstScan is the CPU first-cycle system bit.
+// Mark DB_LINE_EXCHANGE_INSTANCE.EpochCounter RETAIN in TIA.
+FUNCTION "FC_LINE_EXCHANGE_CALL" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+   VAR_INPUT
+      FirstScan : Bool;
+   END_VAR
+BEGIN
+   "DB_LINE_EXCHANGE_INSTANCE"(
+      LINE_IN := "DB_LINE_DATA".Inputs,
+      LineMarkingEnabled := "DB_LINE_DATA".LineMarkingEnabled,
+      FirstScan := #FirstScan,
+      HMI_SET := "DB_LABELLER_S7".HMI_SET,
+      HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
+      HMI_STS := "DB_LABELLER_S7".HMI_STS,
+      HMI_DIAG := "DB_LABELLER_S7".HMI_DIAG,
+      PcConnected => "DB_LINE_DATA".PcConnected,
+      MarkingAvailable => "DB_LINE_DATA".MarkingAvailable,
+      CommandPulse => "DB_LINE_DATA".CommandPulse,
+      Code => "DB_LINE_DATA".CommandCode,
+      JobSequence => "DB_LINE_DATA".JobSequence,
+      RequestSequence => "DB_LINE_DATA".RequestSequence);
+END_FUNCTION

@@ -17,6 +17,7 @@ internal sealed class MainForm : Form {
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Color.FromArgb(197,197,197)};
     private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ"),new("НАСТРОЙКИ"),new("СЕРВИС")];
     private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",16),_palletPlc=Theme.Label("НЕТ СВЯЗИ",16);
+    private readonly Label _rollCpu=Theme.Label("ЦПУ: неизвестно",14),_palletCpu=Theme.Label("ЦПУ: неизвестно",14);
     private readonly ToolTip _deviceNotes=new();
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
     private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—");
@@ -91,7 +92,7 @@ internal sealed class MainForm : Form {
         _historyGrid.SelectionChanged+=(_,_)=>UpdateHistoryButton();
         _historyOpen.Click+=async(_,_)=>await OpenHistoryPreviewAsync();
         _historyGrid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await OpenHistoryPreviewAsync();};
-        _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc]);
+        _toolbar.Controls.AddRange([.._tabs,_rollPlc,_palletPlc,_rollCpu,_palletCpu]);
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode,_markers[0]]);
@@ -178,7 +179,8 @@ internal sealed class MainForm : Form {
         _toolbar.SetBounds(0,0,w,80);
         int[] tabWidths=Enumerable.Repeat(175,_tabs.Length).ToArray();int tx=margin;
         for(int i=0;i<_tabs.Length;i++){bool active=i==_selectedTab;_tabs[i].SetBounds(tx,active?16:22,tabWidths[i],active?64:58);tx+=tabWidths[i]+8;}
-        _rollPlc.SetBounds(w-465,6,228,68);_palletPlc.SetBounds(w-231,6,222,68);
+        _rollPlc.SetBounds(w-465,6,228,34);_palletPlc.SetBounds(w-231,6,222,34);
+        _rollCpu.SetBounds(w-465,42,228,30);_palletCpu.SetBounds(w-231,42,222,30);
         _product.SetBounds(margin,86,usable,74);
         int nameWidth=Math.Max(200,usable-822);
         int[] px=[6,6+190+gap+nameWidth+gap,6+190+gap+nameWidth+gap+250+gap];int[] pw=[190,250,Math.Max(1,usable-(px[2]+6))];
@@ -281,6 +283,8 @@ internal sealed class MainForm : Form {
         }
         RenderPlc(_rollPlc,"ПЛК УПАКОВКИ",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
         RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",s?.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
+        RenderCpu(_rollCpu,"РУЛОН",s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine));
+        RenderCpu(_palletCpu,"ПОДДОН",s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine));
         UpdateExchangeAge();
         if(s is null)return;
         if(s.Configuration?.RestartRequired==true)_statusLabels[1].Text="Перезапуск";
@@ -339,8 +343,13 @@ internal sealed class MainForm : Form {
     private void RenderPlc(Label label,string title,PlcView? plc) {
         var status=_online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
         label.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
-        label.ForeColor=status==PlcCommunicationState.Running?Theme.Green:status is PlcCommunicationState.Stopped or PlcCommunicationState.Checking or PlcCommunicationState.AwaitingHeartbeat?Color.Orange:Theme.Red;
+        label.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
         _deviceNotes.SetToolTip(label,title+"\n"+(_online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
+    }
+    private void RenderCpu(Label label,string title,PlcView? plc) {
+        label.Text=title+" · "+PlcCpuText.Display(plc,_online,DateTimeOffset.UtcNow);
+        label.ForeColor=PlcCpuText.CurrentMode(plc,_online,DateTimeOffset.UtcNow) switch{PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.Orange,_=>Color.LightGray};
+        _deviceNotes.SetToolTip(label,"Фактический режим CPU через S7 ReadStatus.\n"+plc?.Cpu?.Error+"\nПрочитан: "+plc?.Cpu?.ReadUtc?.ToLocalTime().ToString("HH:mm:ss"));
     }
     private void UpdateJournal() {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;

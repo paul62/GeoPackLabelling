@@ -15,10 +15,10 @@
 ## 3. Подготовить настольный S7-1200
 
 1. Использовать TIA, поддерживающую реальную прошивку CPU: V4.4 — V16+, V4.5 — V17+, V4.6 — V18+. Наличие соответствующего артикула CPU и HSP проверить в своей TIA.
-2. Из External source files импортировать **только** `plc/labeller-s7/Labeller_S7_V44_V45_V46.scl`, Generate blocks, полная компиляция. Это исходник SCL, не готовый проект TIA. Не вызывать два управляющих FC на одни выходы.
+2. Из Windows-поставки импортировать `plc/labeller-s7/01_Types.scl`, `DB_Interface.scl`, `02_FB_LABELLER.scl` и `ApplicatorExample.scl`, Generate blocks, полная компиляция. Для CPU линии вместо двух последних файлов используйте `FB_Line_S7.scl` и `LineExchangeExample.scl`. Это исходник SCL, не готовый проект TIA. Не вызывать два управляющих FC на одни выходы.
 3. У `DB_LABELLER_S7` проверить отключённый **Optimized block access**. Задать фактический номер DB, например 100. Сверить смещения в TIA с `plc/labeller-s7/s7-offsets.tsv`: HMI_SET=28, HMI_CMD=70, HMI_STS=108, HMI_DIAG=298, общая длина=352 байта (native S7 layout 2). Заголовок содержит версию, CRC схемы и длины структур; ПК проверяет его при соединении. Заголовок не заменяет проверку фактических смещений TIA.
 4. У экземпляра FB отметить Retain для **EpochCounter, HighestJob, ActiveJob, PrintedJob, AppliedJob, CompletedCount**. Состояния/таймеры/выходы не сохранять. При необходимости сохранять HMI_SET в коммуникационном DB; CMD/STS/DIAG оставить не Retain. Не обнулять журнал заданий и RunEpoch при обычном STOP/RUN.
-5. Безусловно вызывать `FC_LABELLER_S7_CALL` один раз за скан OB1. Передавать реальные FirstScan, Clock_2Hz и ApplicationEnable. Физические входы присваивать в DB_LABELLER_IO.Inputs до вызова, выходы переносить из DB_LABELLER_IO.Outputs после. Считывать фактический Q в поля *OutputReadback. Сигналы и параметры описаны в `plc/labeller-s7/CYCLE-AND-WIRING.md`.
+5. Безусловно вызывать `FC_LABELLER_S7_CALL` один раз за скан OB1. Передавать реальные FirstScan и ApplicationEnable; отдельный Clock_2Hz не нужен. Физические входы присваивать в DB_LABELLER_IO.Inputs до вызова, выходы переносить из DB_LABELLER_IO.Outputs после. Считывать фактический Q в поля *OutputReadback. Сигналы и параметры описаны в `plc/labeller-s7/CYCLE-AND-WIRING.md`.
 6. В свойствах CPU разрешить **Permit access with PUT/GET communication from remote partner** и настроить допустимый уровень доступа для такого обмена в своей версии CPU/TIA. PUT/GET не предоставляет защиту сертификатами и правами на отдельные поля, поэтому применять его в выделенной сети оборудования.
 7. Настроить IP и доступ ВМ к сети ПЛК (обычно мост сетевого адаптера). Проверить порт: `Test-NetConnection -ComputerName 'IP_ПЛК' -Port 102`. Для первого испытания привод/клапаны можно физически отключить, а входы моделировать на стенде. Диагностика ПК сама выходы не включает.
 8. Скомпилировать Hardware+Software, загрузить CPU и перевести в RUN. Счётчик heartbeat должен изменяться; программа должна увеличивать RunEpoch при старте. Авария RestartRequired после запуска допустима для проверки связи — ПК её не сбрасывает автоматически.
@@ -36,7 +36,7 @@
   -PlcId roll-app -SkipRemote
 ```
 
-Ожидаются PASS LOCAL_SQL, SKIP REMOTE_SQL и PASS PLC:roll-app с Protocol=S7. Отчёт сохраняется в ConnectionReports; проверяется RUN к концу наблюдения, два изменения heartbeat и RunEpoch. Проверка только читает заголовок/UDT, не инициализирует DB, не пишет команды/настройки/сервисные выходы и не печатает.
+Ожидаются PASS LOCAL_SQL, SKIP REMOTE_SQL и PASS PLC:roll-app с Protocol=S7. Отчёт сохраняется в ConnectionReports; читаются фактический режим CPU, заголовок DB и состояние FB. Пассивная проверка не записывает счётчик и не утверждает, что эхо проверено; полный цикл эхо проверяет работающая служба. Проверка только читает заголовок/UDT, не инициализирует DB, не пишет команды/настройки/сервисные выходы и не печатает.
 
 ## 5. Рабочая конфигурация станции
 

@@ -7,7 +7,7 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     bool ProgramRunning, uint Heartbeat, uint RunEpoch,
     string ProductCode="100241",bool ApplyRequest=false,uint ApplyRequestSequence=0,uint PrintPermitSequence=0,
     ApplicatorStep Cycle=ApplicatorStep.Idle,ApplicatorFault FaultCode=ApplicatorFault.None,
-    bool HomePosition=true,bool PadContact=false,bool LowerPosition=false,bool PrintFinished=false,bool LabelPresent=false,uint ContractVersion=3) {
+    bool HomePosition=true,bool PadContact=false,bool LowerPosition=false,bool PrintFinished=false,bool LabelPresent=false,uint ContractVersion=4) {
     public DiscreteSignal[] ServiceInputs {get;init;}=[];
     public DiscreteSignal[] ServiceOutputs {get;init;}=[];
     public bool ServiceModeActive {get;init;}
@@ -21,6 +21,8 @@ public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitD
 public sealed record PrintPayload(PrintJob Job, byte[] Bytes);
 
 public interface IPlcTransport : IAsyncDisposable {
+    PlcCpuStatus CpuStatus=>new(PlcCpuMode.Unknown);
+    Task PollCpuStatusAsync(CancellationToken ct)=>Task.CompletedTask;
     Task ConnectAsync(CancellationToken ct);
     Task<PlcFrame> ReadAsync(CancellationToken ct);
     Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):throw new NotSupportedException("Вторая область линии не настроена.");

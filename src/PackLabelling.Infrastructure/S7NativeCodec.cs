@@ -21,7 +21,7 @@ public sealed class S7NativeCodec {
         for(int i=0;i<fields.Length;i++)BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(i*4),fields[i]);return bytes;
     }
     public static void ValidateHeader(byte[] bytes) {
-        if(!bytes.AsSpan().SequenceEqual(ExpectedHeader()))throw new InvalidDataException("Wrong S7 DB/header/layout. Import the S7 source, verify TIA offsets and set the actual DB number.");
+        if(!bytes.AsSpan().SequenceEqual(ExpectedHeader()))throw new InvalidDataException("Неверный номер DB или карта S7. Загрузите интерфейсный DB из этого комплекта, сверьте номер DB и смещения TIA с s7-offsets.tsv.");
     }
     public static LabellerUdtValue Decode(string name,byte[] bytes) {
         var shape=Shape(name);if(bytes.Length!=shape.Size)throw new InvalidDataException("S7 UDT byte count mismatch.");

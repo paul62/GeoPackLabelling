@@ -44,6 +44,7 @@ var registered=diagnostic&&explicitConfig?null:new WindowsRegistrySettings().Rea
 var options=registered?.Application??JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 diagnostics.Protect(options.ConnectionString,options.LocalSqlConnectionString);
 options.Simulation=false;
+foreach(var plc in options.Plcs)plc.PollMs=100;
 if(registered is not null) {
     options.LocalSqlConnectionString=registered.LocalDatabase.Build();options.ConnectionString=registered.RemoteDatabase.Build(allowEmpty:true);
 } else {

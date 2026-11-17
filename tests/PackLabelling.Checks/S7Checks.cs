@@ -28,7 +28,7 @@ internal static class S7Checks {
         Check(bytes.Writes.Select(w=>w.Offset).SequenceEqual([74,70,74]),"S7 command did not use odd/root/even phases.");
         Check(BinaryPrimitives.ReadUInt32BigEndian(bytes.Writes[0].Bytes)==7&&S7NativeCodec.Decode("HMI_CMD",bytes.Writes[1].Bytes).Get<uint>("CommandRevision")==7&&
             BinaryPrimitives.ReadUInt32BigEndian(bytes.Writes[2].Bytes)==8,"S7 command payload carried an even revision.");
-        var cmd=bytes.Value("HMI_CMD");Check(cmd.Get<uint>("JobSequence")==42&&cmd.Get<uint>("PcHeartbeat")==123&&cmd.Get<uint>("ContractToken")== (8u^0x504C0003u),"S7 command corrupted native fields/token.");
+        var cmd=bytes.Value("HMI_CMD");Check(cmd.Get<uint>("JobSequence")==42&&cmd.Get<uint>("PcHeartbeat")==123&&cmd.Get<uint>("ContractToken")== (8u^0x504C0004u),"S7 command corrupted native fields/token.");
     }
     public static async Task WrongHeaderAndFailures() {
         var wrong=new Memory();wrong.Data[0]=0;await using(var plc=new S7Transport(Options(),wrong)){await Fails(()=>plc.ConnectAsync(default));Check(wrong.ReadCount==1&&wrong.Aborted&&wrong.Writes.Count==0,"Wrong DB/header was accepted or repaired automatically.");}
@@ -74,6 +74,8 @@ internal static class S7Checks {
         Check(memory.Writes.Count==0&&memory.SecondDb.Writes.Count==3&&memory.SecondDb.Value("HMI_CMD").Get<uint>("JobSequence")==17,"A side-2 completion changed side 1.");
     }
     internal sealed class Memory : IS7ByteAccess {
+        public byte? CpuCode;
+        public Task<byte?> ReadCpuStatusAsync(CancellationToken ct)=>Task.FromResult(CpuCode);
         public Memory? SecondDb;
         public byte[] Data {get;}=new byte[352];public bool Aborted,BlockRead;public int ReadCount,BitWrites,FailWrite;
         public Func<int,int,byte[]?>? ReadOverride;public Action? AfterWrite;

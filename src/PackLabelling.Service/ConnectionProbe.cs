@@ -84,10 +84,10 @@ internal static class ConnectionProbe {
                     Console.WriteLine(plc.Id+": S7 / PUT-GET");
                     await using var transport=new S7Transport(plc);
                     var result=await ReadOnlyPlcProbe.RunAsync(transport,plc,TimeSpan.FromSeconds(seconds),cancel.Token,
-                        progress:frame=>Console.WriteLine($"{plc.Id}: {frame.Execution}; heartbeat={frame.Heartbeat}; epoch={frame.RunEpoch}; cycle={frame.Cycle}; alarm={(ushort)frame.FaultCode}"));
-                    Add(new("PLC:"+plc.Id,result.RunConfirmed,false,
-                        result.RunConfirmed?"S7 и RUN подтверждены; адрес "+(fromDatabase?"из локальной БД.":"из конфигурации."):
-                        plc.Protocol+" читался, но RUN не подтверждён к окончанию проверки.",result));
+                        progress:frame=>Console.WriteLine($"{plc.Id}: {DeviceAvailabilityText.Plc(PlcCommunicationState.NoConnection)}; CPU={frame.CpuMode}; echo={frame.Heartbeat}; epoch={frame.RunEpoch}; cycle={frame.Cycle}; alarm={(ushort)frame.FaultCode}"));
+                    Add(new("PLC:"+plc.Id,result.InterfaceReadable&&result.CpuMode!=PlcCpuMode.Stop,false,
+                        result.InterfaceReadable&&result.CpuMode!=PlcCpuMode.Stop?"S7-интерфейс читается, CPU: "+result.CpuMode+". Эхо проверяется работающей службой; пассивная проверка ничего не записывает.":
+                        "НЕТ СВЯЗИ: выполнение блока не подтверждено либо CPU STOP.",result));
                 } catch(Exception ex) {Add(new("PLC:"+plc.Id,false,false,SafeMessage(ex,options)));}
             }
         } finally {Console.CancelKeyPress-=onCancel;}

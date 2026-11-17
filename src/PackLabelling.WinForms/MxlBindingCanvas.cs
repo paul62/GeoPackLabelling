@@ -41,8 +41,10 @@ internal sealed class MxlBindingCanvas:Control {
         using var outline=new Pen(Theme.Green,1);
         foreach(var target in Targets) {var r=BoundsFor(target);e.Graphics.DrawRectangle(outline,r.X,r.Y,r.Width,r.Height);}
         if(Selected is {} selected) {
-            var r=BoundsFor(selected);using var fill=new SolidBrush(Color.FromArgb(45,Theme.Blue));
-            using var pen=new Pen(Theme.Blue,3);e.Graphics.FillRectangle(fill,r);e.Graphics.DrawRectangle(pen,r.X,r.Y,r.Width,r.Height);
+            using var fill=new SolidBrush(Color.FromArgb(45,Theme.Blue));using var pen=new Pen(Theme.Blue,3);
+            foreach(var target in Targets.Where(t=>t==selected||selected.Kind==MxlBindingKind.Parameter&&t.Kind==selected.Kind&&t.Name==selected.Name)) {
+                var r=BoundsFor(target);e.Graphics.FillRectangle(fill,r);e.Graphics.DrawRectangle(pen,r.X,r.Y,r.Width,r.Height);
+            }
         }
     }
     protected override void OnMouseDown(MouseEventArgs e) {

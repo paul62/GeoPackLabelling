@@ -152,7 +152,7 @@ class Scan:
         self.variables = {}
         declaration = self.source.split('\nBEGIN\n', 1)[0]
         self.temporary = []
-        for kind, block in re.findall(r'\b(VAR_INPUT|VAR_OUTPUT|VAR_TEMP|VAR)\s*\n(.*?)END_VAR', declaration, re.S):
+        for kind, block in re.findall(r'\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR)\s*\n(.*?)END_VAR', declaration, re.S):
             for name, type_name, default in self.declarations(block):
                 self.variables[name] = self.initial(type_name, default)
                 if kind == 'VAR_TEMP':
@@ -270,7 +270,7 @@ class Scan:
         cmd.CommandRevision = (cmd.CommandRevision + (cmd.CommandRevision % 2) + 2) % 2**32 if revision is None else revision
         cmd.CommandCode, cmd.JobSequence = code, job
         cmd.RunEpoch = self.get('EpochCounter') if epoch is None else epoch
-        cmd.ContractToken = cmd.CommandRevision ^ 0x504C0003 if token is None else token
+        cmd.ContractToken = cmd.CommandRevision ^ 0x504C0004 if token is None else token
         return self.scan()
 
     @property

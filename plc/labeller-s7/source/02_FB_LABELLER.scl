@@ -3,7 +3,6 @@
 VERSION : 1.0
    VAR_INPUT
       FirstScan : Bool; // CPU system-memory FirstScan, exactly one scan after every STARTUP.
-      HeartbeatClock : Bool; // CPU clock-memory Clock_2Hz.
       Enable : Bool;
       DEVICE_IN : "UDT_LABELLER_INPUTS";
       HMI_SET : "UDT_LABELLER_HMI_SET";
@@ -41,7 +40,6 @@ VERSION : 1.0
       CommandResult : UInt;
       RejectedCount : UDInt;
       HeartbeatCounter : UDInt;
-      PreviousClock : Bool;
       FinishedSeen : Bool;
       LeftHome : Bool;
       PrintPermitJob : UDInt;
@@ -119,7 +117,6 @@ BEGIN
       #ManualArmed := FALSE;
       #PreviousService := FALSE;
       #LastRevision := #HMI_CMD.CommandRevision;
-      #PreviousClock := #HeartbeatClock;
       #HeartbeatCounter := UDINT#0;
       #PcLastHeartbeat := #HMI_CMD.PcHeartbeat;
       #PcQualification := USINT#0;
@@ -132,17 +129,8 @@ BEGIN
          #EpochCounter := #EpochCounter + UDINT#1;
       END_IF;
    END_IF;
-   #Executing := #Started AND #Enable AND NOT #FirstScan AND
+   #Executing := #Started AND NOT #FirstScan AND
       (#EpochCounter <> UDINT#0) AND NOT #EpochExhausted;
-   IF #Executing AND #HeartbeatClock AND NOT #PreviousClock THEN
-      IF #HeartbeatCounter = UDINT#4294967295 THEN
-         #HeartbeatCounter := UDINT#0;
-      ELSE
-         #HeartbeatCounter := #HeartbeatCounter + UDINT#1;
-      END_IF;
-   END_IF;
-   #PreviousClock := #HeartbeatClock;
-
    // Apply settings only while idle/faulted with every requested output off.
    // Multi-field S7 writes: SetRevision odd -> payload -> new even revision.
    IF ((#Step = USINT#0) OR (#Step = USINT#250)) AND NOT #AnyManual AND
@@ -182,6 +170,7 @@ BEGIN
          #PcChanged := #IncomingPcHeartbeat <> #PcLastHeartbeat;
          IF #PcChanged THEN
             #PcLastHeartbeat := #IncomingPcHeartbeat;
+            #HeartbeatCounter := #IncomingPcHeartbeat; // Validated PC challenge echo.
             IF #PcQualification < USINT#2 THEN #PcQualification := #PcQualification + USINT#1; END_IF;
          END_IF;
          #PcMarkingMode := #IncomingPcMarking;
@@ -206,7 +195,7 @@ BEGIN
    #ForwardTimer(IN := (#Step = USINT#30) AND NOT #FirstScan, PT := DINT_TO_TIME(#ActiveSet.ForwardTimeout_ms));
    #ReturnTimer(IN := (#Step = USINT#40) AND NOT #FirstScan, PT := DINT_TO_TIME(#ActiveSet.ReturnTimeout_ms));
    #ReleaseTimer(IN := (#Step = USINT#40) AND NOT #FirstScan, PT := DINT_TO_TIME(#ActiveSet.LabelReleaseDelay_ms));
-   #Service := #DEVICE_IN.ServicePermit AND (#Step = USINT#0) AND #Executing AND
+   #Service := #DEVICE_IN.ServicePermit AND (#Step = USINT#0) AND #Executing AND #Enable AND
       #DEVICE_IN.MachinePermit AND #HaveSettings AND #PcHealthy;
    IF NOT #Service OR NOT #PreviousService THEN #ManualArmed := FALSE; END_IF;
    IF #Service AND NOT #AnyManual THEN #ManualArmed := TRUE; END_IF;
@@ -228,10 +217,10 @@ BEGIN
          #LastRevision := #IncomingRevision;
          #LastCode := #IncomingCode;
          #LastJob := #IncomingJob;
-         #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#IncomingRevision) XOR DWORD#16#504C0003);
+         #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#IncomingRevision) XOR DWORD#16#504C0004);
          #CommandResult := UINT#1;
          IF #IncomingToken <> #ExpectedToken THEN #CommandResult := UINT#10;
-         ELSIF NOT #Executing THEN #CommandResult := UINT#11;
+         ELSIF NOT #Executing OR NOT #Enable THEN #CommandResult := UINT#11;
          ELSIF #IncomingEpoch <> #EpochCounter THEN #CommandResult := UINT#12;
          ELSIF #IncomingJob = UDINT#0 THEN #CommandResult := UINT#13;
          ELSIF (#IncomingCode < USINT#1) OR (#IncomingCode > USINT#3) THEN #CommandResult := UINT#14;
@@ -248,7 +237,7 @@ BEGIN
       IF #EpochExhausted THEN #Alarm := UINT#23; ELSE #Alarm := UINT#12; END_IF;
    ELSIF #EpochExhausted THEN #Alarm := UINT#23;
    ELSIF NOT #HaveSettings THEN #Alarm := UINT#15;
-   ELSIF NOT #Executing OR NOT #DEVICE_IN.MachinePermit THEN #Alarm := UINT#11;
+   ELSIF NOT #Executing OR NOT #Enable OR NOT #DEVICE_IN.MachinePermit THEN #Alarm := UINT#11;
    ELSIF NOT #PcHealthy THEN #Alarm := UINT#16;
    ELSIF (#Step = USINT#20) AND #WaitApplyTimer.Q THEN #Alarm := UINT#18;
    ELSIF (#Step <> USINT#0) AND (#Step <> USINT#250) AND #DEVICE_IN.ServicePermit THEN #Alarm := UINT#22;
@@ -412,12 +401,12 @@ BEGIN
    #DEVICE_OUT.PrintPermit := (#Step = USINT#10);
    #DEVICE_OUT.Ready := (((#Step = USINT#0) AND #DEVICE_IN.Home AND NOT #DEVICE_IN.LabelPresent AND
       NOT #DEVICE_IN.PadContact AND NOT #DEVICE_IN.LowerLimit AND NOT #DEVICE_IN.PrintFinished AND #DEVICE_IN.PrinterReady) OR
-      (#Step = USINT#20)) AND #Executing AND
+      (#Step = USINT#20)) AND #Executing AND #Enable AND
       #DEVICE_IN.MachinePermit AND #HaveSettings AND #PcHealthy AND #PcMarkingMode AND NOT #DEVICE_IN.ServicePermit;
    #DEVICE_OUT.Fault := (#Step = USINT#250);
    #PreviousService := #Service AND (#Step = USINT#0);
 
-   #NextStatus.ContractVersion := UDINT#3;
+   #NextStatus.ContractVersion := UDINT#4;
    #NextStatus.ReadRevision := UDINT#0;
    #NextStatus.RequestSequence := UDINT#0;
    #NextStatus.Request := FALSE;

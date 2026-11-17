@@ -27,8 +27,8 @@ class Line(Scan):
         return self
 
 def started():
-    line=Line();line.set('ProgramRunning',True);line.set('FirstScan',True);line.scan()
-    line.set('Current.Request',True);line.set('Current.RequestSequence',9);line.set('HMI_CMD.RequestSequence',9)
+    line=Line();line.set('FirstScan',True);line.scan()
+    line.set('LINE_IN.Request',True);line.set('LINE_IN.RequestSequence',9);line.set('HMI_CMD.RequestSequence',9)
     line.set('FirstScan',False);line.pc_auto=True;line.wait(220);return line
 
 class Checks(unittest.TestCase):
@@ -74,11 +74,11 @@ class Checks(unittest.TestCase):
         self.assertIn('DATA_BLOCK "DB_LABELLER_S7"\n{ S7_Optimized_Access := \'FALSE\' }',source)
 
     def test_line_run_heartbeat_and_common_publication(self):
-        p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,3)
-        self.assertEqual(p.diag.InterfaceVersion,3)
+        p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,4)
+        self.assertEqual(p.diag.InterfaceVersion,4)
         revision=p.status.ReadRevision;p.scan();self.assertEqual(p.status.ReadRevision,revision)
-        p.set('HeartbeatClock',True);p.scan();self.assertEqual(p.status.Heartbeat,1)
-        p.set('Current.ProductCode','Артикул-123');p.set('Current.Request',True);p.set('Current.RequestSequence',9);p.scan()
+        p.pc_auto=False;p.publish_pc();p.scan();self.assertEqual(p.status.Heartbeat,p.get('HMI_CMD.PcHeartbeat'))
+        p.set('LINE_IN.ProductCode','Артикул-123');p.set('LINE_IN.Request',True);p.set('LINE_IN.RequestSequence',9);p.scan()
         self.assertEqual(p.status.ProductCode,'Артикул-123');self.assertEqual(p.status.RequestSequence,9)
     def test_line_command_pulse_and_consecutive_duplicate(self):
         for code in [4,5,6]:
@@ -91,8 +91,8 @@ class Checks(unittest.TestCase):
             p=started().command(4,job=9,**kwargs);self.assertFalse(p.get('CommandPulse'))
     def test_stop_run_absorbs_the_old_command_and_changes_epoch(self):
         p=started().command(6,job=9);epoch=p.status.RunEpoch
-        p.set('ProgramRunning',False);p.scan();self.assertFalse(p.status.ProgramRunning)
-        p.set('FirstScan',True);p.set('ProgramRunning',True);p.scan()
+        p.set('FirstScan',True);p.scan();self.assertFalse(p.status.ProgramRunning)
+        p.set('FirstScan',True);p.scan()
         p.set('FirstScan',False);p.scan();self.assertFalse(p.get('CommandPulse'));self.assertNotEqual(p.status.RunEpoch,epoch)
     def test_line_epoch_exhaustion_cannot_wrap(self):
         p=started();p.set('EpochCounter',2**32-1);p.set('FirstScan',True);p.scan()
@@ -103,7 +103,7 @@ class Checks(unittest.TestCase):
         p.command(6,job=9);self.assertFalse(p.get('CommandPulse'))
         p.command(5,job=9);self.assertFalse(p.get('CommandPulse'))
         p=started().command(4,job=8);self.assertFalse(p.get('CommandPulse'));self.assertTrue(p.get('CommandRejected'))
-        p=started();p.set('Current.Request',False);p.command(4,job=9);self.assertFalse(p.get('CommandPulse'))
+        p=started();p.set('LINE_IN.Request',False);p.command(4,job=9);self.assertFalse(p.get('CommandPulse'))
 
 if __name__=='__main__':unittest.main(verbosity=2)
 

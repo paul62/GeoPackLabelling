@@ -35,6 +35,18 @@ public sealed class MxlBindingEditor {
     public string ProfileJson=>JsonSerializer.Serialize(_profile);
     public string QrErrorCorrection=>_profile.QrErrorCorrection;
     public string QrErrorCorrectionField=>_profile.QrErrorCorrectionField;
+    public Dictionary<string,string> ComputedFields=>new(_profile.ComputedFields,StringComparer.Ordinal);
+    public void ConfigureComputedFields(IReadOnlyDictionary<string,string> fields) {
+        var next=Copy();next.ComputedFields=new(fields,StringComparer.Ordinal);Commit(next);
+    }
+    public bool IsBound(MxlBindingTarget target) {
+        RequireTarget(target);
+        return target.Kind switch {
+            MxlBindingKind.Parameter=>_profile.JobBindings.ContainsKey(target.Name),
+            MxlBindingKind.NamedText=>_profile.NamedTextFields.ContainsKey(target.Name),
+            _=>_profile.Barcodes.ContainsKey(target.Name)
+        };
+    }
     // Preserve the selected article and printer geometry; substitute only this editor's mappings.
     public ArticlePreviewData ApplyTo(ArticlePreviewData data) {
         var profile=Copy();

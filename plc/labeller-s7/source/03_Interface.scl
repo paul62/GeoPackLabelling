@@ -43,13 +43,11 @@ FUNCTION "FC_LABELLER_S7_CALL" : Void
 VERSION : 1.0
    VAR_INPUT
       FirstScan : Bool;
-      HeartbeatClock : Bool;
       ApplicationEnable : Bool;
    END_VAR
 BEGIN
    "DB_LABELLER_INSTANCE"(
       FirstScan := #FirstScan,
-      HeartbeatClock := #HeartbeatClock,
       Enable := #ApplicationEnable,
       DEVICE_IN := "DB_LABELLER_IO".Inputs,
       HMI_SET := "DB_LABELLER_S7".HMI_SET,

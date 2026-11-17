@@ -104,16 +104,16 @@ public sealed class ApplicationSettingsEditor {
             if(IsMap(path))rows.Add(new(path,group,Caption(path[^1]),JsonValueKind.Object,ReadOnly:true,Map:true));
             foreach(var child in obj) {
                 if(path.Length==2&&path[0]=="profiles"&&Node(["application","mxlDataProfiles"]) is JsonObject {Count:>0}&&
-                    child.Key is "jobBindings" or "barcodes" or "namedTextFields" or "qrErrorCorrection" or "qrErrorCorrectionField")continue;
+                    child.Key is "jobBindings" or "computedFields" or "barcodes" or "namedTextFields" or "qrErrorCorrection" or "qrErrorCorrectionField")continue;
                 Walk(child.Value,[..path,child.Key],group,rows);
             }
             return;
         }
         string field=path[^1];var kind=value?.GetValueKind()??JsonValueKind.Null;
         string[]? choices=Choices(path,kind);
-        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:(field is "simulation" or "stationId" or "qrRandomLength" or "qrLength")||(path.Contains("logistics")&&field is "codeLength" or "dateFormat" or "quantityRule"),Choices:choices,AllowCustom:field is "numberFormat" or "sourceField" or "dayStart" or "nightStart"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
+        rows.Add(new(path,group,RowCaption(path),kind,Secret:field=="password",ReadOnly:(field is "simulation" or "stationId" or "qrRandomLength" or "qrLength")||(field=="pollMs"&&path.Contains("plcs"))||(path.Contains("logistics")&&field is "codeLength" or "dateFormat" or "quantityRule"),Choices:choices,AllowCustom:field is "numberFormat" or "sourceField" or "dayStart" or "nightStart"||path.Any(p=>p is "unitBindings" or "jobBindings" or "namedTextFields")));
     }
-    private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields" or "profiles";
+    private static bool IsMap(string[] path)=>path.Length>0&&path[^1] is "unitBindings" or "templates" or "jobBindings" or "barcodes" or "namedTextFields" or "computedFields" or "profiles";
     private string[]? Choices(string[] path,JsonValueKind kind) {
         string field=path[^1];
         if(kind is JsonValueKind.True or JsonValueKind.False)return ["Да","Нет"];

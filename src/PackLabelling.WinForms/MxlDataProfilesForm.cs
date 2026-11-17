@@ -52,8 +52,8 @@ internal sealed class MxlDataProfilesForm:Form {
         _templates.Columns.Add(new DataGridViewComboBoxColumn{Name="profile",HeaderText="Общий профиль данных"});
         layout.Controls.Add(tabs,1,0);_status.Dock=DockStyle.Fill;layout.Controls.Add(_status,0,1);layout.SetColumnSpan(_status,2);
         var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
-        var cancel=Theme.Button("ОТМЕНА");var apply=Theme.Button("ПРИМЕНИТЬ");var visual=Theme.Button("НА МАКЕТЕ");
-        foreach(var button in new[]{cancel,apply,visual}){button.Width=200;footer.Controls.Add(button);}
+        var cancel=Theme.Button("ОТМЕНА");var apply=Theme.Button("ПРИМЕНИТЬ");var visual=Theme.Button("НА МАКЕТЕ");var custom=Theme.Button("СВОИ ПОЛЯ");
+        foreach(var button in new[]{cancel,apply,visual,custom}){button.Width=200;footer.Controls.Add(button);}
         layout.Controls.Add(footer,0,2);layout.SetColumnSpan(footer,2);Controls.Add(layout);
         _templates.CurrentCellDirtyStateChanged+=(_,_)=>{if(_templates.IsCurrentCellDirty)_templates.CommitEdit(DataGridViewDataErrorContexts.Commit);};
         _templates.CellValueChanged+=(_,e)=>{if(!_loading&&e.RowIndex>=0&&e.ColumnIndex==1)Run(()=>{
@@ -66,6 +66,12 @@ internal sealed class MxlDataProfilesForm:Form {
         cancel.Click+=(_,_)=>{DialogResult=DialogResult.Cancel;Close();};CancelButton=cancel;
         apply.Click+=(_,_)=>Run(()=>{SaveRules();_templates.EndEdit();ValidateTemplates();DialogResult=DialogResult.OK;Close();});
         visual.Click+=(_,_)=>Run(VisualEdit);
+        custom.Click+=(_,_)=>Run(()=>{
+            if(_editing is null)return;SaveRules();var profile=MxlDataProfile.Read(_catalog.Read(_editing));
+            using var editor=new CustomFieldsForm(profile.ComputedFields);
+            if(editor.ShowDialog(this)!=DialogResult.OK)return;
+            profile.ComputedFields=editor.Result;_catalog.Save(_editing,profile.Json());
+        });
         RefreshNames();
         _loading=true;
         foreach(string file in templates.Concat(_catalog.Build().MxlTemplateProfiles.Keys).Where(f=>Path.GetExtension(f).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
@@ -101,7 +107,7 @@ internal sealed class MxlDataProfilesForm:Form {
         if(_editing is null)return;
         if(!_rules.EndEdit())throw new InvalidDataException("Завершите редактирование привязки.");
         var old=MxlDataProfile.Read(_catalog.Read(_editing));
-        var data=new MxlDataProfile{QrErrorCorrection=_qr.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},QrErrorCorrectionField=_qrField.Text.Trim()};
+        var data=new MxlDataProfile{QrErrorCorrection=_qr.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},QrErrorCorrectionField=_qrField.Text.Trim(),ComputedFields=new(old.ComputedFields,StringComparer.Ordinal)};
         var used=new HashSet<string>(StringComparer.Ordinal);
         foreach(DataGridViewRow row in _rules.Rows) {
             if(row.IsNewRow)continue;

@@ -57,7 +57,7 @@ jobs:
           $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText($archive+'.sha256',$hash+'  '+[IO.Path]::GetFileName($archive)+[Environment]::NewLine)
           $notes=Join-Path $env:RUNNER_TEMP 'preview-build-notes.txt'
-          [IO.File]::WriteAllText($notes,"Unpublished Windows test build from commit $env:PREVIEW_COMMIT. Build, regression, printing, IPC and form checks passed. Includes preview field bindings, QRVariablePart captions, service indicators, automatic template context and a shared ProgramData template store. This draft has not been published as a release.")
+          [IO.File]::WriteAllText($notes,"Unpublished Windows test build from commit $env:PREVIEW_COMMIT. Build, regression, printing, IPC and form checks passed. Includes protocol v4 PC counter echo at 100 ms, independent CPU mode, simplified line FB wiring, a minimal PLC deployment directory, and a binding table with custom ERP/constant substitutions. Update application and PLC blocks together; see plc/labeller-s7/README.md. This draft has not been published as a release.")
           & gh release view $tag --repo '${{ github.repository }}' --json tagName 2>&1 | Out-Null
           if($LASTEXITCODE -eq 0) {
             & gh release upload $tag $archive ($archive+'.sha256') --clobber --repo '${{ github.repository }}'

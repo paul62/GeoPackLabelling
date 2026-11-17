@@ -217,7 +217,7 @@ class LabellerChecks(unittest.TestCase):
         cmd = p.get('HMI_CMD')
         cmd.CommandRevision = 3
         cmd.JobSequence, cmd.CommandCode, cmd.RunEpoch = 1, 1, 1
-        cmd.ContractToken = 4 ^ 0x504C0003
+        cmd.ContractToken = 4 ^ 0x504C0004
         p.wait(100)
         self.assertEqual(p.status.CycleState, 0)
         cmd.CommandRevision = 4
@@ -285,20 +285,21 @@ class LabellerChecks(unittest.TestCase):
         p.command(1, revision=0)
         self.assertEqual(p.status.CycleState, 5)
         p.set('HMI_STS.ReadRevision', 2**32 - 2)
-        p.set('HeartbeatClock', True)
+        p.publish_pc()
         p.scan()
         self.assertEqual(p.status.ReadRevision, 0)
 
     def test_idle_status_revision_does_not_change_every_scan(self):
         p = started().scan()
+        p.pc_auto = False
         revision = p.status.ReadRevision
         p.wait(100)
         self.assertEqual(p.status.ReadRevision, revision)
-        p.set('HeartbeatClock', True)
+        p.publish_pc()
         p.scan()
-        self.assertEqual(p.status.Heartbeat, 1)
+        self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
         p.scan()
-        self.assertEqual(p.status.Heartbeat, 1)
+        self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
 
     def test_invalid_settings_not_applied_and_cycle_settings_frozen(self):
         p = printing()

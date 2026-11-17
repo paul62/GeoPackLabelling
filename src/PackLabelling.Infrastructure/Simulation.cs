@@ -5,14 +5,16 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? parameters=null,Func<bool>? labelsPrepared=null,Func<bool>? secondLabelsPrepared=null,bool automaticRequests=true) : IPlcTransport {
-    public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.CompletedTask;}
+    public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){
+        if(status.Area==1&&_second is not null)return _second.PublishPcStatusAsync(status with{Area=0},ct);
+        ct.ThrowIfCancellationRequested();lock(_gate){if(status.RunEpoch==1)_heartbeat=status.Heartbeat;}return Task.CompletedTask;
+    }
     private readonly SimulationPlc? _second=PlcAreas.HasSecond(options)?new(PlcAreas.Expand([options]).Last(),parameters,secondLabelsPrepared,automaticRequests:automaticRequests):null;
     private readonly object _gate=new();
     private readonly ApplicatorCycle _cycle=new(parameters??new());
     private bool _closed,_offered,_applyRequested,_preparedNotice,_label,_printFinished;
     private uint _request=1,_unit=options.Role==PlcRole.RollLine?34827u:1284u,_heartbeat;
     private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_lastScan=DateTimeOffset.UtcNow,_stateAt=DateTimeOffset.UtcNow,_printAt;
-    private DateTimeOffset _heartbeatAt=DateTimeOffset.UtcNow;
     private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line;
     public bool Prepared {get{lock(_gate)return _cycle.Step==ApplicatorStep.AwaitingApply;}}
     public Task ConnectAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate){_closed=false;_lastScan=DateTimeOffset.UtcNow;}return Task.CompletedTask;}
@@ -28,7 +30,6 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
         ct.ThrowIfCancellationRequested();lock(_gate) {
             if(_closed)throw new IOException("Simulated connection closed.");
             var now=DateTimeOffset.UtcNow;
-            if((now-_heartbeatAt).TotalMilliseconds>=500){_heartbeat=unchecked(_heartbeat+1);_heartbeatAt=now;}
             if(IsLine) {
                 if(automaticRequests&&!_offered&&now>=_next){_offered=true;_applyRequested=false;_preparedNotice=false;}
                 if(_offered&&_preparedNotice&&labelsPrepared?.Invoke()==true)_applyRequested=true;

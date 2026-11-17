@@ -6,6 +6,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _inputsTitle=Theme.Label("ВХОДЫ",18,true),_outputsTitle=Theme.Label("ВЫХОДЫ",18,true),_empty=Theme.Label("Сигналы пока не считаны",18);
     private readonly List<SignalLamp> _inputs=[];
     private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",16),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",16);
+    private readonly Label _cpu=Theme.Label("ЦПУ: неизвестно",16);
     private readonly SignalLamp[] _exchange=Enumerable.Range(0,10).Select(i=>new SignalLamp{Alarm=i==5}).ToArray();
     private readonly List<(Label Name,SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
@@ -16,7 +17,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=true;
-        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,_cpu,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
     }
@@ -30,7 +31,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _view=io;_canWrite=canWrite;
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
         _status.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
-        _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:status is PlcCommunicationState.Stopped or PlcCommunicationState.Checking or PlcCommunicationState.AwaitingHeartbeat?Color.DarkOrange:Theme.Red;
+        _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
+        _cpu.Text=PlcCpuText.Display(plc,online,DateTimeOffset.UtcNow);
+        _notes.SetToolTip(_cpu,plc?.Cpu?.Error??"Фактический режим CPU через S7 ReadStatus.");
         _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
         bool known=online&&plc?.CanCommand==true&&io is not null;
         _heartbeat.Text=PlcExchangeText.Counters(plc,online)+"\n"+PlcExchangeText.PcAcknowledgement(plc,online);
@@ -83,7 +86,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _line.SetBounds(inset+scroll.X,8+scroll.Y,Math.Max(1,w-24),LineSignalsPanel.ContentHeight);
         void Place(Control c,int x,int y,int width,int height)=>c.SetBounds(x+scroll.X,y+scroll.Y+lineHeight,Math.Max(1,width),height);
         Place(_title,inset,8,w-278,36);Place(_status,w-254,12,242,30);
-        Place(_heartbeat,inset,48,w-24,50);Place(_replyAge,inset,102,w-24,24);
+        Place(_heartbeat,inset,48,w-24,50);Place(_replyAge,inset,102,w-186,24);Place(_cpu,w-166,102,154,24);
         int exchangeWidth=Math.Max(1,(w-2*inset-gap)/2);
         for(int i=0;i<_exchange.Length;i++)Place(_exchange[i],inset+(i%2)*(exchangeWidth+gap),132+i/2*28,exchangeWidth,26);
         Place(_mode,inset,278,w-24,26);Place(_inputsTitle,inset,312,w-24,26);

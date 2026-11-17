@@ -91,6 +91,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
                 if(reply.Accepted&&reply.EquipmentSettings is {} saved)LocalConfigurationRecovery.ImportAddresses(_loaded.Application,saved.Values);
             }
             if(!_client.IsFormTest)TemplateStorage.PrepareShared(_loaded.Application,_serviceDirectory);
+            foreach(var plc in _loaded.Application.Plcs)plc.PollMs=100;
             LoadProfiles(_loaded.Application);_model=new(_loaded){PrinterNames=_queues};DiscoverTemplates();_model.TemplateNames=_templates;
             PopulateSections();_activated=true;Notice(registered is null?"Настройки ещё не сохранены в реестре. Проверьте подключение к локальной базе.":"Настройки загружены из реестра. Изменения потребуют перезапуска службы.");
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
@@ -186,7 +187,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
             value.Validate();value.UseSavedDeviceAddresses=false;
             bool stopping=_online;
             if(stopping) {
-                if(_snapshot()?.ApplicationSettingsVersion!=1)throw new InvalidOperationException("Работает служба старой версии. Остановите её и запустите службу из нового комплекта.");
+                if(_snapshot()?.ApplicationSettingsVersion!=WireJson.ApplicationSettingsVersion)throw new InvalidOperationException("Работает служба другой версии. Остановите её и запустите службу из нового комплекта.");
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.StopForSettings),timeout.Token);
                 if(!reply.Accepted)throw new InvalidDataException(reply.Message);
             }

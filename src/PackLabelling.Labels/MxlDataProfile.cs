@@ -7,6 +7,7 @@ public sealed class MxlDataProfile {
     public string QrErrorCorrection {get;set;}="M";
     public string QrErrorCorrectionField {get;set;}="";
     public Dictionary<string,string> JobBindings {get;set;}=[];
+    public Dictionary<string,string> ComputedFields {get;set;}=[];
     public Dictionary<string,BarcodeBinding> Barcodes {get;set;}=[];
     public Dictionary<string,string> NamedTextFields {get;set;}=[];
     public static MxlDataProfile Read(string json)=>JsonSerializer.Deserialize<MxlDataProfile>(json,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Пустой профиль замены данных.");
@@ -22,6 +23,7 @@ public sealed class MxlDataProfile {
         var result=JsonSerializer.Deserialize<LabelProfile>(JsonSerializer.Serialize(printing))!;
         var copy=Read(Json());
         result.JobBindings=copy.JobBindings;result.Barcodes=copy.Barcodes;result.NamedTextFields=copy.NamedTextFields;
+        result.ComputedFields=copy.ComputedFields;
         result.QrErrorCorrection=copy.QrErrorCorrection;result.QrErrorCorrectionField=copy.QrErrorCorrectionField;
         result.AllowDataBindingOverrides=printing.AllowDataBindingOverrides||allowOverrides;
         if(document is not null) {
@@ -29,6 +31,7 @@ public sealed class MxlDataProfile {
             result.NamedTextFields=result.NamedTextFields.Where(p=>document.NamedItems.Any(n=>n.Name==p.Key&&n.Range is not null)).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
             var required=result.RequiredFields(document).ToHashSet(StringComparer.Ordinal);
             result.JobBindings=result.JobBindings.Where(p=>required.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+            result.ComputedFields=SubstitutionFields.UsedBy(result.ComputedFields,required.Concat(result.JobBindings.Values).Append(result.QrErrorCorrectionField));
         }
         return result;
     }

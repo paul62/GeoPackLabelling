@@ -206,6 +206,9 @@ public sealed class RuntimeState {
         foreach(var p in _previews.Values.Where(p=>(p.Marker==MarkerId.Roll)==(unit.Kind==UnitKind.Roll) && p.UnitSha256!=LabelIdentity.UnitHash(unit)).ToArray())_previews.Remove(p.Marker);
         if(unit.Kind==UnitKind.Roll) _roll=unit; else _pallet=unit; _revision++;
     } }
+    public void PlcCpu(string id,PlcCpuStatus status) {
+        lock(_gate){_plcs[id]=_plcs[id] with{Cpu=status};_revision++;}
+    }
     public void Plc(string id, PlcFrame? frame, PlcLiveness? health=null,string? error=null) {
         lock (_gate) {
             ExpirePlcs();
@@ -266,7 +269,7 @@ public sealed class RuntimeState {
             _plcs[id]=view with {Execution=PlcExecutionState.HeartbeatLost,Error=reason,Generation=view.Generation+1,Exchange=null};
             _frames.Remove(id);_heartbeatAt.Remove(id);
             foreach(var m in _options.Markers.Where(m=>m.ApplicatorPlcId==id))
-                _markers[m.Id]=_markers[m.Id] with {Applicator="Нет heartbeat",CanApply=false};
+                _markers[m.Id]=_markers[m.Id] with {Applicator="НЕТ СВЯЗИ",CanApply=false};
             PauseForPlc(id,reason);_revision++;
         }
     }
@@ -274,10 +277,7 @@ public sealed class RuntimeState {
         HoldAutomatic(KindFor(_plcs[id].Role),reason+" Проверьте результат и выключите/включите маркировку этого узла.");
         Log(id,reason+" Проверьте результат и выключите/включите маркировку этого узла.","Контроль ПЛК");
     }
-    private static string ExecutionText(PlcExecutionState state)=>state switch {
-        PlcExecutionState.Running=>"RUN",PlcExecutionState.Stopped=>"Нет RUN",PlcExecutionState.HeartbeatLost=>"Нет heartbeat",
-        PlcExecutionState.AwaitingHeartbeat=>"Проверка RUN",_=>"Нет связи"
-    };
+    private static string ExecutionText(PlcExecutionState state)=>state==PlcExecutionState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
     public void Marker(MarkerId id, Func<MarkerView,MarkerView> update) { lock(_gate) { var v=update(_markers[id]);_markers[id]=v with{Error=Limit(v.Error,500)}; _revision++; } }
     public void Log(string zone, string message, string state="") {
         lock(_gate) {
@@ -309,7 +309,7 @@ public sealed class RuntimeState {
             _plcs.Values.Select(p=>p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticBlockReason(UnitKind.Roll) is null,AutomaticBlockReason(UnitKind.Pallet) is null,AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet)),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError),
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
-                new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),1);}
+                new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion);}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0)||_serviceWrites>0; } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];

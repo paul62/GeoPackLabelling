@@ -11,10 +11,12 @@ public static class ArticleMxlPreview {
             JsonSerializer.Deserialize<LabelProfile>(data.ProfileJson,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Пустой профиль MXL.");
         profile.Language="WindowsDriver";profile.Validate();
         profile=MxlDataProfile.Read(JsonSerializer.Serialize(profile)).Apply(profile,document);
-        var values=new Dictionary<string,string>(data.Fields,StringComparer.Ordinal);
+        var computed=SubstitutionFields.Evaluate(profile.ComputedFields,data.Fields,preview:true);
+        var values=computed.Fields;
         QrRules.BindVariablePart(values);
         var sources=new Dictionary<string,string>(values,StringComparer.Ordinal);
         var missing=new HashSet<string>(StringComparer.Ordinal);var warnings=new List<string>(data.Warnings);
+        if(computed.Missing.Length>0)warnings.Add("Нет данных для пользовательских подстановок: "+string.Join(", ",computed.Missing));
         foreach(var binding in profile.JobBindings) {
             if(binding.Value==QrRules.VariablePartField)continue;
             if(!sources.TryGetValue(binding.Value,out var value)||string.IsNullOrWhiteSpace(value)){missing.Add(binding.Key);continue;}

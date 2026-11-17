@@ -95,6 +95,11 @@ internal static class MxlBindingChecks {
             var captionPrint=await new MxlPrintRenderer(saved,root).PrepareAsync(job with{Unit=captionUnit},default);
             var captionPreview=ArticleMxlPreview.Render(bytes,data with{Fields=captionFields,ProfileJson=saved.MxlProfiles["roll.json"]});
             Check(captionPrint.Png!.SequenceEqual(captionPreview.Image.Png)&&!captionUnit.LabelFields!.ContainsKey(QrRules.VariablePartField),"Production and preview disagree on the QR suffix, or rendering mutated a frozen unit.");
+            model.ConfigureComputedFields(new Dictionary<string,string>{{"Description","{ProductCategory}, линия 12"},{"UnusedOtherLayout","{ABSENT_ERP_FIELD}"}});
+            model.Bind(target,"Description");saved.MxlProfiles["roll.json"]=model.ProfileJson;
+            var customPrint=await new MxlPrintRenderer(saved,root).PrepareAsync(job,default);
+            var customPreview=ArticleMxlPreview.Render(bytes,data with{ProfileJson=model.ProfileJson});
+            Check(customPrint.Png!.SequenceEqual(customPreview.Image.Png)&&!customPreview.Image.Warnings.Any(w=>w.Contains("ABSENT_ERP_FIELD",StringComparison.Ordinal)),"Computed fields differed between preview and production or an unrelated layout field blocked rendering.");
             Check(LabelIdentity.Hash(await File.ReadAllBytesAsync(path))==hash,"Service or visual editor overwrote the 1C MXL.");
         } finally{Directory.Delete(root,true);}
     }

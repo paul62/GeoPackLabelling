@@ -10,7 +10,7 @@ internal static class S7ProtocolChecks {
         var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
         bool changed=false;var shape=S7NativeCodec.Shape("HMI_STS");
         memory.ReadOverride=(offset,count)=>{
-            if(changed||offset!=shape.Offset||count!=shape.Size)return null;
+            if(changed||offset!=shape.Offset||count!=shape.Size+S7NativeCodec.Shape("HMI_DIAG").Size)return null;
             changed=true;byte[] torn=memory.Data.AsSpan(offset,count).ToArray();
             int str=shape.Fields.Single(f=>f.Name=="ProductCode").Offset;torn[str+1]=63;
             memory.Set(memory.Value("HMI_STS").With(("ReadRevision",4u)));
@@ -22,7 +22,7 @@ internal static class S7ProtocolChecks {
         await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Odd status caused a write.");
     }
     public static async Task StatusContractAndServiceReadback() {
-        foreach(var change in new[]{("ContractVersion",(object)2u),("CycleState",(object)(byte)255)}) {
+        foreach(var change in new[]{("ContractVersion",(object)2u),("ContractVersion",(object)3u),("CycleState",(object)(byte)255)}) {
             var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
             memory.Set(memory.Value("HMI_STS").With(change));await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Bad S7 status was repaired by the PC.");
         }

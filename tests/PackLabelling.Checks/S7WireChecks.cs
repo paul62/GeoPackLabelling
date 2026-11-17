@@ -15,6 +15,7 @@ internal static class S7WireChecks {
             var server=Serve(accepted,memory,deadline.Token);
             await using(var transport=new S7Transport(options)) {
                 await transport.ConnectAsync(deadline.Token);var frame=await transport.ReadAsync(deadline.Token);
+                if(transport.CpuStatus.Mode!=PlcCpuMode.Run)throw new Exception("S7.Net+ did not read the physical CPU status over SZL.");
                 if(frame.ProductCode!="Артикул-123"||frame.RunEpoch!=7||!frame.ProgramRunning)throw new Exception("S7.Net+ wire read differs from native DB.");
                 await transport.WriteAsync(new(PlcCommandCode.Apply,42,15,7),deadline.Token);
                 await transport.SetServiceOutputAsync("Вакуум",true,deadline.Token);
@@ -33,6 +34,14 @@ internal static class S7WireChecks {
         while(true) {
             byte[] request;
             try{request=await Packet(stream,ct);}catch(EndOfStreamException){return;}
+            if(request.Length>=17&&request[8]==7) {
+                // User-data SZL 0x0424 response. S7.Net+ reads CPU mode at S7 payload byte 37.
+                var response=new byte[45];response[0]=3;BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(2),45);
+                response[4]=2;response[5]=0xF0;response[6]=0x80;response[7]=0x32;response[8]=7;
+                response[11]=request[11];response[12]=request[12];BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(13),8);
+                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(15),20);response[44]=8;
+                await stream.WriteAsync(response,ct);continue;
+            }
             if(request.Length<31)throw new IOException("Short S7 test request.");
             byte function=request[17],kind=request[22];
             int count=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(23)),db=BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(25));

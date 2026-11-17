@@ -8,7 +8,6 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
     private sealed record WriteItem(PlcCommand? Command,string? OutputName,bool OutputState,PlcPermit Permit,CancellationToken Token,TaskCompletionSource Completion);
     private readonly PlcLivenessMonitor _liveness=new(options,state.Clock);
     private readonly PlcLivenessMonitor _secondLiveness=new(options,state.Clock);
-    private uint _pcHeartbeat;
     private string LogicalId(byte area)=>area==0?Id:PlcAreas.HasSecond(options)&&area==1?PlcAreas.SecondId(Id):throw new ArgumentException("Unknown PLC area.");
     private readonly Channel<WriteItem> _commands = Channel.CreateBounded<WriteItem>(new BoundedChannelOptions(32) {
         SingleReader=true, FullMode=BoundedChannelFullMode.Wait
@@ -36,31 +35,40 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
         int reconnect=300;
         try {
             while(!stoppingToken.IsCancellationRequested) {
+                IPlcTransport? current=null;
                 try {
-                    await using var transport=factory();
+                    await using var transport=factory();current=transport;
                     await IoAsync(ct=>transport.ConnectAsync(ct),transport,stoppingToken,options.ConnectTimeoutMs);
+                    UpdateCpu(transport.CpuStatus);
+                    long cpuAt=state.Clock.GetTimestamp();
                     _liveness.Reset();_secondLiveness.Reset();
                     while(!stoppingToken.IsCancellationRequested) {
                         // Read before EVERY queued command. Old UI snapshots cannot authorize writes.
+                        long cycleStarted=state.Clock.GetTimestamp();
+                        if(state.Clock.GetElapsedTime(cpuAt)>=TimeSpan.FromSeconds(1)) {
+                            await IoAsync(token=>transport.PollCpuStatusAsync(token),transport,stoppingToken);
+                            UpdateCpu(transport.CpuStatus);cpuAt=state.Clock.GetTimestamp();
+                        }
                         PlcFrame? frame=null;
                         await IoAsync(async ct=>{frame=await transport.ReadAsync(ct);},transport,stoppingToken);
+                        if(transport.CpuStatus.Mode==PlcCpuMode.Stop)frame=frame! with{ProgramRunning=false};
                         var health=_liveness.Observe(frame!);
                         state.Plc(Id,frame,health);
                         PlcLiveness? secondHealth=null;PlcFrame? second=null;
                         if(PlcAreas.HasSecond(options)) {
                             await IoAsync(async token=>{second=await transport.ReadAreaAsync(1,token);},transport,stoppingToken);
+                            if(transport.CpuStatus.Mode==PlcCpuMode.Stop)second=second! with{ProgramRunning=false};
                             secondHealth=_secondLiveness.Observe(second!);state.Plc(PlcAreas.SecondId(Id),second,secondHealth);
                         }
                         // The same serial worker publishes status even in pause and during RUN qualification.
                         // It never reuses a production command or requires Ready/no Fault to recover a watchdog.
-                        _pcHeartbeat=unchecked(_pcHeartbeat+1);
-                        if(frame!.ProgramRunning&&frame.RunEpoch!=0&&health.Execution!=PlcExecutionState.HeartbeatLost) {
-                            var sent=state.PcStatus(options.Role,_pcHeartbeat,frame.RunEpoch);
-                            await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(Id,sent);
+                        if(frame!.ProgramRunning&&frame.RunEpoch!=0&&!_liveness.WaitingForEcho) {
+                            var sent=state.PcStatus(options.Role,_liveness.NextChallenge(frame.Heartbeat),frame.RunEpoch);
+                            await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(Id,sent);_liveness.Sent(sent.Heartbeat,sent.RunEpoch);
                         }
-                        if(second is {ProgramRunning:true,RunEpoch:>0}&&secondHealth!.Execution!=PlcExecutionState.HeartbeatLost) {
-                            var sent=state.PcStatus(options.Role,_pcHeartbeat,second.RunEpoch,1);
-                            await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(PlcAreas.SecondId(Id),sent);
+                        if(second is {ProgramRunning:true,RunEpoch:>0}&&!_secondLiveness.WaitingForEcho) {
+                            var sent=state.PcStatus(options.Role,_secondLiveness.NextChallenge(second.Heartbeat),second.RunEpoch,1);
+                            await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(PlcAreas.SecondId(Id),sent);_secondLiveness.Sent(sent.Heartbeat,sent.RunEpoch);
                         }
                         reconnect=300;
                         if(health.Execution!=PlcExecutionState.Running || (secondHealth is not null&&secondHealth.Execution!=PlcExecutionState.Running)) {
@@ -82,10 +90,12 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                             } catch(Exception ex) { item.Completion.TrySetException(ex); throw; }
                             }
                         }
-                        await Task.Delay(options.PollMs,stoppingToken);
+                        var remaining=TimeSpan.FromMilliseconds(options.PollMs)-state.Clock.GetElapsedTime(cycleStarted);
+                        if(remaining>TimeSpan.Zero)await Task.Delay(remaining,stoppingToken);
                     }
                 } catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested) { break; }
                   catch(Exception ex) {
+                    UpdateCpu(ex is InvalidDataException&&current is not null?current.CpuStatus:new(PlcCpuMode.Unknown));
                     bool wasOnline=state.Frame(Id) is not null;
                     _liveness.Reset();_secondLiveness.Reset();state.Plc(Id,null,error:ex.Message);if(PlcAreas.HasSecond(options))state.Plc(PlcAreas.SecondId(Id),null,error:ex.Message);
                     if(wasOnline) state.Log(Id,"Связь потеряна: "+ex.Message,"Ошибка");
@@ -96,10 +106,15 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
             }
         } catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested) { }
         finally {
+            UpdateCpu(new(PlcCpuMode.Unknown));
             state.Plc(Id,null,error:"Служба остановлена");if(PlcAreas.HasSecond(options))state.Plc(PlcAreas.SecondId(Id),null,error:"Служба остановлена");
             _commands.Writer.TryComplete();
             while(_commands.Reader.TryRead(out var item)) item.Completion.TrySetCanceled(stoppingToken);
         }
+    }
+    private void UpdateCpu(PlcCpuStatus status) {
+        state.PlcCpu(Id,status);
+        if(PlcAreas.HasSecond(options))state.PlcCpu(PlcAreas.SecondId(Id),status);
     }
     private void FailQueued(Exception error) {
         while(_commands.Reader.TryRead(out var item))item.Completion.TrySetException(error);

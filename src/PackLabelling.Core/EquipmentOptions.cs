@@ -109,7 +109,7 @@ public sealed class PlcOptions {
     public string Protocol {get;set;}="S7";
     public string AvailabilityMode {get;set;}="Default";
     public S7ConnectionOptions S7 {get;set;}=new();
-    public int PollMs { get; set; } = 200;
+    public int PollMs { get; set; } = 100;
     public int IoTimeoutMs { get; set; } = 3000;
     public int ConnectTimeoutMs { get; set; } = 15000;
     public int SnapshotAttempts { get; set; } = 3;

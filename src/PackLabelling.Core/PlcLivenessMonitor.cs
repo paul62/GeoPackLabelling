@@ -1,46 +1,49 @@
 using PackLabelling.Contracts;
+using System.Security.Cryptography;
 
 namespace PackLabelling.Core;
 
 public sealed record PlcLiveness(PlcExecutionState Execution,long LastHeartbeatTimestamp,DateTimeOffset LastHeartbeatUtc,string? Error);
 
-// A connection and readable values do not prove that the PLC application is executing.
-// Two forward counter changes are required after every disconnect, timeout or new epoch.
+// Only a reply to our outstanding challenge proves the complete PC -> FB -> PC path.
 public sealed class PlcLivenessMonitor(PlcOptions options,TimeProvider clock) {
-    private bool _initialized;
-    private uint _heartbeat,_epoch;
-    private long _changedAt;
-    private DateTimeOffset _changedUtc;
-    private int _changes;
-    public void Reset(){_initialized=false;_changes=0;}
+    private uint _epoch;
+    private uint _sequence=(uint)RandomNumberGenerator.GetInt32(1,int.MaxValue);
+    private uint? _pending;
+    private bool _confirmed;
+    private long _sentAt,_ackAt;
+    private DateTimeOffset _sentUtc,_ackUtc;
+    public bool WaitingForEcho=>_pending.HasValue;
+    public uint NextChallenge(uint echo) {
+        _sequence=unchecked(_sequence+1);
+        if(_sequence==echo)_sequence=unchecked(_sequence+1);
+        return _sequence;
+    }
+    public void Reset(){_epoch=0;_pending=null;_confirmed=false;}
+    public void Sent(uint value,uint epoch) {
+        if(epoch==0||epoch!=_epoch)throw new IOException("Не подтверждена эпоха ПЛК перед записью счётчика.");
+        if(_pending.HasValue)throw new InvalidOperationException("Предыдущий счётчик ещё не подтверждён ПЛК.");
+        _sequence=value;_pending=value;_sentAt=clock.GetTimestamp();_sentUtc=clock.GetUtcNow();
+    }
     public PlcLiveness Observe(PlcFrame frame) {
-        long now=clock.GetTimestamp();
-        var utc=clock.GetUtcNow();
-        if(!frame.ProgramRunning || frame.RunEpoch==0) {
-            Reset();
-            return new(PlcExecutionState.Stopped,now,utc,frame.RunEpoch==0?"Не подтверждён номер запуска ПЛК.":"Программа ПЛК не разрешена.");
+        long now=clock.GetTimestamp();var utc=clock.GetUtcNow();
+        if(!frame.ProgramRunning||frame.RunEpoch==0) {
+            Reset();return new(PlcExecutionState.Stopped,now,utc,"Выполнение блока обмена не подтверждено. Проверьте его безусловный вызов и FirstScan.");
         }
-        if(!_initialized || frame.RunEpoch!=_epoch) {
-            _initialized=true;_epoch=frame.RunEpoch;_heartbeat=frame.Heartbeat;_changedAt=now;_changedUtc=utc;_changes=0;
+        if(_epoch!=frame.RunEpoch) {
+            Reset();_epoch=frame.RunEpoch;_ackAt=now;_ackUtc=utc;
             return Waiting();
         }
-        // A late response cannot make a gap in observation disappear, even if its counter advanced.
         var timeout=TimeSpan.FromMilliseconds(options.HeartbeatTimeoutMs);
-        // Some virtual clocks pause with a suspended VM. A forward UTC gap can only revoke,
-        // never extend, a permit. Backward wall-clock changes still use the monotonic deadline.
-        bool expired=clock.GetElapsedTime(_changedAt,now)>=timeout||utc-_changedUtc>=timeout;
-        uint delta=unchecked(frame.Heartbeat-_heartbeat);
-        if(expired) {
-            _changes=0;
-            if(delta!=0){_heartbeat=frame.Heartbeat;_changedAt=now;_changedUtc=utc;}
-            return new(PlcExecutionState.HeartbeatLost,_changedAt,_changedUtc,"Heartbeat ПЛК не подтверждён вовремя.");
+        bool Expired(long stamp,DateTimeOffset date)=>clock.GetElapsedTime(stamp,now)>=timeout||utc-date>=timeout;
+        if((_confirmed&&Expired(_ackAt,_ackUtc))||(_pending.HasValue&&Expired(_sentAt,_sentUtc))) {
+            _pending=null;_confirmed=false;
+            return new(PlcExecutionState.HeartbeatLost,_ackAt,_ackUtc,"ПЛК не вернул записанный ПК счётчик в пределах таймаута.");
         }
-        if(delta>uint.MaxValue/2) {
-            Reset();
-            return new(PlcExecutionState.HeartbeatLost,now,utc,"Счётчик heartbeat ПЛК пошёл назад.");
+        if(_pending.HasValue&&frame.Heartbeat==_pending.Value) {
+            _pending=null;_confirmed=frame.PcHeartbeatHealthy!=false;_ackAt=now;_ackUtc=utc;
         }
-        if(delta!=0){_heartbeat=frame.Heartbeat;_changedAt=now;_changedUtc=utc;_changes=Math.Min(2,_changes+1);}
-        return _changes>=2?new(PlcExecutionState.Running,_changedAt,_changedUtc,null):Waiting();
+        return _confirmed?new(PlcExecutionState.Running,_ackAt,_ackUtc,null):Waiting();
     }
-    private PlcLiveness Waiting()=>new(PlcExecutionState.AwaitingHeartbeat,_changedAt,_changedUtc,"Ожидание двух изменений heartbeat ПЛК.");
+    private PlcLiveness Waiting()=>new(PlcExecutionState.AwaitingHeartbeat,_ackAt,_ackUtc,"Ожидание эхо счётчика ПК от блока ПЛК.");
 }

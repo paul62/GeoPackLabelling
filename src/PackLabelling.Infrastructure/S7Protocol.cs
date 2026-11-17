@@ -9,6 +9,8 @@ internal sealed class S7Protocol(PlcOptions options,
     Func<int,byte[],CancellationToken,Task> write,
     Func<int,int,bool,CancellationToken,Task> writeBit) {
     private readonly SemaphoreSlim _gate=new(1,1);
+    private LabellerUdtValue? _lastStatus;
+    private uint _pcRevision;
     private static readonly (string Name,string Field)[] Inputs=[("Дома","HomePosition"),("Этикетка","LabelPresent"),("Подушка","PadContact"),("Нижнее положение","LowerPosition")];
     private static readonly (string Name,string Field)[] Outputs=[("Поддув","Blow"),("Вакуум","Vacuum"),("Вперёд","Forward"),("Назад","Back")];
     private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine;
@@ -17,7 +19,7 @@ internal sealed class S7Protocol(PlcOptions options,
         await _gate.WaitAsync(ct);
         try {
             await ReadWritableAsync("HMI_SET",true,ct);
-            await ReadWritableAsync("HMI_CMD",true,ct);
+            _pcRevision=(await ReadWritableAsync("HMI_CMD",true,ct)).Get<uint>("PcStateRevision");
             await ReadStateAsync(ct);
         } finally {_gate.Release();}
     }
@@ -48,17 +50,20 @@ internal sealed class S7Protocol(PlcOptions options,
     }
     private async Task<(LabellerUdtValue Status,LabellerUdtValue Diagnostics)> ReadStateAsync(CancellationToken ct) {
         for(int attempt=0;attempt<options.SnapshotAttempts;attempt++) {
-            uint statusBefore=await RevisionAsync("HMI_STS","ReadRevision",ct),diagBefore=await RevisionAsync("HMI_DIAG","ReadRevision",ct);
-            if(statusBefore==diagBefore&&(statusBefore&1)==0) {
-                byte[] statusBody=await BodyAsync("HMI_STS",ct),diagBody=await BodyAsync("HMI_DIAG",ct);
-                uint statusAfter=await RevisionAsync("HMI_STS","ReadRevision",ct),diagAfter=await RevisionAsync("HMI_DIAG","ReadRevision",ct);
-                // Decode strings only after the entire binary snapshot is proven stable.
-                if(statusBefore==statusAfter&&statusBefore==diagAfter&&
-                    BodyRevision("HMI_STS","ReadRevision",statusBody)==statusBefore&&BodyRevision("HMI_DIAG","ReadRevision",diagBody)==statusBefore) {
+            uint revision=await RevisionAsync("HMI_STS","ReadRevision",ct);
+            if((revision&1)==0) {
+                var sts=S7NativeCodec.Shape("HMI_STS");var diag=S7NativeCodec.Shape("HMI_DIAG");
+                byte[] body=await read(sts.Offset,sts.Size+diag.Size,ct);
+                uint after=await RevisionAsync("HMI_STS","ReadRevision",ct);
+                if(body.Length!=sts.Size+diag.Size)throw new IOException("Неполный снимок S7.");
+                byte[] statusBody=body.AsSpan(0,sts.Size).ToArray(),diagBody=body.AsSpan(sts.Size,diag.Size).ToArray();
+                if(revision==after&&BodyRevision("HMI_STS","ReadRevision",statusBody)==revision&&BodyRevision("HMI_DIAG","ReadRevision",diagBody)==revision) {
                     var status=S7NativeCodec.Decode("HMI_STS",statusBody);var diagnostics=S7NativeCodec.Decode("HMI_DIAG",diagBody);
-                    if(status.Get<uint>("ContractVersion")!=3||diagnostics.Get<uint>("InterfaceVersion")!=3)
-                        throw new InvalidDataException("Требуется S7-контракт версии 3.");
-                    _=ToFrame(status);return(status,diagnostics);
+                    if(status.Get<uint>("ContractVersion")==0||diagnostics.Get<uint>("InterfaceVersion")==0)
+                        throw new InvalidDataException("Блок обмена ПЛК не инициализирован. Проверьте безусловный вызов FB и подключение FirstScan; режим RUN CPU сам по себе не инициализирует HMI_STS.");
+                    if(status.Get<uint>("ContractVersion")!=4||diagnostics.Get<uint>("InterfaceVersion")!=4)
+                        throw new InvalidDataException("Требуется S7-контракт версии 4 с эхо счётчика ПК. Обновите блоки ПЛК и приложение вместе.");
+                    _=ToFrame(status);_lastStatus=status;return(status,diagnostics);
                 }
             }
             if(attempt+1<options.SnapshotAttempts)await Task.Delay(10,ct);
@@ -99,7 +104,7 @@ internal sealed class S7Protocol(PlcOptions options,
         try {
             var current=await ReadWritableAsync("HMI_CMD",true,ct);
             var(preparing,committed)=Next(current.Get<uint>("CommandRevision"));
-            var payload=current.With(("CommandRevision",preparing),("ContractToken",committed^0x504C0003u),
+            var payload=current.With(("CommandRevision",preparing),("ContractToken",committed^0x504C0004u),
                 ("JobSequence",command.JobSequence),("CommandCode",(byte)command.Code),
                 ("RequestSequence",command.RequestSequence),("RunEpoch",command.ExpectedRunEpoch));
             await CommitAsync(payload,"CommandRevision",preparing,committed,ct);
@@ -116,25 +121,25 @@ internal sealed class S7Protocol(PlcOptions options,
         if(value.RunEpoch==0)throw new ArgumentException("Состояние ПК требует подтверждённую RUN-эпоху.");
         await _gate.WaitAsync(ct);
         try {
-            var status=(await ReadStateAsync(ct)).Status;
+            var status=_lastStatus??throw new IOException("Состояние блока ПЛК ещё не прочитано.");
             if(!status.Get<bool>("ProgramRunning")||status.Get<uint>("RunEpoch")!=value.RunEpoch)
                 throw new IOException("ПЛК перезапущен перед передачей состояния ПК.");
-            var current=await ReadWritableAsync("HMI_CMD",true,ct);
-            var(preparing,committed)=Next(current.Get<uint>("PcStateRevision"));
-            var payload=current.With(("PcStateRevision",preparing),("PcHeartbeat",value.Heartbeat),("PcRunEpoch",value.RunEpoch),
-                ("PcMarkingEnabled",value.MarkingEnabled),("PcAutomaticEnabled",value.AutomaticEnabled));
-            byte[] body=S7NativeCodec.Encode(payload),revision=new byte[4];
-            int root=S7NativeCodec.Shape("HMI_CMD").Offset;
+            var(preparing,committed)=Next(_pcRevision);
+            byte[] counter=new byte[4],state=new byte[6],revision=new byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(counter,value.Heartbeat);
+            BinaryPrimitives.WriteUInt32BigEndian(state,value.RunEpoch);
+            state[4]=(byte)((value.MarkingEnabled?1:0)|(value.AutomaticEnabled?2:0));
             int rev=S7NativeCodec.Address("HMI_CMD","PcStateRevision").Byte;
             int heartbeat=S7NativeCodec.Address("HMI_CMD","PcHeartbeat").Byte;
             int stateOffset=S7NativeCodec.Address("HMI_CMD","PcRunEpoch").Byte;
             BinaryPrimitives.WriteUInt32BigEndian(revision,preparing);
             ct.ThrowIfCancellationRequested();await write(rev,revision,ct);
-            ct.ThrowIfCancellationRequested();await write(heartbeat,body.AsSpan(heartbeat-root,4).ToArray(),ct);
+            ct.ThrowIfCancellationRequested();await write(heartbeat,counter,ct);
             // Six bytes contain the epoch, two packed mode bits and one padding byte.
-            ct.ThrowIfCancellationRequested();await write(stateOffset,body.AsSpan(stateOffset-root,6).ToArray(),ct);
+            ct.ThrowIfCancellationRequested();await write(stateOffset,state,ct);
             BinaryPrimitives.WriteUInt32BigEndian(revision,committed);
             ct.ThrowIfCancellationRequested();await write(rev,revision,ct);
+            _pcRevision=committed;
         } finally {_gate.Release();}
     }
     public async Task<uint> WriteSettingsAsync(LabellerUdtValue settings,uint expectedRevision,uint expectedRunEpoch,CancellationToken ct) {
