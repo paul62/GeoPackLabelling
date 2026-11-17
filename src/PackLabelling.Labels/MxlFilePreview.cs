@@ -10,7 +10,7 @@ public static class MxlFilePreview {
         var result=new MxlConverter().Convert(document,profile,values,ct,previewOnly:true);
         return result with{Warnings=result.Warnings.Concat(fields.Select((name,i)=>"["+(i+1)+"] — "+name)).ToArray()};
     }
-    internal static LabelProfile ProfileFor(MxlDocument document) {
+    public static LabelProfile ProfileFor(MxlDocument document) {
         var profile=new LabelProfile {WidthMm=100,HeightMm=75,Dpi=203,Language="WindowsDriver",AllowFontSubstitution=true,MarginMm=1};
         // A source preview may be printed. Its physical size must come from
         // MXL's 1/288-inch units; fitting the window belongs to the UI only.

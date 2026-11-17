@@ -1,11 +1,24 @@
 using System.Drawing.Drawing2D;
 namespace PackLabelling.WinForms;
 internal static class Theme {
-    public static readonly Color Ink=ColorTranslator.FromHtml("#303030"),Muted=ColorTranslator.FromHtml("#555555"),
-        Canvas=ColorTranslator.FromHtml("#d7d7d7"),Edge=ColorTranslator.FromHtml("#9a9a9a"),Blue=ColorTranslator.FromHtml("#7974da"),
-        BlueFill=ColorTranslator.FromHtml("#a29fff"),Green=ColorTranslator.FromHtml("#419651"),Red=Color.FromArgb(180,45,45),
-        Header=ColorTranslator.FromHtml("#505050"),Card=ColorTranslator.FromHtml("#f8f8f8");
-    public static readonly Color Widget=ColorTranslator.FromHtml("#ececec"),InactiveTab=ColorTranslator.FromHtml("#707070");
+    public static readonly Color Ink=ColorTranslator.FromHtml("#202c3c"),Muted=ColorTranslator.FromHtml("#586779"),
+        Canvas=ColorTranslator.FromHtml("#f1f4f8"),Edge=ColorTranslator.FromHtml("#d5dce5"),Blue=ColorTranslator.FromHtml("#205ca4"),
+        BlueFill=ColorTranslator.FromHtml("#e7f0fc"),Green=ColorTranslator.FromHtml("#207744"),Red=ColorTranslator.FromHtml("#b42d2d"),
+        Header=ColorTranslator.FromHtml("#23354b"),Card=Color.White;
+    public static readonly Color Widget=ColorTranslator.FromHtml("#f6f8fb"),InactiveTab=ColorTranslator.FromHtml("#344961"),ButtonHover=ColorTranslator.FromHtml("#174a85"),PreviewCanvas=ColorTranslator.FromHtml("#dde4ed");
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control,object> Styled=new();
+    public static void Install()=>Application.Idle+=(_,_)=>{foreach(Form form in Application.OpenForms)Apply(form);};
+    internal static void Apply(Control control) {
+        if(Styled.TryGetValue(control,out _))return;Styled.Add(control,new());
+        if(control.BackColor==SystemColors.Control)control.BackColor=Canvas;
+        if(control is DataGridView grid) {
+            grid.BackgroundColor=Widget;grid.GridColor=Edge;grid.EnableHeadersVisualStyles=false;
+            grid.DefaultCellStyle.BackColor=Widget;grid.DefaultCellStyle.ForeColor=Ink;grid.DefaultCellStyle.SelectionBackColor=BlueFill;grid.DefaultCellStyle.SelectionForeColor=Ink;
+            grid.ColumnHeadersDefaultCellStyle.BackColor=Canvas;grid.ColumnHeadersDefaultCellStyle.ForeColor=Muted;grid.RowHeadersDefaultCellStyle.BackColor=Canvas;
+        }else if(control is TextBoxBase or ComboBox or NumericUpDown or ListBox){control.BackColor=Widget;control.ForeColor=Ink;}
+        control.ControlAdded+=(_,e)=>{if(e.Control is {} child)Apply(child);};
+        foreach(Control child in control.Controls)Apply(child);
+    }
     public static Font Font(int pixels,bool bold=false)=>new("Segoe UI",pixels,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
     public static Label Label(string text,int size=18,bool bold=false)=>new() {
         Text=text,Font=Font(size,bold),ForeColor=Ink,BackColor=Color.Transparent,AutoSize=false,AutoEllipsis=true,
@@ -38,7 +51,7 @@ internal sealed class RoundedButton : Button {
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Theme.Outline(new(0,0,Width-1,Height-1));
-        using var fill=new SolidBrush(!Enabled?Color.FromArgb(211,211,211):_hover?Theme.BlueFill:BackColor);
+        using var fill=new SolidBrush(!Enabled?Theme.Edge:_hover?Theme.ButtonHover:BackColor);
         using var edge=new Pen(Theme.Edge);e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(edge,path);
         TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(ClientRectangle,-4,-2),Enabled?ForeColor:Color.FromArgb(105,105,105),
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|(Text.Contains('\n')?TextFormatFlags.WordBreak:TextFormatFlags.SingleLine));
@@ -86,7 +99,7 @@ internal sealed class NavigationTab : Button {
         path.AddLine(0,Height,0,8);path.AddArc(0,0,16,16,180,90);
         path.AddLine(8,0,Width-9,0);path.AddArc(Width-17,0,16,16,270,90);
         path.AddLine(Width-1,8,Width-1,Height);path.CloseFigure();
-        using var fill=new SolidBrush(_selected?Theme.Canvas:_hover?Color.FromArgb(125,125,125):Theme.InactiveTab);
+        using var fill=new SolidBrush(_selected?Theme.Canvas:_hover?Theme.ButtonHover:Theme.InactiveTab);
         e.Graphics.FillPath(fill,path);
         if(_selected){using var accent=new SolidBrush(Theme.Blue);e.Graphics.FillRectangle(accent,8,0,Width-16,3);}
         var textBounds=ClientRectangle;if(!_selected)textBounds.Offset(0,-3);

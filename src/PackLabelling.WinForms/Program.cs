@@ -6,6 +6,7 @@ internal static class Program {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Theme.Install();
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
         if(args.SequenceEqual(new[]{"--configure-label-printers"})) {
             try {

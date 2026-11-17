@@ -7,6 +7,7 @@ internal sealed class MxlBindingCanvas:Control {
     private float _zoom=1;
     private PointF _offset;
     private Point? _drag;
+    private int _rotation;
     internal bool HasImage=>_image is not null;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal IReadOnlyList<MxlBindingTarget> Targets {get;set;}=[];
@@ -14,13 +15,14 @@ internal sealed class MxlBindingCanvas:Control {
     internal MxlBindingTarget? Selected {get;set;}
     internal event Action<MxlBindingTarget>? TargetSelected;
     internal MxlBindingCanvas() {
-        DoubleBuffered=true;BackColor=Theme.Canvas;TabStop=true;
+        DoubleBuffered=true;BackColor=Theme.PreviewCanvas;TabStop=true;
         SetStyle(ControlStyles.ResizeRedraw,true);
     }
     internal void ShowImage(byte[] png) {
         using var stream=new MemoryStream(png);using var source=Image.FromStream(stream);
-        var next=new Bitmap(source);_image?.Dispose();_image=next;Invalidate();
+        var next=new Bitmap(source);if(_rotation!=0)next.RotateFlip(_rotation switch{90=>RotateFlipType.Rotate90FlipNone,180=>RotateFlipType.Rotate180FlipNone,_=>RotateFlipType.Rotate270FlipNone});_image?.Dispose();_image=next;Invalidate();
     }
+    internal void Rotate(){_rotation=(_rotation+90)%360;_image?.RotateFlip(RotateFlipType.Rotate90FlipNone);_zoom=1;_offset=PointF.Empty;Invalidate();}
     internal void ClearImage(){_image?.Dispose();_image=null;Invalidate();}
     private RectangleF ImageBounds {
         get {
@@ -32,8 +34,8 @@ internal sealed class MxlBindingCanvas:Control {
     }
     private RectangleF BoundsFor(MxlBindingTarget target) {
         var page=ImageBounds;
-        return RectangleF.FromLTRB(page.Left+(float)target.Left*page.Width,page.Top+(float)target.Top*page.Height,
-            page.Left+(float)target.Right*page.Width,page.Top+(float)target.Bottom*page.Height);
+        var (left,top,right,bottom)=_rotation switch{90=>(1-target.Bottom,target.Left,1-target.Top,target.Right),180=>(1-target.Right,1-target.Bottom,1-target.Left,1-target.Top),270=>(target.Top,1-target.Right,target.Bottom,1-target.Left),_=>(target.Left,target.Top,target.Right,target.Bottom)};
+        return RectangleF.FromLTRB(page.Left+(float)left*page.Width,page.Top+(float)top*page.Height,page.Left+(float)right*page.Width,page.Top+(float)bottom*page.Height);
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);if(_image is null)return;

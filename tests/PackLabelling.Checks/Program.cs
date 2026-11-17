@@ -4,6 +4,7 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Workstation applicator order survives restart and rejects duplicate or unknown device identities",OperatorLayoutChecks.PersistenceAndIdentity),
     ("Custom ERP substitutions combine constants and dependencies without mutating fields and reject missing/cyclic input",SubstitutionFieldChecks.ConstantsDependenciesAndMissingFields),
     ("Physical CPU RUN/STOP stays independent from the FB link and stale/unknown modes never become STOP",PlcCpuChecks.IndependentCpuMode),
     ("CPU transitions retain their answer code without poll spam and protocol errors remain independent",PlcCpuChecks.TransitionsAndProtocolFailure),

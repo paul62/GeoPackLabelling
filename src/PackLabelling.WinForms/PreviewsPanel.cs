@@ -96,7 +96,7 @@ internal sealed class PreviewsPanel : UserControl {
             string? profile=_bindingProfile??_data?.ProfileJson;
             using var editor=new MxlBindingsForm(_mxl,profile,_client,PreviewMarker,_fileName??"MXL",shared:true,data:_data,preview:true,templateFile:_fileName);
             if(editor.ShowDialog(this)!=DialogResult.OK)return;
-            _bindingProfile=editor.ProfileJson;_data=editor.PreviewData;_codes=[];
+            _mxl=editor.TemplateBytes;_fileName=editor.TemplateFile??_fileName;_bindingProfile=editor.ProfileJson;_data=editor.PreviewData;_codes=[];
             await RenderMxlAsync();
         } catch(Exception ex){_notes.Text="Привязки: "+ex.Message;UpdateMode();}
     }
@@ -204,7 +204,7 @@ internal sealed class PreviewsPanel : UserControl {
         }
         if(_focused.Visible&&(_focused.Top!=12||_focused.Bottom!=Height-12||_focused.Right>_actions.Left-12))throw new InvalidOperationException("Focused preview does not use its full available height.");
     }
-    internal async Task CheckArticlePreviewAsync() {
+    internal async Task CheckArticlePreviewAsync(string? screenshots=null) {
         if(!_client.IsFormTest)return;
         var before=(await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot.Product;
         string path=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","LabelConvert","Samples","roll-qr.mxl"));
@@ -214,6 +214,7 @@ internal sealed class PreviewsPanel : UserControl {
         _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
         using(var bindings=new MxlBindingsForm(_mxl,_data.ProfileJson,_client,MarkerId.Roll,"Проверка привязок",shared:true,data:_data,preview:true)) {
             await bindings.CheckEditorAsync();
+            if(screenshots is not null)await bindings.SaveScreenshotsAsync(screenshots);
             _bindingProfile=bindings.ProfileJson;_data=bindings.PreviewData;await RenderMxlCoreAsync();CheckSidebarSizes();
         }
         using(var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],Path.GetTempPath(),_client)){profiles.CheckLayoutSizes();profiles.CheckEditing();}

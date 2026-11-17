@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -25,7 +25,7 @@ $info=Get-Content (Join-Path $package 'build-info.json') -Raw | ConvertFrom-Json
 $config=Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
 $contract=Get-Content (Join-Path $package 'plc/labeller-s7/s7-contract.json') -Raw | ConvertFrom-Json
 if($contract.Version -ne 2 -or $contract.TotalBytes -ne 352 -or $info.PlcNativeLayout -ne 2 -or !$info.PcWatchdog -or !$info.CheckboxOnlyControl -or !$info.AdministratorSettings -or !$info.RegistryConfiguration){throw 'PC watchdog release requires native S7 layout 2 and its migration instructions.'}
-if($info.Version -cne $tag.Substring(1) -or !$info.VisualMxlBindings){throw 'Release version or visual MXL editor metadata mismatch.'}
+if($info.Version -cne $tag.Substring(1) -or !$info.VisualMxlBindings -or !$info.VisualBindingEditorV2 -or !$info.ConfigurableQrMargin -or !$info.ConfigurableApplicatorOrder){throw 'Release version or visual MXL editor metadata mismatch.'}
 if($info.Commit -cne $source -or !$info.SelfContained -or $config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
 if(@($config.Plcs|Where-Object Protocol -CNE 'S7').Count -ne 0 -or @($config.Markers|Where-Object Transport -CNE 'Tcp').Count -ne 0){throw 'No-cost bench must default to S7 and direct TCP printing.'}
 $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw|ConvertFrom-Json
@@ -42,6 +42,15 @@ $archive=(Resolve-Path $name).Path
 $hash=$name+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
 $receipt='release-build.json'
+& python -B scripts/package-visual-studio-source.py --commit $source --output artifacts/Source --build
+if($LASTEXITCODE -ne 0){throw 'Visual Studio source archive verification failed.'}
+$sourceShort=$source.Substring(0,12)
+$sourceOriginal=Join-Path (Get-Location) ('artifacts/Source/PackLabelling-VisualStudio-'+$sourceShort+'.zip')
+$sourceName='PackLabelling-'+$tag+'-VisualStudio.zip'
+$sourceArchive=Join-Path (Get-Location) $sourceName
+Copy-Item -LiteralPath $sourceOriginal -Destination $sourceArchive
+$sourceHash=$sourceName+'.sha256'
+[IO.File]::WriteAllText((Join-Path (Get-Location) $sourceHash),((Get-FileHash $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$sourceName+"`n"),[Text.UTF8Encoding]::new($false))
 [ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
@@ -52,11 +61,15 @@ if($LASTEXITCODE -eq 0) {
     & gh release create $tag --repo $repo --target $source --draft --title $spec.title --notes-file ('docs/release-'+$tag+'.md')
     if($LASTEXITCODE -ne 0){throw 'Draft creation failed.'}
 }
-& gh release upload $tag $archive $hash $receipt --repo $repo --clobber
+$editorShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-bindings-form.png'
+$fieldsShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-custom-fields.png'
+if(!(Test-Path $editorShot) -or !(Test-Path $fieldsShot)){throw 'Actual Windows editor screenshots are missing.'}
+& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $editorShot $fieldsShot --repo $repo --clobber
 if($LASTEXITCODE -ne 0){throw 'Connection ZIP upload failed; draft preserved.'}
 $verify=Join-Path (Get-Location) 'verify-connection-release'
 & gh release download $tag --repo $repo --dir $verify
 if($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $verify $name) -Algorithm SHA256).Hash -cne (Get-FileHash $archive -Algorithm SHA256).Hash){throw 'Downloaded ZIP checksum differs.'}
+if((Get-FileHash (Join-Path $verify $sourceName) -Algorithm SHA256).Hash -cne (Get-FileHash $sourceArchive -Algorithm SHA256).Hash){throw 'Downloaded Visual Studio archive checksum differs.'}
 $unpacked=Join-Path (Get-Location) 'verify-connection-files'
 Expand-Archive -LiteralPath (Join-Path $verify $name) -DestinationPath $unpacked
 $entries=Get-Content (Join-Path $unpacked 'SHA256SUMS.txt')

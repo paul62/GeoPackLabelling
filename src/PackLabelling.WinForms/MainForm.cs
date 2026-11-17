@@ -14,9 +14,9 @@ internal sealed class MainForm : Form {
     private long _journalVersion=-1;
     private JournalEntry[] _rows=[];
     private readonly HashSet<string> _batchPrompts=[];
-    private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Color.FromArgb(197,197,197)};
+    private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Theme.Widget};
     private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ"),new("НАСТРОЙКИ"),new("СЕРВИС")];
-    private readonly BorderPanel _rollPlcGroup=new(){BackColor=Theme.Header,Name="WinderPlcStatus"},_palletPlcGroup=new(){BackColor=Theme.Header,Name="PalletizerPlcStatus"};
+    private readonly BorderPanel _rollPlcGroup=new(){BackColor=Theme.Widget,Name="WinderPlcStatus"},_palletPlcGroup=new(){BackColor=Theme.Widget,Name="PalletizerPlcStatus"};
     private readonly Label _rollPlcTitle=Theme.Label("ПЛК НАМОТЧИКА",11),_palletPlcTitle=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА",11);
     private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",14),_palletPlc=Theme.Label("НЕТ СВЯЗИ",14);
     private readonly Label _rollCpu=Theme.Label("ЦПУ: неизвестно",14),_palletCpu=Theme.Label("ЦПУ: неизвестно",14);
@@ -33,6 +33,10 @@ internal sealed class MainForm : Form {
     private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",AccessibleName="Рулон: без маркировки"},_palletDisabled=new(){Name="PalletMarkingDisabled",AccessibleName="Поддон: без маркировки, обе стороны"};
     private readonly LabelPreview _rollPreview=new(UnitKind.Roll){Compact=true},_palletPreview=new(UnitKind.Pallet){Compact=true};
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
+    private readonly Panel _markerRow=new(){BackColor=Theme.Canvas};
+    private readonly Button _arrange=Theme.Button("Аппликаторы…");
+    private readonly OperatorLayoutStore _layoutStore=new(OperatorLayoutStore.DefaultPath);
+    private MarkerId[] _markerOrder=OperatorLayoutStore.DefaultOrder;
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly StatusIndicator[] _statusIcons=Enum.GetValues<StatusGlyph>().Select(g=>new StatusIndicator(g)).ToArray();
     private readonly DataGridView _grid=new();
@@ -97,11 +101,15 @@ internal sealed class MainForm : Form {
         _toolbar.Controls.AddRange([.._tabs,_rollPlcGroup,_palletPlcGroup]);
         _rollPlcGroup.Controls.AddRange([_rollPlcTitle,_rollPlc,_rollCpu]);
         _palletPlcGroup.Controls.AddRange([_palletPlcTitle,_palletPlc,_palletCpu]);
-        foreach(var title in new[]{_rollPlcTitle,_palletPlcTitle})title.ForeColor=Color.LightGray;
-        foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Color.White;
+        foreach(var title in new[]{_rollPlcTitle,_palletPlcTitle})title.ForeColor=Theme.Muted;
+        foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Theme.Ink;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
-        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode,_markers[0]]);
-        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_palletMode,_markers[1],_markers[2]]);
+        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode]);
+        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_palletMode]);
+        _markerRow.Controls.AddRange(_markers);Controls.Add(_markerRow);_markerRow.BringToFront();
+        if(!formTest)_markerOrder=_layoutStore.Read();
+        _arrange.Font=Theme.Font(14);_status.Controls.Add(_arrange);
+        _arrange.Click+=(_,_)=>{using var dialog=new ApplicatorOrderForm(_markerOrder);if(dialog.ShowDialog(this)!=DialogResult.OK)return;try{if(!_client.IsFormTest)_layoutStore.Save(dialog.Result);_markerOrder=dialog.Result;PerformLayout();}catch(Exception ex){ShowNotice(ex.Message);}};
         _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _status.Controls.AddRange(_statusIcons);
         for(int i=0;i<4;i++)_statusLabels[i].Visible=false;
@@ -141,7 +149,7 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
-        foreach(var control in new Control[]{_product,_roll,_pallet,_journal})control.Visible=selected==0;
+        foreach(var control in new Control[]{_product,_roll,_pallet,_journal,_markerRow})control.Visible=selected==0;
         _tabSurface.Visible=selected!=0;
         var pages=new Control[]{_articles,_previews,_historyPage,_settings,_servicePage};
         for(int i=0;i<pages.Length;i++)pages[i].Visible=selected==i+1;
@@ -212,9 +220,9 @@ internal sealed class MainForm : Form {
         }
         _rollDisabled.SetBounds(inset,266,dataWidth,76);_palletDisabled.SetBounds(inset,266,dataWidth,76);
         _rollMode.SetBounds(inset,346,dataWidth,Math.Max(1,markerTop-352));_palletMode.SetBounds(inset,346,dataWidth,Math.Max(1,markerTop-352));
-        _markers[0].SetBounds(gap,markerTop,markerWidth,markerHeight);
-        _markers[1].SetBounds(gap,markerTop,markerWidth,markerHeight);
-        _markers[2].SetBounds(_pallet.Width-gap-markerWidth,markerTop,markerWidth,markerHeight);
+        _markerRow.SetBounds(margin,mainTop+markerTop,usable,markerHeight+gap);
+        int cardWidth=(usable-4*gap)/3;
+        for(int position=0;position<_markerOrder.Length;position++)_markers[(int)_markerOrder[position]].SetBounds(gap+position*(cardWidth+gap),0,cardWidth,markerHeight);
         _journal.SetBounds(margin,journalTop,usable,130);
         _journalTitle.SetBounds(inset,10,usable-2*inset,24);_grid.SetBounds(inset,40,Math.Max(1,usable-2*inset),84);
         _rollRecoveryPanel.SetBounds(0,0,usable,130);
@@ -234,7 +242,8 @@ internal sealed class MainForm : Form {
         if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
         for(int i=0;i<_statusIcons.Length;i++)_statusIcons[i].SetBounds(12+i*48,0,40,40);
         _statusLabels[4].SetBounds(212,0,280,40);
-        _statusLabels[5].SetBounds(500,0,Math.Max(1,w-780),40);
+        _arrange.SetBounds(500,4,156,32);
+        _statusLabels[5].SetBounds(668,0,Math.Max(1,w-948),40);
         _statusLabels[6].SetBounds(w-268,0,256,40);
     }
     private void Render() {
@@ -355,7 +364,7 @@ internal sealed class MainForm : Form {
     }
     private void RenderCpu(Label label,PlcView? plc) {
         label.Text=PlcCpuText.Display(plc,_online,DateTimeOffset.UtcNow);
-        label.ForeColor=PlcCpuText.CurrentMode(plc,_online,DateTimeOffset.UtcNow) switch{PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.Orange,_=>Color.LightGray};
+        label.ForeColor=PlcCpuText.CurrentMode(plc,_online,DateTimeOffset.UtcNow) switch{PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.DarkOrange,_=>Theme.Muted};
         _deviceNotes.SetToolTip(label,PlcCpuText.Diagnostics(plc?.Cpu));
     }
     private void UpdateJournal() {
@@ -413,25 +422,26 @@ internal sealed class MainForm : Form {
     }
     internal string CheckLayout() {
         PerformLayout();foreach(var marker in _markers)marker.CheckLayout();
-        if(_markers.Any(m=>m.Size!=_markers[0].Size)||_markers[0].Parent!=_roll||_markers[1].Parent!=_pallet||_markers[2].Parent!=_pallet)
-            throw new InvalidOperationException("Identical marker cards must belong to their roll/pallet containers.");
+        if(_markers.Any(m=>m.Size!=_markers[0].Size||m.Parent!=_markerRow)||!OperatorLayoutStore.Valid(_markerOrder))
+            throw new InvalidOperationException("Marker cards lost their shared row or unique identities.");
         foreach(var marker in _markers)if(!marker.Parent!.ClientRectangle.Contains(marker.Bounds)||marker.Parent.Height-marker.Bottom!=6)
             throw new InvalidOperationException("Marker card must fit inside its parent with a 6px bottom inset.");
-        if(_markers[0].Top-_rollPreview.Bottom<6||_markers[1].Top-_palletPreview.Bottom<6||Math.Abs(_markers[2].Left-_markers[1].Right-6)>2)
-            throw new InvalidOperationException("Nested marker cards overlap a preview or have inconsistent insets.");
+        if(_markerRow.Top-(_roll.Top+_rollPreview.Bottom)<6||_markerRow.Top-(_pallet.Top+_palletPreview.Bottom)<6)
+            throw new InvalidOperationException("Applicator row overlaps a preview.");
+        for(int position=0;position<_markerOrder.Length;position++)if(_markers[(int)_markerOrder[position]].Left!=6+position*(_markers[0].Width+6))throw new InvalidOperationException("Saved applicator placement was not applied.");
         foreach(var pair in new[]{(_roll,_rollPreview,4d/3),(_pallet,_palletPreview,1.5)}) {
             if(!pair.Item1.ClientRectangle.Contains(pair.Item2.Bounds)||pair.Item2.Top!=12||pair.Item2.Left!=148||
                 Math.Abs(pair.Item2.Width-pair.Item2.Height*pair.Item3)>2)throw new InvalidOperationException("Preview alignment or aspect differs.");
         }
         foreach(var pair in new[]{(_rollDisabled,_roll,_rollPreview,_markers[0]),(_palletDisabled,_pallet,_palletPreview,_markers[1])}) {
             var box=pair.Item1;
-            if(!pair.Item2.ClientRectangle.Contains(box.Bounds)||box.Height<56||box.Width<100||box.Top<254||box.Right>pair.Item3.Left-6||box.Bottom>pair.Item4.Top-6)
+            if(!pair.Item2.ClientRectangle.Contains(box.Bounds)||box.Height<56||box.Width<100||box.Top<254||box.Right>pair.Item3.Left-6||box.Bottom>_markerRow.Top-pair.Item2.Top-6)
                 throw new InvalidOperationException("Touch marking checkboxes must fit the data column without overlapping previews or markers.");
         }
         if(_journal.Controls.OfType<Button>().Any(b=>b.Text is "ПУСК" or "ПАУЗА")||_grid.Right!=_journal.Width-12)
             throw new InvalidOperationException("Global start/pause controls remained or the journal did not reclaim their width.");
         foreach(var pair in new[]{(_rollMode,_roll,_markers[0]),(_palletMode,_pallet,_markers[1])})
-            if(!pair.Item2.ClientRectangle.Contains(pair.Item1.Bounds)||pair.Item1.Bottom>pair.Item3.Top-6)
+            if(!pair.Item2.ClientRectangle.Contains(pair.Item1.Bounds)||pair.Item1.Bottom>_markerRow.Top-pair.Item2.Top-6)
                 throw new InvalidOperationException("Checkbox mode status overlaps a marker card.");
         if(_status.Bottom!=ClientSize.Height||_status.Top-_journal.Bottom!=6)
             throw new InvalidOperationException("Status bar placement differs.");
@@ -458,6 +468,10 @@ internal sealed class MainForm : Form {
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
         LabelPrinterSetupForm.CheckLayoutSizes();
+        using(var order=new ApplicatorOrderForm(OperatorLayoutStore.DefaultOrder))order.CheckEditing();
+        var originalOrder=_markerOrder.ToArray();
+        foreach(var permutation in new[]{new[]{MarkerId.Roll,MarkerId.PalletSide1,MarkerId.PalletSide2},new[]{MarkerId.Roll,MarkerId.PalletSide2,MarkerId.PalletSide1},new[]{MarkerId.PalletSide1,MarkerId.Roll,MarkerId.PalletSide2},new[]{MarkerId.PalletSide1,MarkerId.PalletSide2,MarkerId.Roll},new[]{MarkerId.PalletSide2,MarkerId.Roll,MarkerId.PalletSide1},new[]{MarkerId.PalletSide2,MarkerId.PalletSide1,MarkerId.Roll}}){_markerOrder=permutation;CheckLayout();}
+        _markerOrder=originalOrder;PerformLayout();
         ServiceEquipmentCard.CheckResponsiveLayout();
         MarkingCheckBox.CheckPendingDisplay();
         SignalLamp.CheckStates();
@@ -472,7 +486,7 @@ internal sealed class MainForm : Form {
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
                 if(tab==1){await _articles.CheckEditingAsync();_articles.CheckLayout();}
                 if(tab==4)_settings.CheckLayout();
-                if(tab==2){await _previews.CheckArticlePreviewAsync();_previews.CheckLayout();}
+                if(tab==2){await _previews.CheckArticlePreviewAsync(Path.GetDirectoryName(screenshot));_previews.CheckLayout();}
                 if(tab==5) {
                     _serviceList.PerformLayout();
                     if(_serviceList.AutoScroll||_serviceList.VerticalScroll.Visible||_serviceList.HorizontalScroll.Visible||_serviceList.Controls.Count!=3)

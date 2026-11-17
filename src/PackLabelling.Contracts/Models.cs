@@ -75,7 +75,7 @@ public static class LabelIdentity {
 }
 
 public static class WireJson {
-    public const int ApplicationSettingsVersion=2;
+    public const int ApplicationSettingsVersion=3;
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
         Converters = { new JsonStringEnumConverter() }
     };
