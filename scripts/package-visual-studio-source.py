@@ -27,7 +27,8 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     output=args.output.resolve()/('PackLabelling-VisualStudio-'+commit[:12]+'.zip')
     with tempfile.TemporaryDirectory(prefix='PackLabelling-VS-') as temporary:
-        temp=Path(temporary);root=temp/'PackLabelling';root.mkdir()
+        # Windows TEMP may use an 8.3 alias; normalize the boundary before comparison.
+        temp=Path(temporary).resolve();root=temp/'PackLabelling';root.mkdir();root=root.resolve()
         base=temp/'source.zip'
         run('git','archive','--format=zip','--output='+str(base),commit)
         with zipfile.ZipFile(base) as source:

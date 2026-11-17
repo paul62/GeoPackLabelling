@@ -66,11 +66,38 @@ jobs:
             & gh release create $tag $archive ($archive+'.sha256') --draft --target $env:PREVIEW_COMMIT --title ('Preview field bindings '+$short) --notes-file $notes --repo '${{ github.repository }}'
           }
           if($LASTEXITCODE -ne 0){throw 'Could not save the checked test build as a draft.'}
-          & python scripts/package-visual-studio-source.py --commit $env:PREVIEW_COMMIT --output artifacts/Source --build
-          if($LASTEXITCODE -ne 0){throw 'Visual Studio source archive verification failed.'}
-          $sourceArchive=Join-Path (Get-Location) ('artifacts/Source/PackLabelling-VisualStudio-'+$short+'.zip')
-          & gh release upload $tag $sourceArchive ($sourceArchive+'.sha256') --clobber --repo '${{ github.repository }}'
-          if($LASTEXITCODE -ne 0){throw 'Could not attach the Visual Studio source archive to the draft.'}
+  visual-studio-source:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/preview-field-bindings' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the extracted Visual Studio solution and verify source provenance
+        run: python3 scripts/package-visual-studio-source.py --commit '${{ github.event.pull_request.head.sha }}' --output artifacts/Source --build
+      - name: Attach Visual Studio source ZIP and checksum to the unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_REPOSITORY: ${{ github.repository }}
+        run: |
+          preview_short="${PREVIEW_COMMIT:0:12}"
+          preview_tag="preview-field-bindings-${preview_short}"
+          preview_archive="artifacts/Source/PackLabelling-VisualStudio-${preview_short}.zip"
+          preview_notes="$RUNNER_TEMP/source-archive-notes.txt"
+          printf '%s\n' "Unpublished builds for commit $PREVIEW_COMMIT. The Visual Studio source archive includes a classic solution, project files, verified font resources and build instructions. The extracted source solution was built successfully. Application and PLC protocol-v4 blocks must be updated together. See Actions for Windows runtime checks. This draft has not been published." > "$preview_notes"
+          if gh release view "$preview_tag" --repo "$PREVIEW_REPOSITORY" --json tagName > /dev/null 2>&1; then
+            gh release upload "$preview_tag" "$preview_archive" "${preview_archive}.sha256" --clobber --repo "$PREVIEW_REPOSITORY"
+          else
+            gh release create "$preview_tag" "$preview_archive" "${preview_archive}.sha256" --draft --target "$PREVIEW_COMMIT" --title "Preview field bindings ${preview_short}" --notes-file "$preview_notes" --repo "$PREVIEW_REPOSITORY"
+          fi
   databases:
     runs-on: ubuntu-latest
     timeout-minutes: 15
