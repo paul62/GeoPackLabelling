@@ -5,13 +5,19 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticleSource remote,RuntimeState state,EquipmentOptions options,string root) : IArticlePreviewSource {
-    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct,string? previewTemplate=null) {
+    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct,string? previewTemplate=null,string? ekn=null) {
         if(!Enum.IsDefined(marker))throw new ArgumentException("Неизвестный маркиратор.");
         ArticleRecord article;
         if(source==PreviewArticleSource.Local) {
-            ArticleProductionRepository.RequireCode(code??"");
-            article=await local.ReadArticleAsync(code!,ct)??throw new InvalidDataException("Артикул отсутствует в локальной базе.");
-            if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
+            if(ekn is not null) {
+                ArticleProductionRepository.RequireEkn(ekn);
+                article=await local.ReadArticleByEknAsync(ekn,ct)??throw new InvalidDataException("Артикул с таким EKN отсутствует в локальной базе.");
+                if(article.Ekn!=ekn)throw new InvalidDataException("Локальная база вернула другой EKN.");
+            } else {
+                ArticleProductionRepository.RequireCode(code??"");
+                article=await local.ReadArticleAsync(code!,ct)??throw new InvalidDataException("Артикул отсутствует в локальной базе.");
+                if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
+            }
         } else if(source==PreviewArticleSource.ErpCurrent) {
             if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к ERP не настроено.");
             article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции ERP.")).ReadCurrentArticleAsync(ct)
@@ -32,7 +38,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             if(candidates.Count>1)throw new InvalidDataException("Макет назначен и рулону, и поддону. Разделите назначения файлов для автоматического выбора данных.");
             if(candidates.Count==1)marker=candidates.Single();else templateKnown=false;
         }
-        var product=article.Product();var snapshot=state.Snapshot();
+        var product=article.Product(requireBatch:false);var snapshot=state.Snapshot();
         var fields=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
         foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
@@ -43,9 +49,12 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             unit.LabelFields is not {} same||article.Fields.Any(p=>p.Value is not null&&same.GetValueOrDefault(p.Key)!=p.Value)||
             article.LocalFields.Any(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(p.Key)&&same.GetValueOrDefault(p.Key)!=p.Value))unit=null;
         if(unit?.LabelFields is {} frozen)foreach(var pair in frozen)fields[pair.Key]=pair.Value;
-        fields["PRODUCT_CODE"]=product.Code;fields["PRODUCT_NAME"]=product.Name;fields["BATCH"]=product.Batch;
-        fields["BATCH_DATE"]=product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture);
-        fields["BATCH_DATE_SHORT"]=product.BatchDate.ToString("dd.MM.yy",CultureInfo.InvariantCulture);
+        fields["PRODUCT_CODE"]=product.Code;fields["PRODUCT_NAME"]=product.Name;
+        if(product.BatchDate!=DateOnly.MinValue) {
+            fields["BATCH"]=product.Batch;
+            fields["BATCH_DATE"]=product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture);
+            fields["BATCH_DATE_SHORT"]=product.BatchDate.ToString("dd.MM.yy",CultureInfo.InvariantCulture);
+        }
         if(unit is not null) {
             fields["UNIT_NUMBER"]=unit.Number;fields["UnitNumber"]=unit.Number;fields["UnitKind"]=unit.Kind.ToString();
             fields["LENGTH_M"]=unit.LengthMetres.ToString("0.###",CultureInfo.InvariantCulture);fields["ROLL_COUNT"]=unit.RollCount.ToString(CultureInfo.InvariantCulture);

@@ -10,12 +10,13 @@ internal sealed class MainForm : Form {
     private UiSnapshot? _snapshot;
     private long _snapshotRevision=-1;
     private bool _online,_sending,_ready,_historyLoading;
+    private const int ProductionTab=1,ArticlesTab=2,PreviewTab=3;
     private int _selectedTab;
     private long _journalVersion=-1;
     private JournalEntry[] _rows=[];
     private readonly HashSet<string> _batchPrompts=[];
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Theme.Widget};
-    private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("ИСТОРИЯ"),new("НАСТРОЙКИ"),new("СЕРВИС")];
+    private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("ПРОДУКЦИЯ"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("НАСТРОЙКИ"),new("СЕРВИС")];
     private readonly BorderPanel _rollPlcGroup=new(){BackColor=Theme.Widget,Name="WinderPlcStatus"},_palletPlcGroup=new(){BackColor=Theme.Widget,Name="PalletizerPlcStatus"};
     private readonly Label _rollPlcTitle=Theme.Label("ПЛК НАМОТЧИКА",11),_palletPlcTitle=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА",11);
     private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",14),_palletPlc=Theme.Label("НЕТ СВЯЗИ",14);
@@ -62,7 +63,10 @@ internal sealed class MainForm : Form {
     private readonly BatchChangePanel _batch;
     private readonly AdministratorSettingsPanel _settings;
     private readonly Panel _historyPage=new(){Name="HistoryPage",BackColor=Theme.Canvas},_servicePage=new(){Name="ServicePage",BackColor=Theme.Canvas};
-    private readonly Label _historyHeading=Theme.Label("ИСТОРИЯ ПЕЧАТИ",24);
+    private readonly Button _batchView=Theme.Button("ПАРТИИ");
+    private readonly BatchesPanel _batches;
+    private bool _showBatches;
+    private readonly Label _historyHeading=Theme.Label("ПРОДУКЦИЯ",24);
     private readonly Button _historyOpen=Theme.Button("ПРОСМОТР");
     private PrintHistoryRow[] _history=[];
     private readonly Panel _notice=new(){BackColor=Theme.Widget,Visible=false};
@@ -76,13 +80,18 @@ internal sealed class MainForm : Form {
         _articles=new ArticlesPanel(_client,_stop.Token,_batch);
         _settings=new AdministratorSettingsPanel(_client,_stop.Token,()=>_snapshot);
         _batch.Dismissed+=()=>PerformLayout();_batch.Confirmed+=()=>SetTab(0);
-        _articles.BatchRequested+=()=>{if(_snapshot?.BatchChanges?.FirstOrDefault() is {} pending){_batch.ShowRequest(pending);SetTab(1);}};
+        _articles.BatchRequested+=()=>{if(_snapshot?.BatchChanges?.FirstOrDefault() is {} pending){_batch.ShowRequest(pending);SetTab(ArticlesTab);}};
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
         Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface,_notice]);
         _tabSurface.Controls.AddRange([_articles,_previews,_historyPage,_settings,_servicePage]);
-        _historyPage.Controls.AddRange([_historyHeading,_historyGrid,_historyOpen]);
+        _batches=new(_client,_stop.Token){Visible=false};
+        _historyPage.Controls.AddRange([_historyHeading,_historyGrid,_historyOpen,_batchView,_batches]);
+        _batchView.Click+=async(_,_)=>{
+            ShowBatches(!_showBatches);
+            if(_showBatches)await _batches.RefreshAsync();
+        };
         _servicePage.Controls.AddRange([_serviceState,_serviceList,_applicatorJournals,_plcExchange]);
         _applicatorJournals.Font=Theme.Font(17);
         _applicatorJournals.Click+=(_,_)=>{
@@ -167,7 +176,7 @@ internal sealed class MainForm : Form {
         _selectedTab=selected;
         foreach(var control in new Control[]{_product,_roll,_pallet,_journal,_markerRow})control.Visible=selected==0;
         _tabSurface.Visible=selected!=0;
-        var pages=new Control[]{_articles,_previews,_historyPage,_settings,_servicePage};
+        var pages=new Control[]{_historyPage,_articles,_previews,_settings,_servicePage};
         for(int i=0;i<pages.Length;i++)pages[i].Visible=selected==i+1;
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
         if(_ready)PerformLayout();
@@ -182,11 +191,18 @@ internal sealed class MainForm : Form {
             return;
         }
         SetTab(index);
-        if(index==1)await _articles.RefreshAsync();
+        if(index==ArticlesTab)await _articles.RefreshAsync();
+        if(index==ProductionTab&&_showBatches)await _batches.RefreshAsync();
         if(index==4)await _settings.ActivateAsync();
         if(index==5&&_snapshot is {} snapshot)UpdateService(snapshot);
     }
-    private void ShowImage(LabelPreviewImage image){_previews.ShowImage(image);SetTab(2);}
+    private void ShowBatches(bool visible) {
+        _showBatches=visible;
+        _batchView.Text=visible?"ИЗДЕЛИЯ":"ПАРТИИ";
+        _historyGrid.Visible=_historyOpen.Visible=!visible;
+        _batches.Visible=visible;
+    }
+    private void ShowImage(LabelPreviewImage image){_previews.ShowImage(image);SetTab(PreviewTab);}
     private void ShowNotice(string message){_noticeText.Text=message;_notice.Visible=true;_notice.BringToFront();PerformLayout();}
     private void UpdateHistoryButton()=>_historyOpen.Enabled=_online&&!_historyLoading&&_historyGrid.CurrentCell is {} cell&&cell.RowIndex<_history.Length;
     private async Task OpenHistoryPreviewAsync() {
@@ -250,9 +266,12 @@ internal sealed class MainForm : Form {
         int noticeHeight=_notice.Visible&&_selectedTab!=0?142:0;
         _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92-noticeHeight));
         var page=_tabSurface.ClientRectangle;
-        foreach(var view in new Control[]{_articles,_previews,_historyPage,_settings,_servicePage})view.SetBounds(0,0,page.Width,page.Height);
-        _historyHeading.SetBounds(12,8,Math.Max(1,page.Width-292),48);_historyOpen.SetBounds(page.Width-268,8,256,56);
+        foreach(var view in new Control[]{_historyPage,_articles,_previews,_settings,_servicePage})view.SetBounds(0,0,page.Width,page.Height);
+        _historyHeading.SetBounds(12,8,Math.Max(1,page.Width-536),48);
+        _batchView.SetBounds(page.Width-492,8,212,56);
+        _historyOpen.SetBounds(page.Width-268,8,256,56);
         _historyGrid.SetBounds(12,76,Math.Max(1,page.Width-24),Math.Max(1,page.Height-88));
+        _batches.Bounds=_historyGrid.Bounds;
         _serviceState.SetBounds(12,6,Math.Max(1,page.Width-490),40);
         _applicatorJournals.SetBounds(page.Width-466,6,240,40);
         _plcExchange.SetBounds(page.Width-214,6,202,40);
@@ -267,8 +286,8 @@ internal sealed class MainForm : Form {
     private void Render() {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
-        _tabs[0].Enabled=!_sending;_tabs[1].Enabled=_online&&s is not null;
-        _tabs[2].Enabled=true;_tabs[3].Enabled=_online&&s is not null;_tabs[4].Enabled=!_sending;_tabs[5].Enabled=_online&&s is not null;
+        _tabs[0].Enabled=!_sending;_tabs[ProductionTab].Enabled=_online&&s is not null;
+        _tabs[PreviewTab].Enabled=true;_tabs[ArticlesTab].Enabled=_online&&s is not null;_tabs[4].Enabled=!_sending;_tabs[5].Enabled=_online&&s is not null;
         _settings.Observe(s,_online);_articles.ObserveBatchRequest(_online&&(s?.BatchChanges?.Length??0)>0);_articles.RefreshPermissions();_batch.Observe(s,_online);_previews.UpdateSnapshot(s,_online);UpdateHistoryButton();
         var pending=s?.RollRecoveries?.FirstOrDefault();
         if(pending is null)_manualConfirmation=null;
@@ -340,7 +359,7 @@ internal sealed class MainForm : Form {
             string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}/{change.ShiftKey}";
             if(!_batchPrompts.Add(key))continue;
             if(_batchPrompts.Count>200)_batchPrompts.Clear();
-            BeginInvoke(()=>{if(!IsDisposed && Enabled && _batch.Request is null && _snapshot?.BatchChanges?.Contains(change)==true){_batch.ShowRequest(change);_ = OpenTabAsync(1);}});
+            BeginInvoke(()=>{if(!IsDisposed && Enabled && _batch.Request is null && _snapshot?.BatchChanges?.Contains(change)==true){_batch.ShowRequest(change);_ = OpenTabAsync(ArticlesTab);}});
             break;
         }
     }
@@ -501,9 +520,12 @@ internal sealed class MainForm : Form {
                 if(Application.OpenForms.Count!=windows||Controls.Cast<Control>().SelectMany(Descendants).Any(c=>c is Form))
                     throw new InvalidOperationException("A navigation section opened another window.");
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
-                if(tab==1){await _articles.CheckEditingAsync();_articles.CheckLayout();}
+                if(tab==ProductionTab&&_client.IsFormTest){
+                    ShowBatches(true);await _batches.CheckAsync();ShowBatches(false);
+                }
+                if(tab==ArticlesTab){await _articles.CheckEditingAsync();_articles.CheckLayout();}
                 if(tab==4)_settings.CheckLayout();
-                if(tab==2){await _previews.CheckArticlePreviewAsync(Path.GetDirectoryName(screenshot));_previews.CheckLayout();}
+                if(tab==PreviewTab){await _previews.CheckArticlePreviewAsync(Path.GetDirectoryName(screenshot));_previews.CheckLayout();}
                 if(tab==5) {
                     if(_serviceState.Bounds.IntersectsWith(_plcExchange.Bounds)||_serviceList.Bounds.IntersectsWith(_plcExchange.Bounds))
                         throw new InvalidOperationException("PLC exchange button overlaps service controls.");

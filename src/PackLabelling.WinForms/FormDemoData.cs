@@ -29,7 +29,7 @@ internal sealed class FormDemoData {
             new(1,DateTimeOffset.UtcNow,MarkerId.Roll,"Готово","034827 — нанесение подтверждено")]);
     private readonly PlcServiceIoView[] _io;
     private EquipmentConnectionSettings _settings;
-    internal static readonly string[] ArticleColumns=["LabelTemplate","BatchNumber","BatchDate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
+    internal static readonly string[] ArticleColumns=["LabelTemplate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
     private readonly string?[][] _articles=Enumerable.Range(1,235).Select(ArticleRow).ToArray();
     public FormDemoData() {
         _roll=new(UnitKind.Roll,"034827",_product,850,1);_pallet=new(UnitKind.Pallet,"001527",_product,0,24);
@@ -67,12 +67,19 @@ internal sealed class FormDemoData {
                     case CommandKind.ListLocalArticles:
                         if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
                         return new(request.Id,true,"Тестовые данные формы",SnapshotCore(),Articles:new(_articles.Length,request.Offset,ArticleColumns,_articles.Skip(request.Offset).Take(request.PageSize).ToArray()));
+                    case CommandKind.ListLocalBatches:
+                        if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
+                        return new(request.Id,true,"",SnapshotCore(),Batches:new(_articles.Length,request.Offset,
+                            _articles.Skip(request.Offset).Take(request.PageSize).Select((article,index)=>{
+                                var product=ProductFor(article);
+                                return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,request.Offset+index==0);
+                            }).ToArray()));
                     case CommandKind.ReadArticleForEdit:
-                        var editable=_articles.Single(r=>r[10]==request.ProductCode);
-                        return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(editable[10]!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
+                        var editable=_articles.Single(r=>Field(r,"ProductCode")==request.ProductCode);
+                        return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(Field(editable,"ProductCode")!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
                             ArticleFields.All.ToDictionary(f=>f.Name,f=>editable[Array.IndexOf(ArticleColumns,f.Name)],StringComparer.Ordinal)));
                     case CommandKind.UpdateLocalArticle:
-                        var edited=_articles.Single(r=>r[10]==request.ProductCode);
+                        var edited=_articles.Single(r=>Field(r,"ProductCode")==request.ProductCode);
                         if(request.ExpectedArticleVersion!=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(edited,WireJson.Options)))throw new InvalidOperationException("Тестовая версия артикула устарела.");
                         var draft=request.ManualArticle??throw new ArgumentException("Нет полей.");
                         if(draft.Fields.GetValueOrDefault("ProductCode")!=request.ProductCode)throw new ArgumentException("Код изменён.");
@@ -86,12 +93,13 @@ internal sealed class FormDemoData {
                     case CommandKind.ListWindowsPrinters:
                         return new(request.Id,true,"",SnapshotCore(),WindowsPrinters:new(["PM43 — Рулон","PM43 — Поддон 1","PM43 — Поддон 2"],"Тестовая служба"));
                     case CommandKind.ReadArticlePreview:
-                        var previewRow=request.PreviewSource==PreviewArticleSource.ErpCurrent?_articles[1]:_articles.SingleOrDefault(r=>r[10]==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
-                        var previewProduct=new ProductData(previewRow[10]!,previewRow[12]+" · "+previewRow[13],previewRow[1]!,new(2026,10,20));
+                        var previewRow=request.PreviewSource==PreviewArticleSource.ErpCurrent?_articles[1]:_articles.SingleOrDefault(r=>request.ProductEkn is {} ekn?Field(r,"ProductEKN")==ekn:Field(r,"ProductCode")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
+                        var previewProduct=ProductFor(previewRow);
                         var fields=ArticleColumns.Select((name,i)=>(name,value:previewRow[i])).Where(p=>p.value is not null&&p.name is not ("local_fields" or "cached_utc")).ToDictionary(p=>p.name,p=>p.value!,StringComparer.Ordinal);
                         fields["Номенклатура"]=previewProduct.Name;fields["НомерПартии"]=previewProduct.Batch;fields["ДатаВыпускаБезВека"]="20.10.26";
                         // Match the normalized job fields returned by SelectedArticlePreviewSource.
                         fields["PRODUCT_CODE"]=previewProduct.Code;fields["PRODUCT_NAME"]=previewProduct.Name;
+                        fields["BatchNumber"]=previewProduct.Batch;fields["BatchDate"]="2026-10-20";
                         fields["BATCH"]=previewProduct.Batch;fields["BATCH_DATE"]="20.10.2026";fields["BATCH_DATE_SHORT"]="20.10.26";
                         fields["НормативныйДокумент"]="ТУ ТЕСТ";fields["РазмерРулона"]="1 × 10";fields["Масса1квм"]="4,0";fields["ПлощадьРулона"]="10";fields["Бригада"]="2";
                         return new(request.Id,true,"",SnapshotCore(),ArticlePreview:new(previewProduct,request.Marker??MarkerId.Roll,fields,null,[],request.PreviewSource??PreviewArticleSource.Local));
@@ -109,8 +117,8 @@ internal sealed class FormDemoData {
                         Log("Маркировка","Тестовый флажок изменён.");break;
                     case CommandKind.SelectProduct:
                         if(_rollEnabled||_palletEnabled)throw new InvalidOperationException("Отключите маркировку рулона и поддона.");
-                        var row=_articles.SingleOrDefault(r=>r[10]==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
-                        _product=new(row[10]!,row[12]+" · "+row[13],row[1]!,new(2026,10,20));_roll=_roll with{Product=_product};_pallet=_pallet with{Product=_product};
+                        var row=_articles.SingleOrDefault(r=>Field(r,"ProductCode")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
+                        _product=ProductFor(row);_roll=_roll with{Product=_product};_pallet=_pallet with{Product=_product};
                         foreach(var marker in Enum.GetValues<MarkerId>())Prepare(marker,JobStage.Applied);
                         Log("Продукт","Выбран тестовый артикул "+_product.Code);break;
                     case CommandKind.Print:
@@ -155,10 +163,16 @@ internal sealed class FormDemoData {
         g.DrawRectangle(pen,30,465,bitmap.Width-60,76);g.DrawString("Демонстрационный макет",font,Brushes.Black,48,482);
         using var stream=new MemoryStream();bitmap.Save(stream,ImageFormat.Png);return stream.ToArray();
     }
+    private static string? Field(string?[] row,string name)=>row[Array.IndexOf(ArticleColumns,name)];
+    private static ProductData ProductFor(string?[] row) {
+        string code=Field(row,"ProductCode")!;
+        return new(code,Field(row,"ProductCategory")+" · "+Field(row,"ProductMark"),
+            (525+int.Parse(code,System.Globalization.CultureInfo.InvariantCulture)).ToString(),new(2026,10,20));
+    }
     private static string?[] ArticleRow(int number) {
         var values=ArticleColumns.ToDictionary(c=>c,c=>(string?)null,StringComparer.Ordinal);
-        values["ProductCode"]=number.ToString("D8");values["LabelTemplate"]="FORM-TEST";values["BatchNumber"]=(525+number).ToString();values["BatchDate"]="2026-10-20";
-        values["QREnabled"]=number%2==0?"1":"0";values["QRErrorCorrection"]=number%2==0?"H":"M";values["ProductEKN"]="TEST";values["ProductCategory"]="Тестовый материал";values["ProductMark"]="TEST-"+number.ToString("D3");
+        values["ProductCode"]=number.ToString("D8");values["LabelTemplate"]="FORM-TEST";
+        values["QREnabled"]=number%2==0?"1":"0";values["QRErrorCorrection"]=number%2==0?"H":"M";values["ProductEKN"]=number.ToString("D6");values["ProductCategory"]="Тестовый материал";values["ProductMark"]="TEST-"+number.ToString("D3");
         values["ProductType"]="Для проверки интерфейса";values["Standart"]="Тестовый документ";values["RollDimensions"]="1000 × 850";values["ProductMaterial"]="Демонстрационные данные";
         values["Mass1sqm"]="3,5";values["SinglePackQuantity"]="1";values["GroupPackQuantity"]="24";values["ProductCategoryEN"]="Demo material";values["ProductMarkEN"]="TEST-"+number;
         values["cached_utc"]="2026-10-20 06:00:00.0000000";values["local_fields"]=JsonSerializer.Serialize(new{Комментарий=number==235?new string('Ж',12000)+" КОНЕЦ ПОЛЯ":"Тестовая строка "+number});
@@ -166,7 +180,7 @@ internal sealed class FormDemoData {
     }
     internal static void Check() {
         var demo=new FormDemoData();var page=demo.Handle(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:200,PageSize:100));
-        if(page.Articles is not {Total:235,Rows.Length:35}||page.Articles.Columns.Length!=ArticleColumns.Length||ArticleFields.All.Any(f=>!ArticleColumns.Contains(f.Name,StringComparer.Ordinal))||page.Articles.Rows[^1][10]!="00000235")throw new InvalidOperationException("Form-only article data is incomplete.");
+        if(page.Articles is not {Total:235,Rows.Length:35}||page.Articles.Columns.Length!=ArticleColumns.Length||ArticleFields.All.Any(f=>!ArticleColumns.Contains(f.Name,StringComparer.Ordinal))||Field(page.Articles.Rows[^1],"ProductCode")!="00000235")throw new InvalidOperationException("Form-only article data is incomplete.");
         var snapshot=demo.Snapshot();foreach(var preview in snapshot.Previews??[]) {
             var image=demo.Handle(new(Guid.NewGuid(),CommandKind.Preview,JobId:preview.JobId)).Preview;
             if(image?.Png is null||LabelIdentity.Hash(image.Png)!=preview.PngSha256)throw new InvalidOperationException("Form-only PNG validation failed.");

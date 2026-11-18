@@ -28,13 +28,12 @@ public sealed class BatchPolicyOptions {
     }
 }
 public sealed record ShiftIdentity(string Key,DateTime StartLocal,string Name);
-public sealed record BatchConfirmation(int Version,string StationId,string ShiftKey,DateTime ShiftStartLocal,ProductData Product,bool Manual,DateTimeOffset ConfirmedUtc,string SourceHash);
+public sealed record BatchConfirmation(int Version,string StationId,string ShiftKey,DateTime ShiftStartLocal,ProductData Product,bool Manual,DateTimeOffset ConfirmedUtc,string SourceHash,string? ProductEkn=null);
 public interface IArticleBatchStore {
     Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct);
     Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false);
 }
 
-// Confirmation is stored in the existing local SQL article metadata; ERP fields remain intact.
 public sealed class BatchCoordinator {
     public const string MetadataKey="__packlabelling_batch";
     public const string ActiveKey="__packlabelling_active";
@@ -48,7 +47,8 @@ public sealed class BatchCoordinator {
     public BatchConfirmation? Read(ArticleRecord article) {
         if(!article.LocalFields.TryGetValue(MetadataKey,out string? json))return null;
         var value=JsonSerializer.Deserialize<BatchConfirmation>(json,WireJson.Options)??throw new InvalidDataException("Повреждено подтверждение партии в локальной базе.");
-        if(value.Version!=1||value.StationId!=_options.StationId||value.Product.Code!=article.Code)throw new InvalidDataException("Подтверждение партии относится к другой станции или артикулу.");
+        bool matches=value.ProductEkn is {} ekn?ekn==article.Ekn:value.Product.Code==article.Code;
+        if(value.Version!=1||value.StationId!=_options.StationId||!matches)throw new InvalidDataException("Подтверждение партии относится к другой станции или артикулу.");
         return value;
     }
     public static string Fingerprint(ArticleRecord article)=>LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(new{Fields=article.Fields.Where(p=>p.Value is not null).ToArray(),LocalFields=article.LocalFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)).ToArray()},WireJson.Options));
@@ -84,6 +84,6 @@ public sealed class BatchCoordinator {
         if(previous is not null&&previous.ShiftStartLocal>shift.StartLocal)throw new InvalidOperationException("Время линии меньше времени последней подтверждённой смены. Исправьте часы.");
         if(previous is not null&&previous.ShiftKey!=shift.Key&&previous.Product.Batch==product.Batch&&previous.Product.BatchDate==product.BatchDate)
             throw new InvalidOperationException(manual?"Для новой смены задайте другую партию или дату партии.":"В ERP осталась партия предыдущей смены. Создайте или смените партию в 1С и повторите чтение.");
-        return new(1,_options.StationId,shift.Key,shift.StartLocal,product,manual,_state.Clock.GetUtcNow(),Fingerprint(WithBatch(original,product.Batch,product.BatchDate)));
+        return new(1,_options.StationId,shift.Key,shift.StartLocal,product,manual,_state.Clock.GetUtcNow(),Fingerprint(WithBatch(original,product.Batch,product.BatchDate)),original.Ekn);
     }
 }

@@ -12,6 +12,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
         if(request.Kind==CommandKind.ListWindowsPrinters)return ReadWindowsPrintersAsync(request,ct);
         if(request.Kind==CommandKind.ReadArticlePreview)return ReadArticlePreviewAsync(request,ct);
+        if(request.Kind==CommandKind.ListLocalBatches)return ListBatchesAsync(request,ct);
         if(request.Kind==CommandKind.ReadPlcTrace)
             return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot(),
                 PlcTrace:state.PlcTrace.Read(request.PlcId,request.TraceSession,request.TraceAfter)));
@@ -24,8 +25,15 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
     private async Task<UiReply> ReadArticlePreviewAsync(UiRequest request,CancellationToken ct) {
         try {
             if(articlePreview is null)throw new InvalidOperationException("Служба не поддерживает подстановку артикула в просмотре. Обновите службу и интерфейс.");
-            var data=await articlePreview.ReadAsync(request.Marker??MarkerId.Roll,request.ProductCode,request.PreviewSource??PreviewArticleSource.Local,ct,request.PreviewTemplate);
+            var data=await articlePreview.ReadAsync(request.Marker??MarkerId.Roll,request.ProductCode,request.PreviewSource??PreviewArticleSource.Local,ct,request.PreviewTemplate,request.ProductEkn);
             return new(request.Id,true,"",state.Snapshot(),ArticlePreview:data);
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
+    }
+    private async Task<UiReply> ListBatchesAsync(UiRequest request,CancellationToken ct) {
+        try {
+            if(catalog is not ILocalBatchCatalog batches)throw new InvalidOperationException("Таблица партий недоступна.");
+            var page=await batches.ListBatchesAsync(request.Offset,request.PageSize,ct);
+            return new(request.Id,true,"",state.Snapshot(),Batches:page);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ReadWindowsPrintersAsync(UiRequest request,CancellationToken ct) {
@@ -142,7 +150,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var found=await articles.ReadBatchCandidateAsync(change.LineProductCode,ct);var article=found.Article;
                 state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
                 var displayed=found.Offline&&state.Batches is {} batches?batches.ApplyStoredManualBatch(article):article;
-                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,displayed.Product(),found.Offline,state.Batches?.RequiresNewBatch(article)==true,found.Offline&&state.Batches?.AllowOfflineEntry==true);
+                bool canEdit=found.Offline&&state.Batches?.AllowOfflineEntry==true;
+                var product=displayed.Product(requireBatch:!canEdit);
+                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,product,found.Offline,product.BatchDate==DateOnly.MinValue||state.Batches?.RequiresNewBatch(article)==true,canEdit);
                 foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
                 if(_batchCandidates.Count>=8)_batchCandidates.Clear();
                 _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp());

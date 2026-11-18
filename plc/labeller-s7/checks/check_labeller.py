@@ -65,9 +65,9 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertEqual(p.status.AppliedSequence, 1)
         self.assertEqual(p.diag.CompletedCount, 1)
-        self.assertTrue(p.get('AppliedPulse'))
+        self.assertTrue(p.get('State.AppliedPulse'))
         p.scan()
-        self.assertFalse(p.get('AppliedPulse'))
+        self.assertFalse(p.get('State.AppliedPulse'))
         p.command(2)
         self.assertEqual(p.diag.CommandResult, 2)
         self.assertEqual(p.diag.CompletedCount, 1)
@@ -96,7 +96,7 @@ class LabellerChecks(unittest.TestCase):
         p.set('LabelPresent', False)
         self.fault(p.scan(), 7)
         count = p.diag.FaultCount
-        p.set('MachinePermit', False)
+        p.set('Control.MachinePermit', False)
         p.wait(50)
         self.fault(p, 7)
         self.assertEqual(p.diag.FaultCount, count)
@@ -194,22 +194,22 @@ class LabellerChecks(unittest.TestCase):
         p = holding().command(2, job=2)
         self.assertEqual(p.status.CycleState, 20)
         self.assertEqual(p.diag.CommandResult, 22)
-        p.set('ApplyPermit', False)
+        p.set('Control.ApplyPermit', False)
         p.command(2)
         self.assertEqual(p.status.CycleState, 20)
         self.assertEqual(p.diag.CommandResult, 23)
 
     def test_machine_and_enable_loss(self):
         p = moving()
-        p.set('MachinePermit', False)
+        p.set('Control.MachinePermit', False)
         self.fault(p.scan(), 11)
         q = holding()
-        q.set('Enable', False)
+        q.set('Control.Enable', False)
         self.fault(q.scan(), 11)
 
     def test_apply_permit_must_remain_true_while_moving(self):
         p = moving()
-        p.set('ApplyPermit', False)
+        p.set('Control.ApplyPermit', False)
         self.fault(p.scan(), 19)
 
     def test_old_and_duplicate_jobs_cannot_reprint(self):
@@ -217,9 +217,9 @@ class LabellerChecks(unittest.TestCase):
         self.assertEqual(p.diag.CommandResult, 2)
         self.assertEqual(p.status.CycleState, 10)
         p = started().command(1, job=5)
-        p.set('MachinePermit', False)
+        p.set('Control.MachinePermit', False)
         p.scan()
-        p.set('MachinePermit', True)
+        p.set('Control.MachinePermit', True)
         p.command(3)
         p.command(1, job=4)
         self.assertEqual(p.diag.CommandResult, 21)
@@ -259,13 +259,14 @@ class LabellerChecks(unittest.TestCase):
         new.set('HMI_CMD', old.get('HMI_CMD'))
         for pin in old.input_pins:
             new.set(pin, old.get(pin))
-        new.set('Enable', True)
-        new.set('FirstScan', True)
+        new.set('Control', old.get('Control'))
+        new.set('Control.Enable', True)
+        new.set('Control.FirstScan', True)
         new.scan()
         self.fault(new, 12)
         self.assertEqual(new.status.RunEpoch, 2)
         self.assertEqual(new.status.PrintedSequence, 1)
-        new.set('FirstScan', False)
+        new.set('Control.FirstScan', False)
         new.pc_auto = True
         new.wait(220)
         new.set('Home', True)
@@ -280,7 +281,7 @@ class LabellerChecks(unittest.TestCase):
 
     def test_reinitialized_instance_reconnects_without_cpu_firstscan(self):
         p = Scan()
-        p.set('PreviousRunEpoch', 17)
+        p.set('Control.PreviousRunEpoch', 17)
         p.set('HMI_CMD.CommandRevision', 2)
         p.set('HMI_CMD.ContractToken', 2 ^ 0x504C0004)
         p.set('HMI_CMD.CommandCode', 1)
@@ -301,7 +302,7 @@ class LabellerChecks(unittest.TestCase):
     def test_epoch_cannot_wrap_and_reuse_old_run(self):
         p = Scan()
         p.set('EpochCounter', 2**32 - 1)
-        p.set('FirstScan', True)
+        p.set('Control.FirstScan', True)
         p.scan()
         self.fault(p, 23)
         self.assertTrue(p.diag.EpochExhausted)
@@ -316,10 +317,10 @@ class LabellerChecks(unittest.TestCase):
         p = started().scan()
         p.pc_auto = False
         p.wait(100)
-        self.assertFalse(p.get('HmiChanged'))
+        self.assertFalse(p.get('State.HmiChanged'))
         p.publish_pc()
         p.scan()
-        self.assertTrue(p.get('HmiChanged'))
+        self.assertTrue(p.get('State.HmiChanged'))
         self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
         p.scan()
         self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
@@ -340,12 +341,12 @@ class LabellerChecks(unittest.TestCase):
 
     def test_service_key_midcycle_aborts(self):
         p = holding()
-        p.set('ServicePermit', True)
+        p.set('Control.ServicePermit', True)
         self.fault(p.scan(), 22)
 
     def test_manual_stale_request_requires_release_before_arming(self):
         p = started()
-        p.set('ServicePermit', True)
+        p.set('Control.ServicePermit', True)
         p.get('HMI_CMD').ManualVacuum = True
         p.scan()
         self.assertFalse(p.status.ServiceModeActive)
@@ -357,7 +358,7 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertTrue(p.get('Vacuum'))
         self.assertFalse(p.status.VacuumActive)  # Readback must not echo command.
-        p.set('VacuumOutputReadback', True)
+        p.set('Control.VacuumOutputReadback', True)
         p.scan()
         self.assertTrue(p.status.VacuumActive)
 
@@ -365,22 +366,22 @@ class LabellerChecks(unittest.TestCase):
         for fields, code in [(['ManualForward', 'ManualBack'], 20), (['ManualBlow', 'ManualVacuum'], 20)]:
             with self.subTest(fields=fields):
                 p = started()
-                p.set('ServicePermit', True)
+                p.set('Control.ServicePermit', True)
                 p.scan()
                 for field in fields:
                     setattr(p.get('HMI_CMD'), field, True)
                 self.fault(p.scan(), code)
         p = started()
-        p.set('ServicePermit', True)
+        p.set('Control.ServicePermit', True)
         p.scan()
         p.get('HMI_CMD').ManualBlow = True
         self.fault(p.wait(5050), 21)
         p = started()
-        p.set('ServicePermit', True)
+        p.set('Control.ServicePermit', True)
         p.scan()
         p.get('HMI_CMD').ManualVacuum = True
         p.scan()
-        p.set('ServicePermit', False)
+        p.set('Control.ServicePermit', False)
         p.scan()
         self.assertFalse(p.get('Vacuum'))
 
@@ -402,9 +403,9 @@ class LabellerChecks(unittest.TestCase):
 
     def test_unsafe_reset_does_not_clear_fault(self):
         p = started()
-        p.set('MachinePermit', False)
+        p.set('Control.MachinePermit', False)
         p.scan()
-        p.set('MachinePermit', True)
+        p.set('Control.MachinePermit', True)
         p.set('LabelPresent', True)
         p.command(3)
         self.fault(p, 11)

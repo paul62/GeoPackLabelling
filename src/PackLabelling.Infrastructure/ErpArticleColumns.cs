@@ -36,6 +36,8 @@ internal static class ErpArticleColumns {
         ("QRErrorCorrection","nvarchar",1)
     ];
     internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
+    internal static readonly (string Name,string Type,int Length)[] Local=All.Where(c=>c.Name is not ("BatchNumber" or "BatchDate")).ToArray();
+    internal static string LocalList=>string.Join(",",Local.Select(c=>"["+c.Name+"]"));
     internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct) {
         using var metadata=new SqlCommand("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name=N'QRErrorCorrection'",connection){CommandTimeout=2};
         metadata.Parameters.AddWithValue("@table",table);

@@ -8,7 +8,7 @@ namespace PackLabelling.WinForms;
 internal sealed partial class MxlBindingsForm {
     private sealed record TemplateChoice(string Name,string? Path){public override string ToString()=>Name;}
     private sealed record ProfileChoice(string? Name){public override string ToString()=>Name??"Текущий";}
-    private sealed record ArticleChoice(string Code,string Name,PreviewArticleSource Source){public override string ToString()=>Source==PreviewArticleSource.ErpCurrent?"ERP · "+(Code.Length==0?"Текущая продукция":Code+" · "+Name):Code+" · "+Name;}
+    private sealed record ArticleChoice(string? Ekn,string Name,PreviewArticleSource Source){public override string ToString()=>Source==PreviewArticleSource.ErpCurrent?(Ekn is null?"ERP · Текущая продукция":"ERP · "+Ekn+" · "+Name):Ekn+" · "+Name;}
     private MxlDataProfileCatalog? _catalog;
     private string _templateRoot="";
     private string? _templateFile,_profileName;
@@ -64,28 +64,29 @@ internal sealed partial class MxlBindingsForm {
     private void ManageProfiles() {
         try {
             SaveDraft();using var editor=new MxlDataProfilesForm(_catalog!.Build(),_templates.Items.Cast<TemplateChoice>().Select(t=>t.Name).ToArray(),_templateRoot,_client);
-            if(editor.ShowDialog(this)!=DialogResult.OK)return;
-            _catalog=new(editor.Result);LoadModel(_templateFile is null?null:_catalog.Assigned(_templateFile));_ = RenderAsync();
+            editor.ShowDialog(this);
+            if(editor.Applied is not {} result)return;
+            _catalog=new(result);LoadModel(_templateFile is null?null:_catalog.Assigned(_templateFile));_ = RenderAsync();
         }catch(Exception ex){_status.Text=ex.Message;}
     }
     private async Task LoadArticlesAsync() {
         if(_articlesLoaded||IsDisposed)return;
-        _articlesLoaded=true;var choices=new List<ArticleChoice>{new(_data?.Source==PreviewArticleSource.ErpCurrent?_data.Product.Code:"",_data?.Source==PreviewArticleSource.ErpCurrent?_data.Product.Name:"",PreviewArticleSource.ErpCurrent)};
+        _articlesLoaded=true;var choices=new List<ArticleChoice>{new(_data?.Source==PreviewArticleSource.ErpCurrent?_data.Fields.GetValueOrDefault("ProductEKN"):null,_data?.Source==PreviewArticleSource.ErpCurrent?_data.Product.Name:"",PreviewArticleSource.ErpCurrent)};
         try {
             int offset=0;
             while(true) {
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:offset,PageSize:100),_stop.Token);
                 if(!reply.Accepted||reply.Articles is not {} page)throw new InvalidDataException(reply.Message);
                 int column(string name)=>Array.IndexOf(page.Columns,name);
-                foreach(var row in page.Rows){string val(string key){int i=column(key);return i>=0&&i<row.Length?row[i]??"":"";}string code=val("ProductCode");if(code.Length>0)choices.Add(new(code,string.Join(" ",new[]{val("ProductCategory"),val("ProductMark"),val("ProductType")}.Where(s=>s.Length>0)),PreviewArticleSource.Local));}
+                foreach(var row in page.Rows){string val(string key){int i=column(key);return i>=0&&i<row.Length?row[i]??"":"";}string ekn=val("ProductEKN").Trim();if(ekn.Length>0)choices.Add(new(ekn,string.Join(" ",new[]{val("ProductCategory"),val("ProductMark"),val("ProductType")}.Where(s=>s.Length>0)),PreviewArticleSource.Local));}
                 offset+=page.Rows.Length;if(offset>=page.Total||page.Rows.Length==0)break;
             }
         }catch(OperationCanceledException) when(_stop.IsCancellationRequested){return;}catch(Exception ex){_status.Text=ex.Message;_articlesLoaded=false;}
         if(IsDisposed)return;
         _refreshing=true;try {
-            if(_data is {Source:PreviewArticleSource.Local} current&&!choices.Any(c=>c.Source==current.Source&&c.Code==current.Product.Code))choices.Add(new(current.Product.Code,current.Product.Name,current.Source));
-            _articles.Items.Clear();_articles.Items.AddRange(choices.Cast<object>().ToArray());
-            _articles.SelectedItem=_data is null?choices.FirstOrDefault(c=>c.Source==PreviewArticleSource.Local):choices.FirstOrDefault(c=>c.Source==_data.Source&&c.Code==_data.Product.Code);
+            if(_data is {Source:PreviewArticleSource.Local} current&&current.Fields.GetValueOrDefault("ProductEKN") is {Length:>0} ekn&&!choices.Any(c=>c.Source==current.Source&&c.Ekn==ekn))choices.Add(new(ekn,current.Product.Name,current.Source));
+            _articles.Items.Clear();_articles.Items.AddRange(choices.OrderBy(c=>c.Source==PreviewArticleSource.ErpCurrent?0:1).ThenBy(c=>c.Ekn,StringComparer.Ordinal).Cast<object>().ToArray());
+            _articles.SelectedItem=_data is null?choices.FirstOrDefault(c=>c.Source==PreviewArticleSource.Local):choices.FirstOrDefault(c=>c.Source==_data.Source&&(c.Source==PreviewArticleSource.ErpCurrent||c.Ekn==_data.Fields.GetValueOrDefault("ProductEKN")));
         }finally{_refreshing=false;}
         if(_data is null&&_articles.SelectedItem is ArticleChoice)await ChooseArticleAsync();
     }
@@ -97,7 +98,7 @@ internal sealed partial class MxlBindingsForm {
             await _articleGate.WaitAsync(ct);
             try {
                 if(!Equals(_articles.SelectedItem,choice))return;
-                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,ProductCode:choice.Source==PreviewArticleSource.Local?choice.Code:null,PreviewSource:choice.Source,PreviewTemplate:_templateFile),ct);
+                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,ProductEkn:choice.Source==PreviewArticleSource.Local?choice.Ekn:null,PreviewSource:choice.Source,PreviewTemplate:_templateFile),ct);
                 if(IsDisposed||!Equals(_articles.SelectedItem,choice))return;
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
                 _data=reply.ArticlePreview;PopulateSources();_computed.SetData(_data.Fields);RebuildTable();SelectTarget();await RenderAsync();

@@ -84,10 +84,13 @@ internal sealed class PreviewsPanel : UserControl {
         if(_loading||_mxl is null)return;
         try {
             using var editor=new PreviewCodeEditor(MxlCodePreview.Describe(_mxl,BindingData),BindingData,_codes);
-            if(editor.ShowDialog(this)!=DialogResult.OK)return;
-            _codes=editor.Result;await RenderMxlAsync();
+            editor.ShowDialog(this);
+            if(editor.Applied is not {} applied)return;
+            _codes=applied;await RenderMxlAsync();
         } catch(Exception ex){_notes.Text="Коды: "+ex.Message;UpdateMode();}
     }
+    private static string PreviewArticleKey(ArticlePreviewData data)=>data.Fields.GetValueOrDefault("ProductEKN")??data.Product.Code;
+    private static string PreviewBatch(ArticlePreviewData data)=>data.Product.BatchDate==DateOnly.MinValue?"":$" · партия {data.Product.Batch} от {data.Product.BatchDate:dd.MM.yyyy}";
     private ArticlePreviewData? BindingData=>_data is null?null:_bindingProfile is null?_data:
         new MxlBindingEditor(_mxl!,_bindingProfile,shared:true).ApplyTo(_data);
     private async Task EditBindingsAsync() {
@@ -95,8 +98,9 @@ internal sealed class PreviewsPanel : UserControl {
         try {
             string? profile=_bindingProfile??_data?.ProfileJson;
             using var editor=new MxlBindingsForm(_mxl,profile,_client,PreviewMarker,_fileName??"MXL",shared:true,data:_data,preview:true,templateFile:_fileName);
-            if(editor.ShowDialog(this)!=DialogResult.OK)return;
-            _mxl=editor.TemplateBytes;_fileName=editor.TemplateFile??_fileName;_bindingProfile=editor.ProfileJson;_data=editor.PreviewData;_codes=[];
+            editor.ShowDialog(this);
+            if(editor.Applied is not {} applied)return;
+            _mxl=applied.TemplateBytes;_fileName=applied.TemplateFile??_fileName;_bindingProfile=applied.ProfileJson;_data=applied.PreviewData;_codes=[];
             await RenderMxlAsync();
         } catch(Exception ex){_notes.Text="Привязки: "+ex.Message;UpdateMode();}
     }
@@ -116,7 +120,7 @@ internal sealed class PreviewsPanel : UserControl {
         },ct);
         if(IsDisposed)return;
         string note=data is null?"Исходный MXL. Номера в квадратных скобках обозначают параметры; данные артикула не подставлены.":
-            $"Данные {(data.Source==PreviewArticleSource.Local?"локального артикула":"текущей продукции ERP")}: {data.Product.Code} · партия {data.Product.Batch} от {data.Product.BatchDate:dd.MM.yyyy}. Рабочая партия линии не изменена.";
+            $"Данные {(data.Source==PreviewArticleSource.Local?"локального артикула":"текущей продукции ERP")}: {PreviewArticleKey(data)}{PreviewBatch(data)}.";
         if(_bindingProfile is not null)note+=" Привязки изменены для текущего просмотра; производственные профили не изменены.";
         Show(Image(bytes,rendered.Image.Png,rendered.Image.Raster.Width,rendered.Image.Raster.Height,rendered.Dpi,"MXL",[note,..rendered.Image.Warnings]),name);
     }
@@ -168,7 +172,7 @@ internal sealed class PreviewsPanel : UserControl {
         _article.Visible=_mxl is not null||_prnDpi.Visible;
         _article.Text=_mxl is null?(PrintDpi==0?"Укажите исходное разрешение PRN для определения размера печати.":"Печать: "+PhysicalSize):
             _data is null?"Выберите источник данных кнопкой «Заполнить шаблон данными». Размер исходного просмотра: "+PhysicalSize:
-            $"{(_data.Source==PreviewArticleSource.Local?"Локально":"ERP")} · {_data.Product.Code} · {_data.Product.Name} · партия {_data.Product.Batch} от {_data.Product.BatchDate:dd.MM.yyyy}";
+            $"{(_data.Source==PreviewArticleSource.Local?"Локально":"ERP")} · {PreviewArticleKey(_data)} · {_data.Product.Name}{PreviewBatch(_data)}";
         if(!focused)_heading.Text="ПРОСМОТР · РУЛОН / ПОДДОН 1 / ПОДДОН 2";
         PerformLayout();
     }
@@ -217,9 +221,14 @@ internal sealed class PreviewsPanel : UserControl {
             if(screenshots is not null)await bindings.SaveScreenshotsAsync(screenshots);
             _bindingProfile=bindings.ProfileJson;_data=bindings.PreviewData;await RenderMxlCoreAsync();CheckSidebarSizes();
         }
-        using(var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],Path.GetTempPath(),_client)){profiles.CheckLayoutSizes();profiles.CheckEditing();}
+        var profileTest=Directory.CreateTempSubdirectory("PackLabelling-profiles-");
+        try {
+            await File.WriteAllBytesAsync(Path.Combine(profileTest.FullName,"test.mxl"),_mxl);
+            using var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],profileTest.FullName,_client);
+            profiles.CheckLayoutSizes();profiles.CheckEditing();
+        } finally {profileTest.Delete(recursive:true);}
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
-        if(_data.Product.Code!="00000101"||image.Info.ProductCode!=_data.Product.Code||image.Info.PngSha256==original||!_article.Text.Contains(_data.Product.Code,StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
+        if(_data.Product.Code!="00000101"||image.Info.ProductCode!=_data.Product.Code||image.Info.PngSha256==original||!_article.Text.Contains("000101",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);
         using(var editor=new PreviewCodeEditor(descriptions)) {
             foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}

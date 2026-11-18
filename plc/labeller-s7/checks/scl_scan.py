@@ -255,9 +255,9 @@ class Scan:
             self.variables[name] = self.initial(typ, value)
         self.execute(self.code)
         assert not (self.get('ForwardValve') and self.get('BackValve')), 'Conflicting valve commands'
-        if self.get('Fault'):
+        if self.get('State.Fault'):
             assert not any(self.get(name) for name in ('Blow', 'Vacuum', 'ForwardValve', 'BackValve',
-                                                      'PrintPermit', 'AppliedPulse')), 'Fault left an output active'
+                                                      'PrintPermit', 'State.AppliedPulse')), 'Fault left an output active'
         return self
 
     def wait(self, ms):
@@ -284,15 +284,15 @@ class Scan:
 
 def started():
     plc = Scan()
-    plc.set('Enable', True)
-    plc.set('MachinePermit', True)
-    plc.set('ApplyPermit', True)
+    plc.set('Control.Enable', True)
+    plc.set('Control.MachinePermit', True)
+    plc.set('Control.ApplyPermit', True)
     plc.set('PrinterReady', True)
     plc.set('Home', True)
-    plc.set('FirstScan', True)
+    plc.set('Control.FirstScan', True)
     plc.scan()
     assert plc.status.FaultCode == 12
-    plc.set('FirstScan', False)
+    plc.set('Control.FirstScan', False)
     plc.pc_auto = True
     plc.wait(220)
     plc.command(3)

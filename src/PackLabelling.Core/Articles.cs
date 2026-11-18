@@ -8,21 +8,29 @@ namespace PackLabelling.Core;
 public sealed record ArticleRecord(ImmutableSortedDictionary<string,string?> Fields,
     ImmutableSortedDictionary<string,string> LocalFields,DateTimeOffset CachedUtc) {
     public string Code=>Fields.GetValueOrDefault("ProductCode")??throw new InvalidDataException("В ERP не заполнен ProductCode.");
+    public string? Ekn=>Value("ProductEKN")?.Trim() is {Length:>0} ekn?ekn:null;
     public string? Value(string name)=>Fields.GetValueOrDefault(name);
     public bool IsManual=>LocalFields.GetValueOrDefault(ArticleFields.ManualOriginKey)=="1";
-    public ProductData Product() {
+    public (int Number,DateOnly Date)? Batch()=>int.TryParse(Value("BatchNumber"),NumberStyles.Integer,CultureInfo.InvariantCulture,out int number)&&
+        DateOnly.TryParseExact(Value("BatchDate"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)&&date!=DateOnly.MinValue
+        ?(number,date):null;
+    public ProductData Product(bool requireBatch=true) {
         string name=string.Join(" ",new[]{Value("ProductCategory"),Value("ProductMark"),Value("ProductType")}.Where(v=>!string.IsNullOrWhiteSpace(v)));
-        if(string.IsNullOrWhiteSpace(name) || !int.TryParse(Value("BatchNumber"),NumberStyles.Integer,CultureInfo.InvariantCulture,out int batch) ||
-            !DateOnly.TryParseExact(Value("BatchDate"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))
-            throw new ReferenceDataUnavailableException("В артикуле ERP нужны наименование, BatchNumber и BatchDate.");
-        return new(Code,name,batch.ToString(CultureInfo.InvariantCulture),date);
+        if(string.IsNullOrWhiteSpace(name))throw new ReferenceDataUnavailableException("Заполните наименование артикула.");
+        var batch=Batch();
+        if(requireBatch&&batch is null)throw new ReferenceDataUnavailableException("Для артикула требуется номер и дата партии.");
+        return new(Code,name,batch?.Number.ToString(CultureInfo.InvariantCulture)??"",batch?.Date??DateOnly.MinValue);
     }
 }
 public interface ILocalArticleCatalog {
     Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct);
 }
+public interface ILocalBatchCatalog {
+    Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct);
+}
 public interface IArticleStore {
     Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);
+    Task<ArticleRecord?> ReadArticleByEknAsync(string ekn,CancellationToken ct)=>Task.FromResult<ArticleRecord?>(null);
     Task StoreArticleAsync(ArticleRecord article,CancellationToken ct);
 }
 public interface IErpArticleSource {Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);}
@@ -51,6 +59,10 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public static void RequireCode(string code) {
         if(string.IsNullOrWhiteSpace(code) || code.Length>8 || code.Any(char.IsWhiteSpace))throw new ArgumentException("ProductCode должен содержать от 1 до 8 символов без пробелов.");
     }
+    public static void RequireEkn(string ekn) {
+        if(string.IsNullOrWhiteSpace(ekn)||ekn.Length>6||ekn.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c)))
+            throw new ArgumentException("EKN должен содержать от 1 до 6 символов без пробелов.");
+    }
     // Batch changes always query ERP. Reading a candidate never changes the selected article.
     public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {
         RequireCode(code);
@@ -65,12 +77,13 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         try {
             if(!options.ErpArticles.Enabled)throw new ErpUnavailableException("Работа без удалённой ERP.");
             var article=await ReadRemoteArticleAsync(code,ct);
-            var previous=await local.ReadArticleAsync(code,ct);
+            var previous=article.Ekn is {} ekn?await local.ReadArticleByEknAsync(ekn,ct):null;
+            previous??=await local.ReadArticleAsync(code,ct);
             // Retain station confirmation metadata, never stale ERP fields.
             return (previous is null?article:article with{LocalFields=previous.LocalFields},false);
         } catch(ErpUnavailableException) {
             var article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с ERP, а локального артикула "+code+" нет. Восстановите связь или создайте полный артикул вручную.");
-            RequireFresh(article);_=article.Product();return (article,true);
+            RequireFresh(article);_=article.Product(requireBatch:!state.Batches.AllowOfflineEntry);return (article,true);
         }
     }
     public async Task<ArticleRecord> ConfirmBatchAsync(BatchProductCandidate candidate,ArticleRecord original,string? number,DateOnly? date,CancellationToken ct) {
@@ -78,7 +91,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         bool edited=number is not null||date is not null;
         if(edited&&(!candidate.Offline||!batches.AllowOfflineEntry))throw new InvalidOperationException("Ручной ввод партии разрешён только в автономном режиме настройкой администратора.");
         if(edited&&(number is null||date is null))throw new ArgumentException("Укажите номер и дату партии вместе.");
-        var product=edited?BatchCoordinator.WithBatch(original,number!,date!.Value).Product():candidate.Product;
+        var product=edited?BatchCoordinator.WithBatch(original,number!,date!.Value).Product():
+            candidate.Product.BatchDate==DateOnly.MinValue?original.Product():candidate.Product;
         var stamp=batches.CreateConfirmation(candidate.Request,original,product,candidate.Offline);
         if(local is not IArticleBatchStore store)throw new InvalidOperationException("Локальная база не поддерживает сохранение подтверждённой партии.");
         var cached=await store.SaveBatchConfirmationAsync(original,stamp,ct,replaceSource:!candidate.Offline);batches.RequireCurrent(candidate.Request);

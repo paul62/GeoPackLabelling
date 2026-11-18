@@ -7,12 +7,12 @@ internal sealed class PreviewCodeEditor : Form {
     private sealed record CodeRow(PreviewCode Target, Label Name, TextBox Value);
     private readonly Panel _rows = new() { AutoScroll = true };
     private readonly Label _status = Theme.Label("",16);
-    private readonly Button _apply = Theme.Button("Применить"), _cancel = Theme.Button("Отмена"),
+    private readonly Button _apply = Theme.Button("Применить"), _cancel = Theme.Button("Закрыть"),
         _clear = Theme.Button("Очистить"), _generate = Theme.Button("Сгенерировать");
     private readonly Dictionary<string,CheckBox> _types = new(StringComparer.Ordinal);
     private readonly List<CodeRow> _entries = [];
     private readonly string? _qrPrefix;
-    internal PreviewCode[] Result { get; private set; } = [];
+    internal PreviewCode[]? Applied { get; private set; }
 
     internal PreviewCodeEditor(PreviewCode[] codes, ArticlePreviewData? data = null, IReadOnlyList<PreviewCode>? edited = null) {
         if (data?.Fields.GetValueOrDefault("QRSiteAddress") is { Length: > 0 } site &&
@@ -49,7 +49,7 @@ internal sealed class PreviewCodeEditor : Form {
         _clear.Click += (_,_) => ClearCodes();
         _generate.Click += (_,_) => Generate();
         _apply.Click += (_,_) => Apply();
-        _cancel.Click += (_,_) => { DialogResult = DialogResult.Cancel; Close(); };
+        _cancel.Click += (_,_) => Close();
         CancelButton = _cancel;
         _status.ForeColor = Theme.Red;
         Controls.AddRange([_rows,_status,_clear,_apply,_cancel,_generate]);
@@ -84,9 +84,8 @@ internal sealed class PreviewCodeEditor : Form {
             var result = _entries.Where(row => row.Value.Enabled && row.Value.Text.Length > 0)
                 .Select(row => row.Target with { Value = row.Value.Text }).ToArray();
             foreach (var code in result) MxlCodePreview.Validate(code);
-            Result = result;
-            DialogResult = DialogResult.OK;
-            Close();
+            Applied = result;
+            _status.Text = "";
         } catch (Exception ex) { _status.Text = ex.Message; }
     }
 
@@ -147,7 +146,7 @@ internal sealed class PreviewCodeEditor : Form {
         Generate();
         _types["Qr"].Checked = false;
         Apply();
-        if (Result.Length==0 || Result.Any(code=>code.Symbology!="Ean13" || !MxlConverter.ValidEan13(code.Value)))
+        if (DialogResult!=DialogResult.None || Applied is not {Length:>0} || Applied.Any(code=>code.Symbology!="Ean13" || !MxlConverter.ValidEan13(code.Value)))
             throw new InvalidOperationException("Only selected compatible EAN targets should have been applied.");
     }
 }

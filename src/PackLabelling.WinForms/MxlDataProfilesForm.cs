@@ -20,7 +20,7 @@ internal sealed class MxlDataProfilesForm:Form {
     private readonly NumericUpDown _qrMargin=new(){Font=Theme.Font(18),Width=100,Minimum=0,Maximum=16,Value=4};
     private readonly Label _status=Theme.Label("",17);
     private string? _editing;private bool _loading;
-    internal EquipmentOptions Result=>_catalog.Build();
+    internal EquipmentOptions? Applied {get;private set;}
     internal MxlDataProfilesForm(EquipmentOptions options,string[] templates,string root,EquipmentClient client) {
         _catalog=new(options);_root=Path.GetFullPath(root)+Path.DirectorySeparatorChar;_client=client;
         Text="Общие профили замены данных · MXL";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;
@@ -57,7 +57,7 @@ internal sealed class MxlDataProfilesForm:Form {
         _templates.Columns.Add(new DataGridViewComboBoxColumn{Name="profile",HeaderText="Общий профиль данных"});
         layout.Controls.Add(tabs,1,0);_status.Dock=DockStyle.Fill;layout.Controls.Add(_status,0,1);layout.SetColumnSpan(_status,2);
         var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
-        var cancel=Theme.Button("ОТМЕНА");var apply=Theme.Button("ПРИМЕНИТЬ");var visual=Theme.Button("НА МАКЕТЕ");var custom=Theme.Button("СВОИ ПОЛЯ");
+        var cancel=Theme.Button("ЗАКРЫТЬ");var apply=Theme.Button("ПРИМЕНИТЬ");var visual=Theme.Button("НА МАКЕТЕ");var custom=Theme.Button("СВОИ ПОЛЯ");
         foreach(var button in new[]{cancel,apply,visual,custom}){button.Width=200;footer.Controls.Add(button);}
         layout.Controls.Add(footer,0,2);layout.SetColumnSpan(footer,2);Controls.Add(layout);
         _templates.CurrentCellDirtyStateChanged+=(_,_)=>{if(_templates.IsCurrentCellDirty)_templates.CommitEdit(DataGridViewDataErrorContexts.Commit);};
@@ -68,20 +68,28 @@ internal sealed class MxlDataProfilesForm:Form {
         _templates.DataError+=(_,e)=>{e.ThrowException=false;_status.Text="Выберите существующий профиль.";};
         _rules.DataError+=(_,e)=>{e.ThrowException=false;_status.Text="Выберите значение из списка.";};
         _profiles.SelectedIndexChanged+=(_,_)=>SelectProfile();
-        cancel.Click+=(_,_)=>{DialogResult=DialogResult.Cancel;Close();};CancelButton=cancel;
-        apply.Click+=(_,_)=>Run(()=>{SaveRules();_templates.EndEdit();ValidateTemplates();DialogResult=DialogResult.OK;Close();});
+        cancel.Click+=(_,_)=>Close();CancelButton=cancel;
+        apply.Click+=(_,_)=>Run(ApplyChanges);
         visual.Click+=(_,_)=>Run(VisualEdit);
         custom.Click+=(_,_)=>Run(()=>{
             if(_editing is null)return;SaveRules();var profile=MxlDataProfile.Read(_catalog.Read(_editing));
             using var editor=new CustomFieldsForm(profile.ComputedFields);
-            if(editor.ShowDialog(this)!=DialogResult.OK)return;
-            profile.ComputedFields=editor.Result;_catalog.Save(_editing,profile.Json());LoadRules();
+            editor.ShowDialog(this);
+            if(editor.Applied is not {} definitions)return;
+            profile.ComputedFields=definitions;_catalog.Save(_editing,profile.Json());LoadRules();
         });
         RefreshNames();
         _loading=true;
         foreach(string file in templates.Concat(_catalog.Build().MxlTemplateProfiles.Keys).Where(f=>Path.GetExtension(f).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
             _templates.Rows.Add(file,_catalog.Assigned(file)??"");
         _loading=false;
+        _status.Text="";
+    }
+    private void ApplyChanges() {
+        SaveRules();
+        if(!_templates.EndEdit())throw new InvalidOperationException("Проверьте назначение профиля.");
+        ValidateTemplates();
+        Applied=_catalog.Build();
         _status.Text="";
     }
     private static DataGridView Grid()=>new(){Dock=DockStyle.Fill,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(17),RowTemplate={Height=36},ColumnHeadersHeight=44,RowHeadersVisible=true};
@@ -109,7 +117,7 @@ internal sealed class MxlDataProfilesForm:Form {
             var model=new MxlBindingEditor(bytes,JsonSerializer.Serialize(p.Apply(physical)),shared:true);names.UnionWith(model.Targets.Select(t=>t.Name));
         }catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){_status.Text=ex.Message;}
         var targetColumn=(DataGridViewComboBoxColumn)_rules.Columns[1];targetColumn.Items.Clear();targetColumn.Items.AddRange(names.Order(StringComparer.Ordinal).Cast<object>().ToArray());
-        var sources=ArticleFields.All.Select(f=>f.Name).Concat(new[]{"PRODUCT_CODE","PRODUCT_NAME","BATCH","BATCH_DATE","BATCH_DATE_SHORT","UNIT_NUMBER","LENGTH_M","ROLL_COUNT","JOB_ID","JOB_SEQUENCE","УникКод",QrRules.VariablePartField,LogisticsRules.PayloadField,LogisticsRules.CaptionField,"QRErrorCorrection"})
+        var sources=ArticleFields.All.Select(f=>f.Name).Concat(new[]{"PRODUCT_CODE","PRODUCT_NAME","BatchNumber","BatchDate","BATCH","BATCH_DATE","BATCH_DATE_SHORT","UNIT_NUMBER","LENGTH_M","ROLL_COUNT","JOB_ID","JOB_SEQUENCE","УникКод",QrRules.VariablePartField,LogisticsRules.PayloadField,LogisticsRules.CaptionField,"QRErrorCorrection"})
             .Concat(p.ComputedFields.Keys).Concat(p.JobBindings.Values).Concat(p.NamedTextFields.Values.Select(v=>p.JobBindings.GetValueOrDefault(v,v))).Concat(p.Barcodes.Values.Select(v=>p.JobBindings.GetValueOrDefault(v.Field,v.Field))).Append(p.QrErrorCorrectionField).Where(n=>n.Length>0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var sourceColumn=(DataGridViewComboBoxColumn)_rules.Columns[2];sourceColumn.Items.Clear();sourceColumn.Items.AddRange(sources);
         _qrField.Items.Clear();_qrField.Items.Add("");_qrField.Items.AddRange(sources);
@@ -172,9 +180,10 @@ internal sealed class MxlDataProfilesForm:Form {
         bool Same(string other)=>Path.GetExtension(other).Equals(".mxl",StringComparison.OrdinalIgnoreCase)&&string.Equals(MxlDataProfiles.TemplateKey(other),MxlDataProfiles.TemplateKey(file),StringComparison.OrdinalIgnoreCase);
         var marker=options.Markers.FirstOrDefault(m=>Same(m.TemplateFile))?.Id??(options.ErpArticles.Templates.Values.Any(t=>Same(t.PalletMxl))?MarkerId.PalletSide1:MarkerId.Roll);
         using var visual=new MxlBindingsForm(bytes,JsonSerializer.Serialize(printing),_client,marker,file,shared:true,templateFile:file,options:options,templateRoot:_root);
-        if(visual.ShowDialog(this)!=DialogResult.OK)return;
+        visual.ShowDialog(this);
+        if(visual.Applied is not {} applied)return;
         if(!bytes.AsSpan().SequenceEqual(ReadMxl(file)))throw new InvalidOperationException("Макет изменён на диске. Откройте его повторно.");
-        string? editing=_editing;if(visual.CatalogResult is {} result)_catalog=new(result);else _catalog.Save(_editing,MxlDataProfile.Read(visual.ProfileJson).Json());_editing=null;RefreshNames(editing);
+        string? editing=_editing;if(applied.Catalog is {} result)_catalog=new(result);else _catalog.Save(_editing,MxlDataProfile.Read(applied.ProfileJson).Json());_editing=null;RefreshNames(editing);
     }
     internal void CheckLayoutSizes() {
         foreach(var size in new[]{new Size(1000,650),new Size(1280,820)}){ClientSize=size;PerformLayout();LayoutAudit.Check((Control)Controls[0]);}
@@ -186,7 +195,10 @@ internal sealed class MxlDataProfilesForm:Form {
         string original=_editing??throw new InvalidOperationException("No selected shared profile.");
         int row=_templates.Rows.Add("test.mxl","");_templates.Rows[row].Cells[1].Value=original;
         _name.Text="Общий переименованный";Rename();
-        var saved=Result;var data=MxlDataProfile.Read(saved.MxlDataProfiles["Общий переименованный"]);
+        ApplyChanges();
+        if(Applied is not {} saved||DialogResult!=DialogResult.None||IsDisposed)
+            throw new InvalidOperationException("Apply did not keep the profile editor open.");
+        var data=MxlDataProfile.Read(saved.MxlDataProfiles["Общий переименованный"]);
         if(saved.MxlTemplateProfiles["test.mxl"]!="Общий переименованный"||data.QrErrorCorrection!="H"||data.QrErrorCorrectionField!="QRErrorCorrection"||data.QrQuietZoneModules!=1||data.JobBindings["Номенклатура"]!="PRODUCT_NAME"||!data.Barcodes.ContainsKey("QRкод1"))
             throw new InvalidOperationException("Shared profile editor lost rules, QR protection or renamed assignments.");
     }

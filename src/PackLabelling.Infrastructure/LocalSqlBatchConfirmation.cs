@@ -1,69 +1,105 @@
 using System.Data;
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
 
-public sealed partial class LocalSqlRepository : IArticleBatchStore {
+public sealed partial class LocalSqlRepository : IArticleBatchStore, ILocalBatchCatalog {
+    private const string BatchIdentity = "(product_ekn=@ekn OR (@ekn IS NULL AND product_ekn IS NULL AND product_code=@code))";
+
     public async Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct) {
-        string? code=null;
-        await using(var c=await OpenAsync(ct)) {
-            using var q=Command(c,"SELECT TOP(2) ProductCode FROM dbo.LabelData WHERE JSON_VALUE(local_fields,'$.__packlabelling_active')=N'1'");
-            await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct))code=r.GetString(0);
-            if(await r.ReadAsync(ct))throw new InvalidDataException("В локальной базе несколько активных снимков партии. Требуется проверка настроек станции.");
+        await using var c=await OpenAsync(ct);
+        return await ReadArticleRowAsync(c,null,"JOIN marking.batches b ON ("+ArticleBatchLink+")","b.is_active=1",null,false,false,ct);
+    }
+    public async Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct) {
+        if(offset<0||pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
+        await using var c=await OpenAsync(ct);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM marking.batches",tx);
+        long total=Convert.ToInt64(await totalQuery.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
+        await using var query=Command(c,@"SELECT product_ekn,product_code,batch_number,batch_date,is_active FROM marking.batches
+ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY",tx);
+        query.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
+        query.Parameters.Add("@size",SqlDbType.Int).Value=pageSize;
+        var rows=new List<BatchTableRow>();
+        await using(var r=await query.ExecuteReaderAsync(ct)) {
+            while(await r.ReadAsync(ct))rows.Add(new(r.IsDBNull(0)?null:r.GetString(0),r.GetString(1),
+                r.IsDBNull(2)?null:r.GetInt32(2),r.IsDBNull(3)?null:DateOnly.FromDateTime(r.GetDateTime(3)),r.GetBoolean(4)));
         }
-        var article=code is null?null:await ReadArticleAsync(code,ct);
-        return article?.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey)=="1"?article:null;
+        await tx.CommitAsync(ct);
+        return new(total,offset,rows.ToArray());
     }
     public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false) {
-        if(confirmation.Version!=1||confirmation.StationId!=_stationId||confirmation.Product.Code!=expected.Code)throw new InvalidDataException("Подтверждение партии не относится к этому артикулу и станции.");
-        string json=BatchCoordinator.Serialize(confirmation);
-        if(json.Length>2048)throw new InvalidDataException("Подтверждение партии превышает допустимый размер метаданных артикула.");
+        if(confirmation.Version!=1||confirmation.StationId!=_stationId||confirmation.Product.Code!=expected.Code||
+            (confirmation.ProductEkn is not null&&confirmation.ProductEkn!=expected.Ekn))
+            throw new InvalidDataException("Подтверждение партии не относится к этому артикулу и станции.");
+        var confirmed=BatchCoordinator.WithBatch(expected,confirmation.Product.Batch,confirmation.Product.BatchDate);
+        int number=confirmed.Batch()!.Value.Number;
+        var date=confirmation.Product.BatchDate;
         await using var c=await OpenAsync(ct);
-        await using var tx=(Microsoft.Data.SqlClient.SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
-        System.Collections.Immutable.ImmutableSortedDictionary<string,string> localFields;
-        using(var metadata=Command(c,"SELECT local_fields FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE ProductCode=@code",tx)) {
-            metadata.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=expected.Code;
-            string? existing=await metadata.ExecuteScalarAsync(ct) as string;
-            localFields=existing is null?System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal):LabelFieldsConverter.Parse(existing)??System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal);
-        }
-        if(!localFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)).SequenceEqual(expected.LocalFields.Where(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal))))
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        var existing=await FindArticleForRefreshAsync(c,tx,expected,ct);
+        var current=existing is null?null:await ReadArticleInTransactionAsync(c,tx,existing,ct,locked:true);
+        var local=ArticleLocalFields(current?.LocalFields??expected.LocalFields.Clear());
+        if(!local.SequenceEqual(ArticleLocalFields(expected.LocalFields)))
             throw new InvalidOperationException("Локальные поля артикула изменились. Повторите поиск и подтверждение партии.");
-        if(localFields.Keys.Append(BatchCoordinator.MetadataKey).Append(BatchCoordinator.ActiveKey).Distinct(StringComparer.Ordinal).Count()>64)
-            throw new InvalidOperationException("В артикуле слишком много локальных полей для сохранения подтверждённой партии.");
-        // Full ERP row and confirmation become visible together, preserving the old
-        // active snapshot on cancellation, a stale source or a failed confirmation.
-        if(replaceSource&&await StoreArticleInTransactionAsync(c,tx,expected,ct)!=1)
-            throw new InvalidOperationException("Строка ERP устарела или код занят ручным артикулом. Повторите выбор партии.");
-        // Durable uniqueness across all shifts, using the existing request journal.
-        // No print job is fabricated and no extra schema/DDL permission is required.
+        if(replaceSource) {
+            if(await StoreArticleInTransactionAsync(c,tx,expected,existing,ct)!=1)
+                throw new InvalidOperationException("Строка ERP устарела или EKN занят ручным артикулом. Повторите выбор партии.");
+        } else if(current is null||current.Code!=expected.Code||current.CachedUtc!=expected.CachedUtc||
+            BatchCoordinator.Fingerprint(current)!=BatchCoordinator.Fingerprint(expected)) {
+            throw new InvalidOperationException("Данные артикула или партии изменились. Повторите поиск партии.");
+        }
+        await RequireUnusedBatchAsync(c,tx,expected,number,date,confirmation,ct);
+        using(var clear=Command(c,"UPDATE marking.batches WITH(UPDLOCK,HOLDLOCK) SET is_active=0 WHERE is_active=1",tx))
+            await clear.ExecuteNonQueryAsync(ct);
+        string json=BatchCoordinator.Serialize(confirmation with{ProductEkn=expected.Ekn});
+        await StoreBatchAsync(c,tx,expected,number,date,json,ct);
+        await tx.CommitAsync(ct);
+        return confirmed with{LocalFields=local.SetItem(BatchCoordinator.MetadataKey,json).SetItem(BatchCoordinator.ActiveKey,"1")};
+    }
+
+    private async Task RequireUnusedBatchAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,int number,DateOnly date,BatchConfirmation confirmation,CancellationToken ct) {
+        const string reused="Эта партия уже подтверждалась для другой смены. Задайте новую партию.";
+        using(var previous=Command(c,@"SELECT JSON_VALUE(confirmation,'$.shiftKey') FROM marking.batches WITH(UPDLOCK,HOLDLOCK)
+WHERE "+BatchIdentity+" AND batch_number=@number AND batch_date=@date AND confirmation IS NOT NULL",tx)) {
+            AddBatchIdentity(previous,article);
+            AddBatchNumberAndDate(previous,number,date);
+            if(await previous.ExecuteScalarAsync(ct) is string shift&&shift!=confirmation.ShiftKey)throw new InvalidOperationException(reused);
+        }
+        // Keep validating proofs recorded before the separate batch table existed.
         string identity=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(new{Station=_stationId,confirmation.Product.Code,confirmation.Product.Batch,confirmation.Product.BatchDate},WireJson.Options));
         string prefix="batch-confirmation/"+identity+"/";
-        string proof=prefix+LabelIdentity.Hash(System.Text.Encoding.UTF8.GetBytes(confirmation.ShiftKey));
-        using(var previous=Command(c,"SELECT TOP(1) request_key FROM marking.requests WITH(UPDLOCK,HOLDLOCK) WHERE request_key LIKE @prefix+N'%' AND request_key<>@proof",tx)) {
-            previous.Parameters.Add("@prefix",SqlDbType.NVarChar,200).Value=prefix;previous.Parameters.Add("@proof",SqlDbType.NVarChar,200).Value=proof;
-            if(await previous.ExecuteScalarAsync(ct) is not null)throw new InvalidOperationException("Эта партия уже подтверждалась для другой смены. Создайте новую партию в 1С или задайте новую автономную партию.");
-        }
-        using(var remember=Command(c,"IF NOT EXISTS(SELECT 1 FROM marking.requests WITH(UPDLOCK,HOLDLOCK) WHERE request_key=@proof) INSERT marking.requests(request_key,stage,updated_utc) VALUES(@proof,2,SYSUTCDATETIME())",tx)) {
-            remember.Parameters.Add("@proof",SqlDbType.NVarChar,200).Value=proof;await remember.ExecuteNonQueryAsync(ct);
-        }
-        using(var clear=Command(c,"UPDATE dbo.LabelData WITH(UPDLOCK,HOLDLOCK) SET local_fields=JSON_MODIFY(local_fields,'$.__packlabelling_active',NULL) WHERE JSON_VALUE(local_fields,'$.__packlabelling_active')=N'1' AND ProductCode<>@code",tx)) {
-            clear.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=expected.Code;await clear.ExecuteNonQueryAsync(ct);
-        }
-        // cached_utc is the version of the base ERP row. Background refreshes preserve
-        // local_fields; an intervening changed ERP row must force a fresh confirmation.
-        using var q=Command(c,@"UPDATE dbo.LabelData SET BatchNumber=@newBatch,BatchDate=@newDate,local_fields=JSON_MODIFY(JSON_MODIFY(local_fields,'$.__packlabelling_batch',@confirmation),'$.__packlabelling_active',N'1')
-WHERE ProductCode=@code AND cached_utc=@cached AND BatchNumber=@batch AND BatchDate=@date",tx);
-        q.Parameters.Add("@confirmation",SqlDbType.NVarChar,-1).Value=json;
-        q.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=expected.Code;
-        q.Parameters.Add("@cached",SqlDbType.DateTime2).Value=expected.CachedUtc.UtcDateTime;
-        q.Parameters.Add("@batch",SqlDbType.Int).Value=int.Parse(expected.Value("BatchNumber")!,System.Globalization.CultureInfo.InvariantCulture);
-        q.Parameters.Add("@date",SqlDbType.Date).Value=DateOnly.ParseExact(expected.Value("BatchDate")!,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue);
-        q.Parameters.Add("@newBatch",SqlDbType.Int).Value=int.Parse(confirmation.Product.Batch,System.Globalization.CultureInfo.InvariantCulture);
-        q.Parameters.Add("@newDate",SqlDbType.Date).Value=confirmation.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
-        if(await q.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Данные артикула изменились во время подтверждения. Повторите поиск партии.");
-        await tx.CommitAsync(ct);
-        return BatchCoordinator.WithBatch(expected,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=localFields.SetItem(BatchCoordinator.MetadataKey,json).SetItem(BatchCoordinator.ActiveKey,"1")};
+        string proof=prefix+LabelIdentity.Hash(Encoding.UTF8.GetBytes(confirmation.ShiftKey));
+        using var legacy=Command(c,"SELECT TOP(1) request_key FROM marking.requests WHERE request_key LIKE @prefix+N'%' AND request_key<>@proof",tx);
+        legacy.Parameters.Add("@prefix",SqlDbType.NVarChar,200).Value=prefix;
+        legacy.Parameters.Add("@proof",SqlDbType.NVarChar,200).Value=proof;
+        if(await legacy.ExecuteScalarAsync(ct) is not null)throw new InvalidOperationException(reused);
+    }
+    private static async Task StoreBatchAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,int number,DateOnly date,string? confirmation,CancellationToken ct) {
+        string key=BatchIdentity+" AND batch_number=@number AND batch_date=@date";
+        using var q=Command(c,@"IF EXISTS(SELECT 1 FROM marking.batches WITH(UPDLOCK,HOLDLOCK) WHERE "+key+@")
+ UPDATE marking.batches SET recorded_utc=SYSUTCDATETIME(),
+ product_code=CASE WHEN @confirmation IS NULL THEN product_code ELSE @code END,
+ confirmation=COALESCE(@confirmation,confirmation),is_active=CASE WHEN @confirmation IS NULL THEN is_active ELSE 1 END
+ WHERE "+key+@";
+ELSE INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc,confirmation,is_active)
+ VALUES(@ekn,@code,@number,@date,SYSUTCDATETIME(),@confirmation,CASE WHEN @confirmation IS NULL THEN 0 ELSE 1 END);",tx);
+        AddBatchIdentity(q,article);
+        AddBatchNumberAndDate(q,number,date);
+        q.Parameters.Add("@confirmation",SqlDbType.NVarChar,-1).Value=(object?)confirmation??DBNull.Value;
+        await q.ExecuteNonQueryAsync(ct);
+    }
+    private static void AddBatchIdentity(SqlCommand command,ArticleRecord article) {
+        command.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=article.Code;
+        command.Parameters.Add("@ekn",SqlDbType.NVarChar,6).Value=(object?)article.Ekn??DBNull.Value;
+    }
+    private static void AddBatchNumberAndDate(SqlCommand command,int number,DateOnly date) {
+        command.Parameters.Add("@number",SqlDbType.Int).Value=number;
+        command.Parameters.Add("@date",SqlDbType.Date).Value=date.ToDateTime(TimeOnly.MinValue);
     }
 }

@@ -3,17 +3,18 @@ using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 internal static class ManualArticleChecks {
-    internal static ManualArticleDraft Draft(string code="MAN00001")=>new(new(){["ProductCode"]=code,["ProductCategory"]="Ручной артикул",["BatchNumber"]="0012",["BatchDate"]="2026-11-09",["QREnabled"]="0"});
+    internal static ManualArticleDraft Draft(string code="MAN00001")=>new(new(){["ProductCode"]=code,["ProductCategory"]="Ручной артикул",["ProductEKN"]=code[^6..],["QREnabled"]="0"});
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
     public static async Task ValidationAndSelection() {
         var draft=Draft();var record=ManualArticles.Validate(draft);
-        Check(record.IsManual&&record.Code=="MAN00001"&&record.Product().Batch=="12","Manual article origin/code/batch was lost.");
-        foreach(var invalid in new[]{("ProductCode","TOO-LONG-CODE"),("BatchNumber","-1"),("BatchDate","2026-02-30"),("ProductCategory",""),("QREnabled","2"),("EANCodeSingle","4601234567890"),("ProductMaterial",new string('X',251)),("badfield","value")}) {
+        Check(record.IsManual&&record.Code=="MAN00001"&&record.Ekn=="N00001"&&record.Batch() is null,"A manual article lost its identity or acquired a batch.");
+        foreach(var invalid in new[]{("ProductCode","TOO-LONG-CODE"),("BatchNumber","12"),("BatchDate","2026-11-09"),("ProductEKN",""),("ProductCategory",""),("QREnabled","2"),("EANCodeSingle","4601234567890"),("ProductMaterial",new string('X',251)),("badfield","value")}) {
             var values=new Dictionary<string,string?>(draft.Fields){[invalid.Item1]=invalid.Item2};bool rejected=false;
             try{ManualArticles.Validate(new(values));}catch(ArgumentException){rejected=true;}Check(rejected,"Invalid manual article field accepted: "+invalid.Item1);
         }
         foreach(bool erp in new[]{false,true}) {
-            var store=new Store(record with{CachedUtc=DateTimeOffset.UtcNow.AddYears(-1)});var source=new Remote();var state=new RuntimeState(new());
+            var historical=BatchCoordinator.WithBatch(record,"12",new(2026,11,9));
+            var store=new Store(historical with{CachedUtc=DateTimeOffset.UtcNow.AddYears(-1)});var source=new Remote();var state=new RuntimeState(new());
             var repository=new ArticleProductionRepository(new SimulationRepository(),store,source,new(){ErpArticles=new(){Enabled=erp}},state);
             var product=await repository.GetProductAsync(record.Code,default);var unit=await repository.GetUnitAsync(UnitKind.Roll,"000123",default);
             Check(product.Code==record.Code&&unit.Product.Name=="Ручной артикул"&&source.Calls==0,"Manual selection queried ERP or failed with ERP disabled.");

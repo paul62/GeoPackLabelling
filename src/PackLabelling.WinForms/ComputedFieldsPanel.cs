@@ -36,7 +36,7 @@ internal sealed class ComputedFieldsPanel:UserControl {
         _loading=true;try {
             var values=SubstitutionFields.Evaluate(_definitions,_data,preview:true).Fields;
             _list.Rows.Clear();foreach(var pair in _definitions){int i=_list.Rows.Add(pair.Key,pair.Value,values.GetValueOrDefault(pair.Key,"—"));_list.Rows[i].Tag=pair.Key;if(pair.Key==selected)_list.CurrentCell=_list.Rows[i].Cells[0];}
-            _fields.Items.Clear();_fields.Items.AddRange(ArticleFields.All.Select(f=>f.Name).Concat(_data.Keys).Concat(_definitions.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Cast<object>().ToArray());if(_fields.Items.Count>0)_fields.SelectedIndex=0;
+            _fields.Items.Clear();_fields.Items.AddRange(ArticleFields.All.Select(f=>f.Name).Concat(["BatchNumber","BatchDate","BATCH","BATCH_DATE","BATCH_DATE_SHORT"]).Concat(_data.Keys).Concat(_definitions.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Cast<object>().ToArray());if(_fields.Items.Count>0)_fields.SelectedIndex=0;
         }finally{_loading=false;}
         SelectDefinition(selected is not null&&_definitions.ContainsKey(selected)?selected:_definitions.Keys.FirstOrDefault());
     }

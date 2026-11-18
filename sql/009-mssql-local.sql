@@ -1,4 +1,4 @@
--- Local SQL Server Express 2022/2025. Run in the dedicated local application database.
+﻿-- Local SQL Server Express 2022/2025. Run in the dedicated local application database.
 -- Repeat-safe. Does not delete history, reset sequence or reassign StationId.
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
@@ -53,45 +53,9 @@ CREATE TABLE marking.print_artifacts(
  metadata nvarchar(max) NOT NULL CHECK(ISJSON(metadata)=1 AND DATALENGTH(metadata)<=2097152),
  prn varbinary(max) NOT NULL CHECK(DATALENGTH(prn) BETWEEN 1 AND 16777216),
  png varbinary(max) NULL CHECK(png IS NULL OR DATALENGTH(png) BETWEEN 24 AND 4194304));
-IF OBJECT_ID(N'marking.articles',N'U') IS NULL
-CREATE TABLE marking.articles(
- [LabelTemplate] nvarchar(100) NULL,
- [BatchNumber] int NULL,
- [BatchDate] date NULL,
- [QREnabled] int NULL,
- [QRSiteAddress] nvarchar(15) NULL,
- [QRManufacturer] nvarchar(2) NULL,
- [EANCodeSingle] nvarchar(13) NULL,
- [EANCodeGroup] nvarchar(13) NULL,
- [SinglePackQuantity] int NULL,
- [GroupPackQuantity] int NULL,
- [ProductCode] nvarchar(8) COLLATE Latin1_General_100_BIN2 PRIMARY KEY CHECK(LEN(LTRIM(RTRIM([ProductCode]))) BETWEEN 1 AND 8),
- [ProductEKN] nvarchar(6) NULL,
- [ProductCategory] nvarchar(100) NULL,
- [ProductMark] nvarchar(100) NULL,
- [ProductType] nvarchar(100) NULL,
- [Standart] nvarchar(100) NULL,
- [StandartNotify] nvarchar(100) NULL,
- [RollDimensions] nvarchar(20) NULL,
- [ProductMaterial] nvarchar(250) NULL,
- [Mass1sqm] nvarchar(5) NULL,
- [PalletNotify] nvarchar(250) NULL,
- [ProductCategoryEN] nvarchar(100) NULL,
- [ProductMarkEN] nvarchar(100) NULL,
- [ProductTypeEN] nvarchar(50) NULL,
- [StandartEN] nvarchar(100) NULL,
- [StandartNotifyEN] nvarchar(100) NULL,
- [ProductMaterialEN] nvarchar(250) NULL,
- [PalletNotifyEN] nvarchar(250) NULL,
- [ExpDate] nvarchar(15) NULL,
- [ExpDateEN] nvarchar(150) NULL,
- cached_utc datetime2(7) NOT NULL,
- local_fields nvarchar(max) NOT NULL DEFAULT(N'{}') CHECK(ISJSON(local_fields)=1 AND LEFT(LTRIM(local_fields),1)=N'{'));
 IF OBJECT_ID(N'dbo.LabelData',N'U') IS NULL
 CREATE TABLE dbo.LabelData(
  [LabelTemplate] nvarchar(100) NULL,
- [BatchNumber] int NULL,
- [BatchDate] date NULL,
  [QREnabled] int NULL,
  [QRSiteAddress] nvarchar(15) NULL,
  [QRManufacturer] nvarchar(2) NULL,
@@ -123,10 +87,64 @@ CREATE TABLE dbo.LabelData(
  local_fields nvarchar(max) NOT NULL DEFAULT(N'{}') CHECK(ISJSON(local_fields)=1 AND LEFT(LTRIM(local_fields),1)=N'{'));
 IF COL_LENGTH(N'dbo.LabelData',N'QRErrorCorrection') IS NULL
  ALTER TABLE dbo.LabelData ADD [QRErrorCorrection] nvarchar(1) NULL;
--- A one-time, non-destructive migration from the previous local cache.
-INSERT INTO dbo.LabelData ([LabelTemplate],[BatchNumber],[BatchDate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields)
-SELECT [LabelTemplate],[BatchNumber],[BatchDate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields FROM marking.articles old
-WHERE NOT EXISTS(SELECT 1 FROM dbo.LabelData dest WHERE dest.[ProductCode]=old.[ProductCode]);
+-- Move batches and their confirmations out of the article cache in the same transaction.
+IF OBJECT_ID(N'marking.batches',N'U') IS NULL
+BEGIN
+ CREATE TABLE marking.batches(
+  id bigint IDENTITY PRIMARY KEY,
+  product_ekn nvarchar(6) COLLATE Latin1_General_100_BIN2 NULL,
+  product_code nvarchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL,
+  batch_number int NULL,
+  batch_date date NULL,
+  recorded_utc datetime2(7) NOT NULL,
+  confirmation nvarchar(max) NULL CHECK(confirmation IS NULL OR ISJSON(confirmation)=1),
+  is_active bit NOT NULL DEFAULT(0),
+  CHECK(batch_number IS NOT NULL OR batch_date IS NOT NULL));
+ CREATE UNIQUE INDEX ux_batches_ekn ON marking.batches(product_ekn,batch_date,batch_number) WHERE product_ekn IS NOT NULL;
+ CREATE UNIQUE INDEX ux_batches_legacy ON marking.batches(product_code,batch_date,batch_number) WHERE product_ekn IS NULL;
+ CREATE UNIQUE INDEX ux_batches_active ON marking.batches(is_active) WHERE is_active=1;
+ CREATE INDEX ix_batches_recorded ON marking.batches(recorded_utc DESC,id DESC);
+ CREATE TABLE #prior_batches(
+  ekn nvarchar(6) COLLATE Latin1_General_100_BIN2, code nvarchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL,
+  number int, date date, cached datetime2(7) NOT NULL, confirmation nvarchar(max), active bit NOT NULL);
+ IF COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NOT NULL AND COL_LENGTH(N'dbo.LabelData',N'BatchDate') IS NOT NULL
+  EXEC(N'INSERT #prior_batches
+   SELECT NULLIF(LTRIM(RTRIM(ProductEKN)),N''''),ProductCode,BatchNumber,BatchDate,cached_utc,
+     JSON_VALUE(local_fields,''$.__packlabelling_batch''),
+     CASE WHEN JSON_VALUE(local_fields,''$.__packlabelling_active'')=N''1'' THEN 1 ELSE 0 END
+   FROM dbo.LabelData WHERE BatchNumber IS NOT NULL OR BatchDate IS NOT NULL');
+ IF OBJECT_ID(N'marking.articles',N'U') IS NOT NULL
+ BEGIN
+  EXEC(N'INSERT #prior_batches
+   SELECT NULLIF(LTRIM(RTRIM(old.ProductEKN)),N''''),old.ProductCode,old.BatchNumber,old.BatchDate,old.cached_utc,
+     JSON_VALUE(old.local_fields,''$.__packlabelling_batch''),
+     CASE WHEN JSON_VALUE(old.local_fields,''$.__packlabelling_active'')=N''1'' THEN 1 ELSE 0 END
+   FROM marking.articles old WHERE (old.BatchNumber IS NOT NULL OR old.BatchDate IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM dbo.LabelData dest WHERE dest.ProductCode=old.ProductCode)');
+  EXEC(N'INSERT INTO dbo.LabelData ([LabelTemplate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields)
+ SELECT [LabelTemplate],[QREnabled],[QRSiteAddress],[QRManufacturer],[EANCodeSingle],[EANCodeGroup],[SinglePackQuantity],[GroupPackQuantity],[ProductCode],[ProductEKN],[ProductCategory],[ProductMark],[ProductType],[Standart],[StandartNotify],[RollDimensions],[ProductMaterial],[Mass1sqm],[PalletNotify],[ProductCategoryEN],[ProductMarkEN],[ProductTypeEN],[StandartEN],[StandartNotifyEN],[ProductMaterialEN],[PalletNotifyEN],[ExpDate],[ExpDateEN],cached_utc,local_fields FROM marking.articles old
+ WHERE NOT EXISTS(SELECT 1 FROM dbo.LabelData dest WHERE dest.[ProductCode]=old.[ProductCode])');
+ END;
+ ;WITH distinct_batches AS (
+  SELECT *, ROW_NUMBER() OVER(PARTITION BY ekn,CASE WHEN ekn IS NULL THEN code END,number,date
+    ORDER BY active DESC,cached DESC,code) AS duplicate_rank
+  FROM #prior_batches),
+ active_rank AS (
+  SELECT *, ROW_NUMBER() OVER(ORDER BY active DESC,cached DESC,code) AS rank
+  FROM distinct_batches WHERE duplicate_rank=1)
+ INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc,confirmation,is_active)
+ SELECT ekn,code,number,date,cached,CASE WHEN ISJSON(confirmation)=1 THEN JSON_MODIFY(confirmation,'$.productEkn',ekn) END,
+  CASE WHEN active=1 AND rank=1 AND ISJSON(confirmation)=1 THEN 1 ELSE 0 END
+ FROM active_rank;
+ UPDATE dbo.LabelData SET ProductEKN=NULLIF(LTRIM(RTRIM(ProductEKN)),N'')
+ WHERE ProductEKN IS NOT NULL AND DATALENGTH(ProductEKN)<>DATALENGTH(LTRIM(RTRIM(ProductEKN)));
+ UPDATE dbo.LabelData SET local_fields=JSON_MODIFY(JSON_MODIFY(local_fields,'$.__packlabelling_batch',NULL),'$.__packlabelling_active',NULL)
+ WHERE JSON_VALUE(local_fields,'$.__packlabelling_batch') IS NOT NULL OR JSON_VALUE(local_fields,'$.__packlabelling_active') IS NOT NULL;
+END;
+IF COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NOT NULL ALTER TABLE dbo.LabelData DROP COLUMN BatchNumber;
+IF COL_LENGTH(N'dbo.LabelData',N'BatchDate') IS NOT NULL ALTER TABLE dbo.LabelData DROP COLUMN BatchDate;
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.LabelData') AND name=N'ix_labeldata_ekn')
+ CREATE INDEX ix_labeldata_ekn ON dbo.LabelData(ProductEKN);
 IF DATABASE_PRINCIPAL_ID(N'packlabelling_runtime') IS NULL CREATE ROLE packlabelling_runtime AUTHORIZATION dbo;
 GRANT SELECT,INSERT,UPDATE ON SCHEMA::marking TO packlabelling_runtime;
 DENY DELETE ON SCHEMA::marking TO packlabelling_runtime;

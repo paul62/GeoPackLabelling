@@ -80,50 +80,36 @@ FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0
    VAR_INPUT
-      FirstScan : Bool;
-      ApplicationEnable : Bool;
-      MachinePermit : Bool; // Normalized physical permissive. Assigned from local machine inputs.
-      ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
-      ServicePermit : Bool; // Local physical service selector / machine service authorization.
+      Control : "UDT_LABELLER_CONTROL";
       PrinterReady : Bool;
       Home : Bool;
       LabelPresent : Bool;
       PadContact : Bool;
       LowerLimit : Bool;
       PrintFinished : Bool; // Physical printer EndOfPrint, NOT Windows spooler completion.
-      BlowOutputReadback : Bool; // Actual PLC Q process image, mapped by caller.
-      VacuumOutputReadback : Bool;
-      ForwardOutputReadback : Bool;
-      BackOutputReadback : Bool;
    END_VAR
    VAR_OUTPUT
+      State : "UDT_LABELLER_STATE";
       Blow : Bool;
       Vacuum : Bool;
       ForwardValve : Bool;
       BackValve : Bool;
       PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
-      AppliedPulse : Bool; // One scan only. Read AppliedSequence through S7.
-      Ready : Bool;
-      Fault : Bool;
+   END_VAR
+   VAR_TEMP
+      CycleControl : "UDT_LABELLER_CONTROL";
    END_VAR
 BEGIN
+   #CycleControl := #Control;
+   #CycleControl.PreviousRunEpoch := "DB_LABELLER_S7".HMI_STS.RunEpoch;
    "DB_LABELLER_INSTANCE"(
-      FirstScan := #FirstScan,
-      Enable := #ApplicationEnable,
-      PreviousRunEpoch := "DB_LABELLER_S7".HMI_STS.RunEpoch,
-      MachinePermit := #MachinePermit,
-      ApplyPermit := #ApplyPermit,
-      ServicePermit := #ServicePermit,
+      Control := #CycleControl,
       PrinterReady := #PrinterReady,
       Home := #Home,
       LabelPresent := #LabelPresent,
       PadContact := #PadContact,
       LowerLimit := #LowerLimit,
       PrintFinished := #PrintFinished,
-      BlowOutputReadback := #BlowOutputReadback,
-      VacuumOutputReadback := #VacuumOutputReadback,
-      ForwardOutputReadback := #ForwardOutputReadback,
-      BackOutputReadback := #BackOutputReadback,
       HMI_SET := "DB_LABELLER_S7".HMI_SET,
       HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
       Blow => #Blow,
@@ -131,12 +117,10 @@ BEGIN
       ForwardValve => #ForwardValve,
       BackValve => #BackValve,
       PrintPermit => #PrintPermit,
-      AppliedPulse => #AppliedPulse,
-      Ready => #Ready,
-      Fault => #Fault);
+      State => #State);
 
    "FC_S7_PUBLISH"(
-      Publish := "DB_LABELLER_INSTANCE".HmiChanged,
+      Publish := "DB_LABELLER_INSTANCE".State.HmiChanged,
       Status := "DB_LABELLER_INSTANCE".HMI_STS,
       Diagnosis := "DB_LABELLER_INSTANCE".HMI_DIAG,
       WireStatus := "DB_LABELLER_S7".HMI_STS,

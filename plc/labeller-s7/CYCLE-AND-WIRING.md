@@ -6,25 +6,29 @@ ApplicatorExample.scl. Используется протокол 4. Карта �
 
 ## Вызов
 
-FC_LABELLER_S7_CALL вызывается безусловно один раз за OB1. FirstScan —
-системный бит первого цикла после STARTUP, ApplicationEnable — разрешение
-механизма. Отсутствие ApplicationEnable не означает STOP CPU: связь продолжает
-работать, а печать/движение блокируются. HeartbeatClock больше не нужен.
-Подключите сигналы машины к одноимённым входам и выходам
-`FC_LABELLER_S7_CALL`. Вызов передаёт их напрямую в `FB_LABELLER`.
-На входы `*OutputReadback` подайте предыдущее состояние выходного образа Q.
-Положение клапана подтверждает отдельный датчик.
+Вызывайте `FC_LABELLER_S7_CALL` безусловно один раз за OB1. Физические
+сигналы передаются одноимённым параметрам `FB_LABELLER`.
 
-Входы: Home, LabelPresent, PadContact, LowerLimit, PrintFinished,
-MachinePermit, ApplyPermit, PrinterReady, ServicePermit и обратное чтение выходов.
-Выходы: Blow, Vacuum, ForwardValve, BackValve, PrintPermit, AppliedPulse, Ready, Fault.
-Расположение/полярность физических входов и выходов задаёт проект машины.
+- Дискретные входы `Home`, `LabelPresent`, `PadContact`, `LowerLimit`,
+  `PrinterReady` и `PrintFinished`.
+- Дискретные выходы `Blow`, `Vacuum`, `ForwardValve`, `BackValve` и
+  `PrintPermit` для проводного разрешения принтеру, если оно используется.
+- Вход `Control` содержит разрешения машины, режим сервиса, системный
+  `FirstScan` и `Enable`. Снятие `Enable` блокирует движение и печать.
+  Контроль связи продолжает работать.
+- Выход `State` содержит готовность, аварию, импульс нанесения и состояние
+  обмена. Служебные пакеты ПК передаются через `HMI_SET`, `HMI_CMD`,
+  `HMI_STS` и `HMI_DIAG`.
+
+В `Control.*OutputReadback` подаётся предыдущее состояние выходного образа Q
+для индикации на странице «Сервис». Положение клапана показывает отдельный
+датчик. Расположение и полярность физических сигналов задаёт проект машины.
 
 В экземпляре FB сделайте RETAIN только EpochCounter, HighestJob, ActiveJob,
 PrintedJob, AppliedJob и CompletedCount. Команды, таймеры, признаки запуска,
 запросы ручного режима и выходы остаются Non-retain. `Started` тоже должен быть
-Non-retain, чтобы ФБ обнаружил реинициализацию в RUN. `PreviousRunEpoch`
-подключён к последней эпохе в стандартном DB обмена. После перезапуска связь
+Non-retain, чтобы ФБ обнаружил реинициализацию в RUN. `Control.PreviousRunEpoch`
+заполняется в FC последней эпохой в стандартном DB обмена. После перезапуска связь
 восстанавливается по heartbeat, а для движения с RestartLock нужен штатный Reset.
 
 ## Цикл

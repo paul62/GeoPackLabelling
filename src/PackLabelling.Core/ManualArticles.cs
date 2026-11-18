@@ -11,15 +11,19 @@ public interface IEditableArticleCatalog {
     Task UpdateLocalArticleAsync(string code,string expectedVersion,ManualArticleDraft draft,CancellationToken ct);
 }
 public static class ManualArticles {
-    public static string Version(ArticleRecord article)=>LabelIdentity.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(article,WireJson.Options));
-    public static ArticleEditView ForEdit(ArticleRecord article)=>new(article.Code,Version(article),article.Fields.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal));
-    public static ArticleRecord Validate(ManualArticleDraft draft) {
+    public static bool IsBatchField(string name)=>name is "BatchNumber" or "BatchDate";
+    public static string Version(ArticleRecord article)=>LabelIdentity.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+        article with{Fields=article.Fields.Remove("BatchNumber").Remove("BatchDate"),
+            LocalFields=article.LocalFields.Remove(BatchCoordinator.MetadataKey).Remove(BatchCoordinator.ActiveKey)},WireJson.Options));
+    public static ArticleEditView ForEdit(ArticleRecord article)=>new(article.Code,Version(article),
+        ArticleFields.All.ToDictionary(field=>field.Name,field=>article.Value(field.Name),StringComparer.Ordinal));
+    public static ArticleRecord Validate(ManualArticleDraft draft,bool allowMissingEkn=false) {
         if(draft.Fields is null||draft.Fields.Count>ArticleFields.All.Length||draft.Fields.Keys.Any(key=>!ArticleFields.All.Any(f=>f.Name==key)))
             throw new ArgumentException("В артикуле переданы неизвестные поля.");
         var result=ImmutableSortedDictionary.CreateBuilder<string,string?>(StringComparer.Ordinal);
         foreach(var field in ArticleFields.All) {
             string? text=draft.Fields.GetValueOrDefault(field.Name)?.Trim();if(text=="")text=null;
-            if(field.Required&&text is null)throw new ArgumentException("Заполните поле: "+field.Caption+".");
+            if(field.Required&&text is null&&!(allowMissingEkn&&field.Name=="ProductEKN"))throw new ArgumentException("Заполните поле: "+field.Caption+".");
             if(text is not null) {
                 if(field.Length>0&&text.Length>field.Length)throw new ArgumentException($"Поле «{field.Caption}» должно содержать не больше {field.Length} символов.");
                 if(text.Any(c=>char.IsControl(c)&&c is not ('\r' or '\n' or '\t')))throw new ArgumentException("Недопустимые символы в поле: "+field.Caption+".");
@@ -28,16 +32,15 @@ public static class ManualArticles {
                         throw new ArgumentException("Введите неотрицательное целое число в поле: "+field.Caption+".");
                     text=number.ToString(CultureInfo.InvariantCulture);
                 }
-                if(field.Type=="date"&&!DateOnly.TryParseExact(text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
-                    throw new ArgumentException("Дата партии должна быть в формате ГГГГ-ММ-ДД.");
                 if(field.Type=="ean"&&!ValidEan(text))throw new ArgumentException("Проверьте 13 цифр и контрольную цифру в поле: "+field.Caption+".");
                 if(field.Name=="QRErrorCorrection"&&text is not ("L" or "M" or "Q" or "H"))throw new ArgumentException("Защита QR: выберите L, M, Q или H.");
             }
             result[field.Name]=text;
         }
         ArticleProductionRepository.RequireCode(result["ProductCode"]!);
+        if(result["ProductEKN"] is {} ekn)ArticleProductionRepository.RequireEkn(ekn);
         var article=new ArticleRecord(result.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add(ArticleFields.ManualOriginKey,"1"),DateTimeOffset.UtcNow);
-        _=article.Product();return article;
+        _=article.Product(requireBatch:false);return article;
     }
     private static bool ValidEan(string value) {
         if(value.Length!=13||value.Any(c=>c is <'0' or >'9'))return false;

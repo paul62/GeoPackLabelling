@@ -26,6 +26,7 @@ OBJECT_ID(N'marking.unit_cache',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL AND
+OBJECT_ID(N'marking.batches',N'U') IS NOT NULL AND
 OBJECT_ID(N'dbo.LabelData',N'U') IS NOT NULL AND
 COL_LENGTH(N'dbo.LabelData',N'QRErrorCorrection') IS NOT NULL AND
 EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
@@ -42,7 +43,7 @@ THEN 1 ELSE 0 END",connection){CommandTimeout=5}) {
         using(var fields=new SqlCommand("SELECT TOP(0) * FROM dbo.LabelData",connection){CommandTimeout=5}) {
             await using var reader=await fields.ExecuteReaderAsync(ct);
             var names=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            string[] expected=ErpArticleColumns.All.Select(x=>x.Name).Concat(["cached_utc","local_fields"]).ToArray();
+            string[] expected=ErpArticleColumns.Local.Select(x=>x.Name).Concat(["cached_utc","local_fields"]).ToArray();
             string[] missing=expected.Where(x=>!names.Contains(x)).ToArray();
             if(missing.Length>0)throw new InvalidDataException("В dbo.LabelData отсутствуют поля: "+string.Join(", ",missing));
             columns=reader.FieldCount;

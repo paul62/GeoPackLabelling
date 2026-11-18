@@ -54,8 +54,8 @@ internal sealed class BatchChangePanel : UserControl {
             if(_invalid)return;
             var candidate=reply.BatchProduct??throw new InvalidDataException("Служба не вернула строку ERP.");
             if(candidate.Request!=request||candidate.Product.Code!=request.LineProductCode)throw new InvalidDataException("Строка ERP не соответствует коду линии.");
-            _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
-            ShowOfflineFields(candidate.Offline);_batchNumber.Text=candidate.Product.Batch;_batchDate.Value=candidate.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
+            _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate==DateOnly.MinValue?"":candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
+            ShowOfflineFields(candidate.Offline);_batchNumber.Text=candidate.Product.Batch;_batchDate.Value=candidate.Product.BatchDate==DateOnly.MinValue?DateTime.Today:candidate.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
             _batchNumber.ReadOnly=!candidate.CanEditBatch;_batchDate.Enabled=candidate.CanEditBatch;
             _message.Text=candidate.Offline?(candidate.CanEditBatch?"ERP недоступна. Проверьте локальную продукцию и введите партию для автономной работы.":"ERP недоступна. Ручной ввод партии отключён администратором; новую партию нужно получить из ERP.")+(candidate.NewBatchRequired?" Для новой смены нужна другая партия или дата.":""):
                 candidate.NewBatchRequired?"Началась новая смена. Подтвердите новую партию из ERP; прежняя партия не будет принята.":"Подтвердите выбор партии. Данные будут зафиксированы локально.";

@@ -150,8 +150,9 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         try {
             var options=_model.Build().Application;
             using var editor=new MxlDataProfilesForm(options,_templates,TemplateStorage.Resolve(options,_serviceDirectory),_client);
-            if(editor.ShowDialog(this)!=DialogResult.OK)return;
-            _model.ImportDataProfiles(editor.Result);
+            editor.ShowDialog(this);
+            if(editor.Applied is not {} result)return;
+            _model.ImportDataProfiles(result);
             Notice("Общие профили данных и назначения макетов изменены. Сохраните настройки и перезапустите службу. MXL не изменены.");
         } catch(Exception ex){Notice(ex.Message,true);}
     }

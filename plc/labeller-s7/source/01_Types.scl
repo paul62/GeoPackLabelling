@@ -110,6 +110,35 @@ VERSION : 1.0
 END_TYPE
 
 
+TYPE "UDT_LABELLER_CONTROL"
+VERSION : 1.0
+   STRUCT
+      FirstScan : Bool; // CPU system-memory FirstScan, exactly one scan after every STARTUP.
+      Enable : Bool;
+      PreviousRunEpoch : UDInt; // Last published epoch in the standard exchange DB.
+      MachinePermit : Bool; // Normalized physical permissive. Assigned from local machine inputs.
+      ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
+      ServicePermit : Bool; // Local physical service selector / machine service authorization.
+      BlowOutputReadback : Bool; // Actual PLC Q process image, mapped by caller.
+      VacuumOutputReadback : Bool;
+      ForwardOutputReadback : Bool;
+      BackOutputReadback : Bool;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_STATE"
+VERSION : 1.0
+   STRUCT
+      AppliedPulse : Bool; // One scan only. Read AppliedSequence through S7.
+      Ready : Bool;
+      Fault : Bool;
+      HmiChanged : Bool;
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+   END_STRUCT;
+END_TYPE
+
 // Business data only. Never connect HMI_STS back to this input.
 TYPE "UDT_LINE_INPUTS"
 VERSION : 1.0

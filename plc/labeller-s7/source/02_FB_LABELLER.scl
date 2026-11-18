@@ -2,26 +2,18 @@
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0
    VAR_INPUT
-      FirstScan : Bool; // CPU system-memory FirstScan, exactly one scan after every STARTUP.
-      Enable : Bool;
-      MachinePermit : Bool; // Normalized physical permissive. Assigned from local machine inputs.
-      ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
-      ServicePermit : Bool; // Local physical service selector / machine service authorization.
+      Control : "UDT_LABELLER_CONTROL";
       PrinterReady : Bool;
       Home : Bool;
       LabelPresent : Bool;
       PadContact : Bool;
       LowerLimit : Bool;
       PrintFinished : Bool; // Physical printer EndOfPrint, NOT Windows spooler completion.
-      BlowOutputReadback : Bool; // Actual PLC Q process image, mapped by caller.
-      VacuumOutputReadback : Bool;
-      ForwardOutputReadback : Bool;
-      BackOutputReadback : Bool;
       HMI_SET : "UDT_LABELLER_HMI_SET";
       HMI_CMD : "UDT_LABELLER_HMI_CMD";
-      PreviousRunEpoch : UDInt; // Last published epoch in the standard exchange DB.
    END_VAR
    VAR_OUTPUT
+      State : "UDT_LABELLER_STATE";
       HMI_STS : "UDT_LABELLER_HMI_STS";
       HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
       Blow : Bool;
@@ -29,13 +21,6 @@ VERSION : 1.0
       ForwardValve : Bool;
       BackValve : Bool;
       PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
-      AppliedPulse : Bool; // One scan only. Read AppliedSequence through S7.
-      Ready : Bool;
-      Fault : Bool;
-      HmiChanged : Bool;
-      PcConnected : Bool;
-      PcMarkingEnabled : Bool;
-      PcAutomaticEnabled : Bool;
    END_VAR
    VAR
       // Set ONLY the following six variables RETAIN in the instance DB in TIA:
@@ -118,15 +103,15 @@ BEGIN
    #Alarm := UINT#0;
    #NewCommand := FALSE;
    #CommitObserved := FALSE;
-   #AppliedPulse := FALSE;
+   #State.AppliedPulse := FALSE;
    #AnyManual := #HMI_CMD.ManualBlow OR #HMI_CMD.ManualVacuum OR
       #HMI_CMD.ManualForward OR #HMI_CMD.ManualBack;
 
-   #Initializing := #FirstScan OR NOT #Started;
+   #Initializing := #Control.FirstScan OR NOT #Started;
    IF #Initializing THEN
       #Started := TRUE;
-      IF #PreviousRunEpoch > #EpochCounter THEN
-         #EpochCounter := #PreviousRunEpoch;
+      IF #Control.PreviousRunEpoch > #EpochCounter THEN
+         #EpochCounter := #Control.PreviousRunEpoch;
       END_IF;
       // Never restore a motion state, output command, timer or old command on restart.
       #Step := USINT#250;
@@ -204,9 +189,9 @@ BEGIN
       PT := DINT_TO_TIME(#ActiveSet.PcWatchdogTimeout_ms));
    IF #PcTimer.Q THEN #PcQualification := USINT#0; END_IF;
    #PcHealthy := #ActiveSet.PcWatchdogEnabled AND (#PcQualification >= USINT#2) AND NOT #PcTimer.Q AND #Executing;
-   #PcConnected := #PcHealthy;
-   #PcMarkingEnabled := #PcHealthy AND #PcMarkingMode;
-   #PcAutomaticEnabled := #PcMarkingEnabled AND #PcAutomaticMode;
+   #State.PcConnected := #PcHealthy;
+   #State.PcMarkingEnabled := #PcHealthy AND #PcMarkingMode;
+   #State.PcAutomaticEnabled := #State.PcMarkingEnabled AND #PcAutomaticMode;
 
    // Call every timer every scan. State/timer memory is not retentive.
    #BlowTimer(IN := (#Step = USINT#5) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.BlowLead_ms));
@@ -218,8 +203,8 @@ BEGIN
    #ForwardTimer(IN := (#Step = USINT#30) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.ForwardTimeout_ms));
    #ReturnTimer(IN := (#Step = USINT#40) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.ReturnTimeout_ms));
    #ReleaseTimer(IN := (#Step = USINT#40) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.LabelReleaseDelay_ms));
-   #Service := #ServicePermit AND (#Step = USINT#0) AND #Executing AND #Enable AND
-      #MachinePermit AND #HaveSettings AND #PcHealthy;
+   #Service := #Control.ServicePermit AND (#Step = USINT#0) AND #Executing AND #Control.Enable AND
+      #Control.MachinePermit AND #HaveSettings AND #PcHealthy;
    IF NOT #Service OR NOT #PreviousService THEN #ManualArmed := FALSE; END_IF;
    IF #Service AND NOT #AnyManual THEN #ManualArmed := TRUE; END_IF;
    #ManualTimer(IN := #Service AND #ManualArmed AND #AnyManual AND NOT #Initializing,
@@ -243,7 +228,7 @@ BEGIN
          #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#IncomingRevision) XOR DWORD#16#504C0004);
          #CommandResult := UINT#1;
          IF #IncomingToken <> #ExpectedToken THEN #CommandResult := UINT#10;
-         ELSIF NOT #Executing OR NOT #Enable THEN #CommandResult := UINT#11;
+         ELSIF NOT #Executing OR NOT #Control.Enable THEN #CommandResult := UINT#11;
          ELSIF #IncomingEpoch <> #EpochCounter THEN #CommandResult := UINT#12;
          ELSIF #IncomingJob = UDINT#0 THEN #CommandResult := UINT#13;
          ELSIF (#IncomingCode < USINT#1) OR (#IncomingCode > USINT#3) THEN #CommandResult := UINT#14;
@@ -260,11 +245,11 @@ BEGIN
       IF #EpochExhausted THEN #Alarm := UINT#23; ELSE #Alarm := UINT#12; END_IF;
    ELSIF #EpochExhausted THEN #Alarm := UINT#23;
    ELSIF NOT #HaveSettings THEN #Alarm := UINT#15;
-   ELSIF NOT #Executing OR NOT #Enable OR NOT #MachinePermit THEN #Alarm := UINT#11;
+   ELSIF NOT #Executing OR NOT #Control.Enable OR NOT #Control.MachinePermit THEN #Alarm := UINT#11;
    ELSIF NOT #PcHealthy THEN #Alarm := UINT#16;
    ELSIF (#Step = USINT#20) AND #WaitApplyTimer.Q THEN #Alarm := UINT#18;
-   ELSIF (#Step <> USINT#0) AND (#Step <> USINT#250) AND #ServicePermit THEN #Alarm := UINT#22;
-   ELSIF ((#Step = USINT#30) OR (#Step = USINT#40)) AND NOT #ApplyPermit THEN #Alarm := UINT#19;
+   ELSIF (#Step <> USINT#0) AND (#Step <> USINT#250) AND #Control.ServicePermit THEN #Alarm := UINT#22;
+   ELSIF ((#Step = USINT#30) OR (#Step = USINT#40)) AND NOT #Control.ApplyPermit THEN #Alarm := UINT#19;
    END_IF;
 
    IF #Alarm = UINT#0 THEN
@@ -274,7 +259,7 @@ BEGIN
                IF (#IncomingJob = #ActiveJob) AND (#IncomingJob <= #HighestJob) THEN
                   #CommandResult := UINT#2; // Already consumed; never print again.
                ELSIF #IncomingJob <= #HighestJob THEN #CommandResult := UINT#21;
-               ELSIF (#Step <> USINT#0) OR #ServicePermit THEN #CommandResult := UINT#20;
+               ELSIF (#Step <> USINT#0) OR #Control.ServicePermit THEN #CommandResult := UINT#20;
                ELSE
                   IF #LabelPresent THEN #Alarm := UINT#1;
                   ELSIF #PadContact THEN #Alarm := UINT#2;
@@ -296,8 +281,8 @@ BEGIN
                   ((#Step = USINT#30) OR (#Step = USINT#40))) THEN
                   #CommandResult := UINT#2;
                ELSIF (#IncomingJob <> #ActiveJob) OR (#IncomingJob <> #PrintedJob) THEN #CommandResult := UINT#22;
-               ELSIF (#Step <> USINT#20) OR #ServicePermit THEN #CommandResult := UINT#20;
-               ELSIF NOT #ApplyPermit THEN #CommandResult := UINT#23;
+               ELSIF (#Step <> USINT#20) OR #Control.ServicePermit THEN #CommandResult := UINT#20;
+               ELSIF NOT #Control.ApplyPermit THEN #CommandResult := UINT#23;
                ELSE
                   // Rechecked below in the same scan before any valve is enabled.
                   IF NOT #LabelPresent THEN #Alarm := UINT#7;
@@ -330,7 +315,7 @@ BEGIN
                   IF (#HMI_CMD.ManualForward AND #HMI_CMD.ManualBack) OR
                      (#HMI_CMD.ManualBlow AND #HMI_CMD.ManualVacuum) THEN #Alarm := UINT#20;
                   ELSIF #ManualTimer.Q THEN #Alarm := UINT#21;
-                  ELSIF #HMI_CMD.ManualForward AND NOT #ApplyPermit THEN #Alarm := UINT#19;
+                  ELSIF #HMI_CMD.ManualForward AND NOT #Control.ApplyPermit THEN #Alarm := UINT#19;
                   ELSIF #HMI_CMD.ManualForward AND #LowerLimit THEN #Alarm := UINT#4;
                   ELSIF #HMI_CMD.ManualForward AND #PadContact THEN #Alarm := UINT#2;
                   END_IF;
@@ -379,7 +364,7 @@ BEGIN
                ELSIF #ReleaseTimer.Q AND #LabelPresent THEN #Alarm := UINT#9;
                ELSIF #Home AND NOT #LabelPresent AND #ReleaseTimer.Q THEN
                   #AppliedJob := #ActiveJob;
-                  #AppliedPulse := TRUE;
+                  #State.AppliedPulse := TRUE;
                   IF #CompletedCount < UDINT#4294967295 THEN #CompletedCount := #CompletedCount + UDINT#1; END_IF;
                   #Step := USINT#0;
                ELSIF #ReturnTimer.Q THEN #Alarm := UINT#10;
@@ -418,24 +403,24 @@ BEGIN
    IF #Service AND #ManualArmed AND (#Step = USINT#0) THEN
       #Blow := #HMI_CMD.ManualBlow;
       #Vacuum := #HMI_CMD.ManualVacuum;
-      #ForwardValve := #HMI_CMD.ManualForward AND #ApplyPermit;
+      #ForwardValve := #HMI_CMD.ManualForward AND #Control.ApplyPermit;
       #BackValve := #HMI_CMD.ManualBack AND NOT #Home;
    END_IF;
    #PrintPermit := (#Step = USINT#10);
-   #Ready := (((#Step = USINT#0) AND #Home AND NOT #LabelPresent AND
+   #State.Ready := (((#Step = USINT#0) AND #Home AND NOT #LabelPresent AND
       NOT #PadContact AND NOT #LowerLimit AND NOT #PrintFinished AND #PrinterReady) OR
-      (#Step = USINT#20)) AND #Executing AND #Enable AND
-      #MachinePermit AND #HaveSettings AND #PcHealthy AND #PcMarkingMode AND NOT #ServicePermit;
-   #Fault := (#Step = USINT#250);
+      (#Step = USINT#20)) AND #Executing AND #Control.Enable AND
+      #Control.MachinePermit AND #HaveSettings AND #PcHealthy AND #PcMarkingMode AND NOT #Control.ServicePermit;
+   #State.Fault := (#Step = USINT#250);
    #PreviousService := #Service AND (#Step = USINT#0);
 
    #NextStatus.ContractVersion := UDINT#4;
    #NextStatus.ReadRevision := UDINT#0;
    #NextStatus.RequestSequence := UDINT#0;
    #NextStatus.Request := FALSE;
-   #NextStatus.Ready := #Ready;
+   #NextStatus.Ready := #State.Ready;
    #NextStatus.LabelReady := (#Step = USINT#20) AND #LabelPresent;
-   #NextStatus.Fault := #Fault;
+   #NextStatus.Fault := #State.Fault;
    #NextStatus.UnitNumber := UDINT#0;
    #NextStatus.PrintedSequence := #PrintedJob;
    #NextStatus.AppliedSequence := #AppliedJob;
@@ -458,14 +443,14 @@ BEGIN
    #NextStatus.LabelPresent := #LabelPresent;
    #NextStatus.Busy := (#Step <> USINT#0) AND (#Step <> USINT#250);
    #NextStatus.ActiveJobSequence := #ActiveJob;
-   #NextStatus.MachinePermit := #MachinePermit;
-   #NextStatus.ApplyPermit := #ApplyPermit;
+   #NextStatus.MachinePermit := #Control.MachinePermit;
+   #NextStatus.ApplyPermit := #Control.ApplyPermit;
    #NextStatus.PrinterReady := #PrinterReady;
    #NextStatus.ServiceModeActive := #PreviousService AND #ManualArmed;
-   #NextStatus.BlowActive := #BlowOutputReadback;
-   #NextStatus.VacuumActive := #VacuumOutputReadback;
-   #NextStatus.ForwardActive := #ForwardOutputReadback;
-   #NextStatus.BackActive := #BackOutputReadback;
+   #NextStatus.BlowActive := #Control.BlowOutputReadback;
+   #NextStatus.VacuumActive := #Control.VacuumOutputReadback;
+   #NextStatus.ForwardActive := #Control.ForwardOutputReadback;
+   #NextStatus.BackActive := #Control.BackOutputReadback;
 
    #NextDiag.InterfaceVersion := #NextStatus.ContractVersion;
    #NextDiag.ReadRevision := UDINT#0;
@@ -485,8 +470,8 @@ BEGIN
    #NextDiag.SettingsValid := #HaveSettings;
    #NextDiag.PcWatchdogEnabled := #ActiveSet.PcWatchdogEnabled;
    #NextDiag.PcHeartbeatHealthy := #PcHealthy;
-   #NextDiag.PcMarkingEnabled := #PcMarkingEnabled;
-   #NextDiag.PcAutomaticEnabled := #PcAutomaticEnabled;
+   #NextDiag.PcMarkingEnabled := #State.PcMarkingEnabled;
+   #NextDiag.PcAutomaticEnabled := #State.PcAutomaticEnabled;
    #NextDiag.PcCommunicationFault := NOT #PcHealthy;
    #NextDiag.ServiceArmed := #ManualArmed;
    #NextDiag.RestartRequiredReset := #RestartLock;
@@ -550,8 +535,8 @@ BEGIN
       (#HMI_DIAG.RestartRequiredReset <> #NextDiag.RestartRequiredReset) OR
       (#HMI_DIAG.EpochExhausted <> #NextDiag.EpochExhausted) OR
       (#HMI_DIAG.HighestJobSequence <> #NextDiag.HighestJobSequence);
-   #HmiChanged := #Changed OR #Initializing;
-   IF #HmiChanged THEN
+   #State.HmiChanged := #Changed OR #Initializing;
+   IF #State.HmiChanged THEN
       #HMI_STS := #NextStatus;
       #HMI_DIAG := #NextDiag;
    END_IF;

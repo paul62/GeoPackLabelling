@@ -36,6 +36,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
                 fields[column.Name]=r.IsDBNull(i)?null:column.Type switch {
                     "date"=>r.GetDateTime(i).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
                     "int"=>r.GetInt32(i).ToString(CultureInfo.InvariantCulture),
+                    _ when column.Name=="ProductEKN"=>r.GetString(i).Trim() is {Length:>0} ekn?ekn:null,
                     _=>r.GetString(i).TrimEnd(' ')
                 };
             }
