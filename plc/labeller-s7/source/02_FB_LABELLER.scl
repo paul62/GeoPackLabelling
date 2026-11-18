@@ -338,23 +338,23 @@ BEGIN
             USINT#0:
                IF #Service AND #ManualArmed THEN
                   IF #ManualReturning THEN
+                     IF #HMI_CMD.ManualForward THEN #ManualForwardBlocked := TRUE; END_IF;
                      IF NOT #Control.ApplyPermit THEN #Alarm := UINT#19;
                      ELSIF #Home AND (#PadContact OR #LowerLimit) THEN #Alarm := UINT#14;
                      ELSIF #Home THEN #ManualReturning := FALSE;
                      ELSIF #ReturnTimer.Q THEN #Alarm := UINT#10;
                      END_IF;
+                  ELSIF #ForwardValve AND (#PadContact OR #HMI_CMD.ManualBack) THEN
+                     IF NOT #Control.ApplyPermit THEN #Alarm := UINT#19;
+                     ELSIF #LowerLimit THEN #Alarm := UINT#4;
+                     ELSIF #PadContact AND #Home THEN #Alarm := UINT#14;
+                     ELSE
+                        #ManualReturning := NOT #Home;
+                        #ManualForwardBlocked := #HMI_CMD.ManualForward;
+                     END_IF;
                   ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND NOT #Control.ApplyPermit THEN #Alarm := UINT#19;
                   ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #LowerLimit THEN #Alarm := UINT#4;
-                  ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #PadContact THEN
-                     IF #ForwardValve THEN
-                        IF #Home THEN #Alarm := UINT#14;
-                        ELSE #ManualReturning := TRUE; #ManualForwardBlocked := TRUE;
-                        END_IF;
-                     ELSE #Alarm := UINT#2;
-                     END_IF;
-                  ELSIF #ForwardValve AND #HMI_CMD.ManualBack THEN
-                     #ManualReturning := NOT #Home;
-                     #ManualForwardBlocked := TRUE;
+                  ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #PadContact THEN #Alarm := UINT#2;
                   ELSIF ((#HMI_CMD.ManualForward AND NOT #ManualForwardBlocked) AND #HMI_CMD.ManualBack) OR
                      (#HMI_CMD.ManualBlow AND #HMI_CMD.ManualVacuum) THEN #Alarm := UINT#20;
                   ELSIF #ManualTimer.Q THEN #Alarm := UINT#21;

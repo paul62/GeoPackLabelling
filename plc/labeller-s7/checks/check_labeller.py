@@ -392,7 +392,7 @@ class LabellerChecks(unittest.TestCase):
         self.assertTrue(p.status.VacuumActive)
 
     def test_manual_contact_or_back_retracts_and_held_forward_cannot_restart(self):
-        for trigger in ('PadContact', 'ManualBack'):
+        for trigger in ('PadContact', 'PadContactWithRelease', 'ManualBack'):
             with self.subTest(trigger=trigger):
                 p = started()
                 p.set('Control.ServicePermit', True)
@@ -401,16 +401,20 @@ class LabellerChecks(unittest.TestCase):
                 p.scan()
                 self.assertTrue(p.get('ForwardValve'))
                 p.set('Home', False)
-                if trigger == 'PadContact':
-                    p.set('PadContact', True)
-                else:
+                if trigger == 'ManualBack':
                     p.set('HMI_CMD.ManualBack', True)
+                else:
+                    p.set('PadContact', True)
+                    if trigger == 'PadContactWithRelease':
+                        p.set('HMI_CMD.ManualForward', False)
                 p.scan()
                 self.assertTrue(p.get('BackValve'))
                 self.assertFalse(p.get('ForwardValve'))
                 self.assertTrue(p.status.ServiceModeActive)
                 p.set('PadContact', False)
                 p.set('HMI_CMD.ManualBack', False)
+                if trigger == 'PadContactWithRelease':
+                    p.set('HMI_CMD.ManualForward', True)
                 p.scan()
                 self.assertTrue(p.get('BackValve'))
                 p.set('Home', True)
