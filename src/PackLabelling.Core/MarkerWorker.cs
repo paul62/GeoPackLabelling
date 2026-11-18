@@ -76,9 +76,9 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     private async Task ProcessAsync(MarkerWork work,CancellationToken ct) {
         var permit=state.RequirePlc(options.ApplicatorPlcId,work.Permit.Generation,work.Permit.Frame.RunEpoch);
         if(work.Action==MarkerAction.Reset) {
-            uint seq=await repository.NextSequenceAsync(ct);
-            await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Reset,seq),ct,permit);
-            await WaitResetAsync(permit,ct);
+            // Reset has no production job. S7 still requires a nonzero command argument.
+            await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Reset,1),ct,permit);
+            await WaitResetAsync(permit,ct,requireSafeHome:false);
             state.Marker(Id,v=>v with {Phase="Ожидание",Error=null});
             state.LogApplicatorWork(Id,Zone,"Команда сброса передана; неопределённые задания не повторяются.","Принято");
             return;
@@ -160,12 +160,13 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await Task.Delay(50,timeout.Token);
         }
     }
-    private async Task WaitResetAsync(PlcPermit permit,CancellationToken ct) {
+    private async Task WaitResetAsync(PlcPermit permit,CancellationToken ct,bool requireSafeHome=true) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(settings.PrepareAckTimeoutMs);
         while(true) {
             timeout.Token.ThrowIfCancellationRequested();
             var f=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
-            if(!f.Fault&&f.Cycle==ApplicatorStep.Idle&&f.HomePosition&&!f.LabelPresent&&!f.PadContact&&!f.LowerPosition)return;
+            if(!f.Fault&&f.Cycle==ApplicatorStep.Idle&&
+                (!requireSafeHome||f.Ready&&f.HomePosition&&!f.LabelPresent&&!f.PadContact&&!f.LowerPosition&&!f.PrintFinished))return;
             await Task.Delay(50,timeout.Token);
         }
     }

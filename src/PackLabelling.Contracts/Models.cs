@@ -26,7 +26,7 @@ public sealed record UnitData(UnitKind Kind, string Number, ProductData Product,
 public sealed record JournalEntry(long Id, DateTimeOffset Time, string Zone, string Message, string State);
 public sealed record PrintHistoryRow(Guid Id,DateTimeOffset Time,MarkerId Marker,string UnitNumber,JobStage Stage,bool? Synchronized=null);
 public sealed record DatabaseSyncView(bool RemoteConnected,long PendingRecords,DateTimeOffset? LastSynchronizedUtc,string? Error);
-public sealed record DiscreteSignal(string Name,bool Active);
+public sealed record DiscreteSignal(string Name,bool Active,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Requested=null);
 public enum PlcCpuMode { Unknown, Run, Stop }
 public sealed record PlcCpuStatus(PlcCpuMode Mode,DateTimeOffset? ReadUtc=null,string? Error=null,byte? ResponseCode=null);
 public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,DiscreteSignal[] Inputs,DiscreteSignal[] Outputs);

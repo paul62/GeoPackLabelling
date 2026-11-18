@@ -44,8 +44,9 @@ internal static class CheckboxControlChecks {
         return Task.CompletedTask;
     }
     public static async Task ResetWithMarkingDisabled() {
-        await using var f=new Fixture();await f.Start();f.State.SetDatabase(true);
+        await using var f=new Fixture();await f.Start();
         f.State.SetMarking(UnitKind.Roll,false);
+        f.State.SetDatabase(false);
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
         var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
         Check(reset.Accepted,"Disabled marking rejected an idle reset command: "+reset.Message);

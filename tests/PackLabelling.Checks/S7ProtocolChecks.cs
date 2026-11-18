@@ -27,9 +27,12 @@ internal static class S7ProtocolChecks {
             memory.Set(memory.Value("HMI_STS").With(change));await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Bad S7 status was repaired by the PC.");
         }
         var data=new S7Checks.Memory();data.Set(data.Value("HMI_STS").With(("ServiceModeActive",true),("VacuumActive",true),("PadContact",true)));
+        data.Set(data.Value("HMI_CMD").With(("ManualForward",true)));
         data.Set(data.Value("HMI_DIAG").With(("PcHeartbeatHealthy",true)));
         await using var live=new S7Transport(S7Checks.Options(),data);await live.ConnectAsync(default);var frame=await live.ReadAsync(default);
         Check(frame.ServiceModeActive&&frame.ServiceOutputs.Single(s=>s.Name=="Вакуум").Active&&frame.ServiceInputs.Single(s=>s.Name=="Подушка").Active,"Service did not expose the physical readback from the same snapshot.");
+        Check(frame.ServiceOutputs.Single(s=>s.Name=="Вперёд") is {Active:false,Requested:true},
+            "Service cannot release a held forward request after the valve switches to return.");
         Check(frame.PcHeartbeatHealthy==true,"PLC acknowledgement of the PC heartbeat did not come from HMI_DIAG.");
     }
     public static async Task SettingsGuardsAndFailures() {
@@ -67,6 +70,12 @@ internal static class S7ProtocolChecks {
         var data=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);
         await Reject(()=>plc.SetServiceOutputAsync("Вакуум",true,default));Check(data.BitWrites==0,"Manual ON was accepted outside service mode.");
         await plc.SetServiceOutputAsync("Вакуум",false,default);Check(data.BitWrites==1,"Manual OFF could not clear a request.");
+        string[] requests=["ManualBlow","ManualVacuum","ManualForward","ManualBack"];
+        data.Set(data.Value("HMI_CMD").With(requests.Select(name=>(name,(object)true)).ToArray()));
+        await plc.WriteAsync(new(PlcCommandCode.Reset,1,ExpectedRunEpoch:7),default);
+        var cleared=data.Value("HMI_CMD");
+        Check(requests.All(name=>!cleared.Get<bool>(name))&&cleared.Get<byte>("CommandCode")==3,
+            "Reset did not release latched manual output requests.");
         foreach(string endpoint in new[]{"opc.tcp://127.0.0.1:4840","s7://127.0.0.1:102/path","s7://0.0.0.0:102"}) {
             var options=S7Checks.Options();options.EndpointUrl=endpoint;await Reject(()=>{options.ValidateConnection();return Task.CompletedTask;});
         }

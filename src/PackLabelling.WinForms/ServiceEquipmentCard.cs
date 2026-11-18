@@ -63,7 +63,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         for(int i=0;i<_outputs.Count;i++) {
             var signal=io?.Outputs.FirstOrDefault(s=>s.Name==_outputNames[i]);var row=_outputs[i];
             row.State.Active=known?signal?.Active:null;
-            row.Command.Text=signal?.Active==true?"ВЫКЛЮЧИТЬ":"ВКЛЮЧИТЬ";row.Command.Enabled=known&&canWrite&&signal is not null;
+            row.Command.Text=(signal?.Requested??signal?.Active)==true?"ВЫКЛЮЧИТЬ":"ВКЛЮЧИТЬ";row.Command.Enabled=known&&canWrite&&signal is not null;
         }
         _empty.Visible=_inputs.Count==0&&_outputs.Count==0;
     }
@@ -81,7 +81,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
                 command.Click+=async(_,_)=> {
                     var view=_view;var signal=view?.Outputs.FirstOrDefault(x=>x.Name==captured);
                     if(!_canWrite||view is null||signal is null||OutputRequested is null)return;
-                    await OutputRequested(view.PlcId,captured,!signal.Active);
+                    await OutputRequested(view.PlcId,captured,!(signal.Requested??signal.Active));
                 };
                 _outputs.Add((state,command));Controls.AddRange([state,command]);
             }

@@ -25,7 +25,16 @@ internal sealed class S7Protocol(PlcOptions options,
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await _gate.WaitAsync(ct);
-        try {var value=await ReadStateAsync(ct);return ToFrame(value.Status) with{PcHeartbeatHealthy=value.Diagnostics.Get<bool>("PcHeartbeatHealthy")};}finally {_gate.Release();}
+        try {
+            var value=await ReadStateAsync(ct);
+            var frame=ToFrame(value.Status) with{PcHeartbeatHealthy=value.Diagnostics.Get<bool>("PcHeartbeatHealthy")};
+            if(!frame.ServiceModeActive)return frame;
+            var requests=await read(S7NativeCodec.Address("HMI_CMD","ManualForward").Byte,1,ct);
+            if(requests.Length!=1)throw new IOException("Неполный байт ручных команд S7.");
+            return frame with {ServiceOutputs=frame.ServiceOutputs.Zip(Outputs,(signal,output)=>signal with{
+                Requested=(requests[0]&(1<<S7NativeCodec.Address("HMI_CMD","Manual"+output.Field).Bit))!=0
+            }).ToArray()};
+        } finally {_gate.Release();}
     }
     public async Task<LabellerUdtValue> ReadDiagnosticsAsync(CancellationToken ct) {
         await _gate.WaitAsync(ct);
@@ -111,6 +120,8 @@ internal sealed class S7Protocol(PlcOptions options,
             var payload=current.With(("CommandRevision",preparing),("ContractToken",committed^0x504C0004u),
                 ("JobSequence",command.JobSequence),("CommandCode",(byte)command.Code),
                 ("RequestSequence",command.RequestSequence),("RunEpoch",command.ExpectedRunEpoch));
+            if(command.Code==PlcCommandCode.Reset)
+                payload=payload.With(("ManualBlow",false),("ManualVacuum",false),("ManualForward",false),("ManualBack",false));
             await CommitAsync(payload,"CommandRevision",preparing,committed,ct);
         } finally {_gate.Release();}
     }

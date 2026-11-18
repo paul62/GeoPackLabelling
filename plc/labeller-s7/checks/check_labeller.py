@@ -91,9 +91,11 @@ class LabellerChecks(unittest.TestCase):
         self.fault(p.wait(1050), 18)
         self.assertEqual(p.status.AppliedSequence, 0)
 
-    def test_first_fault_is_latched_until_a_safe_reset(self):
+    def test_first_fault_is_latched_until_reset(self):
         p = moving()
         p.set('LabelPresent', False)
+        p.scan()
+        p.set('Home', True)
         self.fault(p.scan(), 7)
         count = p.diag.FaultCount
         p.set('Control.MachinePermit', False)
@@ -155,13 +157,40 @@ class LabellerChecks(unittest.TestCase):
         p.set('LabelPresent', False)
         self.fault(p.scan(), 7)
 
-    def test_lower_limit_and_label_loss_during_forward(self):
-        for field, value, code in [('LowerLimit', True, 4), ('LabelPresent', False, 7)]:
-            with self.subTest(field=field):
+    def test_lower_limit_stops_forward_motion(self):
+        p = moving()
+        p.set('LowerLimit', True)
+        self.fault(p.scan(), 4)
+        self.assertEqual(p.status.AppliedSequence, 0)
+
+    def test_label_loss_during_forward_retracts_then_latches_fault(self):
+        for contact in (False, True):
+            with self.subTest(contact=contact):
                 p = moving()
-                p.set(field, value)
-                self.fault(p.scan(), code)
+                p.set('LabelPresent', False)
+                p.set('PadContact', contact)
+                p.scan()
+                self.assertEqual(p.status.CycleState, 40)
+                self.assertFalse(p.get('ForwardValve'))
+                self.assertTrue(p.get('BackValve'))
+                self.assertFalse(p.get('Vacuum'))
+                p.set('PadContact', False)
+                p.wait(350)
+                self.assertTrue(p.get('BackValve'))
+                p.set('Home', True)
+                self.fault(p.scan(), 7)
                 self.assertEqual(p.status.AppliedSequence, 0)
+                self.assertEqual(p.diag.CompletedCount, 0)
+
+    def test_label_loss_return_still_checks_timeout_and_motion_permit(self):
+        p = moving()
+        p.set('LabelPresent', False)
+        self.fault(p.scan().wait(5050), 10)
+        p = moving()
+        p.set('LabelPresent', False)
+        p.scan()
+        p.set('Control.ApplyPermit', False)
+        self.fault(p.scan(), 19)
 
     def test_forward_timeout(self):
         self.fault(moving().wait(5050), 8)
@@ -362,6 +391,56 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertTrue(p.status.VacuumActive)
 
+    def test_manual_contact_or_back_retracts_and_held_forward_cannot_restart(self):
+        for trigger in ('PadContact', 'ManualBack'):
+            with self.subTest(trigger=trigger):
+                p = started()
+                p.set('Control.ServicePermit', True)
+                p.scan()
+                p.set('HMI_CMD.ManualForward', True)
+                p.scan()
+                self.assertTrue(p.get('ForwardValve'))
+                p.set('Home', False)
+                if trigger == 'PadContact':
+                    p.set('PadContact', True)
+                else:
+                    p.set('HMI_CMD.ManualBack', True)
+                p.scan()
+                self.assertTrue(p.get('BackValve'))
+                self.assertFalse(p.get('ForwardValve'))
+                self.assertTrue(p.status.ServiceModeActive)
+                p.set('PadContact', False)
+                p.set('HMI_CMD.ManualBack', False)
+                p.scan()
+                self.assertTrue(p.get('BackValve'))
+                p.set('Home', True)
+                p.wait(6000)
+                self.assertFalse(p.get('BackValve'))
+                self.assertFalse(p.get('ForwardValve'))
+                self.assertTrue(p.status.ServiceModeActive)
+                p.set('HMI_CMD.ManualForward', False)
+                p.scan()
+                p.set('HMI_CMD.ManualForward', True)
+                p.scan()
+                self.assertTrue(p.get('ForwardValve'))
+
+    def test_service_contact_present_before_forward_cannot_start_motion(self):
+        p = started()
+        p.set('Control.ServicePermit', True)
+        p.set('Home', False)
+        p.set('PadContact', True)
+        p.scan()
+        p.set('HMI_CMD.ManualForward', True)
+        self.fault(p.scan(), 2)
+        p.set('HMI_CMD.ManualForward', False)
+        p.command(3).scan()
+        self.assertTrue(p.status.ServiceModeActive)
+        self.assertFalse(p.get('ForwardValve'))
+        self.assertFalse(p.get('BackValve'))
+        p.set('HMI_CMD.ManualBack', True)
+        p.scan()
+        self.assertTrue(p.get('BackValve'))
+
     def test_manual_mutual_exclusion_timeout_and_key_removal(self):
         for fields, code in [(['ManualForward', 'ManualBack'], 20), (['ManualBlow', 'ManualVacuum'], 20)]:
             with self.subTest(fields=fields):
@@ -401,15 +480,31 @@ class LabellerChecks(unittest.TestCase):
         self.assertEqual(p.status.CycleState, 0)
         self.fault(p.wait(3050), 16)
 
-    def test_unsafe_reset_does_not_clear_fault(self):
+    def test_reset_clears_fault_without_enabling_unsafe_motion(self):
         p = started()
         p.set('Control.MachinePermit', False)
         p.scan()
-        p.set('Control.MachinePermit', True)
+        p.set('Control.Enable', False)
+        p.set('Home', False)
         p.set('LabelPresent', True)
         p.command(3)
-        self.fault(p, 11)
-        self.assertEqual(p.diag.CommandResult, 24)
+        self.assertEqual(p.diag.CommandResult, 1)
+        self.assertFalse(p.status.Fault)
+        self.assertFalse(p.status.Ready)
+        p.wait(300)
+        self.assertFalse(p.status.Fault)
+        p.set('Control.MachinePermit', True)
+        p.set('Control.Enable', True)
+        p.command(1)
+        self.assertEqual(p.diag.CommandResult, 20)
+        self.assertFalse(p.status.Ready)
+        self.assertFalse(p.get('ForwardValve'))
+        self.assertFalse(p.get('BackValve'))
+        p.set('Home', True)
+        p.set('LabelPresent', False)
+        p.scan()
+        self.assertTrue(p.status.Ready)
+        self.assertEqual(p.status.AppliedSequence, 0)
 
     def test_native_mapping_covers_the_four_udts(self):
         contract=json.loads((ROOT/'s7-contract.json').read_text())

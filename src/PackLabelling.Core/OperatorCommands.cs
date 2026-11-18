@@ -179,7 +179,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
                 if(state.ConfigurationBlocked)throw new InvalidOperationException("Сохранены новые настройки подключений. Перезапустите службу оборудования перед командами маркираторам.");
-                if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
+                if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
@@ -209,7 +209,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                             throw new InvalidOperationException("Номер изделия линии отличается от данных маркировки. Обновите данные перед ручной командой.");
                     }
                 }
-                if(unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
+                if(r.Kind!=CommandKind.Reset&&unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
                 var action=r.Kind switch {
                     CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,
                     CommandKind.Reset=>MarkerAction.Reset,_=>throw new ArgumentException("Неизвестная команда.")

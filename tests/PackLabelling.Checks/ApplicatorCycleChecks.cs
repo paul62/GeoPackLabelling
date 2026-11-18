@@ -24,7 +24,6 @@ internal static class ApplicatorCycleChecks {
         c.Scan(Home,100);Check(c.AppliedSequence==0&&!c.SuccessPulse,"Home before release delay falsely confirmed application.");
         c.Scan(Home,200);Check(c.AppliedSequence==42&&c.SuccessPulse&&c.Step==ApplicatorStep.Idle,"Home and label removal did not confirm success.");
         c.Scan(Home,10,new(PlcCommandCode.Apply,42));Check(!c.SuccessPulse&&!c.ForwardValve&&!c.BackValve(Home),"Duplicate command repeated physical application.");
-        var fast=Forward();fast.Scan(new(false,false,true),20);Check(fast.Step==ApplicatorStep.Returning&&!fast.Vacuum,"Valid contact with immediate label transfer was treated as pre-contact label loss.");
         return Task.CompletedTask;
     }
     public static Task Alarms() {
@@ -37,7 +36,6 @@ internal static class ApplicatorCycleChecks {
             (ApplicatorFault.NoLabelAfterPrint,()=>{var c=Printing();c.Scan(Home with{PrintFinished=true},20);c.Scan(Home,1000);return c;}),
             (ApplicatorFault.LabelLost,()=>{var c=Prepared();c.Scan(Home,20);return c;}),
             (ApplicatorFault.LowerLimit,()=>{var c=Forward();c.Scan(new(false,true,true,true),20);return c;}),
-            (ApplicatorFault.LabelLost,()=>{var c=Forward();c.Scan(new(false,false,false),20);return c;}),
             (ApplicatorFault.SensorConflict,()=>{var c=Forward();c.Scan(new(true,true,true),20);return c;}),
             (ApplicatorFault.ForwardTimeout,()=>{var c=Forward();c.Scan(new(false,true),5000);return c;}),
             (ApplicatorFault.LabelNotReleased,()=>{var c=Returning();c.Scan(new(false,true),300);return c;}),
@@ -52,7 +50,20 @@ internal static class ApplicatorCycleChecks {
             Check(!c.Blow&&!c.Vacuum&&!c.ForwardValve&&!c.BackValve(Home)&&!c.SuccessPulse&&c.AppliedSequence==0,"Fault retained software outputs or confirmed success: "+expected);
         }
         var reset=Returning();reset.Scan(Home,0,firstScan:true);reset.Scan(Home,100);Check(reset.Step==ApplicatorStep.Fault,"Restart resumed automatically.");
-        reset.Scan(Home,0,new(PlcCommandCode.Reset,100));Check(reset.Step==ApplicatorStep.Idle&&reset.AppliedSequence==0&&!reset.SuccessPulse,"Reset fabricated application success.");
+        var unsafeInputs=new ApplicatorInputs(Home:false,Label:true,Permit:false);
+        reset.Scan(unsafeInputs,0,new(PlcCommandCode.Reset,100));
+        Check(reset.Step==ApplicatorStep.Idle&&reset.Fault==ApplicatorFault.None&&!reset.Ready&&!reset.SuccessPulse&&reset.AppliedSequence==0,"Reset failed to acknowledge or fabricated application success.");
+        reset.Scan(unsafeInputs,20,new(PlcCommandCode.AnnouncePrint,100));
+        Check(!reset.Ready&&!reset.Vacuum&&!reset.Blow&&!reset.ForwardValve&&!reset.BackValve(unsafeInputs),"Reset bypassed the physical conditions.");
+        reset.Scan(Home,20);
+        Check(reset.Ready,"Clean home did not release the reset hold.");
+        foreach(bool contact in new[]{false,true}) {
+            var lost=Forward();var input=new ApplicatorInputs(Home:false,PadContact:contact);
+            lost.Scan(input,20);
+            Check(lost.Step==ApplicatorStep.Returning&&lost.BackValve(input)&&!lost.ForwardValve&&!lost.Vacuum,"Label loss did not reverse in the same scan.");
+            lost.Scan(Home,20);
+            Check(lost.Fault==ApplicatorFault.LabelLost&&lost.AppliedSequence==0&&!lost.SuccessPulse,"Label loss was not latched at home or was recorded as an application.");
+        }
         return Task.CompletedTask;
     }
     public static async Task ProductMismatch() {

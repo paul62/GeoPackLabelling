@@ -31,7 +31,8 @@ public sealed record ApplicatorInputs(bool Home=true,bool Label=false,bool PadCo
 // Executable reference model for simulation/tests. Physical outputs are controlled by the PLC FB.
 public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     private long _age,_finishAge;
-    private bool _finished,_leftHome;
+    private bool _finished,_leftHome,_resetHold;
+    private ApplicatorFault _returnFault;
     public ApplicatorStep Step {get;private set;}=ApplicatorStep.Idle;
     public ApplicatorFault Fault {get;private set;}
     public uint ActiveJob {get;private set;}
@@ -42,23 +43,25 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public bool Vacuum=>Step is ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
     public bool ForwardValve=>Step==ApplicatorStep.Forward;
     public bool BackValve(ApplicatorInputs input)=>Step==ApplicatorStep.Returning&&!input.Home;
-    public bool Ready=>Step is ApplicatorStep.Idle or ApplicatorStep.AwaitingApply;
+    public bool Ready=>!_resetHold&&(Step is ApplicatorStep.Idle or ApplicatorStep.AwaitingApply);
     public bool LabelReady=>Step==ApplicatorStep.AwaitingApply;
     public bool SuccessPulse {get;private set;}
     private void Go(ApplicatorStep step){Step=step;_age=0;}
-    private void Alarm(ApplicatorFault fault){if(Step==ApplicatorStep.Fault&&Fault!=ApplicatorFault.None&&fault!=ApplicatorFault.RestartRequired)return;Fault=fault;Go(ApplicatorStep.Fault);}
+    private void Alarm(ApplicatorFault fault){if(Step==ApplicatorStep.Fault&&Fault!=ApplicatorFault.None&&fault!=ApplicatorFault.RestartRequired)return;_resetHold=false;_returnFault=ApplicatorFault.None;Fault=fault;Go(ApplicatorStep.Fault);}
     public void Scan(ApplicatorInputs input,int elapsedMs,PlcCommand? command=null,bool firstScan=false) {
-        try{parameters.Validate();}catch(ArgumentException){SuccessPulse=false;Alarm(ApplicatorFault.InvalidParameters);return;}
         if(elapsedMs<0)throw new ArgumentOutOfRangeException(nameof(elapsedMs));
         SuccessPulse=false;_age=Math.Min(int.MaxValue,_age+(long)elapsedMs);
         if(firstScan){Alarm(ApplicatorFault.RestartRequired);return;}
-        if(!input.Permit){Alarm(ApplicatorFault.PermissionLost);return;}
-        if(command?.Code==PlcCommandCode.Reset) {
-            if(Step==ApplicatorStep.Fault&&input.Home&&!input.Label&&!input.PadContact&&!input.LowerLimit&&!input.PrintFinished) {
-                Fault=ApplicatorFault.None;PrintPermitSequence=0;_finished=false;_leftHome=false;Go(ApplicatorStep.Idle);
-            }
-            return; // A reset must never start a print or finish a pending application.
+        if(command?.Code==PlcCommandCode.Reset&&Step==ApplicatorStep.Fault) {
+            Fault=ApplicatorFault.None;PrintPermitSequence=0;_finished=false;_leftHome=false;
+            _resetHold=true;_returnFault=ApplicatorFault.None;Go(ApplicatorStep.Idle);return;
         }
+        try{parameters.Validate();}catch(ArgumentException){if(!_resetHold)Alarm(ApplicatorFault.InvalidParameters);return;}
+        if(_resetHold) {
+            if(!input.Permit||!input.Home||input.Label||input.PadContact||input.LowerLimit||input.PrintFinished)return;
+            _resetHold=false;
+        }
+        if(!input.Permit){Alarm(ApplicatorFault.PermissionLost);return;}
         if(command?.Code==PlcCommandCode.AnnouncePrint&&Step==ApplicatorStep.Idle&&command.JobSequence>ActiveJob) {
             if(input.Label){Alarm(ApplicatorFault.LabelBeforePrint);return;}
             if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);return;}
@@ -96,18 +99,20 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
                 break;
             case ApplicatorStep.Forward:
                 if(!input.Home)_leftHome=true;
-                // A lower-limit alarm has priority. Contact ends forward travel; label removal at contact is allowed.
                 if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
-                else if(input.PadContact) {
-                    if(input.Home||!_leftHome)Alarm(ApplicatorFault.SensorConflict);
-                    else Go(ApplicatorStep.Returning);
-                } else if(!input.Label)Alarm(ApplicatorFault.LabelLost);
+                else if(input.PadContact&&(input.Home||!_leftHome))Alarm(ApplicatorFault.SensorConflict);
+                else if(!input.Label&&input.Home)Alarm(ApplicatorFault.LabelLost);
+                else if(input.PadContact||!input.Label) {
+                    if(!input.Label)_returnFault=ApplicatorFault.LabelLost;
+                    Go(ApplicatorStep.Returning);
+                }
                 else if(_age>=parameters.ForwardTimeoutMs)Alarm(ApplicatorFault.ForwardTimeout);
                 break;
             case ApplicatorStep.Returning:
                 if(input.Home&&(input.PadContact||input.LowerLimit))Alarm(ApplicatorFault.SensorConflict);
-                else if(_age>=parameters.LabelReleaseDelayMs&&input.Label)Alarm(ApplicatorFault.LabelNotReleased);
-                else if(input.Home&&!input.Label&&_age>=parameters.LabelReleaseDelayMs) {
+                else if(input.Home&&_returnFault!=ApplicatorFault.None)Alarm(_returnFault);
+                else if(_returnFault==ApplicatorFault.None&&_age>=parameters.LabelReleaseDelayMs&&input.Label)Alarm(ApplicatorFault.LabelNotReleased);
+                else if(_returnFault==ApplicatorFault.None&&input.Home&&!input.Label&&_age>=parameters.LabelReleaseDelayMs) {
                     AppliedSequence=ActiveJob;SuccessPulse=true;Go(ApplicatorStep.Idle);
                 } else if(_age>=parameters.ReturnTimeoutMs)Alarm(ApplicatorFault.ReturnTimeout);
                 break;
