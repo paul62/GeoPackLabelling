@@ -22,12 +22,14 @@ public sealed class S7Transport : IPlcTransport {
     private readonly S7Protocol _protocol;
     private readonly S7Protocol? _second;
     private readonly PlcTraceBuffer? _trace;
+    private readonly HashSet<byte> _runCodes,_stopCodes,_startupCodes;
     private readonly CancellationTokenSource _abort=new();
     private int _aborted;
     private bool _connected;
     public PlcCpuStatus CpuStatus {get;private set;}=new(PlcCpuMode.Unknown);
     public S7Transport(PlcOptions options,IS7ByteAccess? access=null,PlcTraceBuffer? trace=null) {
-        options.ValidateConnection();_options=options;_bytes=access??new S7NetBytes(options);_trace=trace;
+        options.ValidateConnection();(_runCodes,_stopCodes,_startupCodes)=options.S7.ReadCpuModeCodes();
+        _options=options;_bytes=access??new S7NetBytes(options);_trace=trace;
         _protocol=new(options,ReadBytesAsync,WriteBytesAsync,WriteBitAsync);
         if(PlcAreas.HasSecond(options)) {
             int db=options.S7.PalletSide2DbNumber!.Value;
@@ -61,8 +63,13 @@ public sealed class S7Transport : IPlcTransport {
         try {
             byte? code=await TraceAsync("Режим ЦПУ","SZL 0x0424",()=>_bytes.ReadCpuStatusAsync(ct),
                 response:value=>value is {} status?[status]:[],acknowledgement:"Код режима ЦПУ");
-            CpuStatus=new(code switch{0x08=>PlcCpuMode.Run,0x04=>PlcCpuMode.Stop,_=>PlcCpuMode.Unknown},DateTimeOffset.UtcNow,
-                code is 0x08 or 0x04?null:"CPU не предоставил известный режим RUN/STOP.",code);
+            var mode=code switch {
+                {} value when _runCodes.Contains(value)=>PlcCpuMode.Run,
+                {} value when _stopCodes.Contains(value)=>PlcCpuMode.Stop,
+                {} value when _startupCodes.Contains(value)=>PlcCpuMode.Startup,
+                _=>PlcCpuMode.Unknown
+            };
+            CpuStatus=new(mode,DateTimeOffset.UtcNow,mode==PlcCpuMode.Unknown?"Код режима ЦПУ отсутствует или не задан в настройках.":null,code);
         } catch(Exception ex) when(ex is NotSupportedException or S7.Net.PlcException or IndexOutOfRangeException) {
             CpuStatus=new(PlcCpuMode.Unknown,DateTimeOffset.UtcNow,ex.Message);
         }

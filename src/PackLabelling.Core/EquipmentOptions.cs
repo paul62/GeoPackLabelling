@@ -1,3 +1,4 @@
+using System.Globalization;
 using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
@@ -63,6 +64,7 @@ public sealed class EquipmentOptions {
         foreach (var p in Plcs) {
             if(!Enum.IsDefined(p.Role)||string.IsNullOrWhiteSpace(p.Id))throw new ArgumentException("Invalid PLC id/role.");
             p.ValidateTiming();
+            p.S7.ReadCpuModeCodes();
             if (!Simulation && (!allowUnconfiguredDevices || !string.IsNullOrWhiteSpace(p.EndpointUrl))) p.ValidateConnection();
         }
         if (!Simulation && ErpArticles.Enabled && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("Для включённой ERP задайте подключение к удалённой SQL Server.");
@@ -143,6 +145,30 @@ public sealed class S7ConnectionOptions {
     public short Slot {get;set;}
     public int DbNumber {get;set;}=100;
     public int? PalletSide2DbNumber {get;set;}
+    public string CpuRunCodes {get;set;}="0x08";
+    public string CpuStopCodes {get;set;}="0x03, 0x04";
+    public string CpuStartupCodes {get;set;}="";
+
+    public (HashSet<byte> Run,HashSet<byte> Stop,HashSet<byte> Startup) ReadCpuModeCodes() {
+        var run=ParseCodes(CpuRunCodes,"RUN");
+        var stop=ParseCodes(CpuStopCodes,"STOP");
+        HashSet<byte> startup=string.IsNullOrWhiteSpace(CpuStartupCodes)?[]:ParseCodes(CpuStartupCodes,"STARTUP");
+        if(run.Overlaps(stop)||startup.Overlaps(run)||startup.Overlaps(stop))
+            throw new ArgumentException("Один код ЦПУ может соответствовать только одному режиму.");
+        return (run,stop,startup);
+    }
+    private static HashSet<byte> ParseCodes(string? value,string mode) {
+        var result=new HashSet<byte>();
+        if(string.IsNullOrWhiteSpace(value)||value.Length>1536)
+            throw new ArgumentException($"Укажите коды ЦПУ для {mode} через запятую.");
+        foreach(string token in value.Split(',',StringSplitOptions.TrimEntries)) {
+            bool hexadecimal=token.StartsWith("0x",StringComparison.OrdinalIgnoreCase);
+            if(!byte.TryParse(hexadecimal?token.AsSpan(2):token.AsSpan(),hexadecimal?NumberStyles.AllowHexSpecifier:NumberStyles.None,
+                CultureInfo.InvariantCulture,out byte code)||!result.Add(code))
+                throw new ArgumentException($"Коды ЦПУ для {mode} должны быть разными числами от 0 до 255 (или 0x00–0xFF).");
+        }
+        return result;
+    }
 }
 
 public sealed class MarkerOptions {

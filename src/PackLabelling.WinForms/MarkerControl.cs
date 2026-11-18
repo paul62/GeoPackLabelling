@@ -16,7 +16,7 @@ internal sealed class MarkerControl : BorderPanel {
         _apply.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Apply);};
         _reset.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Reset);};
     }
-    public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,bool plcRunning,bool markingEnabled=true,bool productMatches=true) {
+    public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,PlcView? plc,bool markingEnabled=true,bool productMatches=true) {
         _phase.Text=!serviceOnline?"Нет связи":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
         _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
         var availability=serviceOnline?v?.Availability:null;
@@ -27,7 +27,10 @@ internal sealed class MarkerControl : BorderPanel {
         _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Status is DeviceProbeStatus.Unreachable or DeviceProbeStatus.ProbeError?Theme.Red:
             availability?.Status==DeviceProbeStatus.Reachable?Theme.Green:Color.DarkOrange;
         _notes.SetToolTip(_printer,DeviceAvailabilityText.Details(availability)+"\nДоступность сети/очереди не подтверждает готовность к печати.\nСостояние цикла: "+v?.Printer);
-        _applicator.ForeColor=!serviceOnline?Theme.Muted:plcRunning&&applicator is ("Готов" or "Отпечаток готов")?Theme.Green:applicator=="Ошибка"?Theme.Red:Color.DarkOrange;
+        bool plcRunning=serviceOnline&&plc?.CanCommand==true;
+        bool applicatorError=serviceOnline&&(applicator=="Ошибка"||plc?.Communication is
+            PlcCommunicationState.ProtocolError or PlcCommunicationState.ProbeError or PlcCommunicationState.HeartbeatLost or PlcCommunicationState.Stopped);
+        _applicator.ForeColor=applicatorError?Color.DarkOrange:plcRunning?Theme.Green:Theme.Red;
         _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??v?.Phase);
         bool enabled=markingEnabled&&manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";
         _print.Enabled=enabled&&productMatches&&hasUnit&&v is {CanApply:false,Error:null}&&applicator=="Готов";

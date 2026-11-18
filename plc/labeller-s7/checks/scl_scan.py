@@ -24,7 +24,8 @@ class Ton:
             self.Q = now - self.start >= PT
 
 
-TOKEN = re.compile(r"WSTRING#'(?:[^']|'')*'|(?:UDINT|USINT|UINT|DINT|DWORD)#(?:16#[0-9A-Fa-f]+|\d+)|"
+TOKEN = re.compile(r"WSTRING#'(?:[^']|'')*'|(?:UDINT|USINT|UINT|DINT|INT|DWORD)#(?:16#[0-9A-Fa-f]+|\d+)|"
+                   r'"[A-Za-z_]\w*"(?:\.[A-Za-z_]\w*)+|'
                    r"#[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|[A-Za-z_]\w*|\d+|:=|<>|<=|>=|[();,:=<>+\-]")
 
 
@@ -55,8 +56,8 @@ class Parser:
             arg = self.expression()
             self.pop(')')
             left = ('convert', token, arg)
-        elif token.startswith('#'):
-            left = ('var', token[1:])
+        elif token.startswith(('#','"')):
+            left = ('var', token.removeprefix('#'))
         elif token in ['TRUE', 'FALSE']:
             left = ('literal', token == 'TRUE')
         elif token.startswith('WSTRING#'):
@@ -115,12 +116,12 @@ class Parser:
                 self.pop('END_CASE')
                 self.pop(';')
                 result.append(('case', condition, branches, fallback))
-            elif token.startswith('#'):
+            elif token.startswith(('#','"')):
                 if self.peek() == ':=':
                     self.pop()
                     expr = self.expression()
                     self.pop(';')
-                    result.append(('assign', token[1:], expr))
+                    result.append(('assign', token.removeprefix('#'), expr))
                 else:
                     self.pop('(')
                     args = {}
@@ -150,6 +151,12 @@ class Scan:
         for name, body in re.findall(r'TYPE "(\w+)".*?STRUCT(.*?)END_STRUCT;', types, re.S):
             self.types[name] = body
         self.variables = {}
+        self.wire_prefix = ''
+        if '"DB_LABELLER_S7".' in self.source:
+            self.wire_prefix = '"DB_LABELLER_S7".'
+            self.variables['"DB_LABELLER_S7"'] = Record(
+                HMI_STS=self.initial('"UDT_LABELLER_HMI_STS"'),
+                HMI_DIAG=self.initial('"UDT_LABELLER_HMI_DIAG"'))
         declaration = self.source.split('\nBEGIN\n', 1)[0]
         self.temporary = []
         self.input_pins = []
@@ -255,9 +262,9 @@ class Scan:
             self.variables[name] = self.initial(typ, value)
         self.execute(self.code)
         assert not (self.get('ForwardValve') and self.get('BackValve')), 'Conflicting valve commands'
-        if self.get('State.Fault'):
+        if self.get('Fault'):
             assert not any(self.get(name) for name in ('Blow', 'Vacuum', 'ForwardValve', 'BackValve',
-                                                      'PrintPermit', 'State.AppliedPulse')), 'Fault left an output active'
+                                                      'PrintPermit', 'AppliedPulse')), 'Fault left an output active'
         return self
 
     def wait(self, ms):
@@ -275,24 +282,24 @@ class Scan:
 
     @property
     def status(self):
-        return self.get('HMI_STS')
+        return self.get(self.wire_prefix+'HMI_STS')
 
     @property
     def diag(self):
-        return self.get('HMI_DIAG')
+        return self.get(self.wire_prefix+'HMI_DIAG')
 
 
 def started():
     plc = Scan()
-    plc.set('Control.Enable', True)
-    plc.set('Control.MachinePermit', True)
-    plc.set('Control.ApplyPermit', True)
+    plc.set('Enable', True)
+    plc.set('MachinePermit', True)
+    plc.set('ApplyPermit', True)
     plc.set('PrinterReady', True)
     plc.set('Home', True)
-    plc.set('Control.FirstScan', True)
+    plc.set('FirstScan', True)
     plc.scan()
     assert plc.status.FaultCode == 12
-    plc.set('Control.FirstScan', False)
+    plc.set('FirstScan', False)
     plc.pc_auto = True
     plc.wait(220)
     plc.command(3)

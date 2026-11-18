@@ -27,7 +27,7 @@ public sealed record JournalEntry(long Id, DateTimeOffset Time, string Zone, str
 public sealed record PrintHistoryRow(Guid Id,DateTimeOffset Time,MarkerId Marker,string UnitNumber,JobStage Stage,bool? Synchronized=null);
 public sealed record DatabaseSyncView(bool RemoteConnected,long PendingRecords,DateTimeOffset? LastSynchronizedUtc,string? Error);
 public sealed record DiscreteSignal(string Name,bool Active,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Requested=null);
-public enum PlcCpuMode { Unknown, Run, Stop }
+public enum PlcCpuMode { Unknown, Run, Stop, Startup }
 public sealed record PlcCpuStatus(PlcCpuMode Mode,DateTimeOffset? ReadUtc=null,string? Error=null,byte? ResponseCode=null);
 public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,DiscreteSignal[] Inputs,DiscreteSignal[] Outputs);
 public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc,MarkerId Marker=MarkerId.Roll,int Attempts=1);
@@ -63,7 +63,7 @@ public enum PreviewArticleSource { Local, ErpCurrent }
 public sealed record ArticlePreviewData(ProductData Product,MarkerId Marker,Dictionary<string,string> Fields,string? ProfileJson,string[] Warnings,PreviewArticleSource Source=PreviewArticleSource.Local);
 public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null,ArticlePreviewData? ArticlePreview=null,ArticleEditView? ArticleEdit=null, PlcTracePage? PlcTrace=null,ApplicatorJournalView? ApplicatorJournal=null,BatchTablePage? Batches=null);
 
-public sealed record PlcExchangeView(uint? PcHeartbeat,DateTimeOffset? PcStatusSentUtc,bool? MarkingEnabled,bool? AutomaticEnabled,DiscreteSignal[] Signals,bool? PcHeartbeatHealthy=null,string? ProductCode=null);
+public sealed record PlcExchangeView(uint? PcHeartbeat,DateTimeOffset? PcStatusSentUtc,bool? MarkingEnabled,bool? AutomaticEnabled,DiscreteSignal[] Signals,bool? PcHeartbeatHealthy=null,string? ProductCode=null,bool? CpuErrorActive=null,bool? CpuRunActive=null);
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,

@@ -32,6 +32,17 @@ internal static class ApplicationConfigurationChecks {
         var line=rows.Single(r=>r.Path.SequenceEqual(new[]{"application","lineNumber"}));
         Check(line.Group=="ERP и привязки","Line number is not grouped with ERP settings.");
         editor.Set(line,"17");Check(editor.Build().Application.LineNumber==17,"Moving the line number changed its saved parameter.");
+        var run=rows.First(r=>r.Path[^1]=="cpuRunCodes");
+        var startup=rows.Single(r=>r.Group==run.Group&&r.Path[^1]=="cpuStartupCodes");
+        Check(editor.Value(run)=="0x08"&&editor.Value(startup)=="","Old settings did not acquire compatible CPU code defaults.");
+        editor.Set(run,"0x12, 8");editor.Set(startup,"5");
+        var modes=editor.Build().Application.Plcs[0].S7.ReadCpuModeCodes();
+        Check(modes.Run.SetEquals([18,8])&&modes.Stop.SetEquals([3,4])&&modes.Startup.SetEquals([5]),"CPU code edits did not survive serialization.");
+        editor.Set(startup,"0x12");
+        bool overlapping=false;
+        try{editor.Build().Application.Plcs[0].S7.ReadCpuModeCodes();}catch(ArgumentException){overlapping=true;}
+        Check(overlapping,"The same code was accepted for two CPU modes.");
+        editor.Set(startup,"5");
         Check(rows.Where(r=>r.Path[^1] is "qrRandomLength" or "qrLength").All(r=>r.ReadOnly),"QR derived lengths can be edited.");
         var random=rows.Single(r=>r.Path[^1]=="qrRandomLength");Check(editor.Value(random)=="6","QR random length did not derive from article fields.");editor.Set(random,"999");Check(editor.Value(random)=="6","Read-only QR random length was changed.");
         Check(rows.Where(r=>r.Path[^1] is "transport" or "cpu" or "protocol" or "windowsDpi" or "pictureDpi" or "authentication" or "language" or "rotation").All(r=>r.Choices?.Length>0),"Preset settings became untyped text fields.");

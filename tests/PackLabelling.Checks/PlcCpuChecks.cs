@@ -9,11 +9,33 @@ internal static class PlcCpuChecks {
         if(plc.CpuStatus.Mode!=PlcCpuMode.Run||plc.CpuStatus.ResponseCode!=8)throw new Exception("CPU RUN was inferred from the FB execution flag or lost its diagnostic code.");
         var view=new PlcView("line",PlcRole.RollLine,true,DateTimeOffset.UtcNow,null,Cpu:plc.CpuStatus);
         if(PlcCpuText.Display(view,true,DateTimeOffset.UtcNow)!="ЦПУ: RUN"||DeviceAvailabilityText.Plc(view.Communication)!="НЕТ СВЯЗИ")throw new Exception("CPU RUN and a missing application link were merged.");
-        memory.CpuCode=4;await plc.PollCpuStatusAsync(default);
-        if(plc.CpuStatus.Mode!=PlcCpuMode.Stop)throw new Exception("Physical STOP was not read.");
+        foreach(byte stopCode in new byte[]{3,4}) {
+            memory.CpuCode=stopCode;await plc.PollCpuStatusAsync(default);
+            if(plc.CpuStatus.Mode!=PlcCpuMode.Stop||plc.CpuStatus.ResponseCode!=stopCode)
+                throw new Exception($"Physical STOP code {stopCode} was not read.");
+        }
         memory.CpuCode=0;await plc.PollCpuStatusAsync(default);
         if(plc.CpuStatus.Mode!=PlcCpuMode.Unknown||memory.Aborted)throw new Exception("An unknown CPU response became STOP or broke DB communication.");
         if(PlcCpuText.CurrentMode(view,false,DateTimeOffset.UtcNow)!=PlcCpuMode.Unknown||PlcCpuText.CurrentMode(view,true,DateTimeOffset.UtcNow.AddSeconds(6))!=PlcCpuMode.Unknown)throw new Exception("Offline/stale CPU mode was presented as current.");
+        var now=DateTimeOffset.UtcNow;
+        var ledView=view with {Execution=PlcExecutionState.Running,Cpu=null,Exchange=new(null,null,null,null,[],CpuRunActive:true)};
+        if(PlcCpuText.CurrentMode(ledView,true,now)!=PlcCpuMode.Run||
+            PlcCpuText.CurrentMode(ledView with {Cpu=new(PlcCpuMode.Stop,now)},true,now)!=PlcCpuMode.Stop||
+            PlcCpuText.CurrentMode(ledView with {Cpu=new(PlcCpuMode.Unknown,now,ResponseCode:6)},true,now)!=PlcCpuMode.Unknown||
+            PlcCpuText.CurrentMode(ledView with {Execution=PlcExecutionState.HeartbeatLost},true,now)!=PlcCpuMode.Unknown)
+            throw new Exception("The RUN LED must back up mode detection without overriding STOP or surviving a lost heartbeat.");
+        var configured=S7Checks.Options();
+        configured.S7.CpuRunCodes="0x11, 18";
+        configured.S7.CpuStopCodes="0x1F";
+        configured.S7.CpuStartupCodes="5";
+        var customMemory=new S7Checks.Memory{CpuCode=17};
+        await using var custom=new S7Transport(configured,customMemory);await custom.ConnectAsync(default);
+        foreach(var (code,mode) in new (byte,PlcCpuMode)[]{
+            (17,PlcCpuMode.Run),(18,PlcCpuMode.Run),(31,PlcCpuMode.Stop),(5,PlcCpuMode.Startup),(8,PlcCpuMode.Unknown)}) {
+            customMemory.CpuCode=code;await custom.PollCpuStatusAsync(default);
+            if(custom.CpuStatus.Mode!=mode||custom.CpuStatus.ResponseCode!=code)
+                throw new Exception($"The configured CPU mode for code {code} was ignored.");
+        }
         foreach(var status in Enum.GetValues<PlcCommunicationState>()) {
             string expected=status switch {
                 PlcCommunicationState.Running=>"НА СВЯЗИ",

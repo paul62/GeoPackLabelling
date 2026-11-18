@@ -6,6 +6,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
     private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",14),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",14);
+    private readonly SignalLamp _cpuError=new(){Text="ERROR",Alarm=true,Font=Theme.Font(14)};
     private readonly Label _cpu=Theme.Label("ЦПУ: неизвестно",14);
     private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
     private readonly SignalLamp[] _exchange=Enumerable.Range(0,10).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
@@ -18,12 +19,16 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,19,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
-        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,_cpu,.._exchange,_alarm,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,_cpu,_cpuError,.._exchange,_alarm,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
     }
     internal void SetLine(PlcView? plc,bool online,string productCode) {
         _hasLine=plc is not null;_line.Visible=_hasLine;_line.SetView(plc,online,productCode);PerformLayout();
+    }
+    internal void SetCpuBlinkPhase(bool dimmed) {
+        _cpuError.SetBlinkPhase(dimmed);
+        _line.SetCpuBlinkPhase(dimmed);
     }
     internal void SetAlarm(ApplicatorAlarmView? alarm,bool online) {
         bool known=online&&alarm?.Known==true;
@@ -40,8 +45,11 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
         _status.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
         _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
-        _cpu.Text=PlcCpuText.Display(plc,online,DateTimeOffset.UtcNow);
-        _notes.SetToolTip(_cpu,PlcCpuText.Diagnostics(plc?.Cpu));
+        var now=DateTimeOffset.UtcNow;
+        _cpu.Text=PlcCpuText.Display(plc,online,now);
+        _cpu.ForeColor=CpuModeColor(PlcCpuText.CurrentMode(plc,online,now));
+        _cpuError.Active=PlcCpuText.ErrorActive(plc,online);
+        _notes.SetToolTip(_cpu,PlcCpuText.Diagnostics(plc,online));
         _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
         bool known=online&&plc?.CanCommand==true&&io is not null;
         _heartbeat.Text=PlcExchangeText.Counters(plc,online)+"\n"+PlcExchangeText.PcAcknowledgement(plc,online);
@@ -90,35 +98,62 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);
         if (_title is null) return;
-        const int inset=10,gap=8;
-        int full=ClientSize.Width-2*inset, half=Math.Max(1,(full-gap)/2), right=half+gap;
-        int lineHeight=_hasLine?LineSignalsPanel.ContentHeight+10:0;
-        _line.SetBounds(inset,6,Math.Max(1,full),LineSignalsPanel.ContentHeight);
-        void Place(Control control,int x,int y,int width,int height) =>
-            control.SetBounds(inset+x,y+lineHeight,Math.Max(1,width),height);
-        Place(_title,0,6,half,26);
-        Place(_status,right,6,half,26);
-        Place(_replyAge,0,32,Math.Max(half,full-144),22);
-        Place(_cpu,Math.Max(right,full-138),32,Math.Min(half,138),22);
-        Place(_heartbeat,0,54,full,34);
-        for (int i=0;i<_exchange.Length;i++) Place(_exchange[i],i%2*right,90+i/2*18,half,18);
-        Place(_alarm,0,180,full,18);
-        Place(_mode,0,198,full,22);
-        int inputWidth=Math.Max(1,(full-gap)*2/5);
-        int outputsLeft=inputWidth+gap;
-        int outputWidth=Math.Max(1,(full-outputsLeft-gap)/2);
-        Place(_inputsTitle,0,222,inputWidth,20);
-        Place(_outputsTitle,outputsLeft,222,full-outputsLeft,20);
-        for (int i=0;i<_inputs.Count;i++) Place(_inputs[i],0,242+i*22,inputWidth,22);
+        const int inset=10,gap=8,titleHeight=24,detailHeight=22,heartbeatHeight=34,lampHeight=22,buttonHeight=44;
+        int full=Math.Max(1,ClientSize.Width-2*inset),half=Math.Max(1,(full-gap)/2),right=half+gap;
+        int equipmentTop=_hasLine?LineSignalsPanel.ContentHeight+12:8;
+        int signalRows=(_exchange.Length+1)/2;
+        int outputRows=Math.Max(1,(_outputs.Count+1)/2);
+        int ioMin=Math.Max(_inputs.Count*lampHeight,outputRows*(lampHeight+buttonHeight+2));
+        int fixedHeight=titleHeight+detailHeight+heartbeatHeight+2+2*detailHeight;
+        int extra=Math.Max(0,ClientSize.Height-equipmentTop-inset-fixedHeight-signalRows*lampHeight-ioMin);
+        int lineExtra=_hasLine?extra/4:0;
+        int signalHeight=signalRows*lampHeight+(extra-lineExtra)/3;
+        int ioHeight=ioMin+extra-lineExtra-(signalHeight-signalRows*lampHeight);
 
-        for (int i=0;i<_outputs.Count;i++) {
-            var row=_outputs[i];
-            int x=outputsLeft+i%2*(outputWidth+gap),y=242+i/2*68;
-            Place(row.State,x,y,outputWidth,22);
-            Place(row.Command,x,y+22,outputWidth,44);
+        _line.SetBounds(inset,6,full,LineSignalsPanel.ContentHeight+lineExtra);
+        int y=equipmentTop+lineExtra;
+        void Place(Control control,int x,int top,int width,int height) =>
+            control.SetBounds(inset+x,top,Math.Max(1,width),height);
+        Place(_title,0,y,half,titleHeight);
+        Place(_status,right,y,half,titleHeight);
+        y+=titleHeight;
+        const int cpuWidth=121,errorWidth=98;
+        int cpuLeft=Math.Max(1,full-cpuWidth-errorWidth-gap);
+        Place(_replyAge,0,y,cpuLeft-gap,detailHeight);
+        Place(_cpu,cpuLeft,y,cpuWidth,detailHeight);
+        Place(_cpuError,full-errorWidth,y,errorWidth,detailHeight);
+        y+=detailHeight;
+        Place(_heartbeat,0,y,full,heartbeatHeight);
+        y+=heartbeatHeight+2;
+        for(int i=0;i<_exchange.Length;i++) {
+            int row=i/2,top=row*signalHeight/signalRows,bottom=(row+1)*signalHeight/signalRows;
+            Place(_exchange[i],i%2*right,y+top,half,bottom-top);
         }
-        Place(_empty,0,242,full,30);
+        y+=signalHeight;
+        Place(_alarm,0,y,half,detailHeight);
+        Place(_mode,right,y,full-right,detailHeight);
+        y+=detailHeight;
+        int inputWidth=Math.Max(1,(full-gap)*2/5),outputsLeft=inputWidth+gap;
+        int outputWidth=Math.Max(1,(full-outputsLeft-gap)/2);
+        Place(_inputsTitle,0,y,inputWidth,detailHeight);
+        Place(_outputsTitle,outputsLeft,y,full-outputsLeft,detailHeight);
+        y+=detailHeight;
+        for(int i=0;i<_inputs.Count;i++) {
+            int top=i*ioHeight/_inputs.Count,bottom=(i+1)*ioHeight/_inputs.Count;
+            Place(_inputs[i],0,y+top,inputWidth,bottom-top);
+        }
+        for(int i=0;i<_outputs.Count;i++) {
+            var output=_outputs[i];int row=i/2;
+            int x=outputsLeft+i%2*(outputWidth+gap),top=row*ioHeight/outputRows,bottom=(row+1)*ioHeight/outputRows;
+            Place(output.State,x,y+top,outputWidth,bottom-top-buttonHeight-2);
+            Place(output.Command,x,y+bottom-buttonHeight-2,outputWidth,buttonHeight);
+        }
+        Place(_empty,0,y,full,detailHeight);
     }
+
+    internal static Color CpuModeColor(PlcCpuMode mode)=>mode switch {
+        PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.DarkOrange,_=>Theme.Muted
+    };
 
     internal void CheckLayout() {
         PerformLayout();

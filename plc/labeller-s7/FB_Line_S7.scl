@@ -3,6 +3,8 @@ FUNCTION_BLOCK "FB_Line_S7"
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 0.1
    VAR_INPUT
+      CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
+      CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).
       LINE_IN : "UDT_LINE_INPUTS"; // Independent business inputs; HMI_STS is output only.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
       FirstScan : Bool; // CPU system-memory FirstScan bit, TRUE only on the first cyclic scan after STARTUP.
@@ -46,6 +48,10 @@ VERSION : 0.1
       PcTimer : TON_TIME;
    END_VAR
    VAR_TEMP
+      ErrorLedKnown : Bool;
+      ErrorLedActive : Bool;
+      RunLedKnown : Bool;
+      RunLedActive : Bool;
       Initializing : Bool;
       Before : UDInt;
       After : UDInt;
@@ -194,6 +200,10 @@ BEGIN
    END_IF;
 
    // Signal changes to the wire publisher. Updating its revision every scan can starve the reader.
+   #ErrorLedActive := (#CpuErrorLed = INT#2) OR (#CpuErrorLed = INT#4) OR (#CpuErrorLed = INT#7);
+   #ErrorLedKnown := #ErrorLedActive OR (#CpuErrorLed = INT#1);
+   #RunLedActive := (#CpuRunLed = INT#2) OR (#CpuRunLed = INT#7);
+   #RunLedKnown := #RunLedActive OR (#CpuRunLed = INT#1) OR (#CpuRunLed = INT#8);
    #Changed :=
       (#HMI_STS.ContractVersion <> UDINT#4) OR
       (#HMI_STS.RequestSequence <> #NextStatus.RequestSequence) OR
@@ -232,7 +242,11 @@ BEGIN
       (#HMI_DIAG.PcMarkingEnabled <> #PcMarkingEnabled) OR
       (#HMI_DIAG.PcAutomaticEnabled <> #PcAutomaticEnabled) OR
       (#HMI_DIAG.PcCommunicationFault <> #PcCommunicationFault) OR
-      (#HMI_DIAG.InterfaceVersion <> UDINT#4);
+      (#HMI_DIAG.InterfaceVersion <> UDINT#4) OR
+      (#HMI_DIAG.CpuErrorKnown <> #ErrorLedKnown) OR
+      (#HMI_DIAG.CpuErrorActive <> #ErrorLedActive) OR
+      (#HMI_DIAG.CpuRunKnown <> #RunLedKnown) OR
+      (#HMI_DIAG.CpuRunActive <> #RunLedActive);
    #HmiChanged := #Changed OR #Initializing;
    IF #HmiChanged THEN
       #HMI_STS.ContractVersion := UDINT#4;
@@ -269,6 +283,10 @@ BEGIN
       #HMI_STS.ForwardActive := #NextStatus.ForwardActive;
       #HMI_STS.BackActive := #NextStatus.BackActive;
       #HMI_DIAG.InterfaceVersion := UDINT#4;
+      #HMI_DIAG.CpuErrorKnown := #ErrorLedKnown;
+      #HMI_DIAG.CpuErrorActive := #ErrorLedActive;
+      #HMI_DIAG.CpuRunKnown := #RunLedKnown;
+      #HMI_DIAG.CpuRunActive := #RunLedActive;
       #HMI_DIAG.EpochExhausted := #EpochExhausted;
       #HMI_DIAG.PcWatchdogEnabled := TRUE;
       #HMI_DIAG.PcHeartbeatHealthy := #PcConnected;
@@ -278,3 +296,53 @@ BEGIN
    END_IF;
 END_FUNCTION_BLOCK
 
+// Keep this FC and the wire DBs in standard access. WireStatus and WireDiagnosis must be
+// direct references to standard DB fields so the odd revision is visible before the copy.
+FUNCTION "FC_S7_PUBLISH" : Void
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 1.0
+   VAR_INPUT
+      Publish : Bool;
+      Status : "UDT_LABELLER_HMI_STS";
+      Diagnosis : "UDT_LABELLER_HMI_DIAG";
+   END_VAR
+   VAR_IN_OUT
+      WireStatus : "UDT_LABELLER_HMI_STS";
+      WireDiagnosis : "UDT_LABELLER_HMI_DIAG";
+   END_VAR
+   VAR_TEMP
+      StatusCopy : "UDT_LABELLER_HMI_STS";
+      DiagnosisCopy : "UDT_LABELLER_HMI_DIAG";
+      ReadBase : UDInt;
+      Preparing : UDInt;
+      Committed : UDInt;
+   END_VAR
+BEGIN
+   IF #Publish OR (#WireStatus.RunEpoch <> #Status.RunEpoch) OR
+      (#WireStatus.ContractVersion <> #Status.ContractVersion) OR
+      (#WireDiagnosis.InterfaceVersion <> #Diagnosis.InterfaceVersion) OR
+      ((#WireStatus.ReadRevision MOD UDINT#2) <> UDINT#0) OR
+      (#WireStatus.ReadRevision <> #WireDiagnosis.ReadRevision) THEN
+      // Continue the wire revision even when the FB instance was reset mid-run.
+      #ReadBase := #WireStatus.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
+         ELSE #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #Preparing := #ReadBase + UDINT#1;
+      IF #Preparing = UDINT#4294967295 THEN #Committed := UDINT#0;
+      ELSE #Committed := #Preparing + UDINT#1;
+      END_IF;
+      #StatusCopy := #Status;
+      #DiagnosisCopy := #Diagnosis;
+      #StatusCopy.ReadRevision := #Preparing;
+      #DiagnosisCopy.ReadRevision := #Preparing;
+      #WireStatus.ReadRevision := #Preparing;
+      #WireDiagnosis.ReadRevision := #Preparing;
+      #WireStatus := #StatusCopy;
+      #WireDiagnosis := #DiagnosisCopy;
+      #WireDiagnosis.ReadRevision := #Committed;
+      #WireStatus.ReadRevision := #Committed;
+   END_IF;
+END_FUNCTION

@@ -12,6 +12,8 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public DiscreteSignal[] ServiceOutputs {get;init;}=[];
     public bool ServiceModeActive {get;init;}
     public bool? PcHeartbeatHealthy {get;init;}
+    public bool? CpuErrorActive {get;init;}
+    public bool? CpuRunActive {get;init;}
 }
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
 public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,bool AutomaticEnabled,byte Area=0);

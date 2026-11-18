@@ -51,13 +51,13 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                         }
                         PlcFrame? frame=null;
                         await IoAsync(async ct=>{frame=await transport.ReadAsync(ct);},transport,stoppingToken);
-                        if(transport.CpuStatus.Mode==PlcCpuMode.Stop)frame=frame! with{ProgramRunning=false};
+                        if(transport.CpuStatus.Mode is PlcCpuMode.Stop or PlcCpuMode.Startup)frame=frame! with{ProgramRunning=false};
                         var health=_liveness.Observe(frame!);
                         state.Plc(Id,frame,health);
                         PlcLiveness? secondHealth=null;PlcFrame? second=null;
                         if(PlcAreas.HasSecond(options)) {
                             await IoAsync(async token=>{second=await transport.ReadAreaAsync(1,token);},transport,stoppingToken);
-                            if(transport.CpuStatus.Mode==PlcCpuMode.Stop)second=second! with{ProgramRunning=false};
+                            if(transport.CpuStatus.Mode is PlcCpuMode.Stop or PlcCpuMode.Startup)second=second! with{ProgramRunning=false};
                             secondHealth=_secondLiveness.Observe(second!);state.Plc(PlcAreas.SecondId(Id),second,secondHealth);
                         }
                         // The same serial worker publishes status even in pause and during RUN qualification.

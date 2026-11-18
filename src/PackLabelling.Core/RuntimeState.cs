@@ -31,6 +31,7 @@ public sealed class RuntimeState {
     private const int ApplicatorJournalCapacity = 200;
     private readonly Queue<ApplicatorJournalEntry> _applicatorAlarms = new(), _applicatorWork = new();
     private readonly Dictionary<MarkerId, ApplicatorAlarmView> _currentAlarms = [];
+    private readonly HashSet<MarkerId> _lostApplicatorLinks=[];
     private readonly Dictionary<MarkerId, ApplicatorStep> _applicatorSteps = [];
     private PrintHistoryRow[] _history=[];
     private RollRecoveryView[] _rollRecoveries=[];
@@ -264,13 +265,15 @@ public sealed class RuntimeState {
                 Generation=old.Generation+(interrupted?1:0),Exchange=frame is null?null:
                     new(old.RunEpoch==frame.RunEpoch?old.Exchange?.PcHeartbeat:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.PcStatusSentUtc:null,
                         old.RunEpoch==frame.RunEpoch?old.Exchange?.MarkingEnabled:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.AutomaticEnabled:null,
-                        [new("Запрос",frame.Request),new("Готов",frame.Ready),new("Этикетка готова",frame.LabelReady),new("Запрос нанесения",frame.ApplyRequest),new("Печать завершена",frame.PrintFinished),new("Авария",frame.Fault)],frame.PcHeartbeatHealthy,frame.ProductCode) };
+                        [new("Запрос",frame.Request),new("Готов",frame.Ready),new("Этикетка готова",frame.LabelReady),new("Запрос нанесения",frame.ApplyRequest),new("Печать завершена",frame.PrintFinished),new("Авария",frame.Fault)],
+                        frame.PcHeartbeatHealthy,frame.ProductCode,frame.ProgramRunning?frame.CpuErrorActive:null,frame.ProgramRunning?frame.CpuRunActive:null) };
             if(allowed){_frames[id]=frame!;_heartbeatAt[id]=(health!.LastHeartbeatTimestamp,health.LastHeartbeatUtc);}
             else {_frames.Remove(id);_heartbeatAt.Remove(id);}
             if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");
             foreach(var m in _options.Markers.Where(m => m.ApplicatorPlcId==id)) {
                 var v = _markers[m.Id];
                 string? alarm=allowed&&frame!.Fault?ApplicatorAlarms.Text(frame.FaultCode):null;
+                ObserveApplicatorLink(m.Id,execution,reason);
                 ObserveApplicator(m.Id,allowed?frame:null);
                 string phase=v.Busy&&allowed?frame!.Cycle switch {ApplicatorStep.Forward=>"Ход вперёд",ApplicatorStep.Returning=>"Возврат",_=>v.Phase}:v.Phase;
                 _markers[m.Id]=v with { Applicator=!allowed?ExecutionText(execution):frame!.Fault?"Ошибка":frame.Cycle switch {
@@ -305,6 +308,7 @@ public sealed class RuntimeState {
             _frames.Remove(id);_heartbeatAt.Remove(id);
             foreach(var m in _options.Markers.Where(m=>m.ApplicatorPlcId==id)) {
                 _markers[m.Id]=_markers[m.Id] with {Applicator="НЕТ СВЯЗИ",CanApply=false};
+                ObserveApplicatorLink(m.Id,PlcExecutionState.HeartbeatLost,reason);
                 ObserveApplicator(m.Id,null);
             }
             PauseForPlc(id,reason);_revision++;
@@ -335,6 +339,15 @@ public sealed class RuntimeState {
             Log(plcId,"Сервисная команда: "+command+". Проверьте фактическое состояние выхода.","Сервис");
             foreach(var marker in _options.Markers.Where(m=>m.ApplicatorPlcId==plcId))
                 AddApplicatorEntry(_applicatorWork,marker.Id,"Команда отправлена",command);
+        }
+    }
+    private void ObserveApplicatorLink(MarkerId marker,PlcExecutionState execution,string? reason) {
+        if(execution==PlcExecutionState.Running) {
+            if(_lostApplicatorLinks.Remove(marker))
+                AddApplicatorEntry(_applicatorAlarms,marker,"Связь восстановлена","Обмен с ПЛК аппликатора подтверждён.");
+        } else if(execution is PlcExecutionState.NoConnection or PlcExecutionState.ProtocolError or PlcExecutionState.HeartbeatLost) {
+            if(_lostApplicatorLinks.Add(marker))
+                AddApplicatorEntry(_applicatorAlarms,marker,"Нет связи",reason??"Потерян обмен с ПЛК аппликатора.");
         }
     }
     private void ObserveApplicator(MarkerId id, PlcFrame? frame) {
@@ -375,7 +388,10 @@ public sealed class RuntimeState {
         if(journal.Count>ApplicatorJournalCapacity) journal.Dequeue();
     }
     public ApplicatorJournalView ReadApplicatorJournal() {
-        lock(_gate) return new(_applicatorAlarms.Reverse().ToArray(),_applicatorWork.Reverse().ToArray());
+        lock(_gate) {
+            ExpirePlcs();
+            return new(_applicatorAlarms.Reverse().ToArray(),_applicatorWork.Reverse().ToArray());
+        }
     }
     public void Availability(DeviceProbeTarget target,DeviceProbeResult result) {
         lock(_gate) {

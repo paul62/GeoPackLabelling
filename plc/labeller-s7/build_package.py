@@ -25,7 +25,10 @@ def build():
         if bit:byte+=1
         if byte%2:byte+=1
         structures.append({'Name':name,'Offset':root_offset,'Size':byte,'Fields':fields});root_offset+=byte
-    canonical=json.dumps(structures,ensure_ascii=True,separators=(',',':')).encode()
+    # The optional CPU LED flags occupy existing padding and default to unknown on older PLCs.
+    optional={'CpuErrorKnown','CpuErrorActive','CpuRunKnown','CpuRunActive'}
+    required=[{**s,'Fields':[f for f in s['Fields'] if f['Name'] not in optional]} for s in structures]
+    canonical=json.dumps(required,ensure_ascii=True,separators=(',',':')).encode()
     signature=zlib.crc32(canonical)
     contract={'Version':2,'Magic':0x504C5337,'LayoutCrc':signature,'HeaderBytes':28,'TotalBytes':root_offset,'Structures':structures}
     (ROOT/'s7-contract.json').write_text(json.dumps(contract,indent=2)+'\n',encoding='utf-8')
@@ -40,7 +43,9 @@ def build():
         interface,count=re.subn(r'('+name+r' : UDInt := UDINT#)\d+',lambda m:m[1]+str(value),interface,count=1)
         if count!=1:raise ValueError('Missing interface header: '+name)
     (ROOT/'source/03_Interface.scl').write_text(interface,encoding='utf-8-sig')
-    full='// PackLabelling S7-1200 V4.4/V4.5/V4.6. S7/PUT-GET.\n'+types+'\n'+(ROOT/'source/02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')+'\n'+interface
+    boundary=interface.index('DATA_BLOCK "DB_LABELLER_INSTANCE"')
+    fb=(ROOT/'source/02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')
+    full='// PackLabelling S7-1200 V4.4/V4.5/V4.6. S7/PUT-GET.\n'+types+'\n'+interface[:boundary]+fb+'\n'+interface[boundary:]
     (ROOT/'Labeller_S7_V44_V45_V46.scl').write_text(full,encoding='utf-8-sig')
     one=interface[:interface.index('END_DATA_BLOCK')+len('END_DATA_BLOCK')]
     areas='// Assign two DIFFERENT DB numbers in TIA; configure DbNumber and PalletSide2DbNumber accordingly.\n'

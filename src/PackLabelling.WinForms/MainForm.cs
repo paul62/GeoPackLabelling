@@ -72,7 +72,8 @@ internal sealed class MainForm : Form {
     private readonly Panel _notice=new(){BackColor=Theme.Widget,Visible=false};
     private readonly TextBox _noticeText=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(20),BackColor=Theme.Widget,BorderStyle=BorderStyle.None};
     private readonly Button _dismissNotice=Theme.Button("ЗАКРЫТЬ");
-    private readonly System.Windows.Forms.Timer _clock=new(){Interval=1000};
+    private readonly System.Windows.Forms.Timer _clock=new(){Interval=500};
+    private bool _cpuAlarmDimmed;
     public MainForm(string pipeName,bool formTest=false,bool openSettings=false) {
         _client=new(pipeName,formTest);
         _batch=new BatchChangePanel(_client,_stop.Token);
@@ -167,7 +168,12 @@ internal sealed class MainForm : Form {
         _client.SnapshotReceived+=snapshot=>OnUi(()=>ObserveSnapshot(snapshot));
         _client.ConnectionChanged+=online=>OnUi(()=>{if(!online||!_online)_snapshotRevision=-1;_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
-        _clock.Tick+=(_,_)=>{_statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");UpdateExchangeAge();};
+        _clock.Tick+=(_,_)=>{
+            _cpuAlarmDimmed=!_cpuAlarmDimmed;
+            foreach(var card in _serviceCards)card.SetCpuBlinkPhase(_cpuAlarmDimmed);
+            if(_cpuAlarmDimmed)return;
+            _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");UpdateExchangeAge();
+        };
         Shown+=async(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();if(openSettings)await OpenTabAsync(4);};
         foreach(var label in new[]{_rollTitle,_palletTitle}.Concat(_rollLabels).Concat(_palletLabels))label.TextAlign=ContentAlignment.MiddleCenter;
         _ready=true;SetTab(0);PerformLayout();
@@ -331,7 +337,7 @@ internal sealed class MainForm : Form {
             var role=id switch{MarkerId.Roll=>PlcRole.RollApplicator,MarkerId.PalletSide1=>PlcRole.PalletSide1Applicator,_=>PlcRole.PalletSide2Applicator};
             marker.SetView(s?.Markers.Single(m=>m.Id==id),_online&&!_sending&&s is {DatabaseConnected:true}&&s.Configuration?.Blocked!=true&&
                 !(id==MarkerId.Roll?s.Marking?.RollAutomaticBusy==true:s.Marking?.PalletAutomaticBusy==true),id==MarkerId.Roll?s?.Roll is not null:s?.Pallet is not null,
-                _online,s?.Plcs.Any(p=>p.Role==role&&p.CanCommand)==true,id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
+                _online,s?.Plcs.FirstOrDefault(p=>p.Role==role),id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
                 s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
         }
         RenderPlc(_rollPlc,"ПЛК НАМОТЧИКА",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
@@ -401,7 +407,7 @@ internal sealed class MainForm : Form {
     private void RenderCpu(Label label,PlcView? plc) {
         label.Text=PlcCpuText.Display(plc,_online,DateTimeOffset.UtcNow);
         label.ForeColor=PlcCpuText.CurrentMode(plc,_online,DateTimeOffset.UtcNow) switch{PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.DarkOrange,_=>Theme.Muted};
-        _deviceNotes.SetToolTip(label,PlcCpuText.Diagnostics(plc?.Cpu));
+        _deviceNotes.SetToolTip(label,PlcCpuText.Diagnostics(plc,_online));
     }
     private void UpdateJournal() {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;

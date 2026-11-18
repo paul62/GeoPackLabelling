@@ -77,7 +77,7 @@ var cases=new (string,Func<Task>)[] {
     ("Both pallet applicators use independent retry counters",ApplicationRecoveryChecks.PalletSides),
     ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
     ("S7 stable revisions are checked before decoding torn strings",S7ProtocolChecks.RevisionsAndTornStrings),
-    ("S7 status contract and physical service readback are verified",S7ProtocolChecks.StatusContractAndServiceReadback),
+    ("S7 status contract and final service outputs are verified",S7ProtocolChecks.StatusContractAndServiceOutputs),
     ("S7 settings guards and failed phases never commit",S7ProtocolChecks.SettingsGuardsAndFailures),
     ("S7 invalid commands, cancellation and revision wrap are guarded",S7ProtocolChecks.CommandGuardsCancellationAndRollover),
     ("S7 manual outputs require service mode and legacy protocols are rejected",S7ProtocolChecks.ManualGuardsAndConfiguration),

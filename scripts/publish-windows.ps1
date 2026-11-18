@@ -35,7 +35,7 @@ try {
     }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
     Copy-Item scripts/install-label-fonts.ps1 (Join-Path $output 'scripts/install-label-fonts.ps1')
-    foreach ($file in @('install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1', 'check-connections.ps1','collect-service-diagnostics.ps1')) {
+    foreach ($file in @('install-service.ps1', 'install-sql-express.ps1', 'setup-sql-express.ps1', 'backup-local-db.ps1', 'update-local-db.ps1', 'check-sql-express-setup.ps1', 'setup-local-db.ps1', 'local-config.ps1', 'complete-install.ps1', 'check-connections.ps1','collect-service-diagnostics.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $file) (Join-Path $output "scripts/$file")
     }
     Copy-Item 'plc/labeller-s7/source/01_Types.scl' (Join-Path $plcOutput '01_Types.scl')
@@ -68,6 +68,7 @@ try {
     Copy-Item scripts/start-application.cmd (Join-Path $output 'Start-PackLabelling.cmd')
     Copy-Item scripts/start-application.ps1 (Join-Path $output 'scripts/start-application.ps1')
     Copy-Item scripts/setup-local-db.cmd (Join-Path $output 'Setup-Local-Database.cmd')
+    Copy-Item scripts/update-local-db.cmd (Join-Path $output 'Update-Local-Database.cmd')
     Copy-Item scripts/check-connections.cmd (Join-Path $output 'Check-Connections.cmd')
     Copy-Item scripts/check-local-database.cmd (Join-Path $output 'Check-Local-Database.cmd')
     [ordered]@{

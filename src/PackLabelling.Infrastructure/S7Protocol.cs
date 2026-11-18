@@ -27,7 +27,11 @@ internal sealed class S7Protocol(PlcOptions options,
         await _gate.WaitAsync(ct);
         try {
             var value=await ReadStateAsync(ct);
-            var frame=ToFrame(value.Status) with{PcHeartbeatHealthy=value.Diagnostics.Get<bool>("PcHeartbeatHealthy")};
+            var frame=ToFrame(value.Status) with{
+                PcHeartbeatHealthy=value.Diagnostics.Get<bool>("PcHeartbeatHealthy"),
+                CpuErrorActive=value.Diagnostics.Get<bool>("CpuErrorKnown")?value.Diagnostics.Get<bool>("CpuErrorActive"):null,
+                CpuRunActive=value.Diagnostics.Get<bool>("CpuRunKnown")?value.Diagnostics.Get<bool>("CpuRunActive"):null
+            };
             if(!frame.ServiceModeActive)return frame;
             var requests=await read(S7NativeCodec.Address("HMI_CMD","ManualForward").Byte,1,ct);
             if(requests.Length!=1)throw new IOException("Неполный байт ручных команд S7.");

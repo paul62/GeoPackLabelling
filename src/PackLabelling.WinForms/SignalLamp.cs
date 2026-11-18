@@ -4,6 +4,7 @@ namespace PackLabelling.WinForms;
 
 internal sealed class SignalLamp : Control {
     private bool? _active;
+    private bool _dimmed;
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Alarm {get;init;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -11,7 +12,12 @@ internal sealed class SignalLamp : Control {
         get=>_active;
         set {if(_active==value)return;_active=value;AccessibleDescription=value switch{true=>"Сигнал включён",false=>"Сигнал выключен",_=>"Состояние неизвестно"};Invalidate();}
     }
-    internal Color LampColor=>_active switch{true=>Alarm?Theme.Red:Theme.Green,false=>Color.FromArgb(160,160,160),_=>Color.DarkOrange};
+    internal Color LampColor=>_active switch{true when !_dimmed=>Alarm?Theme.Red:Theme.Green,null=>Color.DarkOrange,_=>Color.FromArgb(160,160,160)};
+    internal void SetBlinkPhase(bool dimmed) {
+        if(_dimmed==dimmed)return;
+        _dimmed=dimmed;
+        if(_active==true)Invalidate();
+    }
     public SignalLamp() {
         Font=Theme.Font(16);ForeColor=Theme.Ink;BackColor=Theme.Widget;AccessibleRole=AccessibleRole.Indicator;
         AccessibleDescription="Состояние неизвестно";TabStop=false;
@@ -36,5 +42,10 @@ internal sealed class SignalLamp : Control {
             if(pixels<12)throw new InvalidOperationException("A signal lamp did not render its actual state colour.");
         }
         if(colors.Count!=3||lamp.AccessibleDescription!="Состояние неизвестно")throw new InvalidOperationException("Unknown, off and on signal states are indistinguishable.");
+        using var alarm=new SignalLamp{Text="ERROR",Alarm=true,Active=true};
+        alarm.SetBlinkPhase(true);
+        if(alarm.LampColor==Theme.Red||alarm.Active!=true)throw new InvalidOperationException("Blinking altered the alarm state.");
+        alarm.SetBlinkPhase(false);
+        if(alarm.LampColor!=Theme.Red)throw new InvalidOperationException("The active alarm did not light up in the next blink phase.");
     }
 }

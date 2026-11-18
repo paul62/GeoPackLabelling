@@ -21,7 +21,7 @@ internal static class S7ProtocolChecks {
         memory.ReadOverride=null;memory.Set(memory.Value("HMI_STS").With(("ReadRevision",5u)));
         await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Odd status caused a write.");
     }
-    public static async Task StatusContractAndServiceReadback() {
+    public static async Task StatusContractAndServiceOutputs() {
         foreach(var change in new[]{("ContractVersion",(object)2u),("ContractVersion",(object)3u),("CycleState",(object)(byte)255)}) {
             var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
             memory.Set(memory.Value("HMI_STS").With(change));await Reject(()=>plc.ReadAsync(default));Check(memory.Writes.Count==0,"Bad S7 status was repaired by the PC.");
@@ -30,10 +30,16 @@ internal static class S7ProtocolChecks {
         data.Set(data.Value("HMI_CMD").With(("ManualForward",true)));
         data.Set(data.Value("HMI_DIAG").With(("PcHeartbeatHealthy",true)));
         await using var live=new S7Transport(S7Checks.Options(),data);await live.ConnectAsync(default);var frame=await live.ReadAsync(default);
-        Check(frame.ServiceModeActive&&frame.ServiceOutputs.Single(s=>s.Name=="Вакуум").Active&&frame.ServiceInputs.Single(s=>s.Name=="Подушка").Active,"Service did not expose the physical readback from the same snapshot.");
+        Check(frame.ServiceModeActive&&frame.ServiceOutputs.Single(s=>s.Name=="Вакуум").Active&&frame.ServiceInputs.Single(s=>s.Name=="Подушка").Active,"Service did not expose the final output and input from the same snapshot.");
         Check(frame.ServiceOutputs.Single(s=>s.Name=="Вперёд") is {Active:false,Requested:true},
             "Service cannot release a held forward request after the valve switches to return.");
         Check(frame.PcHeartbeatHealthy==true,"PLC acknowledgement of the PC heartbeat did not come from HMI_DIAG.");
+        Check(frame.CpuErrorActive is null&&frame.CpuRunActive is null,"Old diagnostic data asserted a known CPU LED state.");
+        data.Set(data.Value("HMI_DIAG").With(("CpuErrorKnown",true),("CpuErrorActive",true),("CpuRunKnown",true),("CpuRunActive",true)));
+        var active=await live.ReadAsync(default);
+        Check(active.CpuErrorActive==true&&active.CpuRunActive==true,"The active CPU LEDs were lost.");
+        data.Set(data.Value("HMI_DIAG").With(("CpuErrorActive",false)));
+        Check((await live.ReadAsync(default)).CpuErrorActive==false,"A known inactive LED became unknown.");
     }
     public static async Task SettingsGuardsAndFailures() {
         foreach(string fault in new[]{"busy","output","manual","epoch","revision","watchdog"}) {

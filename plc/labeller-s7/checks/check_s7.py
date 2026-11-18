@@ -26,7 +26,7 @@ class Line(Scan):
 
 class Publisher(Scan):
     def __init__(self):
-        source=(BASE/'03_Interface.scl').read_text(encoding='utf-8-sig')
+        source=(ROOT/'FB_Line_S7.scl').read_text(encoding='utf-8-sig')
         source='FUNCTION "FC_S7_PUBLISH"'+source.split('FUNCTION "FC_S7_PUBLISH"',1)[1]
         super().__init__(source=source)
         self.writes=[]

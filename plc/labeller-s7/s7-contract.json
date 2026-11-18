@@ -625,6 +625,34 @@
           "Offset": 52,
           "Bit": 2,
           "Size": 1
+        },
+        {
+          "Name": "CpuErrorKnown",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "CpuErrorActive",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 4,
+          "Size": 1
+        },
+        {
+          "Name": "CpuRunKnown",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 5,
+          "Size": 1
+        },
+        {
+          "Name": "CpuRunActive",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 6,
+          "Size": 1
         }
       ]
     }
