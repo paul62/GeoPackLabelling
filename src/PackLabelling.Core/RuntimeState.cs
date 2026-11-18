@@ -122,13 +122,13 @@ public sealed class RuntimeState {
         if(plcs.FirstOrDefault(p=>!p.CanCommand) is {} unavailable) {
             var view=unavailable with{Availability=AvailabilityView(NetworkDeviceKind.Plc,unavailable.Id)};
             var status=view.Communication;
-            string reason=status switch {
+            string connectionReason=status switch {
                 PlcCommunicationState.NotConfigured=>"подключение не настроено",
-                PlcCommunicationState.AwaitingHeartbeat=>"ФБ ещё подтверждает heartbeat",
+                PlcCommunicationState.AwaitingHeartbeat=>"ожидается эхо heartbeat от ФБ",
                 PlcCommunicationState.HeartbeatLost=>"ФБ перестал подтверждать heartbeat",
                 _=>DeviceAvailabilityText.Plc(status).ToLowerInvariant()
             };
-            return $"{DeviceAvailabilityText.Role(view.Role)} ({view.Id}) · {reason}."+
+            return $"{DeviceAvailabilityText.Role(view.Role)} ({view.Id}) · {connectionReason}."+
                 (string.IsNullOrWhiteSpace(view.Error)?"":" "+view.Error);
         }
         foreach(var plc in plcs) {
