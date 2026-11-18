@@ -51,7 +51,7 @@ internal sealed class MainForm : Form {
     private readonly Panel _tabSurface=new(){BackColor=Theme.Canvas};
     private readonly ArticlesPanel _articles;
     private readonly DataGridView _historyGrid=new();
-    private readonly Label _serviceState=Theme.Label("ОБОРУДОВАНИЕ · лампы: зелёный — 1, серый — 0, жёлтый — нет данных",24);
+    private readonly Label _serviceState=Theme.Label("ОБОРУДОВАНИЕ",24);
     private readonly Button _plcExchange=Theme.Button("Обмен с ПЛК");
     private PlcExchangeForm? _plcExchangeForm;
     private readonly TableLayoutPanel _serviceList=new(){AutoScroll=false,ColumnCount=3,RowCount=1,GrowStyle=TableLayoutPanelGrowStyle.FixedSize,BackColor=Theme.Canvas};

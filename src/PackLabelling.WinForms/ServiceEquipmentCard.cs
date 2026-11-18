@@ -2,27 +2,27 @@ using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
 internal sealed class ServiceEquipmentCard : BorderPanel {
-    private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",14,true),_mode=Theme.Label("СЕРВИСНЫЙ РЕЖИМ: ВЫКЛ",17),
-        _inputsTitle=Theme.Label("ВХОДЫ",18,true),_outputsTitle=Theme.Label("ВЫХОДЫ",18,true),_empty=Theme.Label("Сигналы пока не считаны",18);
+    private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",14,true),_mode=Theme.Label("СЕРВИСНЫЙ РЕЖИМ: ВЫКЛ",15),
+        _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
-    private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",16),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",16);
-    private readonly Label _cpu=Theme.Label("ЦПУ: неизвестно",16);
-    private readonly SignalLamp[] _exchange=Enumerable.Range(0,10).Select(i=>new SignalLamp{Alarm=i==5}).ToArray();
-    private readonly List<(Label Name,SignalLamp State,Button Command)> _outputs=[];
+    private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",14),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",14);
+    private readonly Label _cpu=Theme.Label("ЦПУ: неизвестно",14);
+    private readonly SignalLamp[] _exchange=Enumerable.Range(0,10).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
+    private readonly List<(SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
-    private bool _canWrite;
+    private bool _canWrite,_hasLine;
     private readonly ToolTip _notes=new();
     private readonly LineSignalsPanel _line=new(){Visible=false};
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
-        _title=Theme.Label(title,24,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");AutoScroll=true;
+        _title=Theme.Label(title,19,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
         Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,_cpu,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
     }
     internal void SetLine(PlcView? plc,bool online,string productCode) {
-        _line.Visible=plc is not null;_line.SetView(plc,online,productCode);PerformLayout();
+        _hasLine=plc is not null;_line.Visible=_hasLine;_line.SetView(plc,online,productCode);PerformLayout();
     }
     public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite) {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
@@ -63,66 +63,67 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         SuspendLayout();
         try {
             foreach(var input in _inputs)input.Dispose();
-            foreach(var output in _outputs){output.Name.Dispose();output.State.Dispose();output.Command.Dispose();}
+            foreach(var output in _outputs){output.State.Dispose();output.Command.Dispose();}
             _inputs.Clear();_outputs.Clear();_inputNames=inputs;_outputNames=outputs;
-            foreach(string name in inputs){var label=new SignalLamp{Text=name,Font=Theme.Font(18)};_inputs.Add(label);Controls.Add(label);}
+            foreach(string name in inputs){var label=new SignalLamp{Text=name,Font=Theme.Font(14)};_inputs.Add(label);Controls.Add(label);}
             foreach(string name in outputs) {
-                var label=Theme.Label(name,19);var state=new SignalLamp{Font=Theme.Font(18),AccessibleName=name};var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(18);command.Enabled=false;
+                var state=new SignalLamp{Text=name,Font=Theme.Font(15),AccessibleName=name};
+                var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(15);command.AccessibleName=name;command.Enabled=false;
                 string captured=name;
                 command.Click+=async(_,_)=> {
                     var view=_view;var signal=view?.Outputs.FirstOrDefault(x=>x.Name==captured);
                     if(!_canWrite||view is null||signal is null||OutputRequested is null)return;
                     await OutputRequested(view.PlcId,captured,!signal.Active);
                 };
-                _outputs.Add((label,state,command));Controls.AddRange([label,state,command]);
+                _outputs.Add((state,command));Controls.AddRange([state,command]);
             }
         } finally{ResumeLayout(true);}
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_title is null)return;
-        const int inset=12,gap=8;
-        int w=ClientSize.Width;var scroll=AutoScrollPosition;
-        int lineHeight=_line.Visible?LineSignalsPanel.ContentHeight+12:0;
-        _line.SetBounds(inset+scroll.X,8+scroll.Y,Math.Max(1,w-24),LineSignalsPanel.ContentHeight);
-        void Place(Control c,int x,int y,int width,int height)=>c.SetBounds(x+scroll.X,y+scroll.Y+lineHeight,Math.Max(1,width),height);
-        Place(_title,inset,8,w-278,36);Place(_status,w-254,12,242,30);
-        Place(_heartbeat,inset,48,w-24,50);Place(_replyAge,inset,102,w-186,24);Place(_cpu,w-166,102,154,24);
-        int exchangeWidth=Math.Max(1,(w-2*inset-gap)/2);
-        for(int i=0;i<_exchange.Length;i++)Place(_exchange[i],inset+(i%2)*(exchangeWidth+gap),132+i/2*28,exchangeWidth,26);
-        Place(_mode,inset,278,w-24,26);Place(_inputsTitle,inset,312,w-24,26);
-        int inputRows=(_inputs.Count+1)/2,inputWidth=Math.Max(1,(w-2*inset-gap)/2);
-        for(int i=0;i<_inputs.Count;i++)Place(_inputs[i],inset+(i%2)*(inputWidth+gap),346+(i/2)*32,inputWidth,28);
-        int outputTop=354+inputRows*32;
-        Place(_outputsTitle,inset,outputTop,w-24,26);outputTop+=34;
-        for(int i=0;i<_outputs.Count;i++) {
-            var row=_outputs[i];int y=outputTop+i*64;
-            Place(row.Name,inset,y,w-192,24);Place(row.State,inset,y+28,w-192,24);
-            Place(row.Command,w-164,y,152,56);
+        base.OnLayout(e);
+        if (_title is null) return;
+        const int inset=10,gap=8;
+        int full=ClientSize.Width-2*inset, half=Math.Max(1,(full-gap)/2), right=half+gap;
+        int lineHeight=_hasLine?LineSignalsPanel.ContentHeight+10:0;
+        _line.SetBounds(inset,6,Math.Max(1,full),LineSignalsPanel.ContentHeight);
+        void Place(Control control,int x,int y,int width,int height) =>
+            control.SetBounds(inset+x,y+lineHeight,Math.Max(1,width),height);
+        Place(_title,0,6,half,26);
+        Place(_status,right,6,half,26);
+        Place(_replyAge,0,32,Math.Max(half,full-144),22);
+        Place(_cpu,Math.Max(right,full-138),32,Math.Min(half,138),22);
+        Place(_heartbeat,0,54,full,37);
+        for (int i=0;i<_exchange.Length;i++) Place(_exchange[i],i%2*right,94+i/2*22,half,22);
+        Place(_mode,0,207,full,24);
+        Place(_inputsTitle,0,234,full,20);
+        for (int i=0;i<_inputs.Count;i++) Place(_inputs[i],i%2*right,254+i/2*22,half,22);
+
+        int outputsTop=258+((_inputs.Count+1)/2)*22;
+        Place(_outputsTitle,0,outputsTop,full,20);
+        for (int i=0;i<_outputs.Count;i++) {
+            var row=_outputs[i];
+            int x=i%2*right,y=outputsTop+20+i/2*74;
+            Place(row.State,x,y,half,22);
+            Place(row.Command,x,y+22,half,48);
         }
-        Place(_empty,inset,450,w-24,56);
-        AutoScrollMinSize=new(0,lineHeight+Math.Max(518,outputTop+_outputs.Count*64+12));
+        Place(_empty,0,outputsTop+20,full,30);
     }
+
     internal void CheckLayout() {
-        PerformLayout();var scroll=AutoScrollPosition;
-        var content=new Rectangle(0,0,ClientSize.Width,Math.Max(ClientSize.Height,AutoScrollMinSize.Height));
-        var controls=Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
-        foreach(var control in controls) {
-            var r=control.Bounds;r.Offset(-scroll.X,-scroll.Y);
-            if(!content.Contains(r))throw new InvalidOperationException("Service control is outside its scrollable column.");
-        }
-        for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)
-            if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Service controls overlap: "+controls[i].GetType().Name+" / "+controls[j].GetType().Name);
-        foreach(var button in _outputs.Select(x=>x.Command))if(button.Height<56)throw new InvalidOperationException("Service touch controls are too small.");
-        if(HorizontalScroll.Visible)throw new InvalidOperationException("Service equipment must not scroll horizontally.");
+        PerformLayout();
+        LayoutAudit.Check(this);
+        if (_hasLine) LayoutAudit.Check(_line);
+        if (_outputs.Any(row=>row.Command.Height<44)) throw new InvalidOperationException("Service touch controls are too small.");
+        if (AutoScroll||HorizontalScroll.Visible||VerticalScroll.Visible) throw new InvalidOperationException("Service equipment must fit without scrolling.");
     }
+
     internal static void CheckResponsiveLayout() {
         using var card=new ServiceEquipmentCard("ПОДДОН 1");
         card.SetLine(new("line",PlcRole.PalletLine,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running),true,"00000001");
-        foreach(var size in new[]{new Size(430,460),new Size(500,600),new Size(620,820)}) {
-            card.Size=size;card.CreateControl();card.AutoScrollPosition=Point.Empty;card.CheckLayout();
-            card.AutoScrollPosition=new Point(0,10000);card.CheckLayout();
-            if(card._outputs.Count>0&&!card.ClientRectangle.IntersectsWith(card._outputs[^1].Command.Bounds))
-                throw new InvalidOperationException($"Last service output cannot be reached by scrolling: viewport={card.ClientRectangle}, position={card.AutoScrollPosition}, content={card.AutoScrollMinSize}, button={card._outputs[^1].Command.Bounds}.");
+        foreach (var size in new[]{new Size(430,620),new Size(500,660),new Size(620,820)}) {
+            card.Size=size;
+            card.CreateControl();
+            card.CheckLayout();
         }
     }
     internal void CheckStaleSignals(PlcView? plc,PlcServiceIoView? io) {
