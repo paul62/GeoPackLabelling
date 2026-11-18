@@ -40,6 +40,13 @@ def returning():
 
 
 class LabellerChecks(unittest.TestCase):
+    def test_applicator_publishes_both_contract_versions_for_the_pc(self):
+        p = started()
+        self.assertTrue(p.status.ProgramRunning)
+        self.assertEqual(p.status.ContractVersion, 4)
+        self.assertEqual(p.diag.InterfaceVersion, 4)
+        self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
+
     def fault(self, plc, code):
         self.assertEqual(plc.status.CycleState, 250)
         self.assertEqual(plc.status.FaultCode, code)

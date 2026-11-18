@@ -612,7 +612,7 @@ BEGIN
    #NextStatus.ForwardActive := #DEVICE_IN.ForwardOutputReadback;
    #NextStatus.BackActive := #DEVICE_IN.BackOutputReadback;
 
-   #NextDiag.InterfaceVersion := UDINT#1;
+   #NextDiag.InterfaceVersion := #NextStatus.ContractVersion;
    #NextDiag.ReadRevision := UDINT#0;
    #NextDiag.FaultState := #ErrorState;
    #NextDiag.FaultJobSequence := #ErrorJob;
