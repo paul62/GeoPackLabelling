@@ -41,7 +41,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 catch(Exception ex) {
                     state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Проверьте результат и выключите/включите маркировку после ошибки.");
                     state.Marker(Id,v=>v with {Phase="Ошибка",Error=ex.Message});
-                    state.Log(Zone,ex.Message,"Ошибка");
+                    state.LogApplicatorWork(Id,Zone,ex.Message,"Ошибка");
                     work.Completion.TrySetException(ex);
                 } finally {
                     Interlocked.Exchange(ref _reserved,0);
@@ -70,7 +70,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             _lastPrinted=null;_lastPrintedPermit=null;
             state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Потерян контроль отпечатка. Проверьте результат и выключите/включите маркировку.");
             state.Marker(Id,v=>v with {CanApply=false,Phase="Проверить результат",Printer="Проверить результат",Error=ex.Message});
-            state.Log(Zone,"Потерян контроль ПЛК после печати; автоматическое нанесение запрещено.","Проверить результат");
+            state.LogApplicatorWork(Id,Zone,"Потерян контроль ПЛК после печати; автоматическое нанесение запрещено.","Проверить результат");
         }
     }
     private async Task ProcessAsync(MarkerWork work,CancellationToken ct) {
@@ -80,7 +80,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Reset,seq),ct,permit);
             await WaitResetAsync(permit,ct);
             state.Marker(Id,v=>v with {Phase="Ожидание",Error=null});
-            state.Log(Zone,"Команда сброса передана; неопределённые задания не повторяются.","Принято");
+            state.LogApplicatorWork(Id,Zone,"Команда сброса передана; неопределённые задания не повторяются.","Принято");
             return;
         }
         if(work.Action==MarkerAction.RetryApplication) {
@@ -123,7 +123,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 preparationConfirmed=true;
                 var printed=await RememberPrintedAsync(job,permit,ct);
                 state.Marker(Id,v=>v with {Phase="Ожидание запроса",Printer="Готов",CanApply=true,Error=null});
-                state.Log(Zone,unit.Number+" — отпечаток на подушке, вакуум включён.","Подготовлено");
+                state.LogApplicatorWork(Id,Zone,unit.Number+" — отпечаток на подушке, вакуум включён.","Подготовлено");
                 if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(printed,permit,ct);
                 return;
             } catch(Exception ex) {
@@ -138,7 +138,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 if(recorded&&possiblyPrinted&&!preparationConfirmed&&attempt<options.MaxPrintAttempts&&ex is PlcFaultException {FaultCode:ApplicatorFault.NoLabelAfterPrint}) {
                     var failed=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
                     if(failed.PrintPermitSequence!=job.Sequence)throw;
-                    state.Log(Zone,$"Нет этикетки: разрешена попытка {attempt+1}/{options.MaxPrintAttempts}. Предыдущий отпечаток сохранён как неопределённый.","Повтор печати");
+                    state.LogApplicatorWork(Id,Zone,$"Нет этикетки: разрешена попытка {attempt+1}/{options.MaxPrintAttempts}. Предыдущий отпечаток сохранён как неопределённый.","Повтор печати");
                     await Task.Delay(options.PrintRetryDelayMs,ct);
                     await WaitRetrySensorsAsync(permit,ct);
                     await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Reset,await repository.NextSequenceAsync(ct)),ct,permit);
@@ -182,7 +182,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                         await ResetForApplicationRetryAsync(permit,ct);
                         job=await recovery.CreateApplicationRetryAsync(job.Id,ct);
                         await PrepareRetryAsync(job,permit,ct);continue;
-                    } catch(Exception retryError) {state.Log(Zone,retryError.Message,"Проверить аппликатор");}
+                    } catch(Exception retryError) {state.LogApplicatorWork(Id,Zone,retryError.Message,"Проверить аппликатор");}
                 }
                 state.HoldAutomatic(Id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,"Подтвердите результат нанесения и выключите/включите маркировку.");
                 state.RollRecoveries(await recovery.ReadRollRecoveriesAsync(ct));
@@ -241,7 +241,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await repository.SetJobStageAsync(job.Id,JobStage.Applied,null,ct);
             _lastPrinted=null;_lastPrintedPermit=null;
             state.Marker(Id,v=>v with {Phase="Готов",Printer="Готов",CanApply=false,Error=null});
-            state.Log(Zone,job.Unit.Number+" — нанесение подтверждено, результат сохранён.","Готово");
+            state.LogApplicatorWork(Id,Zone,job.Unit.Number+" — нанесение подтверждено, результат сохранён.","Готово");
         } catch(Exception ex) {
             using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try{await repository.SetJobStageAsync(job.Id,JobStage.Uncertain,ex.Message,save.Token);}catch(Exception){state.SetDatabase(false);}

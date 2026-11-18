@@ -10,21 +10,22 @@ FC_LABELLER_S7_CALL вызывается безусловно один раз з
 системный бит первого цикла после STARTUP, ApplicationEnable — разрешение
 механизма. Отсутствие ApplicationEnable не означает STOP CPU: связь продолжает
 работать, а печать/движение блокируются. HeartbeatClock больше не нужен.
-Перед вызовом перенесите физические входы в DB_LABELLER_IO.Inputs, после вызова
-перенесите Outputs на физические выходы. Читайте фактическое предыдущее состояние
-выходного образа Q в поля *OutputReadback; это обратное чтение команды выхода,
-а не подтверждение положения клапана датчиком.
+Подключите сигналы машины к одноимённым входам и выходам
+`FC_LABELLER_S7_CALL`. Вызов передаёт их напрямую в `FB_LABELLER`.
+На входы `*OutputReadback` подайте предыдущее состояние выходного образа Q.
+Положение клапана подтверждает отдельный датчик.
 
 Входы: Home, LabelPresent, PadContact, LowerLimit, PrintFinished,
 MachinePermit, ApplyPermit, PrinterReady, ServicePermit и обратное чтение выходов.
-Выходы: Blow, Vacuum, ForwardValve, BackValve, PrintPermit, AppliedPulse, Fault.
+Выходы: Blow, Vacuum, ForwardValve, BackValve, PrintPermit, AppliedPulse, Ready, Fault.
 Расположение/полярность физических входов и выходов задаёт проект машины.
 
 В экземпляре FB сделайте RETAIN только EpochCounter, HighestJob, ActiveJob,
 PrintedJob, AppliedJob и CompletedCount. Команды, таймеры, признаки запуска,
-запросы ручного режима и выходы не должны восстанавливаться. После перезапуска
-действует RestartLock, требуется штатное восстановление и Reset. Старое задание
-не запускается повторно автоматически.
+запросы ручного режима и выходы остаются Non-retain. `Started` тоже должен быть
+Non-retain, чтобы ФБ обнаружил реинициализацию в RUN. `PreviousRunEpoch`
+подключён к последней эпохе в стандартном DB обмена. После перезапуска связь
+восстанавливается по heartbeat, а для движения с RestartLock нужен штатный Reset.
 
 ## Цикл
 

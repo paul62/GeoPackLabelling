@@ -139,9 +139,9 @@ class Parser:
 
 
 class Scan:
-    def __init__(self, folder=None):
+    def __init__(self, folder=None, source=None):
         folder = folder or Path(__file__).resolve().parents[1]/'source'
-        self.source = (folder / '02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')
+        self.source = source or (folder / '02_FB_LABELLER.scl').read_text(encoding='utf-8-sig')
         types = (folder / '01_Types.scl').read_text(encoding='utf-8-sig')
         self.types = {}
         self.now = 0
@@ -152,12 +152,15 @@ class Scan:
         self.variables = {}
         declaration = self.source.split('\nBEGIN\n', 1)[0]
         self.temporary = []
+        self.input_pins = []
         for kind, block in re.findall(r'\b(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_TEMP|VAR)\s*\n(.*?)END_VAR', declaration, re.S):
             for name, type_name, default in self.declarations(block):
                 self.variables[name] = self.initial(type_name, default)
+                if kind == 'VAR_INPUT' and type_name == 'Bool':
+                    self.input_pins.append(name)
                 if kind == 'VAR_TEMP':
                     self.temporary.append((name, type_name, default))
-        parser = Parser(self.source.split('\nBEGIN\n', 1)[1].split('END_FUNCTION_BLOCK')[0])
+        parser = Parser(self.source.split('\nBEGIN\n', 1)[1].split('END_FUNCTION')[0])
         self.code = parser.statements()
         assert parser.pos == len(parser.tokens)
 
@@ -251,13 +254,10 @@ class Scan:
         for name, typ, value in self.temporary:
             self.variables[name] = self.initial(typ, value)
         self.execute(self.code)
-        out = self.get('DEVICE_OUT')
-        assert not (out.ForwardValve and out.BackValve), 'Conflicting valve commands'
-        if out.Fault:
-            assert not any([out.Blow, out.Vacuum, out.ForwardValve, out.BackValve,
-                            out.PrintPermit, out.AppliedPulse]), 'Fault left an output active'
-        assert self.get('HMI_STS.ReadRevision') % 2 == 0
-        assert self.get('HMI_DIAG.ReadRevision') == self.get('HMI_STS.ReadRevision')
+        assert not (self.get('ForwardValve') and self.get('BackValve')), 'Conflicting valve commands'
+        if self.get('Fault'):
+            assert not any(self.get(name) for name in ('Blow', 'Vacuum', 'ForwardValve', 'BackValve',
+                                                      'PrintPermit', 'AppliedPulse')), 'Fault left an output active'
         return self
 
     def wait(self, ms):
@@ -274,10 +274,6 @@ class Scan:
         return self.scan()
 
     @property
-    def inputs(self):
-        return self.get('DEVICE_IN')
-
-    @property
     def status(self):
         return self.get('HMI_STS')
 
@@ -289,10 +285,10 @@ class Scan:
 def started():
     plc = Scan()
     plc.set('Enable', True)
-    plc.inputs.MachinePermit = True
-    plc.inputs.ApplyPermit = True
-    plc.inputs.PrinterReady = True
-    plc.inputs.Home = True
+    plc.set('MachinePermit', True)
+    plc.set('ApplyPermit', True)
+    plc.set('PrinterReady', True)
+    plc.set('Home', True)
     plc.set('FirstScan', True)
     plc.scan()
     assert plc.status.FaultCode == 12

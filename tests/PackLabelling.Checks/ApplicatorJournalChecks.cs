@@ -1,0 +1,44 @@
+using PackLabelling.Contracts;
+using PackLabelling.Core;
+
+internal static class ApplicatorJournalChecks {
+    public static Task ObservationAndRetention() {
+        var clock = new BatchPolicyChecks.Clock();
+        var options = new EquipmentOptions {
+            Plcs = [new() { Id = "roll", Role = PlcRole.RollApplicator }],
+            Markers = [new() { Id = MarkerId.Roll, ApplicatorPlcId = "roll" }]
+        };
+        var state = new RuntimeState(options,clock);
+        var frame = new PlcFrame(0,false,false,false,true,0,0,0,true,15,2,
+            Cycle:ApplicatorStep.Fault,FaultCode:ApplicatorFault.ReturnTimeout);
+        void Read(PlcFrame value) => state.Plc("roll",value,
+            new(PlcExecutionState.Running,clock.GetTimestamp(),clock.GetUtcNow(),null));
+        void Check(bool valid,string message) { if(!valid)throw new InvalidOperationException(message); }
+
+        Read(frame);
+        Read(frame);
+        Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:true,Code:10 } &&
+            state.ReadApplicatorJournal().Alarms.Single().Event=="Возникла","A repeated PLC frame duplicated or hid an alarm.");
+        clock.Utc=clock.Utc.AddSeconds(4);
+        Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:false,Code:null } &&
+            state.ReadApplicatorJournal().Alarms.Length==1,"Watchdog expiry presented a stale alarm or logged a false clear.");
+        Read(frame);
+        Check(state.ReadApplicatorJournal().Alarms.Length==1,"Reconnecting with the same alarm duplicated its entry.");
+
+        var healthy = frame with { Fault=false,FaultCode=ApplicatorFault.None,Cycle=ApplicatorStep.Idle };
+        Read(healthy);
+        Read(healthy with { Cycle=ApplicatorStep.Printing });
+        Read(healthy with { Cycle=ApplicatorStep.Printing });
+        var journal=state.ReadApplicatorJournal();
+        Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:true,Code:null } &&
+            journal.Alarms.Length==2 && journal.Alarms[0].Event=="Снята","Only a valid clear can end the current alarm.");
+        Check(journal.Work.Count(row=>row.Message=="Печать")==1,"Repeated polls duplicated the same cycle stage.");
+        for(int i=0;i<205;i++)state.LogApplicatorWork(MarkerId.Roll,"Рулон",i.ToString(),"Работа");
+        journal=state.ReadApplicatorJournal();
+        Check(journal.Work.Length==200 && journal.Work[0].Message=="204" && journal.Alarms.Length==2,
+            "Work entries must be bounded and must not evict the alarm journal.");
+        Check(new RuntimeState(options,clock).ReadApplicatorJournal() is { Alarms.Length:0,Work.Length:0 },
+            "A new service instance retained old journal entries.");
+        return Task.CompletedTask;
+    }
+}

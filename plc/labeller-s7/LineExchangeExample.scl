@@ -1,21 +1,4 @@
-// Import 01_Types.scl, DB_Interface.scl, then FB_Line_S7.scl. Assign actual DB numbers in TIA.
-// Write only LINE_IN from the existing machine program. Never feed HMI_STS back.
-DATA_BLOCK "DB_LINE_DATA"
-{ S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
-   VAR
-      Inputs : "UDT_LINE_INPUTS";
-      LineMarkingEnabled : Bool := TRUE;
-      PcConnected : Bool;
-      MarkingAvailable : Bool;
-      CommandPulse : Bool;
-      CommandCode : USInt;
-      JobSequence : UDInt;
-      RequestSequence : UDInt;
-   END_VAR
-BEGIN
-END_DATA_BLOCK
-
+﻿// Import 01_Types.scl, DB_Interface.scl, then FB_Line_S7.scl.
 DATA_BLOCK "DB_LINE_EXCHANGE_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0
@@ -30,20 +13,46 @@ FUNCTION "FC_LINE_EXCHANGE_CALL" : Void
 VERSION : 1.0
    VAR_INPUT
       FirstScan : Bool;
+      LINE_IN : "UDT_LINE_INPUTS";
+      LineMarkingEnabled : Bool := TRUE;
+   END_VAR
+   VAR_OUTPUT
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+      MarkingEnabled : Bool;
+      MarkingAvailable : Bool;
+      PcCommunicationFault : Bool;
+      CommandPulse : Bool;
+      CommandRejected : Bool;
+      Code : USInt;
+      JobSequence : UDInt;
+      RequestSequence : UDInt;
    END_VAR
 BEGIN
    "DB_LINE_EXCHANGE_INSTANCE"(
-      LINE_IN := "DB_LINE_DATA".Inputs,
-      LineMarkingEnabled := "DB_LINE_DATA".LineMarkingEnabled,
+      LINE_IN := #LINE_IN,
+      LineMarkingEnabled := #LineMarkingEnabled,
       FirstScan := #FirstScan,
+      PreviousRunEpoch := "DB_LABELLER_S7".HMI_STS.RunEpoch,
       HMI_SET := "DB_LABELLER_S7".HMI_SET,
       HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
-      HMI_STS := "DB_LABELLER_S7".HMI_STS,
-      HMI_DIAG := "DB_LABELLER_S7".HMI_DIAG,
-      PcConnected => "DB_LINE_DATA".PcConnected,
-      MarkingAvailable => "DB_LINE_DATA".MarkingAvailable,
-      CommandPulse => "DB_LINE_DATA".CommandPulse,
-      Code => "DB_LINE_DATA".CommandCode,
-      JobSequence => "DB_LINE_DATA".JobSequence,
-      RequestSequence => "DB_LINE_DATA".RequestSequence);
+      PcConnected => #PcConnected,
+      PcMarkingEnabled => #PcMarkingEnabled,
+      PcAutomaticEnabled => #PcAutomaticEnabled,
+      MarkingEnabled => #MarkingEnabled,
+      MarkingAvailable => #MarkingAvailable,
+      PcCommunicationFault => #PcCommunicationFault,
+      CommandPulse => #CommandPulse,
+      CommandRejected => #CommandRejected,
+      Code => #Code,
+      JobSequence => #JobSequence,
+      RequestSequence => #RequestSequence);
+
+   "FC_S7_PUBLISH"(
+      Publish := "DB_LINE_EXCHANGE_INSTANCE".HmiChanged,
+      Status := "DB_LINE_EXCHANGE_INSTANCE".HMI_STS,
+      Diagnosis := "DB_LINE_EXCHANGE_INSTANCE".HMI_DIAG,
+      WireStatus := "DB_LABELLER_S7".HMI_STS,
+      WireDiagnosis := "DB_LABELLER_S7".HMI_DIAG);
 END_FUNCTION

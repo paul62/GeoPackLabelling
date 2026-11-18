@@ -7,6 +7,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     private readonly List<SignalLamp> _inputs=[];
     private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",14),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",14);
     private readonly Label _cpu=Theme.Label("ЦПУ: неизвестно",14);
+    private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
     private readonly SignalLamp[] _exchange=Enumerable.Range(0,10).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
     private readonly List<(SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
@@ -17,12 +18,19 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,19,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
-        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,_cpu,.._exchange,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Controls.AddRange([_line,_title,_status,_heartbeat,_replyAge,_cpu,.._exchange,_alarm,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
     }
     internal void SetLine(PlcView? plc,bool online,string productCode) {
         _hasLine=plc is not null;_line.Visible=_hasLine;_line.SetView(plc,online,productCode);PerformLayout();
+    }
+    internal void SetAlarm(ApplicatorAlarmView? alarm,bool online) {
+        bool known=online&&alarm?.Known==true;
+        ushort? code=known?alarm!.Code:null;
+        _alarm.Text=!known?"Нет данных об авариях":code is null?"Аварий нет":$"Авария {code} · {alarm!.Message}";
+        _alarm.ForeColor=!known?Theme.Muted:code is null?Theme.Green:Theme.Red;
+        _notes.SetToolTip(_alarm,_alarm.Text);
     }
     public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite) {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
@@ -93,7 +101,8 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         Place(_replyAge,0,32,Math.Max(half,full-144),22);
         Place(_cpu,Math.Max(right,full-138),32,Math.Min(half,138),22);
         Place(_heartbeat,0,54,full,34);
-        for (int i=0;i<_exchange.Length;i++) Place(_exchange[i],i%2*right,90+i/2*21,half,21);
+        for (int i=0;i<_exchange.Length;i++) Place(_exchange[i],i%2*right,90+i/2*18,half,18);
+        Place(_alarm,0,180,full,18);
         Place(_mode,0,198,full,22);
         int inputWidth=Math.Max(1,(full-gap)*2/5);
         int outputsLeft=inputWidth+gap;

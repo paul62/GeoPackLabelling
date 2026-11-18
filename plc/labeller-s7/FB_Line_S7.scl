@@ -1,4 +1,4 @@
-﻿// Import the common UDTs first. Call this bridge once per scan; bind all four HMI roots to DB_LABELLER_S7.
+﻿// Call once per scan. Publish HMI_STS and HMI_DIAG through FC_S7_PUBLISH after the FB call.
 FUNCTION_BLOCK "FB_Line_S7"
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 0.1
@@ -6,14 +6,17 @@ VERSION : 0.1
       LINE_IN : "UDT_LINE_INPUTS"; // Independent business inputs; HMI_STS is output only.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
       FirstScan : Bool; // CPU system-memory FirstScan bit, TRUE only on the first cyclic scan after STARTUP.
+      PreviousRunEpoch : UDInt; // Last published epoch in the standard exchange DB.
    END_VAR
    VAR_IN_OUT
+      // Read-only in this FB. The revision checks read the live PC buffers.
       HMI_SET : "UDT_LABELLER_HMI_SET"; // PC owns writes.
       HMI_CMD : "UDT_LABELLER_HMI_CMD"; // PC owns writes.
-      HMI_STS : "UDT_LABELLER_HMI_STS"; // This FB owns writes.
-      HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
    END_VAR
    VAR_OUTPUT
+      HMI_STS : "UDT_LABELLER_HMI_STS";
+      HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
+      HmiChanged : Bool;
       PcConnected : Bool;
       PcMarkingEnabled : Bool;
       PcAutomaticEnabled : Bool;
@@ -33,6 +36,7 @@ VERSION : 0.1
       LastRequest : UDInt;
       HasAccepted : Bool;
       EpochCounter : UDInt; // RETAIN, never reset/reuse during normal STOP/RUN or power cycling.
+      Started : Bool; // Non-retentive, cleared when the instance is reinitialized.
       HeartbeatCounter : UDInt;
       EpochExhausted : Bool;
       PcLastHeartbeat : UDInt;
@@ -42,11 +46,9 @@ VERSION : 0.1
       PcTimer : TON_TIME;
    END_VAR
    VAR_TEMP
+      Initializing : Bool;
       Before : UDInt;
       After : UDInt;
-      ReadBase : UDInt;
-      Preparing : UDInt;
-      Committed : UDInt;
       IncomingJob : UDInt;
       IncomingCode : USInt;
       IncomingRequest : UDInt;
@@ -68,10 +70,14 @@ VERSION : 0.1
 BEGIN
    #CommandPulse := FALSE;
    #CommandRejected := FALSE;
-   IF #FirstScan THEN
-      IF #EpochCounter = UDINT#4294967295 THEN
-         #EpochExhausted := TRUE;
-      ELSE
+   #Initializing := #FirstScan OR NOT #Started;
+   IF #Initializing THEN
+      #Started := TRUE;
+      IF #PreviousRunEpoch > #EpochCounter THEN
+         #EpochCounter := #PreviousRunEpoch;
+      END_IF;
+      #EpochExhausted := (#EpochCounter = UDINT#4294967295);
+      IF NOT #EpochExhausted THEN
          #EpochCounter := #EpochCounter + UDINT#1;
       END_IF;
       // Discard commands stored/written while STOP. They must never become a pulse in RUN.
@@ -82,11 +88,11 @@ BEGIN
       #PcAutomaticMode := FALSE;
       #HeartbeatCounter := UDINT#0;
    END_IF;
-   #Executing := NOT #FirstScan AND (#EpochCounter <> UDINT#0) AND NOT #EpochExhausted;
+   #Executing := NOT #Initializing AND (#EpochCounter <> UDINT#0) AND NOT #EpochExhausted;
    // PC state has its own seqlock and cannot replay a mechanical command.
    #PcChanged := FALSE;
    #PcBeforeRead := #HMI_CMD.PcStateRevision;
-   IF #Executing AND NOT #FirstScan AND ((#PcBeforeRead MOD UDINT#2) = UDINT#0) THEN
+   IF #Executing AND ((#PcBeforeRead MOD UDINT#2) = UDINT#0) THEN
       #IncomingPcHeartbeat := #HMI_CMD.PcHeartbeat;
       #IncomingPcEpoch := #HMI_CMD.PcRunEpoch;
       #IncomingPcMarking := #HMI_CMD.PcMarkingEnabled;
@@ -106,7 +112,7 @@ BEGIN
    #PcSettingsValid := #HMI_SET.PcWatchdogEnabled AND
       ((#HMI_SET.SetRevision MOD UDINT#2) = UDINT#0) AND
       (#HMI_SET.PcWatchdogTimeout_ms >= DINT#1000) AND (#HMI_SET.PcWatchdogTimeout_ms <= DINT#60000);
-   #PcTimer(IN := #PcSettingsValid AND NOT #PcChanged AND NOT #FirstScan,
+   #PcTimer(IN := #PcSettingsValid AND NOT #PcChanged AND NOT #Initializing,
       PT := DINT_TO_TIME(#HMI_SET.PcWatchdogTimeout_ms));
    IF #PcTimer.Q OR NOT #Executing OR NOT #PcSettingsValid THEN #PcQualification := USINT#0; END_IF;
    #PcConnected := #Executing AND #PcSettingsValid AND (#PcQualification >= USINT#2) AND NOT #PcTimer.Q;
@@ -153,7 +159,7 @@ BEGIN
    #NextStatus.Ready := #LINE_IN.Ready AND NOT #PcCommunicationFault;
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
    #Before := #HMI_CMD.CommandRevision;
-   IF NOT #FirstScan AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
+   IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
       #IncomingJob := #HMI_CMD.JobSequence;
       #IncomingCode := #HMI_CMD.CommandCode;
       #IncomingRequest := #HMI_CMD.RequestSequence;
@@ -187,7 +193,7 @@ BEGIN
       END_IF;
    END_IF;
 
-   // Publish only when something changes. Incrementing every PLC scan can starve a reader.
+   // Signal changes to the wire publisher. Updating its revision every scan can starve the reader.
    #Changed :=
       (#HMI_STS.ContractVersion <> UDINT#4) OR
       (#HMI_STS.RequestSequence <> #NextStatus.RequestSequence) OR
@@ -222,29 +228,13 @@ BEGIN
       (#HMI_STS.VacuumActive <> #NextStatus.VacuumActive) OR
       (#HMI_STS.ForwardActive <> #NextStatus.ForwardActive) OR
       (#HMI_STS.BackActive <> #NextStatus.BackActive) OR
-      ((#HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0) OR
       (#HMI_DIAG.PcHeartbeatHealthy <> #PcConnected) OR
       (#HMI_DIAG.PcMarkingEnabled <> #PcMarkingEnabled) OR
       (#HMI_DIAG.PcAutomaticEnabled <> #PcAutomaticEnabled) OR
       (#HMI_DIAG.PcCommunicationFault <> #PcCommunicationFault) OR
       (#HMI_DIAG.InterfaceVersion <> UDINT#4);
-   IF #Changed THEN
-      #ReadBase := #HMI_STS.ReadRevision;
-      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
-         IF #ReadBase = UDINT#4294967295 THEN
-            #ReadBase := UDINT#0;
-         ELSE
-            #ReadBase := #ReadBase + UDINT#1;
-         END_IF;
-      END_IF;
-      #Preparing := #ReadBase + UDINT#1;
-      IF #Preparing = UDINT#4294967295 THEN
-         #Committed := UDINT#0;
-      ELSE
-         #Committed := #Preparing + UDINT#1;
-      END_IF;
-      #HMI_STS.ReadRevision := #Preparing;
-      #HMI_DIAG.ReadRevision := #Preparing;
+   #HmiChanged := #Changed OR #Initializing;
+   IF #HmiChanged THEN
       #HMI_STS.ContractVersion := UDINT#4;
       #HMI_STS.RequestSequence := #NextStatus.RequestSequence;
       #HMI_STS.Request := #NextStatus.Request;
@@ -285,8 +275,6 @@ BEGIN
       #HMI_DIAG.PcMarkingEnabled := #PcMarkingEnabled;
       #HMI_DIAG.PcAutomaticEnabled := #PcAutomaticEnabled;
       #HMI_DIAG.PcCommunicationFault := #PcCommunicationFault;
-      #HMI_DIAG.ReadRevision := #Committed;
-      #HMI_STS.ReadRevision := #Committed;
    END_IF;
 END_FUNCTION_BLOCK
 

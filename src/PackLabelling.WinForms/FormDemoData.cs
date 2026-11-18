@@ -21,6 +21,12 @@ internal sealed class FormDemoData {
     private readonly PlcView[] _plcs;
     private readonly Guid _traceSession=Guid.NewGuid();
     private readonly PlcTraceEntry[] _trace;
+    private readonly ApplicatorAlarmView[] _applicatorAlarms=[
+        new(MarkerId.Roll,true),new(MarkerId.PalletSide1,true,10,"Тайм-аут возврата в начальное положение"),new(MarkerId.PalletSide2,true)];
+    private readonly ApplicatorJournalView _applicatorJournal=new(
+        [new(3,DateTimeOffset.UtcNow,MarkerId.PalletSide1,"Возникла","10 · Тайм-аут возврата в начальное положение")],
+        [new(2,DateTimeOffset.UtcNow,MarkerId.PalletSide1,"Цикл ПЛК","Возврат"),
+            new(1,DateTimeOffset.UtcNow,MarkerId.Roll,"Готово","034827 — нанесение подтверждено")]);
     private readonly PlcServiceIoView[] _io;
     private EquipmentConnectionSettings _settings;
     internal static readonly string[] ArticleColumns=["LabelTemplate","BatchNumber","BatchDate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
@@ -45,12 +51,15 @@ internal sealed class FormDemoData {
     public UiSnapshot Snapshot(){lock(_gate)return SnapshotCore();}
     private UiSnapshot SnapshotCore()=>new(_revision,true,false,true,_product,_roll,_pallet,_markers.ToArray(),_plcs.ToArray(),_journal.ToArray(),_history.ToArray(),
         new(true,0,DateTimeOffset.UtcNow,null),_previews.Values.ToArray(),new(_product.Code,true,DateTimeOffset.UtcNow),
-        new(_rollEnabled,_palletEnabled,!_markers[0].CanApply,!_markers.Skip(1).Any(m=>m.CanApply)),[],new(_settings.LineNumber,false,false),_io.ToArray(),[]);
+        new(_rollEnabled,_palletEnabled,!_markers[0].CanApply,!_markers.Skip(1).Any(m=>m.CanApply)),[],new(_settings.LineNumber,false,false),_io.ToArray(),[],
+        ApplicatorAlarms:_applicatorAlarms);
     public UiReply Handle(UiRequest request) {
         lock(_gate) {
             try {
                 switch(request.Kind) {
                     case CommandKind.Snapshot:return Reply(request);
+                    case CommandKind.ReadApplicatorJournal:
+                        return new(request.Id,true,"",SnapshotCore(),ApplicatorJournal:_applicatorJournal);
                     case CommandKind.ReadPlcTrace:
                         long after=request.TraceSession==_traceSession?request.TraceAfter:0;
                         return new(request.Id,true,"",SnapshotCore(),PlcTrace:new(_traceSession,_trace.Length,

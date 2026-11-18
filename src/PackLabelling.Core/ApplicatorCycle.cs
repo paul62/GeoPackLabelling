@@ -7,7 +7,9 @@ public enum ApplicatorFault : ushort {
     None=0, LabelBeforePrint=1, PadBeforePrint=2, NotHome=3, LowerLimit=4,
     PrintTimeout=5, NoLabelAfterPrint=6, LabelLost=7, ForwardTimeout=8,
     LabelNotReleased=9, ReturnTimeout=10, PermissionLost=11, RestartRequired=12,
-    PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15, PcHeartbeatLost=16
+    PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15, PcHeartbeatLost=16,
+    PrinterNotReady=17, ApplyRequestTimeout=18, ApplyPermissionLost=19, ConflictingServiceCommands=20,
+    ServiceTimeout=21, ServiceDuringCycle=22, EpochExhausted=23
 }
 public sealed class ApplicatorParameters {
     public int BlowLeadMs {get;set;}=100;
@@ -130,6 +132,13 @@ public static class ApplicatorAlarms {
         ApplicatorFault.SensorConflict=>"Противоречие датчиков начального положения и подушки",
         ApplicatorFault.InvalidParameters=>"Некорректные параметры цикла",
         ApplicatorFault.PcHeartbeatLost=>"Нет связи с ПК маркировки",
+        ApplicatorFault.PrinterNotReady=>"Принтер не готов",
+        ApplicatorFault.ApplyRequestTimeout=>"Истекло время ожидания запроса нанесения",
+        ApplicatorFault.ApplyPermissionLost=>"Потеряно разрешение на нанесение",
+        ApplicatorFault.ConflictingServiceCommands=>"Конфликт сервисных команд",
+        ApplicatorFault.ServiceTimeout=>"Истекло допустимое время включения сервисного выхода",
+        ApplicatorFault.ServiceDuringCycle=>"Сервисный режим включён во время цикла",
+        ApplicatorFault.EpochExhausted=>"Исчерпан счётчик запусков блока обмена",
         _=>"Авария аппликатора: "+(ushort)fault
     };
 }

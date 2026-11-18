@@ -6,24 +6,15 @@ internal sealed class MarkerControl : BorderPanel {
         _printer=Theme.Label("● ПРИНТЕР: НЕТ СВЯЗИ",18),_applicator=Theme.Label("● АППЛИКАТОР: НЕТ СВЯЗИ",18);
     private readonly Button _print=Theme.Button("ПЕЧАТЬ"),_apply=Theme.Button("НАНЕСЕНИЕ"),_reset=Theme.Button("СБРОС");
     private readonly ToolTip _notes=new();
-    private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",14),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",14);
     public Func<MarkerId,CommandKind,Task>? Command;
     public MarkerControl(MarkerId id) {
         _id=id;Name="Marker"+id;BackColor=Theme.Card;
         _title.Text=id switch{MarkerId.Roll=>"МАРКИРАТОР РУЛОНА",MarkerId.PalletSide1=>"МАРКИРАТОР ПОДДОНА 1",_=>"МАРКИРАТОР ПОДДОНА 2"};
         _phase.TextAlign=ContentAlignment.MiddleRight;
-        Controls.AddRange([_title,_phase,_printer,_applicator,_heartbeat,_replyAge,_print,_apply,_reset]);
+        Controls.AddRange([_title,_phase,_printer,_applicator,_print,_apply,_reset]);
         _print.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Print);};
         _apply.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Apply);};
         _reset.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Reset);};
-    }
-    public void SetExchange(PlcView? plc,bool online) {
-        _heartbeat.Text=PlcExchangeText.Counters(plc,online);_replyAge.Text=PlcExchangeText.ReplyAge(plc,DateTimeOffset.UtcNow);
-        _heartbeat.ForeColor=!online||plc?.CanCommand!=true||plc.Exchange?.PcHeartbeatHealthy==false?Theme.Red:
-            plc.Exchange?.PcHeartbeat is not null&&plc.Exchange.PcHeartbeatHealthy==true?Theme.Green:Color.DarkOrange;
-        _replyAge.ForeColor=online&&plc?.CanCommand==true?Theme.Muted:Theme.Red;
-        _notes.SetToolTip(_heartbeat,_heartbeat.Text+"\n"+PlcExchangeText.PcAcknowledgement(plc,online)+"\nПодробные сигналы обмена — на вкладке СЕРВИС.");
-        _notes.SetToolTip(_replyAge,"Последний ответ протокола ПЛК: "+(plc is null||plc.LastSeen==DateTimeOffset.MinValue?"ещё не получен":plc.LastSeen.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss.fff")));
     }
     public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,bool plcRunning,bool markingEnabled=true,bool productMatches=true) {
         _phase.Text=!serviceOnline?"Нет связи":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
@@ -47,7 +38,6 @@ internal sealed class MarkerControl : BorderPanel {
         _title.SetBounds(12,12,Math.Max(1,Width-204),24);_phase.SetBounds(Math.Max(12,Width-186),12,174,24);
         _printer.SetBounds(12,42,Math.Max(1,Width/2-18),24);
         _applicator.SetBounds(Width/2+6,42,Math.Max(1,Width/2-18),24);
-        _heartbeat.SetBounds(12,72,Math.Max(1,Width/2-18),22);_replyAge.SetBounds(Width/2+6,72,Math.Max(1,Width/2-18),22);
         int column=Math.Max(1,(Width-24)/3);
         _print.SetBounds(6,100,column,56);_apply.SetBounds(12+column,100,column,56);_reset.SetBounds(18+2*column,100,column,56);
     }
@@ -55,7 +45,7 @@ internal sealed class MarkerControl : BorderPanel {
     internal void CheckLayout() {
         LayoutAudit.Check(this);
         var buttons=new[]{_print,_apply,_reset};
-        if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top-_heartbeat.Bottom!=6)
+        if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top<=_applicator.Bottom)
             throw new InvalidOperationException("Marker captions must have 12px insets and remain clear of the buttons.");
         if(buttons.Any(b=>b.Height!=56||b.Width!=buttons[0].Width||!ClientRectangle.Contains(b.Bounds))||
             !buttons.Select(b=>b.Text).SequenceEqual(new[]{"ПЕЧАТЬ","НАНЕСЕНИЕ","СБРОС"}))throw new InvalidOperationException("Marker control geometry differs.");

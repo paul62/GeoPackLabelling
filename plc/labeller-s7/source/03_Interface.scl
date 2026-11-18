@@ -17,15 +17,56 @@ VERSION : 1.0
 BEGIN
 END_DATA_BLOCK
 
-DATA_BLOCK "DB_LABELLER_IO"
-{ S7_Optimized_Access := 'TRUE' }
+// Keep this FC and the wire DBs in standard access. WireStatus and WireDiagnosis must be
+// direct references to standard DB fields so the odd revision is visible before the copy.
+FUNCTION "FC_S7_PUBLISH" : Void
+{ S7_Optimized_Access := 'FALSE' }
 VERSION : 1.0
-   VAR
-      Inputs : "UDT_LABELLER_INPUTS";
-      Outputs : "UDT_LABELLER_OUTPUTS";
+   VAR_INPUT
+      Publish : Bool;
+      Status : "UDT_LABELLER_HMI_STS";
+      Diagnosis : "UDT_LABELLER_HMI_DIAG";
+   END_VAR
+   VAR_IN_OUT
+      WireStatus : "UDT_LABELLER_HMI_STS";
+      WireDiagnosis : "UDT_LABELLER_HMI_DIAG";
+   END_VAR
+   VAR_TEMP
+      StatusCopy : "UDT_LABELLER_HMI_STS";
+      DiagnosisCopy : "UDT_LABELLER_HMI_DIAG";
+      ReadBase : UDInt;
+      Preparing : UDInt;
+      Committed : UDInt;
    END_VAR
 BEGIN
-END_DATA_BLOCK
+   IF #Publish OR (#WireStatus.RunEpoch <> #Status.RunEpoch) OR
+      (#WireStatus.ContractVersion <> #Status.ContractVersion) OR
+      (#WireDiagnosis.InterfaceVersion <> #Diagnosis.InterfaceVersion) OR
+      ((#WireStatus.ReadRevision MOD UDINT#2) <> UDINT#0) OR
+      (#WireStatus.ReadRevision <> #WireDiagnosis.ReadRevision) THEN
+      // Continue the wire revision even when the FB instance was reset mid-run.
+      #ReadBase := #WireStatus.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
+         ELSE #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #Preparing := #ReadBase + UDINT#1;
+      IF #Preparing = UDINT#4294967295 THEN #Committed := UDINT#0;
+      ELSE #Committed := #Preparing + UDINT#1;
+      END_IF;
+      #StatusCopy := #Status;
+      #DiagnosisCopy := #Diagnosis;
+      #StatusCopy.ReadRevision := #Preparing;
+      #DiagnosisCopy.ReadRevision := #Preparing;
+      #WireStatus.ReadRevision := #Preparing;
+      #WireDiagnosis.ReadRevision := #Preparing;
+      #WireStatus := #StatusCopy;
+      #WireDiagnosis := #DiagnosisCopy;
+      #WireDiagnosis.ReadRevision := #Committed;
+      #WireStatus.ReadRevision := #Committed;
+   END_IF;
+END_FUNCTION
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
@@ -34,26 +75,70 @@ VERSION : 1.0
 BEGIN
 END_DATA_BLOCK
 
-// Call this FC unconditionally ONCE per OB1 scan.
-// Map physical inputs BEFORE, and physical outputs AFTER, this call in OB1.
-// Read actual Q image into Inputs.*OutputReadback before the call (one-scan latency).
-// The PC writes only the dedicated HMI_SET and HMI_CMD interface.
+// Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
 VERSION : 1.0
    VAR_INPUT
       FirstScan : Bool;
       ApplicationEnable : Bool;
+      MachinePermit : Bool; // Normalized physical permissive. Assigned from local machine inputs.
+      ApplyPermit : Bool; // Product stationary / correct position, from machine logic.
+      ServicePermit : Bool; // Local physical service selector / machine service authorization.
+      PrinterReady : Bool;
+      Home : Bool;
+      LabelPresent : Bool;
+      PadContact : Bool;
+      LowerLimit : Bool;
+      PrintFinished : Bool; // Physical printer EndOfPrint, NOT Windows spooler completion.
+      BlowOutputReadback : Bool; // Actual PLC Q process image, mapped by caller.
+      VacuumOutputReadback : Bool;
+      ForwardOutputReadback : Bool;
+      BackOutputReadback : Bool;
+   END_VAR
+   VAR_OUTPUT
+      Blow : Bool;
+      Vacuum : Bool;
+      ForwardValve : Bool;
+      BackValve : Bool;
+      PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
+      AppliedPulse : Bool; // One scan only. Read AppliedSequence through S7.
+      Ready : Bool;
+      Fault : Bool;
    END_VAR
 BEGIN
    "DB_LABELLER_INSTANCE"(
       FirstScan := #FirstScan,
       Enable := #ApplicationEnable,
-      DEVICE_IN := "DB_LABELLER_IO".Inputs,
+      PreviousRunEpoch := "DB_LABELLER_S7".HMI_STS.RunEpoch,
+      MachinePermit := #MachinePermit,
+      ApplyPermit := #ApplyPermit,
+      ServicePermit := #ServicePermit,
+      PrinterReady := #PrinterReady,
+      Home := #Home,
+      LabelPresent := #LabelPresent,
+      PadContact := #PadContact,
+      LowerLimit := #LowerLimit,
+      PrintFinished := #PrintFinished,
+      BlowOutputReadback := #BlowOutputReadback,
+      VacuumOutputReadback := #VacuumOutputReadback,
+      ForwardOutputReadback := #ForwardOutputReadback,
+      BackOutputReadback := #BackOutputReadback,
       HMI_SET := "DB_LABELLER_S7".HMI_SET,
       HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
-      HMI_STS => "DB_LABELLER_S7".HMI_STS,
-      HMI_DIAG => "DB_LABELLER_S7".HMI_DIAG,
-      DEVICE_OUT => "DB_LABELLER_IO".Outputs);
-END_FUNCTION
+      Blow => #Blow,
+      Vacuum => #Vacuum,
+      ForwardValve => #ForwardValve,
+      BackValve => #BackValve,
+      PrintPermit => #PrintPermit,
+      AppliedPulse => #AppliedPulse,
+      Ready => #Ready,
+      Fault => #Fault);
 
+   "FC_S7_PUBLISH"(
+      Publish := "DB_LABELLER_INSTANCE".HmiChanged,
+      Status := "DB_LABELLER_INSTANCE".HMI_STS,
+      Diagnosis := "DB_LABELLER_INSTANCE".HMI_DIAG,
+      WireStatus := "DB_LABELLER_S7".HMI_STS,
+      WireDiagnosis := "DB_LABELLER_S7".HMI_DIAG);
+END_FUNCTION

@@ -53,7 +53,9 @@ internal sealed class MainForm : Form {
     private readonly DataGridView _historyGrid=new();
     private readonly Label _serviceState=Theme.Label("ОБОРУДОВАНИЕ",24);
     private readonly Button _plcExchange=Theme.Button("Обмен с ПЛК");
+    private readonly Button _applicatorJournals=Theme.Button("Журналы аппликаторов");
     private PlcExchangeForm? _plcExchangeForm;
+    private ApplicatorJournalForm? _applicatorJournalForm;
     private readonly TableLayoutPanel _serviceList=new(){AutoScroll=false,ColumnCount=3,RowCount=1,GrowStyle=TableLayoutPanelGrowStyle.FixedSize,BackColor=Theme.Canvas};
     private readonly ServiceEquipmentCard[] _serviceCards=[new("РУЛОН"),new("ПОДДОН 1"),new("ПОДДОН 2")];
     private readonly PreviewsPanel _previews;
@@ -81,7 +83,13 @@ internal sealed class MainForm : Form {
         Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface,_notice]);
         _tabSurface.Controls.AddRange([_articles,_previews,_historyPage,_settings,_servicePage]);
         _historyPage.Controls.AddRange([_historyHeading,_historyGrid,_historyOpen]);
-        _servicePage.Controls.AddRange([_serviceState,_serviceList,_plcExchange]);
+        _servicePage.Controls.AddRange([_serviceState,_serviceList,_applicatorJournals,_plcExchange]);
+        _applicatorJournals.Font=Theme.Font(17);
+        _applicatorJournals.Click+=(_,_)=>{
+            if(_applicatorJournalForm is {IsDisposed:false}){_applicatorJournalForm.Activate();return;}
+            _applicatorJournalForm=new(_client);
+            _applicatorJournalForm.Show(this);
+        };
         _plcExchange.Font=Theme.Font(17);
         _plcExchange.Click+=(_,_)=>{
             if(_plcExchangeForm is {IsDisposed:false}){_plcExchangeForm.Activate();return;}
@@ -245,7 +253,8 @@ internal sealed class MainForm : Form {
         foreach(var view in new Control[]{_articles,_previews,_historyPage,_settings,_servicePage})view.SetBounds(0,0,page.Width,page.Height);
         _historyHeading.SetBounds(12,8,Math.Max(1,page.Width-292),48);_historyOpen.SetBounds(page.Width-268,8,256,56);
         _historyGrid.SetBounds(12,76,Math.Max(1,page.Width-24),Math.Max(1,page.Height-88));
-        _serviceState.SetBounds(12,6,Math.Max(1,page.Width-238),40);
+        _serviceState.SetBounds(12,6,Math.Max(1,page.Width-490),40);
+        _applicatorJournals.SetBounds(page.Width-466,6,240,40);
         _plcExchange.SetBounds(page.Width-214,6,202,40);
         _serviceList.SetBounds(6,52,Math.Max(1,page.Width-12),Math.Max(1,page.Height-58));
         if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
@@ -346,12 +355,11 @@ internal sealed class MainForm : Form {
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
                 s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite);
+            _serviceCards[i].SetAlarm(s.ApplicatorAlarms?.FirstOrDefault(a=>a.Marker==(MarkerId)i),_online);
             _serviceCards[i].SetLine(s.Plcs.SingleOrDefault(p=>p.Role==lines[i]),_online,s.Product.Code);
         }
     }
     private void UpdateExchangeAge() {
-        PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
-        for(int i=0;i<roles.Length;i++)_markers[i].SetExchange(_snapshot?.Plcs.SingleOrDefault(p=>p.Role==roles[i]),_online);
         if(_snapshot is {} snapshot)UpdateService(snapshot);
     }
     private void ShowMode(Label label,Control checkbox,bool enabled,bool automatic,string? reason) {
@@ -499,7 +507,10 @@ internal sealed class MainForm : Form {
                 if(tab==5) {
                     if(_serviceState.Bounds.IntersectsWith(_plcExchange.Bounds)||_serviceList.Bounds.IntersectsWith(_plcExchange.Bounds))
                         throw new InvalidOperationException("PLC exchange button overlaps service controls.");
+                    if(new[]{_serviceState,_plcExchange,(Control)_serviceList}.Any(c=>c.Bounds.IntersectsWith(_applicatorJournals.Bounds)))
+                        throw new InvalidOperationException("Applicator journals button overlaps service controls.");
                     if(_client.IsFormTest){using var exchange=new PlcExchangeForm(_client,_snapshot?.Plcs??[]);await exchange.CheckAsync();}
+                    if(_client.IsFormTest){using var journals=new ApplicatorJournalForm(_client);await journals.CheckAsync();}
                     _serviceList.PerformLayout();
                     if(_serviceList.AutoScroll||_serviceList.VerticalScroll.Visible||_serviceList.HorizontalScroll.Visible||_serviceList.Controls.Count!=3)
                         throw new InvalidOperationException("Service equipment must occupy three columns without scrolling.");

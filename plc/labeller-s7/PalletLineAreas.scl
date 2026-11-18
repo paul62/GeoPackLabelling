@@ -26,6 +26,57 @@ VERSION : 1.0
 BEGIN
 END_DATA_BLOCK
 
+// Call unconditionally once per OB1. FirstScan is the CPU first-cycle system bit.
+// Mark DB_PALLET_LINE_SIDE1_INSTANCE.EpochCounter RETAIN in TIA.
+FUNCTION "FC_PALLET_SIDE1_EXCHANGE_CALL" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+   VAR_INPUT
+      FirstScan : Bool;
+      LINE_IN : "UDT_LINE_INPUTS";
+      LineMarkingEnabled : Bool := TRUE;
+   END_VAR
+   VAR_OUTPUT
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+      MarkingEnabled : Bool;
+      MarkingAvailable : Bool;
+      PcCommunicationFault : Bool;
+      CommandPulse : Bool;
+      CommandRejected : Bool;
+      Code : USInt;
+      JobSequence : UDInt;
+      RequestSequence : UDInt;
+   END_VAR
+BEGIN
+   "DB_PALLET_LINE_SIDE1_INSTANCE"(
+      LINE_IN := #LINE_IN,
+      LineMarkingEnabled := #LineMarkingEnabled,
+      FirstScan := #FirstScan,
+      PreviousRunEpoch := "DB_PALLET_SIDE1".HMI_STS.RunEpoch,
+      HMI_SET := "DB_PALLET_SIDE1".HMI_SET,
+      HMI_CMD := "DB_PALLET_SIDE1".HMI_CMD,
+      PcConnected => #PcConnected,
+      PcMarkingEnabled => #PcMarkingEnabled,
+      PcAutomaticEnabled => #PcAutomaticEnabled,
+      MarkingEnabled => #MarkingEnabled,
+      MarkingAvailable => #MarkingAvailable,
+      PcCommunicationFault => #PcCommunicationFault,
+      CommandPulse => #CommandPulse,
+      CommandRejected => #CommandRejected,
+      Code => #Code,
+      JobSequence => #JobSequence,
+      RequestSequence => #RequestSequence);
+
+   "FC_S7_PUBLISH"(
+      Publish := "DB_PALLET_LINE_SIDE1_INSTANCE".HmiChanged,
+      Status := "DB_PALLET_LINE_SIDE1_INSTANCE".HMI_STS,
+      Diagnosis := "DB_PALLET_LINE_SIDE1_INSTANCE".HMI_DIAG,
+      WireStatus := "DB_PALLET_SIDE1".HMI_STS,
+      WireDiagnosis := "DB_PALLET_SIDE1".HMI_DIAG);
+END_FUNCTION
+
 DATA_BLOCK "DB_PALLET_SIDE2"
 { S7_Optimized_Access := 'FALSE' }
 VERSION : 1.0
@@ -51,4 +102,55 @@ VERSION : 1.0
 "FB_Line_S7"
 BEGIN
 END_DATA_BLOCK
+
+// Call unconditionally once per OB1. FirstScan is the CPU first-cycle system bit.
+// Mark DB_PALLET_LINE_SIDE2_INSTANCE.EpochCounter RETAIN in TIA.
+FUNCTION "FC_PALLET_SIDE2_EXCHANGE_CALL" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 1.0
+   VAR_INPUT
+      FirstScan : Bool;
+      LINE_IN : "UDT_LINE_INPUTS";
+      LineMarkingEnabled : Bool := TRUE;
+   END_VAR
+   VAR_OUTPUT
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+      MarkingEnabled : Bool;
+      MarkingAvailable : Bool;
+      PcCommunicationFault : Bool;
+      CommandPulse : Bool;
+      CommandRejected : Bool;
+      Code : USInt;
+      JobSequence : UDInt;
+      RequestSequence : UDInt;
+   END_VAR
+BEGIN
+   "DB_PALLET_LINE_SIDE2_INSTANCE"(
+      LINE_IN := #LINE_IN,
+      LineMarkingEnabled := #LineMarkingEnabled,
+      FirstScan := #FirstScan,
+      PreviousRunEpoch := "DB_PALLET_SIDE2".HMI_STS.RunEpoch,
+      HMI_SET := "DB_PALLET_SIDE2".HMI_SET,
+      HMI_CMD := "DB_PALLET_SIDE2".HMI_CMD,
+      PcConnected => #PcConnected,
+      PcMarkingEnabled => #PcMarkingEnabled,
+      PcAutomaticEnabled => #PcAutomaticEnabled,
+      MarkingEnabled => #MarkingEnabled,
+      MarkingAvailable => #MarkingAvailable,
+      PcCommunicationFault => #PcCommunicationFault,
+      CommandPulse => #CommandPulse,
+      CommandRejected => #CommandRejected,
+      Code => #Code,
+      JobSequence => #JobSequence,
+      RequestSequence => #RequestSequence);
+
+   "FC_S7_PUBLISH"(
+      Publish := "DB_PALLET_LINE_SIDE2_INSTANCE".HmiChanged,
+      Status := "DB_PALLET_LINE_SIDE2_INSTANCE".HMI_STS,
+      Diagnosis := "DB_PALLET_LINE_SIDE2_INSTANCE".HMI_DIAG,
+      WireStatus := "DB_PALLET_SIDE2".HMI_STS,
+      WireDiagnosis := "DB_PALLET_SIDE2".HMI_DIAG);
+END_FUNCTION
 

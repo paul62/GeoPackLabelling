@@ -22,9 +22,19 @@ class Line(Scan):
         self.advance_pc()
         for name,typ,value in self.temporary:self.variables[name]=self.initial(typ,value)
         self.execute(self.code)
-        assert self.status.ReadRevision%2==0
-        assert self.status.ReadRevision==self.diag.ReadRevision
         return self
+
+class Publisher(Scan):
+    def __init__(self):
+        source=(BASE/'03_Interface.scl').read_text(encoding='utf-8-sig')
+        source='FUNCTION "FC_S7_PUBLISH"'+source.split('FUNCTION "FC_S7_PUBLISH"',1)[1]
+        super().__init__(source=source)
+        self.writes=[]
+
+    def set(self,path,value):
+        if path.startswith('Wire'):
+            self.writes.append((path,self.get('WireStatus.ReadRevision'),self.get('WireDiagnosis.ReadRevision')))
+        super().set(path,value)
 
 def started():
     line=Line();line.set('FirstScan',True);line.scan()
@@ -32,6 +42,51 @@ def started():
     line.set('FirstScan',False);line.pc_auto=True;line.wait(220);return line
 
 class Checks(unittest.TestCase):
+    def test_standard_db_publication_marks_both_bodies_odd_then_commits_status_last(self):
+        p=Publisher()
+        p.set('WireStatus.ReadRevision',2**32-2)
+        p.set('WireDiagnosis.ReadRevision',2**32-2)
+        p.set('Status.ContractVersion',4)
+        p.set('Diagnosis.InterfaceVersion',4)
+        p.set('Status.RunEpoch',8)
+        p.set('Status.Heartbeat',123)
+        p.set('Diagnosis.PcHeartbeatHealthy',True)
+        p.writes.clear()
+        p.execute(p.code)
+        odd=2**32-1
+        self.assertEqual(p.writes[2:4],[('WireStatus',odd,odd),('WireDiagnosis',odd,odd)])
+        self.assertEqual(p.writes[-1],('WireStatus.ReadRevision',odd,0))
+        self.assertEqual(p.get('WireStatus.ReadRevision'),0)
+        self.assertEqual(p.get('WireDiagnosis.ReadRevision'),0)
+        self.assertEqual(p.get('WireStatus.RunEpoch'),8)
+        self.assertEqual(p.get('WireStatus.Heartbeat'),123)
+        self.assertTrue(p.get('WireDiagnosis.PcHeartbeatHealthy'))
+        p.writes.clear()
+        p.execute(p.code)
+        self.assertFalse(p.writes)
+        p.set('Publish',True)
+        p.execute(p.code)
+        self.assertEqual(p.get('WireStatus.ReadRevision'),2)
+
+    def test_line_reinitialized_in_run_echoes_new_challenges_and_discards_old_command(self):
+        p=Line()
+        p.set('PreviousRunEpoch',14)
+        p.set('LINE_IN.Request',True)
+        p.set('LINE_IN.RequestSequence',8)
+        p.set('HMI_CMD.RequestSequence',8)
+        p.set('HMI_CMD.CommandRevision',2)
+        p.set('HMI_CMD.ContractToken',2 ^ 0x504C0004)
+        p.set('HMI_CMD.CommandCode',4)
+        p.set('HMI_CMD.RunEpoch',14)
+        p.scan()
+        self.assertEqual(p.status.RunEpoch,15)
+        self.assertFalse(p.status.ProgramRunning)
+        p.publish_pc().scan()
+        p.publish_pc().scan()
+        self.assertTrue(p.status.ProgramRunning)
+        self.assertTrue(p.get('PcConnected'))
+        self.assertEqual(p.status.Heartbeat,p.get('HMI_CMD.PcHeartbeat'))
+        self.assertFalse(p.get('CommandPulse'))
     def test_layout_has_fixed_word_alignment_and_expected_sizes(self):
         data=json.loads((ROOT/'s7-contract.json').read_text())
         self.assertEqual([(x['Name'],x['Offset'],x['Size']) for x in data['Structures']],
@@ -76,7 +131,7 @@ class Checks(unittest.TestCase):
     def test_line_run_heartbeat_and_common_publication(self):
         p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,4)
         self.assertEqual(p.diag.InterfaceVersion,4)
-        revision=p.status.ReadRevision;p.scan();self.assertEqual(p.status.ReadRevision,revision)
+        p.scan();self.assertFalse(p.get('HmiChanged'))
         p.pc_auto=False;p.publish_pc();p.scan();self.assertEqual(p.status.Heartbeat,p.get('HMI_CMD.PcHeartbeat'))
         p.set('LINE_IN.ProductCode','Артикул-123');p.set('LINE_IN.Request',True);p.set('LINE_IN.RequestSequence',9);p.scan()
         self.assertEqual(p.status.ProductCode,'Артикул-123');self.assertEqual(p.status.RequestSequence,9)

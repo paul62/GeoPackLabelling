@@ -45,9 +45,13 @@ def build():
     one=interface[:interface.index('END_DATA_BLOCK')+len('END_DATA_BLOCK')]
     areas='// Assign two DIFFERENT DB numbers in TIA; configure DbNumber and PalletSide2DbNumber accordingly.\n'
     areas+='// Import common UDTs and FB_Line_S7 first. Each area has its own requests and acknowledgments.\n'
+    line=(ROOT/'LineExchangeExample.scl').read_text(encoding='utf-8-sig')
+    line=line[line.index('DATA_BLOCK "DB_LINE_EXCHANGE_INSTANCE"'):]
     for side in (1,2):
-        areas+=one.replace('DB_LABELLER_S7','DB_PALLET_SIDE'+str(side))+'\n\n'
-        areas+='DATA_BLOCK "DB_PALLET_LINE_SIDE'+str(side)+'_INSTANCE"\n{ S7_Optimized_Access := \'TRUE\' }\nVERSION : 1.0\n"FB_Line_S7"\nBEGIN\nEND_DATA_BLOCK\n\n'
+        areas+=one.replace('DB_LABELLER_S7',f'DB_PALLET_SIDE{side}')+'\n\n'
+        areas+=line.replace('DB_LABELLER_S7',f'DB_PALLET_SIDE{side}').replace(
+            'DB_LINE_EXCHANGE_INSTANCE',f'DB_PALLET_LINE_SIDE{side}_INSTANCE').replace(
+            'FC_LINE_EXCHANGE_CALL',f'FC_PALLET_SIDE{side}_EXCHANGE_CALL')+'\n'
     (ROOT/'PalletLineAreas.scl').write_text(areas,encoding='utf-8-sig')
     print('Generated native S7 source and layout:',[(s['Name'],s['Offset'],s['Size']) for s in structures])
 

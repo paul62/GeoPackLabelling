@@ -15,6 +15,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.ReadPlcTrace)
             return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot(),
                 PlcTrace:state.PlcTrace.Read(request.PlcId,request.TraceSession,request.TraceAfter)));
+        if(request.Kind==CommandKind.ReadApplicatorJournal)
+            return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot(),
+                ApplicatorJournal:state.ReadApplicatorJournal()));
         // Lazy prevents concurrent GetOrAdd factories from executing the same command twice.
         return ExecuteCachedAsync(request,ct);
     }
@@ -96,8 +99,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 using(state.BeginServiceWrite(plc,output)) {
                     await plcBus.SetServiceOutputAsync(plc,output,active,ct);
                 }
-                state.Log(plc,"Сервисная команда: "+output+" = "+(active?"ВКЛ":"ВЫКЛ")+
-                    ". Проверьте фактическое состояние выхода.","Сервис");
+                state.ServiceOutputSent(plc,output,active);
                 return new(r.Id,true,"Команда отправлена; состояние будет считано с ПЛК.",state.Snapshot());
             } else if(r.Kind==CommandKind.ReadArticleForEdit) {
                 if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой. Обновите службу и интерфейс.");

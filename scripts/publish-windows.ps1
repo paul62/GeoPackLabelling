@@ -41,8 +41,8 @@ try {
     Copy-Item 'plc/labeller-s7/source/01_Types.scl' (Join-Path $plcOutput '01_Types.scl')
     Copy-Item 'plc/labeller-s7/source/02_FB_LABELLER.scl' (Join-Path $plcOutput '02_FB_LABELLER.scl')
     $interface=Get-Content 'plc/labeller-s7/source/03_Interface.scl' -Raw
-    $boundary=$interface.IndexOf('END_DATA_BLOCK')+'END_DATA_BLOCK'.Length
-    if($boundary -lt 'END_DATA_BLOCK'.Length){throw 'PLC interface DB is missing.'}
+    $boundary=$interface.IndexOf('DATA_BLOCK "DB_LABELLER_INSTANCE"')
+    if($boundary -lt 0){throw 'PLC applicator example is missing.'}
     [IO.File]::WriteAllText((Join-Path $plcOutput 'DB_Interface.scl'),$interface.Substring(0,$boundary),[Text.UTF8Encoding]::new($true))
     [IO.File]::WriteAllText((Join-Path $plcOutput 'ApplicatorExample.scl'),$interface.Substring($boundary),[Text.UTF8Encoding]::new($true))
     Copy-Item README.md (Join-Path $output 'README.md')

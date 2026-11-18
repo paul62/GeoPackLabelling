@@ -28,6 +28,10 @@ public sealed class RuntimeState {
     public TimeProvider Clock { get; }
     public PlcTraceBuffer PlcTrace { get; }
     private readonly Queue<JournalEntry> _journal = new();
+    private const int ApplicatorJournalCapacity = 200;
+    private readonly Queue<ApplicatorJournalEntry> _applicatorAlarms = new(), _applicatorWork = new();
+    private readonly Dictionary<MarkerId, ApplicatorAlarmView> _currentAlarms = [];
+    private readonly Dictionary<MarkerId, ApplicatorStep> _applicatorSteps = [];
     private PrintHistoryRow[] _history=[];
     private RollRecoveryView[] _rollRecoveries=[];
     private readonly Dictionary<MarkerId,LabelPreviewInfo> _previews=[];
@@ -251,7 +255,7 @@ public sealed class RuntimeState {
             foreach(var m in _options.Markers.Where(m => m.ApplicatorPlcId==id)) {
                 var v = _markers[m.Id];
                 string? alarm=allowed&&frame!.Fault?ApplicatorAlarms.Text(frame.FaultCode):null;
-                if(alarm is not null&&v.Error!=alarm)Log(v.Title,alarm,"Авария");
+                ObserveApplicator(m.Id,allowed?frame:null);
                 string phase=v.Busy&&allowed?frame!.Cycle switch {ApplicatorStep.Forward=>"Ход вперёд",ApplicatorStep.Returning=>"Возврат",_=>v.Phase}:v.Phase;
                 _markers[m.Id]=v with { Applicator=!allowed?ExecutionText(execution):frame!.Fault?"Ошибка":frame.Cycle switch {
                         ApplicatorStep.AirAssist=>"Поддув",ApplicatorStep.Printing=>"Печать",ApplicatorStep.Forward=>"Ход вперёд",
@@ -283,8 +287,10 @@ public sealed class RuntimeState {
             const string reason="Истёк срок подтверждения heartbeat ПЛК.";
             _plcs[id]=view with {Execution=PlcExecutionState.HeartbeatLost,Error=reason,Generation=view.Generation+1,Exchange=null};
             _frames.Remove(id);_heartbeatAt.Remove(id);
-            foreach(var m in _options.Markers.Where(m=>m.ApplicatorPlcId==id))
+            foreach(var m in _options.Markers.Where(m=>m.ApplicatorPlcId==id)) {
                 _markers[m.Id]=_markers[m.Id] with {Applicator="НЕТ СВЯЗИ",CanApply=false};
+                ObserveApplicator(m.Id,null);
+            }
             PauseForPlc(id,reason);_revision++;
         }
     }
@@ -300,6 +306,60 @@ public sealed class RuntimeState {
             while(_journal.Count>200) _journal.Dequeue();
             _revision++;
         }
+    }
+    public void LogApplicatorWork(MarkerId id, string zone, string message, string state) {
+        lock(_gate) {
+            Log(zone,message,state);
+            AddApplicatorEntry(_applicatorWork,id,state,message);
+        }
+    }
+    public void ServiceOutputSent(string plcId, string output, bool active) {
+        lock(_gate) {
+            string command = output+" = "+(active?"ВКЛ":"ВЫКЛ");
+            Log(plcId,"Сервисная команда: "+command+". Проверьте фактическое состояние выхода.","Сервис");
+            foreach(var marker in _options.Markers.Where(m=>m.ApplicatorPlcId==plcId))
+                AddApplicatorEntry(_applicatorWork,marker.Id,"Команда отправлена",command);
+        }
+    }
+    private void ObserveApplicator(MarkerId id, PlcFrame? frame) {
+        var last = _currentAlarms.GetValueOrDefault(id) ?? new ApplicatorAlarmView(id,false);
+        if(frame is null) {
+            // Keep the last confirmed alarm so a communications outage does not clear it.
+            _currentAlarms[id] = last with { Known = false };
+            _applicatorSteps.Remove(id);
+            return;
+        }
+        ushort? code = frame.Fault ? (ushort)frame.FaultCode : null;
+        string? message = frame.Fault ? ApplicatorAlarms.Text(frame.FaultCode) : null;
+        if(last.Code != code) {
+            if(last.Code is {} previous)
+                AddApplicatorEntry(_applicatorAlarms,id,"Снята",$"{previous} · {last.Message}");
+            if(code is {} current) {
+                AddApplicatorEntry(_applicatorAlarms,id,"Возникла",$"{current} · {message}");
+                Log(_markers[id].Title,message!,"Авария");
+            }
+        }
+        _currentAlarms[id] = new(id,true,code,message);
+        bool hadStep = _applicatorSteps.TryGetValue(id,out var prior);
+        _applicatorSteps[id] = frame.Cycle;
+        if(hadStep && prior == frame.Cycle) return;
+        string? phase = frame.Cycle switch {
+            ApplicatorStep.Idle when hadStep => "Ожидание",
+            ApplicatorStep.AirAssist => "Поддув",
+            ApplicatorStep.Printing => "Печать",
+            ApplicatorStep.AwaitingApply => "Этикетка на подушке",
+            ApplicatorStep.Forward => "Ход вперёд",
+            ApplicatorStep.Returning => "Возврат",
+            _ => null
+        };
+        if(phase is not null) AddApplicatorEntry(_applicatorWork,id,"Цикл ПЛК",phase);
+    }
+    private void AddApplicatorEntry(Queue<ApplicatorJournalEntry> journal, MarkerId id, string state, string message) {
+        journal.Enqueue(new(++_eventId,Clock.GetUtcNow(),id,state,Limit(message,500)!));
+        if(journal.Count>ApplicatorJournalCapacity) journal.Dequeue();
+    }
+    public ApplicatorJournalView ReadApplicatorJournal() {
+        lock(_gate) return new(_applicatorAlarms.Reverse().ToArray(),_applicatorWork.Reverse().ToArray());
     }
     public void Availability(DeviceProbeTarget target,DeviceProbeResult result) {
         lock(_gate) {
@@ -324,7 +384,8 @@ public sealed class RuntimeState {
             _plcs.Values.Select(p=>p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticBlockReason(UnitKind.Roll) is null,AutomaticBlockReason(UnitKind.Pallet) is null,AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet)),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError),
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
-                new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion);}
+                new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion,
+            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray());}
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0)||_serviceWrites>0; } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];
