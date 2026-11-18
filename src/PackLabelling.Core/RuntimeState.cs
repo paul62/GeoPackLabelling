@@ -118,8 +118,24 @@ public sealed class RuntimeState {
         if(!ignoreBatch&&Batches?.AdmissionReason(_product) is {} batchReason)return batchReason;
         if(_rollRecoveries.Any(x=>(x.Marker==MarkerId.Roll)==(kind==UnitKind.Roll)))return "Подтвердите результат неудачного нанесения.";
         var plcs=_plcs.Values.Where(p=>KindFor(p.Role)==kind).ToArray();
-        if(plcs.Length==0||plcs.Any(p=>!p.CanCommand))return "Нет подтверждённого RUN/heartbeat устройств этого узла.";
-        if(plcs.Any(p=>_frames.TryGetValue(p.Id,out var f)&&(f.Fault||f.ServiceModeActive)))return "Проверьте ошибку или сервисный режим ПЛК.";
+        if(plcs.Length==0)return "ПЛК для этой группы маркировки не настроены.";
+        if(plcs.FirstOrDefault(p=>!p.CanCommand) is {} unavailable) {
+            var view=unavailable with{Availability=AvailabilityView(NetworkDeviceKind.Plc,unavailable.Id)};
+            var status=view.Communication;
+            string reason=status switch {
+                PlcCommunicationState.NotConfigured=>"подключение не настроено",
+                PlcCommunicationState.AwaitingHeartbeat=>"ФБ ещё подтверждает heartbeat",
+                PlcCommunicationState.HeartbeatLost=>"ФБ перестал подтверждать heartbeat",
+                _=>DeviceAvailabilityText.Plc(status).ToLowerInvariant()
+            };
+            return $"{DeviceAvailabilityText.Role(view.Role)} ({view.Id}) · {reason}."+
+                (string.IsNullOrWhiteSpace(view.Error)?"":" "+view.Error);
+        }
+        foreach(var plc in plcs) {
+            if(!_frames.TryGetValue(plc.Id,out var frame))continue;
+            if(frame.ServiceModeActive)return $"{DeviceAvailabilityText.Role(plc.Role)} ({plc.Id}) · включён сервисный режим.";
+            if(frame.Fault)return $"{DeviceAvailabilityText.Role(plc.Role)} ({plc.Id}) · авария {(ushort)frame.FaultCode}.";
+        }
         if(_markers.Values.Any(m=>(m.Id==MarkerId.Roll)==(kind==UnitKind.Roll)&&m.Error is not null))return "Проверьте результат и сбросьте ошибку аппликатора.";
         return null;
     }

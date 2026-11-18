@@ -41,6 +41,20 @@ internal static class CheckboxControlChecks {
         Feed(state,"roll");Rearm(state,UnitKind.Roll);
         denied=false;try{using var change=state.BeginConfigurationChange();}catch(InvalidOperationException){denied=true;}
         Check(denied,"Settings changed while roll marking was enabled.");
+        var station=new RuntimeState(new(){Simulation=true,Plcs=[
+            new(){Id="winder",Role=PlcRole.RollLine},new(){Id="roll-app",Role=PlcRole.RollApplicator}
+        ]});
+        station.SetDatabase(true);station.SetMarking(UnitKind.Roll,false);
+        Feed(station,"winder");
+        station.Plc("roll-app",new(0,false,true,false,false,0,0,0,true,2,1),
+            new(PlcExecutionState.AwaitingHeartbeat,station.Clock.GetTimestamp(),station.Clock.GetUtcNow(),"ФБ вернул PcHeartbeatHealthy=FALSE."));
+        string? blocker=null;
+        try{station.SetMarking(UnitKind.Roll,true);}catch(InvalidOperationException failure){blocker=failure.Message;}
+        Check(!station.MarkingEnabled(UnitKind.Roll)&&blocker?.Contains("roll-app")==true&&
+              blocker.Contains("PcHeartbeatHealthy=FALSE")&&!blocker.Contains("winder"),
+            "A readable but unqualified applicator was not identified as the checkbox blocker.");
+        Feed(station,"roll-app");station.SetMarking(UnitKind.Roll,true);
+        Check(station.AutomaticEnabled(UnitKind.Roll),"Qualifying the named applicator did not allow rearming.");
         return Task.CompletedTask;
     }
     public static async Task ResetWithMarkingDisabled() {
