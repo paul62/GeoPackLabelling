@@ -28,7 +28,7 @@ public sealed class PlcLivenessMonitor(PlcOptions options,TimeProvider clock) {
     public PlcLiveness Observe(PlcFrame frame) {
         long now=clock.GetTimestamp();var utc=clock.GetUtcNow();
         if(!frame.ProgramRunning||frame.RunEpoch==0) {
-            Reset();return new(PlcExecutionState.Stopped,now,utc,"Выполнение блока обмена не подтверждено. Проверьте его безусловный вызов и FirstScan.");
+            Reset();return new(PlcExecutionState.Stopped,now,utc,$"Выполнение блока обмена не подтверждено: ProgramRunning={frame.ProgramRunning}, RunEpoch={frame.RunEpoch}. Проверьте безусловный вызов FB и FirstScan.");
         }
         if(_epoch!=frame.RunEpoch) {
             Reset();_epoch=frame.RunEpoch;_ackAt=now;_ackUtc=utc;
@@ -37,11 +37,16 @@ public sealed class PlcLivenessMonitor(PlcOptions options,TimeProvider clock) {
         var timeout=TimeSpan.FromMilliseconds(options.HeartbeatTimeoutMs);
         bool Expired(long stamp,DateTimeOffset date)=>clock.GetElapsedTime(stamp,now)>=timeout||utc-date>=timeout;
         if((_confirmed&&Expired(_ackAt,_ackUtc))||(_pending.HasValue&&Expired(_sentAt,_sentUtc))) {
+            string expected=_pending?.ToString()??"—";
             _pending=null;_confirmed=false;
-            return new(PlcExecutionState.HeartbeatLost,_ackAt,_ackUtc,"ПЛК не вернул записанный ПК счётчик в пределах таймаута.");
+            return new(PlcExecutionState.HeartbeatLost,_ackAt,_ackUtc,
+                $"Тайм-аут эхо {_epoch}: Tx={expected}, Rx={frame.Heartbeat}, PcHeartbeatHealthy={frame.PcHeartbeatHealthy}, лимит {options.HeartbeatTimeoutMs} мс.");
         }
         if(_pending.HasValue&&frame.Heartbeat==_pending.Value) {
             _pending=null;_confirmed=frame.PcHeartbeatHealthy!=false;_ackAt=now;_ackUtc=utc;
+            if(!_confirmed)
+                return new(PlcExecutionState.AwaitingHeartbeat,_ackAt,_ackUtc,
+                    $"ПЛК вернул счётчик {frame.Heartbeat}, PcHeartbeatHealthy=FALSE. Ожидается подтверждение watchdog на стороне ПЛК.");
         }
         return _confirmed?new(PlcExecutionState.Running,_ackAt,_ackUtc,null):Waiting();
     }

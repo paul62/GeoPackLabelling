@@ -12,6 +12,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
         if(request.Kind==CommandKind.ListWindowsPrinters)return ReadWindowsPrintersAsync(request,ct);
         if(request.Kind==CommandKind.ReadArticlePreview)return ReadArticlePreviewAsync(request,ct);
+        if(request.Kind==CommandKind.ReadPlcTrace)
+            return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot(),
+                PlcTrace:state.PlcTrace.Read(request.PlcId,request.TraceSession,request.TraceAfter)));
         // Lazy prevents concurrent GetOrAdd factories from executing the same command twice.
         return ExecuteCachedAsync(request,ct);
     }

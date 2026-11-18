@@ -83,7 +83,7 @@ internal sealed class PreviewsPanel : UserControl {
     private async Task EditCodesAsync() {
         if(_loading||_mxl is null)return;
         try {
-            using var editor=new PreviewCodeEditor(MxlCodePreview.Describe(_mxl,BindingData,_codes),BindingData);
+            using var editor=new PreviewCodeEditor(MxlCodePreview.Describe(_mxl,BindingData),BindingData,_codes);
             if(editor.ShowDialog(this)!=DialogResult.OK)return;
             _codes=editor.Result;await RenderMxlAsync();
         } catch(Exception ex){_notes.Text="Коды: "+ex.Message;UpdateMode();}

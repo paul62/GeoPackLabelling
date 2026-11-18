@@ -19,6 +19,8 @@ internal sealed class FormDemoData {
     private readonly Dictionary<Guid,LabelPreviewImage> _images=[];
     private readonly Dictionary<MarkerId,LabelPreviewInfo> _previews=[];
     private readonly PlcView[] _plcs;
+    private readonly Guid _traceSession=Guid.NewGuid();
+    private readonly PlcTraceEntry[] _trace;
     private readonly PlcServiceIoView[] _io;
     private EquipmentConnectionSettings _settings;
     internal static readonly string[] ArticleColumns=["LabelTemplate","BatchNumber","BatchDate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
@@ -33,6 +35,10 @@ internal sealed class FormDemoData {
         _settings=new(1,[.._plcs.Select((p,i)=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,"192.0.2."+(10+i),102)),
             new(NetworkDeviceKind.WindowsPrinter,"Roll","PM43 — Рулон",0),
             new(NetworkDeviceKind.Printer,"PalletSide1","192.0.2.31",9100),new(NetworkDeviceKind.Printer,"PalletSide2","192.0.2.32",9100)]);
+        _trace=_plcs.SelectMany((plc,i)=>new PlcTraceEntry[]{
+            new(2*i+1,DateTimeOffset.UtcNow,plc.Id,plc.Role,PlcTraceDirection.Tx,"Чтение DB","DB100.DBB0 · 28 байт"),
+            new(2*i+2,DateTimeOffset.UtcNow,plc.Id,plc.Role,PlcTraceDirection.Rx,"Чтение DB","DB100.DBB0 · 28 байт","504C5337",2*i+1)
+        }).ToArray();
         foreach(var marker in Enum.GetValues<MarkerId>())Prepare(marker,JobStage.Applied);
         Log("Форма","Автономный тест интерфейса. Все данные и команды имитируются.");
     }
@@ -45,6 +51,10 @@ internal sealed class FormDemoData {
             try {
                 switch(request.Kind) {
                     case CommandKind.Snapshot:return Reply(request);
+                    case CommandKind.ReadPlcTrace:
+                        long after=request.TraceSession==_traceSession?request.TraceAfter:0;
+                        return new(request.Id,true,"",SnapshotCore(),PlcTrace:new(_traceSession,_trace.Length,
+                            _trace.Where(entry=>entry.Sequence>after&&(request.PlcId is null||request.PlcId==entry.PlcId)).ToArray()));
                     case CommandKind.ListLocalArticles:
                         if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
                         return new(request.Id,true,"Тестовые данные формы",SnapshotCore(),Articles:new(_articles.Length,request.Offset,ArticleColumns,_articles.Skip(request.Offset).Take(request.PageSize).ToArray()));

@@ -98,6 +98,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                     UpdateCpu(ex is InvalidDataException&&current is not null?current.CpuStatus:new(PlcCpuMode.Unknown));
                     bool wasOnline=state.Frame(Id) is not null;
                     _liveness.Reset();_secondLiveness.Reset();
+                    state.PlcTrace.Add(options,PlcTraceDirection.Error,"Обмен S7",ex.Message);
                     state.Plc(Id,null,error:ex.Message,protocolError:ex is InvalidDataException);
                     if(PlcAreas.HasSecond(options))state.Plc(PlcAreas.SecondId(Id),null,error:ex.Message,protocolError:ex is InvalidDataException);
                     if(wasOnline) state.Log(Id,"Связь потеряна: "+ex.Message,"Ошибка");

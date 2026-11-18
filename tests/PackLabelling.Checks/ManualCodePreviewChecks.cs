@@ -45,10 +45,23 @@ internal static class ManualCodePreviewChecks {
         var source=MxlCodePreview.Render(bytes,null,codes);
         Check(LabelChecks.Decode(source.Image.Raster,BarcodeFormat.QR_CODE)==codes[0].Value,"Source-only manual QR did not render.");
         Check(LabelChecks.Decode(source.Image.Raster,BarcodeFormat.EAN_13)==codes[1].Value,"Source-only manual EAN did not render.");
-        Check(MxlCodePreview.Describe(bytes,null).All(c=>c.Symbology==""),"Unconfigured drawings silently guessed a barcode type.");
-        var linear=new PreviewCode(codes[1].Name,"Code128","123456789012");
-        var code128=MxlCodePreview.Render(bytes,data,[codes[0],linear]);
-        Check(LabelChecks.Decode(code128.Image.Raster,BarcodeFormat.CODE_128)==linear.Value,"Manual Code 128 differs from raster.");
+        var sourceTargets=MxlCodePreview.Describe(bytes,null);
+        Check(sourceTargets.Select(c=>c.Symbology).Order().SequenceEqual(new[]{"Ean13","Qr"}),
+            "Source-only generator did not recognize the named code areas or found an absent Code 128.");
+        var packaging=PackagingMxl.Create();
+        var packagingTargets=MxlCodePreview.Describe(packaging,null);
+        Check(packagingTargets.Any(c=>c.Symbology=="Code128")&&packagingTargets.All(c=>c.Symbology!="Qr"),
+            "Deleted QR drawings made a generator option available for the packaging template.");
+        var logistics=packagingTargets.Single(c=>c.Symbology=="Code128") with{Value=MxlCodePreview.Generate("Code128")};
+        var packed=MxlCodePreview.Render(packaging,null,[logistics]);
+        Check(LabelChecks.Decode(packed.Image.Raster,BarcodeFormat.CODE_128)==logistics.Value,
+            "Generated logistics code did not fit its own named area.");
+        Reject(()=>MxlCodePreview.Render(bytes,data,[codes[1] with{Symbology="Code128",Value="123456789012"}]));
+        Reject(()=>MxlCodePreview.Render(bytes,null,[codes[1] with{Symbology="Qr",Value=codes[0].Value}]));
+        var mismatched=LabelChecks.Profile(203,"WindowsDriver");
+        mismatched.Barcodes[codes[1].Name].Symbology="Qr";
+        Check(MxlCodePreview.Describe(bytes,data with{ProfileJson=JsonSerializer.Serialize(mismatched)}).All(code=>code.Name!=codes[1].Name),
+            "An old mismatched profile enabled QR generation in the named EAN area.");
         Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0] with{Value="bad"}]));
         Reject(()=>MxlCodePreview.Render(bytes,data,[codes[1] with{Value="1234567890123"}]));
         Reject(()=>MxlCodePreview.Render(bytes,data,[codes[0] with{Name="missing"}]));

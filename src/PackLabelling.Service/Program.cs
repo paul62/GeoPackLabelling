@@ -106,7 +106,7 @@ for(int i=0;i<args.Length;i++) {
     IPrintArtifactStore artifacts=localRepository;
     IPreparedPrintRenderer preparing=new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
-    var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,()=>new S7Transport(p),state)).ToArray();
+    var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,()=>new S7Transport(p,trace:state.PlcTrace),state)).ToArray();
     var bus=new PlcBus(plcWorkers,state);
     var printers=options.Markers.Select(m=>new PrintWorker(m,m.Transport switch {
             "Ftp"=>new FtpPrinterTransport(m),

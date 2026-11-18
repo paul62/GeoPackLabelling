@@ -22,9 +22,12 @@ internal static class PlcCpuChecks {
             if(DeviceAvailabilityText.Plc(status)!=expected)throw new Exception("Protocol failures were confused with absent communication.");
         }
         var wrongDb=new S7Checks.Memory{CpuCode=8};wrongDb.Data[0]^=1;
-        await using var wrong=new S7Transport(S7Checks.Options(),wrongDb);
-        bool rejected=false;try{await wrong.ConnectAsync(default);}catch(InvalidDataException){rejected=true;}
+        var options=S7Checks.Options();var trace=new PlcTraceBuffer([options],TimeProvider.System);
+        await using var wrong=new S7Transport(options,wrongDb,trace);
+        bool rejected=false;try{await wrong.ConnectAsync(default);}catch(InvalidDataException ex){rejected=ex.Message.Contains("DB100",StringComparison.Ordinal)&&ex.Message.Contains(Convert.ToHexString(S7NativeCodec.ExpectedHeader()),StringComparison.Ordinal);}
         if(!rejected||wrong.CpuStatus.Mode!=PlcCpuMode.Run||wrongDb.Writes.Count!=0)throw new Exception("Wrong DB erased the independently read CPU mode or caused a write.");
+        if(!trace.Read(options.Id,null,0).Entries.Any(entry=>entry.Direction==PlcTraceDirection.Rx&&entry.Hex==Convert.ToHexString(wrongDb.Data.AsSpan(0,28))))
+            throw new Exception("The failing DB header was discarded before it could be inspected.");
     }
     public static Task TransitionsAndProtocolFailure() {
         var state=new RuntimeState(new(){Plcs=[new(){Id="line",Role=PlcRole.RollLine}]});

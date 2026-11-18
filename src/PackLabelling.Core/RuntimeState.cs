@@ -26,6 +26,7 @@ public sealed class RuntimeState {
     private readonly Dictionary<string,(long Timestamp,DateTimeOffset Utc)> _heartbeatAt = [];
     private readonly Dictionary<string,int> _heartbeatTimeouts;
     public TimeProvider Clock { get; }
+    public PlcTraceBuffer PlcTrace { get; }
     private readonly Queue<JournalEntry> _journal = new();
     private PrintHistoryRow[] _history=[];
     private RollRecoveryView[] _rollRecoveries=[];
@@ -54,6 +55,7 @@ public sealed class RuntimeState {
         _options = options;
         if(!options.Simulation)_product=new("","Артикул не выбран","",DateOnly.MinValue);
         Clock=clock??TimeProvider.System;
+        PlcTrace=new(options.Plcs,Clock);
         _heartbeatTimeouts=PlcAreas.Expand(options.Plcs).ToDictionary(p=>p.Id,p=>p.HeartbeatTimeoutMs);
         _markers = Enum.GetValues<MarkerId>().ToDictionary(id => id, id => new MarkerView(id,
             id == MarkerId.Roll ? "Маркиратор" : id == MarkerId.PalletSide1 ? "Маркиратор 1" : "Маркиратор 2",
@@ -231,6 +233,12 @@ public sealed class RuntimeState {
             if(allowed && (!frame!.ProgramRunning||frame.RunEpoch==0))throw new ArgumentException("Invalid RUN observation.");
             bool interrupted=old.CanCommand&&(!allowed||old.RunEpoch!=frame!.RunEpoch);
             string? reason=Limit(error??health?.Error,500);
+            if(frame is not null && reason is not null && (execution is PlcExecutionState.HeartbeatLost or PlcExecutionState.Stopped)
+                && (execution!=old.Execution || reason!=old.Error)) {
+                var physical=_options.Plcs.FirstOrDefault(device=>device.Id==id || PlcAreas.HasSecond(device)&&PlcAreas.SecondId(device.Id)==id);
+                if(physical is not null)
+                    PlcTrace.Add(physical,PlcTraceDirection.Error,"Контроль обмена",$"{id} · {reason}");
+            }
             _plcs[id] = old with { Connected=frame is not null,LastSeen=frame is null?old.LastSeen:Clock.GetUtcNow(),
                 Error=reason,Execution=execution,Heartbeat=frame?.Heartbeat,RunEpoch=frame?.RunEpoch,
                 Generation=old.Generation+(interrupted?1:0),Exchange=frame is null?null:

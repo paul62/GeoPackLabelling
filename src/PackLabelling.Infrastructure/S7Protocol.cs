@@ -49,26 +49,30 @@ internal sealed class S7Protocol(PlcOptions options,
         return BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(shape.Fields.Single(f=>f.Name==field).Offset,4));
     }
     private async Task<(LabellerUdtValue Status,LabellerUdtValue Diagnostics)> ReadStateAsync(CancellationToken ct) {
+        uint revision=0,after=0,statusRevision=0,diagnosticRevision=0;
         for(int attempt=0;attempt<options.SnapshotAttempts;attempt++) {
-            uint revision=await RevisionAsync("HMI_STS","ReadRevision",ct);
+            revision=await RevisionAsync("HMI_STS","ReadRevision",ct);
             if((revision&1)==0) {
                 var sts=S7NativeCodec.Shape("HMI_STS");var diag=S7NativeCodec.Shape("HMI_DIAG");
                 byte[] body=await read(sts.Offset,sts.Size+diag.Size,ct);
-                uint after=await RevisionAsync("HMI_STS","ReadRevision",ct);
+                after=await RevisionAsync("HMI_STS","ReadRevision",ct);
                 if(body.Length!=sts.Size+diag.Size)throw new IOException("Неполный снимок S7.");
                 byte[] statusBody=body.AsSpan(0,sts.Size).ToArray(),diagBody=body.AsSpan(sts.Size,diag.Size).ToArray();
-                if(revision==after&&BodyRevision("HMI_STS","ReadRevision",statusBody)==revision&&BodyRevision("HMI_DIAG","ReadRevision",diagBody)==revision) {
+                statusRevision=BodyRevision("HMI_STS","ReadRevision",statusBody);
+                diagnosticRevision=BodyRevision("HMI_DIAG","ReadRevision",diagBody);
+                if(revision==after&&statusRevision==revision&&diagnosticRevision==revision) {
                     var status=S7NativeCodec.Decode("HMI_STS",statusBody);var diagnostics=S7NativeCodec.Decode("HMI_DIAG",diagBody);
                     if(status.Get<uint>("ContractVersion")==0||diagnostics.Get<uint>("InterfaceVersion")==0)
                         throw new InvalidDataException("Блок обмена ПЛК не инициализирован. Проверьте безусловный вызов FB и подключение FirstScan; режим RUN CPU сам по себе не инициализирует HMI_STS.");
                     if(status.Get<uint>("ContractVersion")!=4||diagnostics.Get<uint>("InterfaceVersion")!=4)
-                        throw new InvalidDataException("Требуется S7-контракт версии 4 с эхо счётчика ПК. Обновите блоки ПЛК и приложение вместе.");
+                        throw new InvalidDataException($"Версии блока ПЛК: STS={status.Get<uint>("ContractVersion")}, DIAG={diagnostics.Get<uint>("InterfaceVersion")}. Требуется S7-контракт версии 4 с эхо счётчика ПК.");
                     _=ToFrame(status);_lastStatus=status;return(status,diagnostics);
                 }
             }
             if(attempt+1<options.SnapshotAttempts)await Task.Delay(10,ct);
         }
-        throw new IOException("Не получен согласованный снимок STS/DIAG S7.");
+        string revisions=(revision&1)!=0?$"ReadRevision={revision} (нечётная)":$"до={revision}, STS={statusRevision}, DIAG={diagnosticRevision}, после={after}";
+        throw new InvalidDataException($"Не получен согласованный снимок STS/DIAG S7 за {options.SnapshotAttempts} попыток: {revisions}.");
     }
     private PlcFrame ToFrame(LabellerUdtValue s) {
         var cycle=(ApplicatorStep)s.Get<byte>("CycleState");

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using PackLabelling.Contracts;
+using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 // Small loopback wire stub, not a Siemens emulator. Exercises the pinned S7.Net+ client.
@@ -12,8 +13,9 @@ internal static class S7WireChecks {
         try {
             var accepted=listener.AcceptTcpClientAsync(deadline.Token).AsTask();
             var options=S7Checks.Options();options.EndpointUrl="s7://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port;
+            var trace=new PlcTraceBuffer([options],TimeProvider.System);
             var server=Serve(accepted,memory,deadline.Token);
-            await using(var transport=new S7Transport(options)) {
+            await using(var transport=new S7Transport(options,trace:trace)) {
                 await transport.ConnectAsync(deadline.Token);var frame=await transport.ReadAsync(deadline.Token);
                 if(transport.CpuStatus.Mode!=PlcCpuMode.Run)throw new Exception("S7.Net+ did not read the physical CPU status over SZL.");
                 if(frame.ProductCode!="Артикул-123"||frame.RunEpoch!=7||!frame.ProgramRunning)throw new Exception("S7.Net+ wire read differs from native DB.");
@@ -29,6 +31,17 @@ internal static class S7WireChecks {
                     !memory.Writes.Select(w=>w.Offset).SequenceEqual([74,70,74]))throw new Exception("S7.Net+ wire command/bit write differs.");
             }
             await server.WaitAsync(deadline.Token);
+            var page=trace.Read(options.Id,null,0);
+            var received=page.Entries.Single(entry=>entry.Direction==PlcTraceDirection.Rx&&entry.Detail=="DB100.DBB0 · 28 байт");
+            if(received.Hex!=Convert.ToHexString(S7NativeCodec.ExpectedHeader())||
+                !page.Entries.Any(entry=>entry.Sequence==received.RequestSequence&&entry.Direction==PlcTraceDirection.Tx&&entry.PlcId==options.Id))
+                throw new Exception("PLC diagnostic trace did not preserve the raw header bytes and its request identity.");
+            foreach(var write in memory.Writes) {
+                if(!page.Entries.Any(entry=>entry.Direction==PlcTraceDirection.Tx&&entry.Detail.StartsWith($"DB100.DBB{write.Offset} · ",StringComparison.Ordinal)&&entry.Hex==Convert.ToHexString(write.Bytes)))
+                    throw new Exception("PLC diagnostic trace altered or omitted write bytes.");
+            }
+            if(trace.Read(options.Id,page.Session,page.Cursor).Entries.Length!=0||trace.Read("other",null,0).Entries.Length!=0)
+                throw new Exception("PLC diagnostic trace reread delivered packets or leaked another PLC into the current filter.");
         } finally {deadline.Cancel();listener.Stop();}
     }
     private static async Task Serve(Task<TcpClient> accepted,S7Checks.Memory memory,CancellationToken ct) {
