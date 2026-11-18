@@ -189,7 +189,11 @@ internal sealed class MxlDataProfilesForm:Form {
         foreach(var size in new[]{new Size(1000,650),new Size(1280,820)}){ClientSize=size;PerformLayout();LayoutAudit.Check((Control)Controls[0]);}
     }
     internal void CheckEditing() {
-        var profile=MxlDataProfile.Read(_catalog.Read(_editing!));profile.JobBindings["Номенклатура"]="PRODUCT_NAME";profile.Barcodes["QRкод1"]=new(){Symbology="Qr",Field="УникКод"};_catalog.Save(_editing!,profile.Json());LoadRules();
+        var profile=MxlDataProfile.Read(_catalog.Read(_editing!));
+        profile.JobBindings["Номенклатура"]="PRODUCT_NAME";
+        foreach(var code in MxlCodePreview.Describe(ReadMxl("test.mxl"),null))
+            profile.Barcodes[code.Name]=new(){Symbology=code.Symbology,Field=code.Symbology=="Qr"?"УникКод":"EAN13"};
+        _catalog.Save(_editing!,profile.Json());LoadRules();
         if(_rules.Columns[1] is not DataGridViewComboBoxColumn||_rules.Columns[2] is not DataGridViewComboBoxColumn)throw new InvalidOperationException("Profile target/source editors are not dropdowns.");
         _qr.SelectedIndex=3;_qrField.Text="QRErrorCorrection";_qrMargin.Value=1;SaveRules();
         string original=_editing??throw new InvalidOperationException("No selected shared profile.");
