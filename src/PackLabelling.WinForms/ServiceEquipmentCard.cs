@@ -92,21 +92,23 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         Place(_status,right,6,half,26);
         Place(_replyAge,0,32,Math.Max(half,full-144),22);
         Place(_cpu,Math.Max(right,full-138),32,Math.Min(half,138),22);
-        Place(_heartbeat,0,54,full,37);
-        for (int i=0;i<_exchange.Length;i++) Place(_exchange[i],i%2*right,94+i/2*22,half,22);
-        Place(_mode,0,207,full,24);
-        Place(_inputsTitle,0,234,full,20);
-        for (int i=0;i<_inputs.Count;i++) Place(_inputs[i],i%2*right,254+i/2*22,half,22);
+        Place(_heartbeat,0,54,full,34);
+        for (int i=0;i<_exchange.Length;i++) Place(_exchange[i],i%2*right,90+i/2*21,half,21);
+        Place(_mode,0,198,full,22);
+        int inputWidth=Math.Max(1,(full-gap)*2/5);
+        int outputsLeft=inputWidth+gap;
+        int outputWidth=Math.Max(1,(full-outputsLeft-gap)/2);
+        Place(_inputsTitle,0,222,inputWidth,20);
+        Place(_outputsTitle,outputsLeft,222,full-outputsLeft,20);
+        for (int i=0;i<_inputs.Count;i++) Place(_inputs[i],0,242+i*22,inputWidth,22);
 
-        int outputsTop=258+((_inputs.Count+1)/2)*22;
-        Place(_outputsTitle,0,outputsTop,full,20);
         for (int i=0;i<_outputs.Count;i++) {
             var row=_outputs[i];
-            int x=i%2*right,y=outputsTop+20+i/2*74;
-            Place(row.State,x,y,half,22);
-            Place(row.Command,x,y+22,half,48);
+            int x=outputsLeft+i%2*(outputWidth+gap),y=242+i/2*68;
+            Place(row.State,x,y,outputWidth,22);
+            Place(row.Command,x,y+22,outputWidth,44);
         }
-        Place(_empty,0,outputsTop+20,full,30);
+        Place(_empty,0,242,full,30);
     }
 
     internal void CheckLayout() {
@@ -120,7 +122,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     internal static void CheckResponsiveLayout() {
         using var card=new ServiceEquipmentCard("ПОДДОН 1");
         card.SetLine(new("line",PlcRole.PalletLine,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running),true,"00000001");
-        foreach (var size in new[]{new Size(430,620),new Size(500,660),new Size(620,820)}) {
+        foreach (var size in new[]{new Size(430,524),new Size(500,560),new Size(620,820)}) {
             card.Size=size;
             card.CreateControl();
             card.CheckLayout();
