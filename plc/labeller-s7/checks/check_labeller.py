@@ -40,6 +40,16 @@ def returning():
     return p
 
 
+def set_marking(p, enabled):
+    p.pc_marking = enabled
+    p.publish_pc(marking=enabled)
+
+
+def request_service(p):
+    p.set('ServicePermit', True)
+    set_marking(p, False)
+
+
 class LabellerChecks(unittest.TestCase):
     def test_applicator_publishes_both_contract_versions_for_the_pc(self):
         p = started()
@@ -291,21 +301,51 @@ class LabellerChecks(unittest.TestCase):
         new.set('Enable', True)
         new.set('FirstScan', True)
         new.scan()
-        self.fault(new, 12)
+        self.assertFalse(new.status.Fault)
+        self.assertFalse(new.status.Ready)
         self.assertEqual(new.status.RunEpoch, 2)
         self.assertEqual(new.status.PrintedSequence, 1)
         new.set('FirstScan', False)
         new.pc_auto = True
         new.wait(220)
+        new.command(1, job=2)
+        self.assertEqual(new.diag.CommandResult, 20)
+        self.assertFalse(new.status.Ready)
+        self.assertFalse(new.get('ForwardValve'))
+        self.assertFalse(new.get('BackValve'))
         new.set('Home', True)
         new.set('LabelPresent', False)
         new.set('PrintFinished', False)
-        new.command(3).command(1, epoch=1)
+        new.command(1, epoch=1)
         self.assertEqual(new.diag.CommandResult, 12)
         self.assertEqual(new.status.CycleState, 0)
+        self.assertTrue(new.status.Ready)
         new.command(1)
         self.assertEqual(new.diag.CommandResult, 2)
         self.assertEqual(new.status.CycleState, 0)
+        new.command(1, job=2)
+        self.assertEqual(new.status.CycleState, 5)
+
+    def test_first_scan_clears_the_old_fault_and_waits_for_fresh_heartbeat(self):
+        p = started()
+        p.set('MachinePermit', False)
+        self.fault(p.scan(), 11)
+        faults = p.diag.FaultCount
+        p.set('FirstScan', True)
+        p.set('MachinePermit', True)
+        p.pc_auto = False
+        p.scan()
+        self.assertEqual(p.status.FaultCode, 0)
+        self.assertEqual(p.diag.FaultCount, faults)
+        self.assertFalse(p.status.Fault)
+        self.assertFalse(p.status.Ready)
+        p.set('FirstScan', False)
+        p.publish_pc().scan()
+        self.assertFalse(p.status.Ready)
+        p.publish_pc().scan()
+        self.assertTrue(p.status.Ready)
+        self.assertFalse(p.get('PrintPermit'))
+        self.assertFalse(p.get('AppliedPulse'))
 
     def test_reinitialized_instance_reconnects_without_cpu_firstscan(self):
         p = Scan()
@@ -324,7 +364,8 @@ class LabellerChecks(unittest.TestCase):
         self.assertTrue(p.status.ProgramRunning)
         self.assertTrue(p.diag.PcHeartbeatHealthy)
         self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
-        self.fault(p, 12)
+        self.assertFalse(p.status.Fault)
+        self.assertFalse(p.diag.RestartRequiredReset)
         self.assertFalse(p.get('ForwardValve'))
 
     def test_epoch_cannot_wrap_and_reuse_old_run(self):
@@ -368,14 +409,44 @@ class LabellerChecks(unittest.TestCase):
         self.assertTrue(p.diag.SettingsRejected)
         self.assertEqual(p.diag.SettingsAppliedRevision, 2)
 
-    def test_service_key_midcycle_aborts(self):
+    def test_service_request_midcycle_aborts_safely(self):
         p = holding()
-        p.set('ServicePermit', True)
+        request_service(p)
         self.fault(p.scan(), 22)
+
+    def test_service_follows_pc_marking_and_respects_local_permission(self):
+        p = started()
+        p.set('ServicePermit', True)
+        p.scan()
+        self.assertTrue(p.status.Ready)
+        self.assertFalse(p.status.ServiceModeActive)
+        p.set('ServicePermit', False)
+        set_marking(p, False)
+        p.scan()
+        self.assertFalse(p.status.Ready)
+        self.assertFalse(p.status.ServiceModeActive)
+        p.set('ServicePermit', True)
+        p.scan()
+        self.assertTrue(p.status.ServiceModeActive)
+        self.assertFalse(p.get('Vacuum'))
+        p.set('HMI_CMD.ManualVacuum', True)
+        p.scan()
+        self.assertTrue(p.get('Vacuum'))
+        set_marking(p, True)
+        p.scan()
+        self.assertFalse(p.status.ServiceModeActive)
+        self.assertFalse(p.get('Vacuum'))
+        set_marking(p, False)
+        p.scan()
+        self.assertFalse(p.status.ServiceModeActive)
+        self.assertFalse(p.get('Vacuum'))
+        p.set('HMI_CMD.ManualVacuum', False)
+        p.scan()
+        self.assertTrue(p.status.ServiceModeActive)
 
     def test_manual_stale_request_requires_release_before_arming(self):
         p = started()
-        p.set('ServicePermit', True)
+        request_service(p)
         p.get('HMI_CMD').ManualVacuum = True
         p.scan()
         self.assertFalse(p.status.ServiceModeActive)
@@ -395,7 +466,7 @@ class LabellerChecks(unittest.TestCase):
         for trigger in ('PadContact', 'PadContactWithRelease', 'ManualBack'):
             with self.subTest(trigger=trigger):
                 p = started()
-                p.set('ServicePermit', True)
+                request_service(p)
                 p.scan()
                 p.set('HMI_CMD.ManualForward', True)
                 p.scan()
@@ -430,7 +501,7 @@ class LabellerChecks(unittest.TestCase):
 
     def test_service_contact_present_before_forward_cannot_start_motion(self):
         p = started()
-        p.set('ServicePermit', True)
+        request_service(p)
         p.set('Home', False)
         p.set('PadContact', True)
         p.scan()
@@ -449,18 +520,18 @@ class LabellerChecks(unittest.TestCase):
         for fields, code in [(['ManualForward', 'ManualBack'], 20), (['ManualBlow', 'ManualVacuum'], 20)]:
             with self.subTest(fields=fields):
                 p = started()
-                p.set('ServicePermit', True)
+                request_service(p)
                 p.scan()
                 for field in fields:
                     setattr(p.get('HMI_CMD'), field, True)
                 self.fault(p.scan(), code)
         p = started()
-        p.set('ServicePermit', True)
+        request_service(p)
         p.scan()
         p.get('HMI_CMD').ManualBlow = True
         self.fault(p.wait(5050), 21)
         p = started()
-        p.set('ServicePermit', True)
+        request_service(p)
         p.scan()
         p.get('HMI_CMD').ManualVacuum = True
         p.scan()

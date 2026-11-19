@@ -47,12 +47,11 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public bool LabelReady=>Step==ApplicatorStep.AwaitingApply;
     public bool SuccessPulse {get;private set;}
     private void Go(ApplicatorStep step){Step=step;_age=0;}
-    private void Alarm(ApplicatorFault fault){if(Step==ApplicatorStep.Fault&&Fault!=ApplicatorFault.None&&fault!=ApplicatorFault.RestartRequired)return;_resetHold=false;_returnFault=ApplicatorFault.None;Fault=fault;Go(ApplicatorStep.Fault);}
+    private void Alarm(ApplicatorFault fault){if(Step==ApplicatorStep.Fault&&Fault!=ApplicatorFault.None)return;_resetHold=false;_returnFault=ApplicatorFault.None;Fault=fault;Go(ApplicatorStep.Fault);}
     public void Scan(ApplicatorInputs input,int elapsedMs,PlcCommand? command=null,bool firstScan=false) {
         if(elapsedMs<0)throw new ArgumentOutOfRangeException(nameof(elapsedMs));
         SuccessPulse=false;_age=Math.Min(int.MaxValue,_age+(long)elapsedMs);
-        if(firstScan){Alarm(ApplicatorFault.RestartRequired);return;}
-        if(command?.Code==PlcCommandCode.Reset&&Step==ApplicatorStep.Fault) {
+        if(firstScan||(command?.Code==PlcCommandCode.Reset&&Step==ApplicatorStep.Fault)) {
             Fault=ApplicatorFault.None;PrintPermitSequence=0;_finished=false;_leftHome=false;
             _resetHold=true;_returnFault=ApplicatorFault.None;Go(ApplicatorStep.Idle);return;
         }

@@ -42,14 +42,21 @@ internal static class ApplicatorCycleChecks {
             (ApplicatorFault.SensorConflict,()=>{var c=Returning();c.Scan(new(true,false,true),300);return c;}),
             (ApplicatorFault.ReturnTimeout,()=>{var c=Returning();c.Scan(new(false,false),5000);return c;}),
             (ApplicatorFault.PermissionLost,()=>{var c=Forward();c.Scan(Home with{Label=true,Permit=false},20);return c;}),
-            (ApplicatorFault.RestartRequired,()=>{var c=Forward();c.Scan(Home,20,firstScan:true);return c;}),
             (ApplicatorFault.InvalidParameters,()=>{var c=new ApplicatorCycle(new(){LabelReleaseDelayMs=5000});c.Scan(Home,0);return c;})
         };
         foreach(var(expected,make) in cases) {
             var c=make();Check(c.Step==ApplicatorStep.Fault&&c.Fault==expected,"Wrong alarm: expected "+expected+", got "+c.Fault);
             Check(!c.Blow&&!c.Vacuum&&!c.ForwardValve&&!c.BackValve(Home)&&!c.SuccessPulse&&c.AppliedSequence==0,"Fault retained software outputs or confirmed success: "+expected);
         }
-        var reset=Returning();reset.Scan(Home,0,firstScan:true);reset.Scan(Home,100);Check(reset.Step==ApplicatorStep.Fault,"Restart resumed automatically.");
+        var restarted=Forward();
+        restarted.Scan(Home with{Permit=false},20);
+        restarted.Scan(Home,0,new(PlcCommandCode.Apply,42),firstScan:true);
+        Check(restarted.Step==ApplicatorStep.Idle&&restarted.Fault==ApplicatorFault.None&&!restarted.Ready&&
+            !restarted.Blow&&!restarted.ForwardValve&&!restarted.SuccessPulse&&restarted.PrintPermitSequence==0,
+            "Restart must clear the old fault with all outputs and old commands off.");
+        restarted.Scan(Home,20,new(PlcCommandCode.AnnouncePrint,42));
+        Check(restarted.Ready&&!restarted.Blow,"Restart replayed the interrupted job.");
+        var reset=Returning();reset.Scan(new(false,false),5000);
         var unsafeInputs=new ApplicatorInputs(Home:false,Label:true,Permit:false);
         reset.Scan(unsafeInputs,0,new(PlcCommandCode.Reset,100));
         Check(reset.Step==ApplicatorStep.Idle&&reset.Fault==ApplicatorFault.None&&!reset.Ready&&!reset.SuccessPulse&&reset.AppliedSequence==0,"Reset failed to acknowledge or fabricated application success.");

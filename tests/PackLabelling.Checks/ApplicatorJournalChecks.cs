@@ -17,8 +17,10 @@ internal static class ApplicatorJournalChecks {
 
         Read(frame);
         Read(frame);
+        string? RollError()=>state.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).Error;
         Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:true,Code:10 } &&
-            state.ReadApplicatorJournal().Alarms.Single().Event=="Возникла","A repeated PLC frame duplicated or hid an alarm.");
+            state.ReadApplicatorJournal().Alarms.Single().Event=="Возникла" &&
+            RollError()==ApplicatorAlarms.Text(ApplicatorFault.ReturnTimeout),"A repeated PLC frame duplicated or hid an alarm.");
         clock.Utc=clock.Utc.AddSeconds(4);
         Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:false,Code:null } &&
             state.ReadApplicatorJournal().Alarms is [{ Event:"Нет связи" }, { Event:"Возникла" }],
@@ -30,8 +32,12 @@ internal static class ApplicatorJournalChecks {
         Check(state.ReadApplicatorJournal().Alarms is [{ Event:"Связь восстановлена" }, { Event:"Нет связи" }, { Event:"Возникла" }],
             "A confirmed heartbeat must restore the link without duplicating the existing alarm.");
 
-        var healthy = frame with { Fault=false,FaultCode=ApplicatorFault.None,Cycle=ApplicatorStep.Idle };
+        var healthy = frame with { Fault=false,FaultCode=ApplicatorFault.None,Cycle=ApplicatorStep.Idle,RunEpoch=3 };
         Read(healthy);
+        Check(RollError() is null,"A confirmed restart left a stale PLC alarm on the marker.");
+        state.Marker(MarkerId.Roll,m=>m with{Error="Uncertain print result"});
+        Read(healthy);
+        Check(RollError()=="Uncertain print result","Clearing the PLC alarm also discarded an independent print error.");
         Read(healthy with { Cycle=ApplicatorStep.Printing });
         Read(healthy with { Cycle=ApplicatorStep.Printing });
         var journal=state.ReadApplicatorJournal();

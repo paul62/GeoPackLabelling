@@ -272,14 +272,13 @@ public sealed class RuntimeState {
             if(interrupted)PauseForPlc(id,reason??"Изменился запуск ПЛК.");
             foreach(var m in _options.Markers.Where(m => m.ApplicatorPlcId==id)) {
                 var v = _markers[m.Id];
-                string? alarm=allowed&&frame!.Fault?ApplicatorAlarms.Text(frame.FaultCode):null;
                 ObserveApplicatorLink(m.Id,execution,reason);
                 ObserveApplicator(m.Id,allowed?frame:null);
                 string phase=v.Busy&&allowed?frame!.Cycle switch {ApplicatorStep.Forward=>"Ход вперёд",ApplicatorStep.Returning=>"Возврат",_=>v.Phase}:v.Phase;
                 _markers[m.Id]=v with { Applicator=!allowed?ExecutionText(execution):frame!.Fault?"Ошибка":frame.Cycle switch {
                         ApplicatorStep.AirAssist=>"Поддув",ApplicatorStep.Printing=>"Печать",ApplicatorStep.Forward=>"Ход вперёд",
                         ApplicatorStep.Returning=>"Возврат",_=>frame.LabelReady?"Отпечаток готов":frame.Ready?"Готов":"Ожидание"},
-                    CanApply=allowed&&!frame!.Fault&&frame.LabelReady&&frame.LabelPresent&&v.CanApply,Error=alarm??v.Error,Phase=phase };
+                    CanApply=allowed&&!frame!.Fault&&frame.LabelReady&&frame.LabelPresent&&v.CanApply,Phase=phase };
             }
             _revision++;
         }
@@ -412,12 +411,23 @@ public sealed class RuntimeState {
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,Running,_database,_product,_roll,_pallet,
-            _markers.Values.OrderBy(m=>m.Id).Select(m=>m with{Availability=AvailabilityView(NetworkDeviceKind.Printer,m.Id.ToString()),Applicator=_plcs.TryGetValue(_options.Markers.SingleOrDefault(o=>o.Id==m.Id)?.ApplicatorPlcId??"",out var p)&&!p.CanCommand?DeviceAvailabilityText.Plc((p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).Communication):m.Applicator}).ToArray(),
+            _markers.Values.OrderBy(m=>m.Id).Select(MarkerSnapshot).ToArray(),
             _plcs.Values.Select(p=>p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,_marking.PalletEnabled,CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticBlockReason(UnitKind.Roll) is null,AutomaticBlockReason(UnitKind.Pallet) is null,AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet)),_batchChanges.Values.ToArray(),new(_options.LineNumber,_configurationChanging,_configurationRestartRequired,_configurationError),
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
                 new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion,
             _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray());}
+    }
+    private MarkerView MarkerSnapshot(MarkerView marker) {
+        string id=_options.Markers.SingleOrDefault(m=>m.Id==marker.Id)?.ApplicatorPlcId??"";
+        string applicator=_plcs.TryGetValue(id,out var plc)&&!plc.CanCommand?
+            DeviceAvailabilityText.Plc((plc with{Availability=AvailabilityView(NetworkDeviceKind.Plc,id)}).Communication):marker.Applicator;
+        var alarm=_currentAlarms.GetValueOrDefault(marker.Id);
+        return marker with {
+            Applicator=applicator,
+            Availability=AvailabilityView(NetworkDeviceKind.Printer,marker.Id.ToString()),
+            Error=alarm is {Known:true,Message:{} message}?message:marker.Error
+        };
     }
     public bool AnyBusy { get { lock(_gate) return _markers.Values.Any(m=>m.Busy)||_lineOperations.Values.Any(n=>n>0)||_serviceWrites>0; } }
     private static string? Limit(string? value,int length)=>value is null?null:value[..Math.Min(value.Length,length)];

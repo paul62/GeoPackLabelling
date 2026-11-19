@@ -147,6 +147,7 @@ class Scan:
         self.types = {}
         self.now = 0
         self.pc_auto = False
+        self.pc_marking = True
         self.pc_at = -200
         for name, body in re.findall(r'TYPE "(\w+)".*?STRUCT(.*?)END_STRUCT;', types, re.S):
             self.types[name] = body
@@ -252,7 +253,7 @@ class Scan:
 
     def advance_pc(self):
         if self.pc_auto and self.now - self.pc_at >= 200:
-            self.publish_pc()
+            self.publish_pc(marking=self.pc_marking)
             self.pc_at = self.now
 
     def scan(self, elapsed=10):
@@ -298,11 +299,10 @@ def started():
     plc.set('Home', True)
     plc.set('FirstScan', True)
     plc.scan()
-    assert plc.status.FaultCode == 12
+    assert not plc.status.Fault and not plc.status.Ready
     plc.set('FirstScan', False)
     plc.pc_auto = True
     plc.wait(220)
-    plc.command(3)
-    assert plc.status.CycleState == 0
+    assert plc.status.CycleState == 0 and plc.status.Ready
     return plc
 

@@ -166,7 +166,7 @@ VERSION : 1.0
       Enable : Bool;
       MachinePermit : Bool;
       ApplyPermit : Bool;
-      ServicePermit : Bool;
+      ServicePermit : Bool; // Local permission for service when PC marking is disabled.
       PrinterReady : Bool;
       Home : Bool;
       LabelPresent : Bool;
@@ -207,7 +207,6 @@ VERSION : 1.0
       ErrorState : USInt;
       ErrorJob : UDInt;
       ErrorCount : UDInt;
-      RestartLock : Bool;
       ResetHold : Bool;
       ReturnFault : UInt;
       LastRevision : UDInt;
@@ -249,6 +248,7 @@ VERSION : 1.0
       CleanHome : Bool;
       ResetFault : Bool;
       ParametersOk : Bool;
+      ServiceRequested : Bool;
       Service : Bool;
       AnyManual : Bool;
       PcChanged : Bool;
@@ -293,12 +293,11 @@ BEGIN
          #EpochCounter := "DB_LABELLER_S7".HMI_STS.RunEpoch;
       END_IF;
       // Never restore a motion state, output command, timer or old command on restart.
-      #Step := USINT#250;
-      #ErrorCode := UINT#12;
-      #ErrorState := USINT#250;
-      #ErrorJob := #ActiveJob;
-      #RestartLock := TRUE;
-      #ResetHold := FALSE;
+      #Step := USINT#0;
+      #ErrorCode := UINT#0;
+      #ErrorState := USINT#0;
+      #ErrorJob := UDINT#0;
+      #ResetHold := TRUE;
       #ReturnFault := UINT#0;
       #FinishedSeen := FALSE;
       #LeftHome := FALSE;
@@ -389,7 +388,8 @@ BEGIN
    IF #ResetHold AND #MotionAllowed AND #CleanHome AND NOT #AnyManual AND NOT #ManualReturning THEN
       #ResetHold := FALSE;
    END_IF;
-   #Service := #ServicePermit AND (#Step = USINT#0) AND #MotionAllowed;
+   #ServiceRequested := #ServicePermit AND NOT #PcMarkingMode;
+   #Service := #ServiceRequested AND (#Step = USINT#0) AND #MotionAllowed;
    IF NOT #Service OR NOT #PreviousService THEN #ManualArmed := FALSE; END_IF;
    IF NOT #Service THEN #ManualReturning := FALSE; END_IF;
    IF NOT #Service OR NOT #HMI_CMD.ManualForward THEN #ManualForwardBlocked := FALSE; END_IF;
@@ -437,15 +437,13 @@ BEGIN
    END_IF;
    // An acknowledged fault remains clear while waiting for the enable conditions.
    // Motion and new work still have to pass their own interlocks.
-   IF #Initializing THEN
-      IF #EpochExhausted THEN #Alarm := UINT#23; ELSE #Alarm := UINT#12; END_IF;
-   ELSIF #EpochExhausted THEN #Alarm := UINT#23;
+   IF #EpochExhausted THEN #Alarm := UINT#23;
    ELSIF #ResetHold THEN #Alarm := UINT#0;
    ELSIF NOT #HaveSettings THEN #Alarm := UINT#15;
    ELSIF NOT #Executing OR NOT #Enable OR NOT #MachinePermit THEN #Alarm := UINT#11;
    ELSIF NOT #PcHealthy THEN #Alarm := UINT#16;
    ELSIF (#Step = USINT#20) AND #WaitApplyTimer.Q THEN #Alarm := UINT#18;
-   ELSIF (#Step <> USINT#0) AND (#Step <> USINT#250) AND #ServicePermit THEN #Alarm := UINT#22;
+   ELSIF (#Step <> USINT#0) AND (#Step <> USINT#250) AND #ServiceRequested THEN #Alarm := UINT#22;
    ELSIF ((#Step = USINT#30) OR (#Step = USINT#40)) AND NOT #ApplyPermit THEN #Alarm := UINT#19;
    END_IF;
 
@@ -454,7 +452,6 @@ BEGIN
       #ErrorCode := UINT#0;
       #Step := USINT#0;
       #PrintPermitJob := UDINT#0;
-      #RestartLock := FALSE;
       #ResetHold := NOT (#MotionAllowed AND #CleanHome AND NOT #AnyManual);
       #ReturnFault := UINT#0;
       #FinishedSeen := FALSE;
@@ -469,7 +466,7 @@ BEGIN
                IF (#IncomingJob = #ActiveJob) AND (#IncomingJob <= #HighestJob) THEN
                   #CommandResult := UINT#2; // Already consumed; never print again.
                ELSIF #IncomingJob <= #HighestJob THEN #CommandResult := UINT#21;
-               ELSIF (#Step <> USINT#0) OR #ServicePermit OR #ResetHold THEN #CommandResult := UINT#20;
+               ELSIF (#Step <> USINT#0) OR #ResetHold THEN #CommandResult := UINT#20;
                ELSE
                   IF #LabelPresent THEN #Alarm := UINT#1;
                   ELSIF #PadContact THEN #Alarm := UINT#2;
@@ -491,7 +488,7 @@ BEGIN
                   ((#Step = USINT#30) OR (#Step = USINT#40))) THEN
                   #CommandResult := UINT#2;
                ELSIF (#IncomingJob <> #ActiveJob) OR (#IncomingJob <> #PrintedJob) THEN #CommandResult := UINT#22;
-               ELSIF (#Step <> USINT#20) OR #ServicePermit THEN #CommandResult := UINT#20;
+               ELSIF #Step <> USINT#20 THEN #CommandResult := UINT#20;
                ELSIF NOT #ApplyPermit THEN #CommandResult := UINT#23;
                ELSE
                   // Rechecked below in the same scan before any valve is enabled.
@@ -596,7 +593,7 @@ BEGIN
    END_IF;
 
    IF #Alarm <> UINT#0 THEN
-      IF (#Step <> USINT#250) OR (#ErrorCode = UINT#0) OR #Initializing THEN
+      IF (#Step <> USINT#250) OR (#ErrorCode = UINT#0) THEN
          #ErrorState := #Step;
          #ErrorJob := #ActiveJob;
          #ErrorCode := #Alarm;
@@ -633,7 +630,7 @@ BEGIN
    END_IF;
    #PrintPermit := (#Step = USINT#10);
    #Ready := (((#Step = USINT#0) AND #CleanHome AND #PrinterReady AND NOT #ResetHold) OR
-      (#Step = USINT#20)) AND #MotionAllowed AND #PcMarkingMode AND NOT #ServicePermit;
+      (#Step = USINT#20)) AND #MotionAllowed AND #PcMarkingMode;
    #Fault := (#Step = USINT#250);
    #PreviousService := #Service AND (#Step = USINT#0);
 
@@ -697,7 +694,7 @@ BEGIN
    #NextDiag.PcAutomaticEnabled := #PcAutomaticEnabled;
    #NextDiag.PcCommunicationFault := NOT #PcHealthy;
    #NextDiag.ServiceArmed := #ManualArmed;
-   #NextDiag.RestartRequiredReset := #RestartLock;
+   #NextDiag.RestartRequiredReset := FALSE; // Retained in the wire layout for older clients.
    #NextDiag.EpochExhausted := #EpochExhausted;
    #NextDiag.HighestJobSequence := #HighestJob;
    #NextDiag.CpuErrorActive := (#CpuErrorLed = INT#2) OR (#CpuErrorLed = INT#4) OR (#CpuErrorLed = INT#7);
@@ -816,7 +813,7 @@ VERSION : 1.0
       Enable : Bool;
       MachinePermit : Bool;
       ApplyPermit : Bool;
-      ServicePermit : Bool;
+      ServicePermit : Bool; // Local permission for service when PC marking is disabled.
       PrinterReady : Bool;
       Home : Bool;
       LabelPresent : Bool;
