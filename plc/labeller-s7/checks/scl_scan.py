@@ -51,6 +51,17 @@ class Parser:
         elif token == '(':
             left = self.expression()
             self.pop(')')
+        elif token == 'LED':
+            self.pop('(')
+            self.pop('LADDR')
+            self.pop(':=')
+            address = self.expression()
+            self.pop(',')
+            self.pop('LED')
+            self.pop(':=')
+            number = self.expression()
+            self.pop(')')
+            left = ('led', address, number)
         elif self.peek() == '(':
             self.pop('(')
             arg = self.expression()
@@ -152,6 +163,7 @@ class Scan:
         for name, body in re.findall(r'TYPE "(\w+)".*?STRUCT(.*?)END_STRUCT;', types, re.S):
             self.types[name] = body
         self.variables = {}
+        self.led_status = {}
         self.wire_prefix = ''
         if '"DB_LABELLER_S7".' in self.source:
             self.wire_prefix = '"DB_LABELLER_S7".'
@@ -215,6 +227,10 @@ class Scan:
         if kind == 'convert':
             assert expr[1] in ['DWORD_TO_UDINT', 'UDINT_TO_DWORD', 'DINT_TO_TIME']
             return self.evaluate(expr[2])
+        if kind == 'led':
+            address, number = self.evaluate(expr[1]), self.evaluate(expr[2])
+            assert address == 50 and number in (1, 2), (address, number)
+            return self.led_status.get(number, 0)
         op, a, b = expr[1], self.evaluate(expr[2]), self.evaluate(expr[3])
         return {'OR': lambda: a or b, 'AND': lambda: a and b, 'XOR': lambda: a ^ b,
                 '=': lambda: a == b, '<>': lambda: a != b, '<': lambda: a < b,

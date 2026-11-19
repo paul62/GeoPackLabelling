@@ -639,8 +639,7 @@ class LabellerChecks(unittest.TestCase):
     def test_applicator_publishes_both_wire_revisions_and_optional_cpu_led(self):
         p = started()
         p.set('"DB_LABELLER_S7".HMI_STS.ReadRevision', 4294967294)
-        p.set('CpuErrorLed', 4)
-        p.set('CpuRunLed', 7)
+        p.led_status.update({1:7,2:4})
         p.scan()
         self.assertEqual(p.status.ReadRevision, 0)
         self.assertEqual(p.diag.ReadRevision, 0)
@@ -648,14 +647,13 @@ class LabellerChecks(unittest.TestCase):
         self.assertTrue(p.diag.CpuErrorActive)
         self.assertTrue(p.diag.CpuRunKnown)
         self.assertTrue(p.diag.CpuRunActive)
-        p.set('CpuErrorLed', 1)
-        p.set('CpuRunLed', 8)
+        p.led_status.update({1:8,2:1})
         p.scan()
         self.assertTrue(p.diag.CpuErrorKnown)
         self.assertFalse(p.diag.CpuErrorActive)
         self.assertTrue(p.diag.CpuRunKnown)
         self.assertFalse(p.diag.CpuRunActive)
-        p.set('CpuErrorLed', 9)
+        p.led_status[2] = 9
         p.scan()
         self.assertFalse(p.diag.CpuErrorKnown)
 

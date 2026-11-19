@@ -1,10 +1,8 @@
 ﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_PalletizerExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.2
+VERSION : 4.3
    VAR_INPUT
-      CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
-      CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
       FirstScan : Bool; // CPU system-memory FirstScan bit, TRUE only on the first cyclic scan after STARTUP.
@@ -47,6 +45,8 @@ VERSION : 4.2
       PcTimer : TON_TIME;
    END_VAR
    VAR_TEMP
+      CpuRunLed : Int;
+      CpuErrorLed : Int;
       ErrorLedKnown : Bool;
       ErrorLedActive : Bool;
       RunLedKnown : Bool;
@@ -199,6 +199,8 @@ BEGIN
    END_IF;
 
    // Update only when needed so an S7 client can read a stable snapshot.
+   #CpuRunLed := LED(LADDR := 50, LED := UINT#1);
+   #CpuErrorLed := LED(LADDR := 50, LED := UINT#2);
    #ErrorLedActive := (#CpuErrorLed = INT#2) OR (#CpuErrorLed = INT#4) OR (#CpuErrorLed = INT#7);
    #ErrorLedKnown := #ErrorLedActive OR (#CpuErrorLed = INT#1);
    #RunLedActive := (#CpuRunLed = INT#2) OR (#CpuRunLed = INT#7);

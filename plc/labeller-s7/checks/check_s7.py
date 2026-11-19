@@ -50,8 +50,7 @@ class Checks(unittest.TestCase):
                 p.set('HMI_STS.ReadRevision',2**32-2)
                 p.set('HMI_DIAG.ReadRevision',2**32-2)
                 p.set('HMI_STS.RunEpoch',7)
-                p.set('CpuRunLed',2)
-                p.set('CpuErrorLed',4)
+                p.led_status.update({1:2,2:4})
                 p.wire_writes.clear()
                 p.scan()
                 odd=2**32-1

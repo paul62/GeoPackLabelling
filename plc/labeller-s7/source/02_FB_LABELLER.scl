@@ -1,9 +1,7 @@
 ﻿FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.2
+VERSION : 4.3
    VAR_INPUT
-      CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
-      CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).
       FirstScan : Bool;
       Enable : Bool;
       MachinePermit : Bool;
@@ -83,6 +81,8 @@ VERSION : 4.2
       PcTimer : TON_TIME;
    END_VAR
    VAR_TEMP
+      CpuRunLed : Int;
+      CpuErrorLed : Int;
       Initializing : Bool;
       Alarm : UInt;
       Executing : Bool;
@@ -535,6 +535,8 @@ BEGIN
    #NextDiag.RestartRequiredReset := FALSE; // Retained in the wire layout for older clients.
    #NextDiag.EpochExhausted := #EpochExhausted;
    #NextDiag.HighestJobSequence := #HighestJob;
+   #CpuRunLed := LED(LADDR := 50, LED := UINT#1);
+   #CpuErrorLed := LED(LADDR := 50, LED := UINT#2);
    #NextDiag.CpuErrorActive := (#CpuErrorLed = INT#2) OR (#CpuErrorLed = INT#4) OR (#CpuErrorLed = INT#7);
    #NextDiag.CpuErrorKnown := #NextDiag.CpuErrorActive OR (#CpuErrorLed = INT#1);
    #NextDiag.CpuRunActive := (#CpuRunLed = INT#2) OR (#CpuRunLed = INT#7);
