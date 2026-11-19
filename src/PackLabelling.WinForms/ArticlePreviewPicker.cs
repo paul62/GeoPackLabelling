@@ -16,8 +16,9 @@ internal sealed class ArticlePreviewPicker : Form {
         _client=client;_marker=marker;_templateFile=templateFile;Text="Выбор данных для макета";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterParent;
         ClientSize=new(1100,650);MinimumSize=new(850,550);MaximizeBox=false;MinimizeBox=false;
         _source.Items.AddRange(["Локальные артикулы","Текущая продукция ERP"]);_source.SelectedIndex=0;
-        foreach(string name in new[]{"EKN","Продукт"})_grid.Columns.Add(name,name);
-        _grid.Columns[2].FillWeight=300;_grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=40;
+        _grid.Columns.Add("EKN","EKN");
+        _grid.Columns.Add(new DataGridViewTextBoxColumn{Name="Product",HeaderText="Продукт",FillWeight=300});
+        _grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=40;
         _source.SelectedIndexChanged+=async(_,_)=>{_offset=0;await LoadAsync();};
         _previous.Click+=async(_,_)=>{_offset=Math.Max(0,_offset-100);await LoadAsync();};
         _next.Click+=async(_,_)=>{_offset+=100;await LoadAsync();};
