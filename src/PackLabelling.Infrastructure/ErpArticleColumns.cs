@@ -39,9 +39,12 @@ internal static class ErpArticleColumns {
     internal static readonly (string Name,string Type,int Length)[] Local=All.Where(c=>c.Name is not ("BatchNumber" or "BatchDate")).ToArray();
     internal static string LocalList=>string.Join(",",Local.Select(c=>"["+c.Name+"]"));
     internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct) {
-        using var metadata=new SqlCommand("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name=N'QRErrorCorrection'",connection){CommandTimeout=2};
+        using var metadata=new SqlCommand("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name IN(N'QRErrorCorrection',N'ProductCode')",connection){CommandTimeout=2};
         metadata.Parameters.AddWithValue("@table",table);
-        return Convert.ToInt32(await metadata.ExecuteScalarAsync(ct))>0?SqlList:
-            SqlList.Replace("[QRErrorCorrection]","CAST(NULL AS nvarchar(1)) AS [QRErrorCorrection]",StringComparison.Ordinal);
+        var optional=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var reader=await metadata.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct))optional.Add(reader.GetString(0));
+        return string.Join(",",All.Select(c=>(c.Name is "QRErrorCorrection" or "ProductCode")&&!optional.Contains(c.Name)
+            ?$"CAST(NULL AS {c.Type}({c.Length})) AS [{c.Name}]":$"[{c.Name}]"));
     }
 }

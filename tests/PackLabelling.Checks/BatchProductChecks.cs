@@ -9,11 +9,11 @@ internal static class BatchProductChecks {
         foreach(var kind in Enum.GetValues<UnitKind>()) {
             var f=new Fixture(kind);var old=f.State.Snapshot().Product;
             var lookup=await f.Lookup();var found=lookup.BatchProduct!;
-            Check(lookup.Accepted && found.Product.Code=="00001234" && f.Source.Codes.SequenceEqual(new[]{"00001234"}),"Lookup did not use exactly the triggering line code.");
+            Check(lookup.Accepted && found.Product.Code=="001234" && f.Source.Codes.SequenceEqual(new[]{"001234"}),"Lookup did not use exactly the triggering line code.");
             Check(f.State.Snapshot().Product==old && f.Local.Writes==0 && f.Local.Reads==0,"Displaying an ERP row selected or cached it prematurely.");
             var wire=JsonSerializer.Deserialize<UiReply>(JsonSerializer.Serialize(lookup,WireJson.Options),WireJson.Options)!;
             Check(wire.BatchProduct==found,"The filtered candidate did not survive IPC.");
-            f.Source.Current=ArticleChecks.Example("00009999"); // Confirm the row that was shown, without a second unfiltered read.
+            f.Source.Current=ArticleChecks.Example("009999"); // Confirm the row that was shown, without a second unfiltered read.
             var done=await f.Confirm(found);
             Check(done.Accepted && done.Snapshot.Product==found.Product && !done.Snapshot.Running && done.Snapshot.BatchChanges!.Length==0,"Confirmation did not select the displayed batch in pause.");
             Check(f.Local.Writes==1 && f.Source.Codes.Count==1 && !done.Snapshot.Article!.Offline,"The selected ERP row was not durably cached.");
@@ -32,8 +32,8 @@ internal static class BatchProductChecks {
     public static async Task ManualOfflineSelection() {
         var f=new Fixture();f.Local.Current=ArticleChecks.Example();f.Source.Mode="offline";
         Check(!(await f.Lookup()).Accepted,"Batch lookup silently used the local cache.");
-        var selected=await f.Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SelectProduct,ProductCode:"00001234"),default);
-        Check(selected.Accepted && selected.Snapshot.Product.Code=="00001234" && selected.Snapshot.Article?.Offline==true,
+        var selected=await f.Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SelectProduct,ProductCode:"001234"),default);
+        Check(selected.Accepted && selected.Snapshot.Product.Code=="001234" && selected.Snapshot.Article?.Offline==true,
             "An explicit manual offline selection was blocked by the batch-change request.");
         Check(!selected.Snapshot.Running && selected.Snapshot.BatchChanges!.Length==0 && f.Local.Writes==0,
             "Manual offline selection resumed production, left a resolved mismatch or rewrote the cache.");
@@ -88,20 +88,20 @@ internal static class BatchProductChecks {
             _line=new(){Id=kind+"Line",Role=kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine};
             var options=new EquipmentOptions{Plcs=[_line],ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4}}};
             State=new(options,Clock,new(false,false));State.SetDatabase(true);
-            _frame=new(7,true,true,false,false,123,0,0,true,1,1,ProductCode:"00001234");Feed();
-            State.RequireBatchChange(_line.Id,kind,7,"00001234");_change=State.Snapshot().BatchChanges!.Single();
+            _frame=new(7,true,true,false,false,123,0,0,true,1,1,ProductCode:"001234");Feed();
+            State.RequireBatchChange(_line.Id,kind,7,"001234");_change=State.Snapshot().BatchChanges!.Single();
             Repository=new(new SimulationRepository(),Local,Source,options,State);Commands=new(State,Repository,[],options:options);
         }
         public void Feed(){_frame=_frame with{Heartbeat=++_hb};State.Plc(_line.Id,_frame,new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.GetUtcNow(),null));}
         public void Change(string mode) {
             switch(mode) {
-                case "code":_frame=_frame with{ProductCode="00009999"};Feed();break;
+                case "code":_frame=_frame with{ProductCode="009999"};Feed();break;
                 case "sequence":_frame=_frame with{RequestSequence=8};Feed();break;
                 case "epoch":_frame=_frame with{RunEpoch=2};Feed();break;
                 case "request":_frame=_frame with{Request=false};Feed();break;
                 case "disconnect":State.Plc(_line.Id,null);break;
                 case "reconnect":State.Plc(_line.Id,null);Feed();break;
-                case "selected":State.SetProduct(ArticleChecks.Example("00007777").Product());break;
+                case "selected":State.SetProduct(ArticleChecks.Example("007777").Product());break;
                 case "busy":State.Marker(MarkerId.PalletSide2,v=>v with{Busy=true});break;
                 case "label":State.Marker(MarkerId.Roll,v=>v with{CanApply=true});break;
                 case "database":State.SetDatabase(false);break;
@@ -115,7 +115,7 @@ internal static class BatchProductChecks {
         public async Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
             Codes.Add(code);if(BeforeRead is not null)await BeforeRead();
             return Mode switch {"offline"=>throw new ErpUnavailableException("ERP offline"),"duplicate"=>throw new InvalidDataException("ERP duplicates"),
-                "missing"=>null,"wrong-code"=>ArticleChecks.Example("00009999"),_=>Current};
+                "missing"=>null,"wrong-code"=>ArticleChecks.Example("009999"),_=>Current};
         }
     }
     private sealed class Store : IArticleStore {

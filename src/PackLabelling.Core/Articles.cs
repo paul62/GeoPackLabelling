@@ -7,7 +7,8 @@ namespace PackLabelling.Core;
 
 public sealed record ArticleRecord(ImmutableSortedDictionary<string,string?> Fields,
     ImmutableSortedDictionary<string,string> LocalFields,DateTimeOffset CachedUtc) {
-    public string Code=>Fields.GetValueOrDefault("ProductCode")??throw new InvalidDataException("В ERP не заполнен ProductCode.");
+    public string Code=>Ekn??LegacyCode??throw new InvalidDataException("Не заполнен EKN.");
+    public string? LegacyCode=>Fields.GetValueOrDefault("ProductCode");
     public string? Ekn=>Value("ProductEKN")?.Trim() is {Length:>0} ekn?ekn:null;
     public string? Value(string name)=>Fields.GetValueOrDefault(name);
     public bool IsManual=>LocalFields.GetValueOrDefault(ArticleFields.ManualOriginKey)=="1";
@@ -56,29 +57,25 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     EquipmentOptions options,RuntimeState state,TimeProvider? timeProvider=null) : IProductionRepository {
     private ArticleRecord? _selected;
     private bool _offline;
-    public static void RequireCode(string code) {
-        if(string.IsNullOrWhiteSpace(code) || code.Length>8 || code.Any(char.IsWhiteSpace))throw new ArgumentException("ProductCode должен содержать от 1 до 8 символов без пробелов.");
-    }
     public static void RequireEkn(string ekn) {
         if(string.IsNullOrWhiteSpace(ekn)||ekn.Length>6||ekn.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c)))
             throw new ArgumentException("EKN должен содержать от 1 до 6 символов без пробелов.");
     }
     // Batch changes always query ERP. Reading a candidate never changes the selected article.
     public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {
-        RequireCode(code);
-        var article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("В ERP нет текущей продукции с кодом "+code+". Создайте или смените партию в 1С и повторите чтение.");
-        if(article.Code!=code)throw new InvalidDataException("ERP вернула другой ProductCode.");
+        RequireEkn(code);
+        var article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("В ERP нет текущей продукции с EKN "+code+". Создайте или смените партию в 1С и повторите чтение.");
+        if(article.Ekn!=code)throw new InvalidDataException("ERP вернула другой EKN.");
         _=article.Product();return article;
     }
     public async Task<(ArticleRecord Article,bool Offline)> ReadBatchCandidateAsync(string code,CancellationToken ct) {
-        RequireCode(code);
+        RequireEkn(code);
         if(state.Batches is null)return (await ReadRemoteArticleAsync(code,ct),false);
         if(local is IArticleBatchStore history&&await history.ReadActiveArticleAsync(ct) is {} lastActive)state.Batches.ObserveHistory(lastActive);
         try {
             if(!options.ErpArticles.Enabled)throw new ErpUnavailableException("Работа без удалённой ERP.");
             var article=await ReadRemoteArticleAsync(code,ct);
-            var previous=article.Ekn is {} ekn?await local.ReadArticleByEknAsync(ekn,ct):null;
-            previous??=await local.ReadArticleAsync(code,ct);
+            var previous=await local.ReadArticleAsync(code,ct);
             // Retain station confirmation metadata, never stale ERP fields.
             return (previous is null?article:article with{LocalFields=previous.LocalFields},false);
         } catch(ErpUnavailableException) {
@@ -101,16 +98,17 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public async Task<ArticleRecord> CacheRemoteArticleAsync(ArticleRecord article,CancellationToken ct) {
         await local.StoreArticleAsync(article,ct);
         var cached=await local.ReadArticleAsync(article.Code,ct)??throw new IOException("Артикул не сохранён в локальной SQL БД.");
-        if(!cached.Fields.SequenceEqual(article.Fields))throw new InvalidDataException("Данные артикула изменились во время сохранения. Повторите поиск.");
+        if(!cached.Fields.Remove("ProductCode").SequenceEqual(article.Fields.Remove("ProductCode")))throw new InvalidDataException("Данные артикула изменились во время сохранения. Повторите поиск.");
         return cached;
     }
+    public void ClearSelectedArticle()=>_selected=null;
     public void SelectArticle(ArticleRecord article,bool offline=false,bool snapshot=false) {
         state.Batches?.ObserveSelection(article);
         _selected=article;_offline=offline;state.Article(new(article.Code,offline,article.CachedUtc));
         state.Log("Артикул",snapshot?article.Code+" — восстановлен подтверждённый локальный снимок партии.":offline?article.Code+" — выбран из локальной базы.":article.Code+" — прочитан из ERP и обновлён локально.",snapshot?"Локальный снимок":offline?"Автономно":"ERP");
     }
     public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
-        RequireCode(code);
+        RequireEkn(code);
         var manual=await local.ReadArticleAsync(code,ct);
         if(state.Batches is {} historyCoordinator&&local is IArticleBatchStore history&&await history.ReadActiveArticleAsync(ct) is {} lastActive)historyCoordinator.ObserveHistory(lastActive);
         // A confirmed local row is the active production snapshot. ERP is queried only
@@ -147,7 +145,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public async Task TryRestoreConfirmedProductAsync(string code,CancellationToken ct) {
         var batches=state.Batches;if(batches is null||!string.IsNullOrWhiteSpace(state.Snapshot().Product.Code))return;
         var original=local is IArticleBatchStore history?await history.ReadActiveArticleAsync(ct):null;if(original is null)return;
-        batches.ObserveHistory(original);if(original.Code!=code)return;
+        batches.ObserveHistory(original);if(original.Ekn!=code)return;
         var active=batches.ApplyStoredManualBatch(original);var stamp=batches.Read(active);
         if(stamp is null||stamp.ShiftKey!=batches.Current.Key||stamp.Product!=active.Product()||stamp.SourceHash!=BatchCoordinator.Fingerprint(active))return;
         state.TryRestoreConfirmedProduct(active.Product(),()=>SelectArticle(active,stamp.Manual,snapshot:true));
@@ -165,6 +163,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(string.IsNullOrWhiteSpace(number)||number.Length>64)throw new ArgumentException("Не задан номер изделия.");
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+        fields.TryAdd("ProductCode",article.Code); // Existing label profiles can still bind the old field name.
         foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
         void Bind(string target,string source){if(article.Value(source) is {} value)fields[target]=value;}
         Bind("НормативныйДокумент","Standart");Bind("РазмерРулона","RollDimensions");Bind("Масса1квм","Mass1sqm");

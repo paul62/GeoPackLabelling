@@ -6,6 +6,7 @@ namespace PackLabelling.Core;
 
 public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,RuntimeState state,IProductionRepository repository,
     IEnumerable<MarkerWorker> allMarkers,PlcBus bus) : BackgroundService {
+    private MarkerId Marker=>PlcAreas.Marker(options.Role);
     private readonly MarkerWorker[] _markers=allMarkers.Where(m=>m.Id==PlcAreas.Marker(options.Role)).ToArray();
     private readonly HashSet<string> _reported=new();
     protected override async Task ExecuteAsync(CancellationToken ct) {
@@ -41,8 +42,8 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         if(request.Stage!=RequestStage.Queued) {
             if(_reported.Add(key))state.Log(options.Id,"Запрос требует проверки результата; автоматический пропуск и повтор запрещены: "+key,"Проверить результат");return;
         }
-        if(!state.MarkingEnabled(kind)) {
-            using var bypass=state.TryBeginLine(kind,bypass:true);if(bypass is null)return;
+        if(!state.MarkingEnabled(Marker)) {
+            using var bypass=state.TryBeginLine(kind,Marker,bypass:true);if(bypass is null)return;
             var current=state.RequirePlc(options.Id,permit.Generation,frame.RunEpoch).Frame;
             if(!current.Request||current.RequestSequence!=frame.RequestSequence||current.UnitNumber!=frame.UnitNumber||current.ProductCode!=frame.ProductCode)return;
             await repository.SetRequestStageAsync(key,RequestStage.Completed,ct);
@@ -57,12 +58,12 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         // The second side finishes the already admitted pallet with its frozen batch,
         // even when the shift boundary occurs between its two applicators.
         if(frozen is null&&state.Batches?.AdmissionReason(product) is not null){state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());return;}
-        if(!state.AutomaticEnabled(kind,frozenContinuation:frozen is not null))return;
+        if(!state.AutomaticEnabled(Marker,frozenContinuation:frozen is not null))return;
         await ProcessAsync(key,frame,ct,frozen);
     }
     private async Task ProcessAsync(string key,PlcFrame frame,CancellationToken ct,UnitData? frozen=null) {
         var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
-        using var operation=state.TryBeginLine(kind,PlcAreas.Marker(options.Role),automatic:true,frozenContinuation:frozen is not null);
+        using var operation=state.TryBeginLine(kind,Marker,automatic:true,frozenContinuation:frozen is not null);
         if(operation is null)return;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
         if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
@@ -84,7 +85,9 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             return f is null||f.Fault||!f.Ready||f.LabelReady;
         }))return;
         string number=frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture);
-        var unit=frozen??(options.Role==PlcRole.PalletSide2Line?await repository.ReadFrozenPalletAsync(number,state.Snapshot().Product.Code,ct)??throw new ReferenceDataUnavailableException("Первая сторона этого поддона ещё не подтверждена."):await repository.GetUnitAsync(kind,number,ct));
+        if(frozen is null&&Marker==MarkerId.PalletSide2&&state.MarkingEnabled(MarkerId.PalletSide1))
+            throw new ReferenceDataUnavailableException("Первая сторона этого поддона ещё не подтверждена.");
+        var unit=frozen??await repository.GetUnitAsync(kind,number,ct);
         if(unit.Product.Code!=state.Snapshot().Product.Code)throw new ReferenceDataUnavailableException("Код продукта изделия отличается от выбранного.");
         if(state.Batches is not null&&(unit.Product.Batch!=state.Snapshot().Product.Batch||unit.Product.BatchDate!=state.Snapshot().Product.BatchDate))throw new ReferenceDataUnavailableException("Первая сторона этого поддона относится к другой партии.");
         state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch);
@@ -117,7 +120,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             completed=true;
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
         } catch(Exception ex) {
-            state.HoldAutomatic(kind,"Цикл прерван. Проверьте результат и выключите/включите маркировку.");
+            state.HoldAutomatic(Marker,"Цикл прерван. Проверьте результат и выключите/включите маркировку.");
             if(!completed) {
                 foreach(var marker in _markers)marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));

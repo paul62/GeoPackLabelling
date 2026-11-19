@@ -8,8 +8,9 @@ namespace PackLabelling.WinForms;
 internal sealed class FormDemoData {
     private readonly object _gate=new();
     private long _revision=1,_settingsRevision=1;
-    private bool _rollEnabled=true,_palletEnabled=true;
-    private ProductData _product=new("00000001","Тестовый материал · TEST-001","526",new(2026,10,20));
+    private bool _rollEnabled=true,_palletSide1Enabled=true,_palletSide2Enabled=true;
+    private bool PalletEnabled=>_palletSide1Enabled||_palletSide2Enabled;
+    private ProductData _product=new("000001","Тестовый материал · TEST-001","526",new(2026,10,20));
     private UnitData _roll,_pallet;
     private readonly MarkerView[] _markers=[new(MarkerId.Roll,"Рулон","", "ГОТОВ","Тестовый принтер","Тестовый аппликатор",false,false,null),
         new(MarkerId.PalletSide1,"Поддон 1","Сторона 1","ГОТОВ","Тестовый принтер","Тестовый аппликатор",false,false,null),
@@ -30,7 +31,7 @@ internal sealed class FormDemoData {
     private readonly PlcServiceIoView[] _io;
     private EquipmentConnectionSettings _settings;
     internal static readonly string[] ArticleColumns=["LabelTemplate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
-    private readonly string?[][] _articles=Enumerable.Range(1,235).Select(ArticleRow).ToArray();
+    private readonly List<string?[]> _articles=Enumerable.Range(1,235).Select(ArticleRow).ToList();
     public FormDemoData() {
         _roll=new(UnitKind.Roll,"034827",_product,850,1);_pallet=new(UnitKind.Pallet,"001527",_product,0,24);
         var roles=new[]{("roll-line",PlcRole.RollLine),("pallet-line",PlcRole.PalletLine),("roll-app",PlcRole.RollApplicator),("pallet-app-1",PlcRole.PalletSide1Applicator),("pallet-app-2",PlcRole.PalletSide2Applicator)};
@@ -51,7 +52,7 @@ internal sealed class FormDemoData {
     public UiSnapshot Snapshot(){lock(_gate)return SnapshotCore();}
     private UiSnapshot SnapshotCore()=>new(_revision,true,false,true,_product,_roll,_pallet,_markers.ToArray(),_plcs.ToArray(),_journal.ToArray(),_history.ToArray(),
         new(true,0,DateTimeOffset.UtcNow,null),_previews.Values.ToArray(),new(_product.Code,true,DateTimeOffset.UtcNow),
-        new(_rollEnabled,_palletEnabled,!_markers[0].CanApply,!_markers.Skip(1).Any(m=>m.CanApply)),[],new(_settings.LineNumber,false,false),_io.ToArray(),[],
+        new(_rollEnabled,PalletEnabled,!_markers[0].CanApply,!_markers.Skip(1).Any(m=>m.CanApply),PalletSide1Enabled:_palletSide1Enabled,PalletSide2Enabled:_palletSide2Enabled),[],new(_settings.LineNumber,false,false),_io.ToArray(),[],
         ApplicatorAlarms:_applicatorAlarms);
     public UiReply Handle(UiRequest request) {
         lock(_gate) {
@@ -66,25 +67,36 @@ internal sealed class FormDemoData {
                             _trace.Where(entry=>entry.Sequence>after&&(request.PlcId is null||request.PlcId==entry.PlcId)).ToArray()));
                     case CommandKind.ListLocalArticles:
                         if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
-                        return new(request.Id,true,"Тестовые данные формы",SnapshotCore(),Articles:new(_articles.Length,request.Offset,ArticleColumns,_articles.Skip(request.Offset).Take(request.PageSize).ToArray()));
+                        return new(request.Id,true,"Тестовые данные формы",SnapshotCore(),Articles:new(_articles.Count,request.Offset,ArticleColumns,_articles.Skip(request.Offset).Take(request.PageSize).ToArray()));
                     case CommandKind.ListLocalBatches:
                         if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
-                        return new(request.Id,true,"",SnapshotCore(),Batches:new(_articles.Length,request.Offset,
+                        return new(request.Id,true,"",SnapshotCore(),Batches:new(_articles.Count,request.Offset,
                             _articles.Skip(request.Offset).Take(request.PageSize).Select((article,index)=>{
                                 var product=ProductFor(article);
                                 return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,request.Offset+index==0);
                             }).ToArray()));
                     case CommandKind.ReadArticleForEdit:
-                        var editable=_articles.Single(r=>Field(r,"ProductCode")==request.ProductCode);
-                        return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(Field(editable,"ProductCode")!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
+                        var editable=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
+                        return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(Field(editable,"ProductEKN")!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
                             ArticleFields.All.ToDictionary(f=>f.Name,f=>editable[Array.IndexOf(ArticleColumns,f.Name)],StringComparer.Ordinal)));
                     case CommandKind.UpdateLocalArticle:
-                        var edited=_articles.Single(r=>Field(r,"ProductCode")==request.ProductCode);
+                        var edited=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
                         if(request.ExpectedArticleVersion!=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(edited,WireJson.Options)))throw new InvalidOperationException("Тестовая версия артикула устарела.");
                         var draft=request.ManualArticle??throw new ArgumentException("Нет полей.");
-                        if(draft.Fields.GetValueOrDefault("ProductCode")!=request.ProductCode)throw new ArgumentException("Код изменён.");
+                        string nextEkn=PackLabelling.Core.ManualArticles.Validate(draft).Ekn!;
+                        if(_articles.Any(r=>r!=edited&&Field(r,"ProductEKN")==nextEkn))throw new ArgumentException("Артикул с таким EKN уже существует.");
                         foreach(var field in ArticleFields.All)edited[Array.IndexOf(ArticleColumns,field.Name)]=draft.Fields.GetValueOrDefault(field.Name);
                         Log("Артикул","Изменён только тестовый каталог.");return Reply(request);
+                    case CommandKind.CreateManualArticle:
+                        var created=PackLabelling.Core.ManualArticles.Validate(request.ManualArticle??throw new ArgumentException("Нет полей."));
+                        if(_articles.Any(r=>Field(r,"ProductEKN")==created.Ekn))throw new ArgumentException("Артикул с таким EKN уже существует.");
+                        _articles.Add(ArticleColumns.Select(created.Value).ToArray());
+                        return Reply(request);
+                    case CommandKind.DeleteLocalArticle:
+                        var removed=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
+                        if(request.ExpectedArticleVersion!=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(removed,WireJson.Options)))throw new InvalidOperationException("Тестовая версия артикула устарела.");
+                        _articles.Remove(removed);
+                        return Reply(request);
                     case CommandKind.Preview:
                         if(request.JobId is not {} job||!_images.TryGetValue(job,out var image))throw new InvalidOperationException("Тестовый отпечаток не найден.");
                         return new(request.Id,true,"Тестовый макет",SnapshotCore(),Preview:image);
@@ -93,7 +105,7 @@ internal sealed class FormDemoData {
                     case CommandKind.ListWindowsPrinters:
                         return new(request.Id,true,"",SnapshotCore(),WindowsPrinters:new(["PM43 — Рулон","PM43 — Поддон 1","PM43 — Поддон 2"],"Тестовая служба"));
                     case CommandKind.ReadArticlePreview:
-                        var previewRow=request.PreviewSource==PreviewArticleSource.ErpCurrent?_articles[1]:_articles.SingleOrDefault(r=>request.ProductEkn is {} ekn?Field(r,"ProductEKN")==ekn:Field(r,"ProductCode")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
+                        var previewRow=request.PreviewSource==PreviewArticleSource.ErpCurrent?_articles[1]:_articles.SingleOrDefault(r=>request.ProductEkn is {} ekn?Field(r,"ProductEKN")==ekn:Field(r,"ProductEKN")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
                         var previewProduct=ProductFor(previewRow);
                         var fields=ArticleColumns.Select((name,i)=>(name,value:previewRow[i])).Where(p=>p.value is not null&&p.name is not ("local_fields" or "cached_utc")).ToDictionary(p=>p.name,p=>p.value!,StringComparer.Ordinal);
                         fields["Номенклатура"]=previewProduct.Name;fields["НомерПартии"]=previewProduct.Batch;fields["ДатаВыпускаБезВека"]="20.10.26";
@@ -104,7 +116,7 @@ internal sealed class FormDemoData {
                         fields["НормативныйДокумент"]="ТУ ТЕСТ";fields["РазмерРулона"]="1 × 10";fields["Масса1квм"]="4,0";fields["ПлощадьРулона"]="10";fields["Бригада"]="2";
                         return new(request.Id,true,"",SnapshotCore(),ArticlePreview:new(previewProduct,request.Marker??MarkerId.Roll,fields,null,[],request.PreviewSource??PreviewArticleSource.Local));
                     case CommandKind.SaveEquipmentSettings:
-                        if(_rollEnabled||_palletEnabled||_markers.Any(m=>m.CanApply))throw new InvalidOperationException("Отключите маркировку рулона и поддона и завершите отпечатки.");
+                        if(_rollEnabled||PalletEnabled||_markers.Any(m=>m.CanApply))throw new InvalidOperationException("Отключите маркировку рулона и поддона и завершите отпечатки.");
                         if(request.ExpectedSettingsRevision!=_settingsRevision)throw new InvalidOperationException("Нажмите ОБНОВИТЬ и повторите изменение.");
                         var settings=request.EquipmentSettings??throw new ArgumentException("Настройки не переданы.");
                         if(settings.LineNumber is <1 or >999999||settings.Devices.Length!=8||settings.Devices.Any(d=>!System.Net.IPAddress.TryParse(d.IpAddress,out _)||d.Port is <1 or >65535))throw new ArgumentException("Проверьте номер линии, IP и порты.");
@@ -113,11 +125,16 @@ internal sealed class FormDemoData {
                     case CommandKind.Start:
                     case CommandKind.Pause:throw new InvalidOperationException("Используйте чекбоксы маркировки.");
                     case CommandKind.SetMarking:
-                        if(request.UnitKind==UnitKind.Roll)_rollEnabled=request.Enabled??true;else _palletEnabled=request.Enabled??true;
+                        bool enabled=request.Enabled??true;
+                        if(request.UnitKind==UnitKind.Roll)_rollEnabled=enabled;
+                        else {
+                            if(request.Marker!=MarkerId.PalletSide2)_palletSide1Enabled=enabled;
+                            if(request.Marker!=MarkerId.PalletSide1)_palletSide2Enabled=enabled;
+                        }
                         Log("Маркировка","Тестовый флажок изменён.");break;
                     case CommandKind.SelectProduct:
-                        if(_rollEnabled||_palletEnabled)throw new InvalidOperationException("Отключите маркировку рулона и поддона.");
-                        var row=_articles.SingleOrDefault(r=>Field(r,"ProductCode")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
+                        if(_rollEnabled||PalletEnabled)throw new InvalidOperationException("Отключите маркировку рулона и поддона.");
+                        var row=_articles.SingleOrDefault(r=>Field(r,"ProductEKN")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");
                         _product=ProductFor(row);_roll=_roll with{Product=_product};_pallet=_pallet with{Product=_product};
                         foreach(var marker in Enum.GetValues<MarkerId>())Prepare(marker,JobStage.Applied);
                         Log("Продукт","Выбран тестовый артикул "+_product.Code);break;
@@ -130,7 +147,7 @@ internal sealed class FormDemoData {
                         else {_markers[index]=_markers[index] with{CanApply=false,Phase="ГОТОВ",Error=null};}
                         Log(id.ToString(),"Тестовая команда: "+request.Kind+". Физических действий нет.");break;
                     case CommandKind.SetServiceOutput:
-                        if(_rollEnabled||_palletEnabled)throw new InvalidOperationException("Для сервисных выходов отключите маркировку рулона и поддона.");
+                        if(_rollEnabled||PalletEnabled)throw new InvalidOperationException("Для сервисных выходов отключите маркировку рулона и поддона.");
                         int plc=Array.FindIndex(_io,x=>x.PlcId==request.PlcId);if(plc<0)throw new ArgumentException("Выберите тестовый аппликатор.");
                         _io[plc]=_io[plc] with{Outputs=_io[plc].Outputs.Select(o=>o.Name==request.OutputName?o with{Active=request.OutputState??false}:o).ToArray()};
                         Log("Сервис","Изменён только экранный индикатор выхода.");break;
@@ -141,7 +158,7 @@ internal sealed class FormDemoData {
         }
     }
     private UiReply Reply(UiRequest request)=>new(request.Id,true,"Тест формы: команда имитирована",SnapshotCore());
-    private EquipmentSettingsView SettingsView()=>new(_settingsRevision,_settings,_settings.LineNumber,false,!_rollEnabled&&!_palletEnabled&&!_markers.Any(m=>m.CanApply),
+    private EquipmentSettingsView SettingsView()=>new(_settingsRevision,_settings,_settings.LineNumber,false,!_rollEnabled&&!PalletEnabled&&!_markers.Any(m=>m.CanApply),
         "ТЕСТ ФОРМЫ: адреса и номер хранятся только в памяти до закрытия. SQL и оборудование не используются.",DateTimeOffset.UtcNow);
     private void Log(string zone,string message){_revision++;_journal.Insert(0,new(_revision,DateTimeOffset.Now,zone,message,"Тест формы"));if(_journal.Count>100)_journal.RemoveAt(_journal.Count-1);}
     private void SetLatestStage(MarkerId marker,JobStage stage){int index=_history.FindIndex(h=>h.Marker==marker);if(index>=0)_history[index]=_history[index] with{Stage=stage};}
@@ -165,9 +182,9 @@ internal sealed class FormDemoData {
     }
     private static string? Field(string?[] row,string name)=>row[Array.IndexOf(ArticleColumns,name)];
     private static ProductData ProductFor(string?[] row) {
-        string code=Field(row,"ProductCode")!;
+        string code=Field(row,"ProductEKN")!;
         return new(code,Field(row,"ProductCategory")+" · "+Field(row,"ProductMark"),
-            (525+int.Parse(code,System.Globalization.CultureInfo.InvariantCulture)).ToString(),new(2026,10,20));
+            (525+(int.TryParse(code,out int number)?number:0)).ToString(),new(2026,10,20));
     }
     private static string?[] ArticleRow(int number) {
         var values=ArticleColumns.ToDictionary(c=>c,c=>(string?)null,StringComparer.Ordinal);

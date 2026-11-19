@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator, PalletSide2Line }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings, ReadArticlePreview, ReadArticleForEdit, UpdateLocalArticle, ReadPlcTrace, ReadApplicatorJournal, ListLocalBatches }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings, ReadArticlePreview, ReadArticleForEdit, UpdateLocalArticle, ReadPlcTrace, ReadApplicatorJournal, ListLocalBatches, DeleteLocalArticle }
 public enum NetworkDeviceKind { Plc, Printer, WindowsPrinter }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
@@ -56,8 +56,17 @@ public sealed record BatchTablePage(long Total,int Offset,BatchTableRow[] Rows);
 public sealed record ArticleTablePage(long Total,int Offset,string[] Columns,string?[][] Rows);
 public sealed record BatchChangeRequest(string LineId,UnitKind Kind,uint RequestSequence,string LineProductCode,string SelectedProductCode,string? ShiftKey=null,string? Reason=null);
 public sealed record BatchProductCandidate(Guid Token,BatchChangeRequest Request,ProductData Product,bool Offline=false,bool NewBatchRequired=false,bool CanEditBatch=false);
-public sealed record MarkingMode(bool RollEnabled=true,bool PalletEnabled=true);
-public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false,bool RollAutomaticReady=false,bool PalletAutomaticReady=false,string? RollMessage=null,string? PalletMessage=null);
+public sealed record MarkingMode(bool RollEnabled=true,bool PalletEnabled=true,bool? PalletSide1Enabled=null,bool? PalletSide2Enabled=null) {
+    public bool IsEnabled(MarkerId marker)=>marker switch {
+        MarkerId.Roll=>RollEnabled,
+        MarkerId.PalletSide1=>PalletSide1Enabled??PalletEnabled,
+        MarkerId.PalletSide2=>PalletSide2Enabled??PalletEnabled,
+        _=>throw new ArgumentOutOfRangeException(nameof(marker))
+    };
+}
+public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false,bool RollAutomaticReady=false,bool PalletAutomaticReady=false,string? RollMessage=null,string? PalletMessage=null,bool? PalletSide1Enabled=null,bool? PalletSide2Enabled=null) {
+    public bool IsEnabled(MarkerId marker)=>new MarkingMode(RollEnabled,PalletEnabled,PalletSide1Enabled,PalletSide2Enabled).IsEnabled(marker);
+}
 public sealed record WindowsPrinterCatalogView(string[] Names,string Account);
 public enum PreviewArticleSource { Local, ErpCurrent }
 public sealed record ArticlePreviewData(ProductData Product,MarkerId Marker,Dictionary<string,string> Fields,string? ProfileJson,string[] Warnings,PreviewArticleSource Source=PreviewArticleSource.Local);

@@ -25,8 +25,8 @@ internal static class DatabaseIntegrationChecks {
             ("Confirmed full article snapshot, active selection and shift uniqueness survive real SQL restart",async()=> {
                 var options=new EquipmentOptions{StationId="ci-station"};options.BatchPolicy.TimeZoneId="UTC";
                 var clock=new BatchPolicyChecks.Clock();var state=new RuntimeState(options,clock);var batches=new BatchCoordinator(options,state);
-                await local.StoreArticleAsync(ArticleChecks.Example("BATCH001"),default);
-                var first=(await local.ReadArticleAsync("BATCH001",default))!;
+                await local.StoreArticleAsync(ArticleChecks.Example("BAT001"),default);
+                var first=(await local.ReadArticleAsync("BAT001",default))!;
                 var change=new BatchChangeRequest("sql-batch",UnitKind.Roll,1,first.Code,"",batches.Current.Key);
                 var stamp=batches.CreateConfirmation(change,first,first.Product(),false);
                 var selected=await local.SaveBatchConfirmationAsync(first,stamp,default);batches.ObserveSelection(selected);
@@ -39,8 +39,8 @@ internal static class DatabaseIntegrationChecks {
                 await local.SaveBatchConfirmationAsync(replacement,stamp,default,replaceSource:true);
                 first=(await local.ReadArticleAsync(first.Code,default))!;
                 Check(first.Value("Mass1sqm")=="5,0"&&batches.Read(first)?.SourceHash==BatchCoordinator.Fingerprint(first),"Atomic full-row ERP replacement lost fields or its confirmation.");
-                await local.StoreArticleAsync(ArticleChecks.Example("BATCH002"),default);
-                var second=(await local.ReadArticleAsync("BATCH002",default))!;
+                await local.StoreArticleAsync(ArticleChecks.Example("BAT002"),default);
+                var second=(await local.ReadArticleAsync("BAT002",default))!;
                 var next=batches.CreateConfirmation(change with{LineProductCode=second.Code},second,second.Product(),false);
                 await local.SaveBatchConfirmationAsync(second,next,default);
                 Check((await local.ReadActiveArticleAsync(default))?.Code==second.Code&&(await local.ReadArticleAsync(first.Code,default))!.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey) is null,"Selecting another product left two active snapshots.");
@@ -57,9 +57,8 @@ internal static class DatabaseIntegrationChecks {
             }),
             ("Batches retain history while each ERP confirmation refreshes the same EKN",async()=> {
                 const string ekn="000073";
-                var legacy=ArticleChecks.Example("OLD00073");
-                await local.StoreArticleAsync(legacy,default);
-                var first=legacy with{Fields=legacy.Fields.SetItem("ProductEKN",ekn),CachedUtc=DateTimeOffset.UtcNow};
+                var first=ArticleChecks.Example(ekn);
+                await local.StoreArticleAsync(first,default);
                 var options=new EquipmentOptions{StationId="ci-station"};options.BatchPolicy.TimeZoneId="UTC";
                 var clock=new BatchPolicyChecks.Clock();var batches=new BatchCoordinator(options,new RuntimeState(options,clock));
                 var change=new BatchChangeRequest("line-ekn",UnitKind.Roll,1,first.Code,"",batches.Current.Key);
@@ -69,13 +68,15 @@ internal static class DatabaseIntegrationChecks {
                 change=change with{RequestSequence=2,LineProductCode=source.Code};
                 var stamp=batches.CreateConfirmation(change,source,source.Product(),false);
                 await local.SaveBatchConfirmationAsync(source,stamp,default,replaceSource:true);
-                Check(await local.ReadArticleAsync(first.Code,default) is null,"Changing ERP codes created a second article with the same EKN.");
+
                 var updated=await local.ReadArticleByEknAsync(ekn,default);
                 Check(updated?.Code==source.Code&&updated.Product().Batch=="43"&&updated.Value("ProductCategory")=="Обновлённый артикул","The EKN lookup did not return the refreshed article and current batch.");
                 var page=await local.ListBatchesAsync(0,200,default);
                 var rows=page.Rows.Where(r=>r.ProductEkn==ekn).ToArray();
                 Check(rows.Length==2&&rows[0] is {BatchNumber:43,Active:true}&&rows[1] is {BatchNumber:42,Active:false},"Refreshing the EKN lost historical batches or split the legacy identity.");
                 var articles=await local.ListArticlesAsync(0,200,default);
+                int eknColumn=Array.IndexOf(articles.Columns,"ProductEKN");
+                Check(articles.Rows.Count(row=>row[eknColumn]==ekn)==1,"Changing the old ERP code created a second article for the same EKN.");
                 Check(!articles.Columns.Contains("BatchNumber")&&!articles.Columns.Contains("BatchDate"),"Batch columns remained in the article table.");
                 options.Markers.Add(new(){Id=MarkerId.Roll});
                 var preview=new SelectedArticlePreviewSource(local,new ErpArticleSource(ms),new RuntimeState(options),options,root);
@@ -87,11 +88,16 @@ internal static class DatabaseIntegrationChecks {
                 await Fails<InvalidOperationException>(()=>local.SaveBatchConfirmationAsync(oldBatch,reused,default,replaceSource:true));
                 Check((await local.ReadActiveArticleAsync(default))?.Product().Batch=="43","A rejected EKN batch changed the active selection.");
             }),
-            ("Upgrading SQL moves existing batch data and keeps the active snapshot",async()=> {
+            ("Upgrading SQL keeps legacy batches and asks for confirmation by EKN",async()=> {
                 await using var admin=new SqlConnection(Environment.GetEnvironmentVariable("PACKLABELLING_TEST_LOCAL_SQL_CONNECTION")!);
                 await admin.OpenAsync();
                 await using var tx=(SqlTransaction)await admin.BeginTransactionAsync();
                 using(var oldSchema=new SqlCommand(@"DROP TABLE marking.batches;
+DROP INDEX ux_labeldata_ekn ON dbo.LabelData;
+DROP INDEX ux_labeldata_legacy ON dbo.LabelData;
+ALTER TABLE dbo.LabelData DROP CONSTRAINT ck_labeldata_identity;
+ALTER TABLE dbo.LabelData ALTER COLUMN ProductCode nvarchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL;
+EXEC(N'ALTER TABLE dbo.LabelData ADD CONSTRAINT pk_test_old_article PRIMARY KEY(ProductCode)');
 ALTER TABLE dbo.LabelData ADD BatchNumber int NULL, BatchDate date NULL;",admin,tx))
                     await oldSchema.ExecuteNonQueryAsync();
                 const string priorStamp="{\"version\":1,\"shiftKey\":\"previous-shift\"}";
@@ -112,29 +118,29 @@ JOIN dbo.LabelData a ON b.product_code=a.ProductCode
 WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.LabelData',N'BatchDate') IS NULL
  AND JSON_VALUE(a.local_fields,'$.__packlabelling_batch') IS NULL
  AND ((b.product_code=N'LEGACY01' AND b.product_ekn=N'091234' AND b.batch_number=515 AND b.batch_date='20261018'
-       AND b.is_active=1 AND JSON_VALUE(b.confirmation,'$.shiftKey')=N'previous-shift'
+       AND b.is_active=0 AND JSON_VALUE(b.confirmation,'$.shiftKey')=N'previous-shift'
        AND JSON_VALUE(a.local_fields,'$.Custom')=N'keep')
   OR (b.product_code=N'LEGACY02' AND b.product_ekn IS NULL AND b.batch_number=534));",admin,tx);
-                Check(Convert.ToInt32(await verify.ExecuteScalarAsync())==2,"Legacy batch migration lost data, local fields or the active marker.");
+                Check(Convert.ToInt32(await verify.ExecuteScalarAsync())==2,"Legacy batch migration lost data or retained a legacy active marker.");
                 await tx.RollbackAsync();
             }),
             ("Manual article insert is durable, unique and protected from ERP overwrite",async()=> {
                 var draft=ManualArticleChecks.Draft();
                 await local.CreateManualArticleAsync(draft,default);
                 await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
-                var article=await restarted.ReadArticleAsync("MAN00001",default);
+                var article=await restarted.ReadArticleAsync("N00001",default);
                 Check(article is {IsManual:true}&&article.Product(requireBatch:false).Name=="Ручной артикул"&&article.Batch() is null,"Manual article did not survive a new repository instance.");
                 await Fails<InvalidOperationException>(()=>local.CreateManualArticleAsync(draft,default));
                 await local.StoreArticleAsync(article! with{Fields=article!.Fields.SetItem("ProductCategory","ERP replacement"),LocalFields=article.LocalFields.Clear(),CachedUtc=DateTimeOffset.UtcNow.AddMinutes(1)},default);
-                Check((await local.ReadArticleAsync("MAN00001",default))!.Product(requireBatch:false).Name=="Ручной артикул","ERP overwrote a manual article.");
+                Check((await local.ReadArticleAsync("N00001",default))!.Product(requireBatch:false).Name=="Ручной артикул","ERP overwrote a manual article.");
                 int successes=0,duplicates=0;
-                await Task.WhenAll(Enumerable.Range(0,8).Select(async _=>{try{await local.CreateManualArticleAsync(ManualArticleChecks.Draft("MAN00002"),default);Interlocked.Increment(ref successes);}catch(InvalidOperationException){Interlocked.Increment(ref duplicates);}}));
+                await Task.WhenAll(Enumerable.Range(0,8).Select(async _=>{try{await local.CreateManualArticleAsync(ManualArticleChecks.Draft("N00002"),default);Interlocked.Increment(ref successes);}catch(InvalidOperationException){Interlocked.Increment(ref duplicates);}}));
                 Check(successes==1&&duplicates==7,"Concurrent manual inserts were duplicated or lost.");
             }),
             ("Local article edits are durable, versioned and preserve frozen production data",async()=> {
-                var source=ArticleChecks.Example("EDIT0001") with{LocalFields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add("Custom","keep").Add(BatchCoordinator.ActiveKey,"1").Add(BatchCoordinator.MetadataKey,"old-confirmation")};
+                var source=ArticleChecks.Example("ED0001") with{LocalFields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add("Custom","keep").Add(BatchCoordinator.ActiveKey,"1").Add(BatchCoordinator.MetadataKey,"old-confirmation")};
                 await local.StoreArticleAsync(source,default);
-                await using(var c=new SqlConnection(pg)){await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.LabelData SET local_fields=@local WHERE ProductCode=N'EDIT0001'",c);q.Parameters.AddWithValue("local",JsonSerializer.Serialize(source.LocalFields,WireJson.Options));await q.ExecuteNonQueryAsync();}
+                await using(var c=new SqlConnection(pg)){await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.LabelData SET local_fields=@local WHERE ProductEKN=N'ED0001'",c);q.Parameters.AddWithValue("local",JsonSerializer.Serialize(source.LocalFields,WireJson.Options));await q.ExecuteNonQueryAsync();}
                 var frozen=await local.ReadArticleAsync(source.Code,default);var edit=await local.ReadArticleForEditAsync(source.Code,default);
                 var changed=new ManualArticleDraft(new(edit.Fields,StringComparer.Ordinal){["ProductCategory"]="Правка администратора",["EANCodeSingle"]=null});
                 await local.UpdateLocalArticleAsync(source.Code,edit.Version,changed,default);
@@ -143,13 +149,26 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 Check(!saved.LocalFields.ContainsKey(BatchCoordinator.ActiveKey)&&!saved.LocalFields.ContainsKey(BatchCoordinator.MetadataKey)&&frozen!.Value("ProductCategory")==source.Value("ProductCategory"),"Editing reused an old batch confirmation or mutated the frozen record.");
                 await Fails<InvalidOperationException>(()=>local.UpdateLocalArticleAsync(source.Code,edit.Version,changed,default));
                 var current=await restarted.ReadArticleForEditAsync(source.Code,default);
-                await Fails<InvalidOperationException>(()=>local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["ProductCode"]="EDIT0002"}),default));
+                await Fails<InvalidOperationException>(()=>local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["ProductEKN"]="N00001"}),default));
                 await Fails<ArgumentException>(()=>local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["EANCodeSingle"]="4601234567890"}),default));
                 int success=0,conflict=0;
                 await Task.WhenAll(Enumerable.Range(0,4).Select(async i=>{try{await local.UpdateLocalArticleAsync(source.Code,current.Version,new(new(current.Fields){["ProductCategory"]="Concurrent "+i}),default);Interlocked.Increment(ref success);}catch(InvalidOperationException){Interlocked.Increment(ref conflict);}}));
                 Check(success==1&&conflict==3,"Concurrent editors overwrote each other instead of reporting a version conflict.");
-                var manual=await local.ReadArticleForEditAsync("MAN00001",default);await local.UpdateLocalArticleAsync(manual.ProductCode,manual.Version,new(new(manual.Fields){["ProductCategory"]="Правка ручного артикула"}),default);
+                var manual=await local.ReadArticleForEditAsync("N00001",default);await local.UpdateLocalArticleAsync(manual.ProductCode,manual.Version,new(new(manual.Fields){["ProductCategory"]="Правка ручного артикула"}),default);
                 Check((await local.ReadArticleAsync(manual.ProductCode,default))!.IsManual,"Editing lost manual origin and its ERP overwrite protection.");
+                var latest=await local.ReadArticleForEditAsync(source.Code,default);
+                const string renamed="000091",copy="000092";
+                await local.CreateManualArticleAsync(new(new(latest.Fields){["ProductEKN"]=copy}),default);
+                Check((await local.ReadArticleAsync(copy,default))!.Batch() is null,"Copy inherited production batches.");
+                await local.UpdateLocalArticleAsync(source.Code,latest.Version,new(new(latest.Fields){["ProductEKN"]=renamed}),default);
+                var moved=await local.ReadArticleAsync(renamed,default);
+                Check(await local.ReadArticleAsync(source.Code,default) is null&&moved?.Batch()==source.Batch(),"Changing EKN did not carry the batch link.");
+                var toDelete=await local.ReadArticleForEditAsync(renamed,default);
+                await Fails<InvalidOperationException>(()=>local.DeleteLocalArticleAsync(renamed,latest.Version,default));
+                await local.DeleteLocalArticleAsync(renamed,toDelete.Version,default);
+                var retained=(await local.ListBatchesAsync(0,200,default)).Rows.Single(row=>row.ProductEkn==renamed);
+                Check(await local.ReadArticleAsync(renamed,default) is null&&retained is {BatchNumber:42,Active:false},"Deleting the catalog row deleted or activated production history.");
+
             }),
             ("Real SQL remains connected with an empty catalog and never supplies a sample product",async()=> {
                 var options=new EquipmentOptions{Simulation=false,StationId="ci-station",InitialProductCode="not-in-cache"};
@@ -408,11 +427,11 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
         cases=cases.Concat(new (string,Func<Task>)[]{("ERP char/nchar article cache refresh and offline selection",async()=> {
             var erp=new ErpArticleSource(ms);
             await using(var c=new SqlConnection(ms)) {
-                await c.OpenAsync();using var q=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,BatchNumber,BatchDate,ProductCategory,ProductMark,ProductType,Mass1sqm,QREnabled,QRSiteAddress,QRManufacturer,EANCodeSingle,ProductMaterialEN,QRErrorCorrection)
-VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'test.invalid','00','4601234567893',N'Unicode ✓',N'H')",c);await q.ExecuteNonQueryAsync();
+                await c.OpenAsync();using var q=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,ProductEKN,BatchNumber,BatchDate,ProductCategory,ProductMark,ProductType,Mass1sqm,QREnabled,QRSiteAddress,QRManufacturer,EANCodeSingle,ProductMaterialEN,QRErrorCorrection)
+VALUES('00001234','001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'test.invalid','00','4601234567893',N'Unicode ✓',N'H')",c);await q.ExecuteNonQueryAsync();
             }
-            var record=(await erp.ReadArticleAsync("00001234",default))!;
-            Check(record.Code=="00001234"&&record.Value("ProductMark")=="МАРКА"&&record.Value("ProductMaterialEN")=="Unicode ✓"&&record.Value("StandartNotify") is null,"ERP padding, Unicode or NULL values changed.");
+            var record=(await erp.ReadArticleAsync("001234",default))!;
+            Check(record.Code=="001234"&&record.Value("ProductMark")=="МАРКА"&&record.Value("ProductMaterialEN")=="Unicode ✓"&&record.Value("StandartNotify") is null,"ERP padding, Unicode or NULL values changed.");
             var settings=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4},QrPattern="{ProductCode}{QRSiteAddress}{QRManufacturer}ABCDE"}};
             var state=new RuntimeState(settings);var repository=new ArticleProductionRepository(local,local,erp,settings,state);
             await repository.GetProductAsync(record.Code,default);
@@ -440,23 +459,23 @@ VALUES('00001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','4,0',1,'t
             var reloaded=await restoredJobs.GetOrCreateJobAsync("erp-offline-qr",MarkerId.Roll,next with{LabelFields=next.LabelFields.SetItem("УникКод","must-not-replace-frozen-code")},default);
             Check(reloaded.Unit.LabelFields!["УникКод"]==offlineJob.Unit.LabelFields!["УникКод"],"SQL restart/retry replaced the generated QR.");
             await using(var c=new SqlConnection(ms)) {
-                await c.OpenAsync();using var q=new SqlCommand("INSERT dbo.BF_LabelData(ProductCode) VALUES('00001234')",c);await q.ExecuteNonQueryAsync();
+                await c.OpenAsync();using var q=new SqlCommand("INSERT dbo.BF_LabelData(ProductCode,ProductEKN) VALUES('DIFFERNT','001234')",c);await q.ExecuteNonQueryAsync();
             }
             await Fails<InvalidDataException>(async()=>{await repository.GetProductAsync(record.Code,default);});
         }),("Remote labeldata lookup is exact, parameterized and rejects duplicate rows",async()=> {
             await using(var c=new SqlConnection(ms)) {
                 await c.OpenAsync();
                 using(var view=new SqlCommand("CREATE OR ALTER VIEW dbo.labeldata AS SELECT * FROM dbo.BF_LabelData",c))await view.ExecuteNonQueryAsync();
-                using var rows=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,BatchNumber,BatchDate,ProductCategory)
-VALUES('00002222',51,'2026-10-18',N'Нужный продукт'),('00003333',52,'2026-10-18',N'Другой продукт'),('00004444',53,'2026-10-18',N'Дубль 1'),('00004444',54,'2026-10-18',N'Дубль 2')",c);
+                using var rows=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,ProductEKN,BatchNumber,BatchDate,ProductCategory)
+VALUES('00002222','002222',51,'2026-10-18',N'Нужный продукт'),('00003333','003333',52,'2026-10-18',N'Другой продукт'),('00004444','004444',53,'2026-10-18',N'Дубль 1'),('00004444','004444',54,'2026-10-18',N'Дубль 2')",c);
                 await rows.ExecuteNonQueryAsync();
             }
             var source=new ErpArticleSource(ms,"dbo.labeldata");
-            var row=await source.ReadArticleAsync("00002222",default);
-            Check(row?.Code=="00002222" && row.Product().Batch=="51","labeldata returned an unrelated row.");
-            Check(await source.ReadArticleAsync("00005555",default) is null,"A missing code returned the whole ERP table.");
+            var row=await source.ReadArticleAsync("002222",default);
+            Check(row?.Code=="002222" && row.Product().Batch=="51","labeldata returned an unrelated row.");
+            Check(await source.ReadArticleAsync("005555",default) is null,"A missing code returned the whole ERP table.");
             Check(await source.ReadArticleAsync("A'B",default) is null,"A quoted product code was interpreted as SQL.");
-            await Fails<InvalidDataException>(async()=>{await source.ReadArticleAsync("00004444",default);});
+            await Fails<InvalidDataException>(async()=>{await source.ReadArticleAsync("004444",default);});
         })}).ToArray();
         cases=cases.Concat(new (string,Func<Task>)[]{("Local equipment settings survive restart with the restricted runtime login",async()=> {
             // Reproduce the existing v0.2.0 schema in the already guarded, isolated CI database.
@@ -520,7 +539,7 @@ END",c)) {
                 using(var q=new SqlCommand("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.LabelData') ORDER BY column_id",c)) {
                     await using var r=await q.ExecuteReaderAsync();while(await r.ReadAsync())schemaColumns.Add(r.GetString(0));
                 }
-                Check(first.Columns.SequenceEqual(schemaColumns)&&first.Columns.Length==ArticleFields.All.Length+3,"Catalog omitted ERP, local or additional database columns.");
+                Check(first.Columns.SequenceEqual(schemaColumns)&&first.Columns.Length==ArticleFields.All.Length+4,"Catalog omitted ERP, local or additional database columns.");
                 int code=Array.IndexOf(first.Columns,"ProductCode"),fields=Array.IndexOf(first.Columns,"local_fields"),extra=Array.IndexOf(first.Columns,"ExtraCatalogField"),template=Array.IndexOf(first.Columns,"LabelTemplate");
                 var all=new List<string?[]>();
                 for(int offset=0;offset<first.Total;) {
@@ -532,7 +551,8 @@ END",c)) {
                 var commands=new OperatorCommands(new RuntimeState(new EquipmentOptions()),local,[],catalog:local);
                 var reply=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:0,PageSize:100),default);
                 Check(reply.Accepted&&reply.Articles?.Total==first.Total&&JsonSerializer.SerializeToUtf8Bytes(reply,WireJson.Options).Length<=PipeWire.MaximumFrame,"Wide local article rows broke the IPC frame or were hidden.");
-                Check(all.Count==first.Total&&all.Select(r=>r[code]).Distinct().Count()==all.Count,"Catalog skipped or duplicated local rows.");
+                int ekn=Array.IndexOf(first.Columns,"ProductEKN");
+                Check(all.Count==first.Total&&all.Select(r=>(Ekn:r[ekn],Legacy:r[ekn] is null?r[code]:null)).Distinct().Count()==all.Count,"Catalog skipped or duplicated local rows.");
                 var last=all.Single(r=>r[code]=="00000234");
                 Check(last[fields]==full&&last[extra]==new string('Я',5000)+" END"&&last[template] is null,"Full Unicode values, NULL or incomplete expired rows were lost.");
                 Check(all.Any(r=>r[code]=="00000000"),"Catalog dropped leading zeroes or filtered an unselected local article.");

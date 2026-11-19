@@ -21,7 +21,7 @@ internal static class BatchPolicyChecks {
         int reads=f.Remote.Reads;f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("Mass1sqm","99")};
         var first=await f.Repository.GetUnitAsync(UnitKind.Roll,"000001",default);
         Check(first.LabelFields!["Масса1квм"]=="4,0"&&f.Remote.Reads==reads,"The active ERP snapshot was refreshed between units.");
-        var again=new Context(f.Store,f.Clock,rearm:false);await again.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        var again=new Context(f.Store,f.Clock,rearm:false);await again.Repository.TryRestoreConfirmedProductAsync("001234",default);
         Check(!again.State.AutomaticEnabled(UnitKind.Roll),"Restoring a snapshot bypassed the existing operator startup check.");again.Rearm();
         Check(again.State.Snapshot().Product==f.State.Snapshot().Product&&again.Remote.Reads==0&&again.State.AutomaticEnabled(UnitKind.Roll),"Restart failed to restore the confirmed row locally without ERP.");
         var restored=await again.Repository.GetUnitAsync(UnitKind.Roll,"000002",default);
@@ -44,7 +44,7 @@ internal static class BatchPolicyChecks {
         Check(done.Accepted&&done.Snapshot.Product.Batch=="44"&&done.Snapshot.Article?.Offline==true,"Manual offline batch did not resume explicitly.");
         var unit=await f.Repository.GetUnitAsync(UnitKind.Roll,"000003",default);
         Check(unit.LabelFields!["BatchNumber"]=="44"&&unit.LabelFields["УникКод"].Length==27&&unit.LabelFields.Keys.All(k=>!k.StartsWith("__packlabelling_",StringComparison.Ordinal)),"Offline batch/QR fields leaked metadata or used the old batch.");
-        var restart=new Context(f.Store,f.Clock);await restart.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        var restart=new Context(f.Store,f.Clock);await restart.Repository.TryRestoreConfirmedProductAsync("001234",default);
         Check(restart.State.Snapshot().Product.Batch=="44"&&restart.State.AutomaticEnabled(UnitKind.Roll),"The manually entered batch did not survive restart: "+restart.State.Snapshot().Marking?.RollMessage+"; "+restart.State.Snapshot().Product.Batch);
         f.MoveTo(new(2026,11,10,19,59,0,TimeSpan.Zero));f.Require();var pending=await f.Lookup();
         f.Clock.Utc=f.Clock.Utc.AddMinutes(1);f.Feed();
@@ -65,11 +65,11 @@ internal static class BatchPolicyChecks {
     }
     public static async Task InactiveSnapshotsAndOfflinePermission() {
         var f=new Context();await f.ConfirmRemote();
-        var other=ArticleChecks.Example("00005678");
+        var other=ArticleChecks.Example("005678");
         var change=new BatchChangeRequest("RollLine",UnitKind.Roll,8,other.Code,f.State.Snapshot().Product.Code,f.State.Batches!.Current.Key);
         var stamp=f.State.Batches.CreateConfirmation(change,other,other.Product(),false);
         await f.Store.SaveBatchConfirmationAsync(other,stamp,default,replaceSource:true);
-        var restored=new Context(f.Store,f.Clock);await restored.Repository.TryRestoreConfirmedProductAsync("00001234",default);
+        var restored=new Context(f.Store,f.Clock);await restored.Repository.TryRestoreConfirmedProductAsync("001234",default);
         Check(restored.State.Snapshot().Product.Code==""&&restored.Remote.Reads==0,"A previously used inactive product bypassed explicit selection after restart.");
         var blocked=new Context();await blocked.ConfirmRemote();blocked.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));
         blocked.Options.BatchPolicy.AllowOfflineBatchEntry=false;blocked.Remote.Offline=true;blocked.Require();
@@ -155,14 +155,14 @@ internal static class BatchPolicyChecks {
             Repository=new(new SimulationRepository(),Store,Remote,Options,State,Clock);Commands=new(State,Repository,[],options:Options);
             if(rearm)Rearm();
         }
-        public void Feed(){foreach(var p in Options.Plcs)State.Plc(p.Id,new(7,p.Role==PlcRole.RollLine,true,false,false,123,0,0,true,++_heartbeat,1,ProductCode:"00001234"),new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.Utc,null));}
+        public void Feed(){foreach(var p in Options.Plcs)State.Plc(p.Id,new(7,p.Role==PlcRole.RollLine,true,false,false,123,0,0,true,++_heartbeat,1,ProductCode:"001234"),new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.Utc,null));}
         public void MoveTo(DateTimeOffset value) {
             // A test clock jump also trips the existing watchdog. Rearm that unrelated
             // hold explicitly; the persisted batch/shift guard must remain blocked.
             Clock.Utc=value;Feed();Rearm();
         }
         public void Rearm(){foreach(var kind in Enum.GetValues<UnitKind>()){State.SetMarking(kind,false);State.SetMarking(kind,true);}}
-        public void Require()=>State.RequireBatchChange(PlcRole.RollLine.ToString(),UnitKind.Roll,7,"00001234");
+        public void Require()=>State.RequireBatchChange(PlcRole.RollLine.ToString(),UnitKind.Roll,7,"001234");
         public Task<UiReply> Lookup()=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:State.Snapshot().BatchChanges!.Single()),default);
         public Task<UiReply> Confirm(BatchProductCandidate candidate,string? number=null,DateOnly? date=null)=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,BatchChange:candidate.Request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),default);
         public async Task ConfirmRemote(){Require();var lookup=await Lookup();Check(lookup.Accepted,"Initial lookup failed: "+lookup.Message);var done=await Confirm(lookup.BatchProduct!);Check(done.Accepted,"Initial confirmation failed: "+done.Message);}

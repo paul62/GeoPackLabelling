@@ -1,4 +1,5 @@
 using PackLabelling.Contracts;
+using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 namespace PackLabelling.WinForms;
 
@@ -8,7 +9,7 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly DataGridView _grid=new();
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ");
+    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ"),_copy=Theme.Button("КОПИРОВАТЬ"),_delete=Theme.Button("УДАЛИТЬ");
     private bool _batchPending;
     public event Action? BatchRequested;
     public void ObserveBatchRequest(bool pending){_batchPending=pending;UpdateButtons();}
@@ -49,10 +50,12 @@ internal sealed class ArticlesPanel : UserControl {
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
         _refresh.Click+=async(_,_)=>await RefreshAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_chooseBatch]);
+        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_chooseBatch,_copy,_delete]);
         _chooseBatch.Visible=batch is not null;_chooseBatch.Click+=(_,_)=>BatchRequested?.Invoke();
         _add.Click+=(_,_)=>OpenEditor();
         _edit.Click+=async(_,_)=>await EditAsync();
+        _copy.Click+=(_,_)=>CopySelected();
+        _delete.Click+=async(_,_)=>await EditAsync(delete:true);
         if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
     }
@@ -67,9 +70,9 @@ internal sealed class ArticlesPanel : UserControl {
             Validate(page,0);_columns=page.Columns;_total=page.Total;
             _grid.SuspendLayout();
             try {
-                foreach(var name in _columns)_grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=name,Width=name=="ProductCode"?150:210,SortMode=DataGridViewColumnSortMode.NotSortable});
+                foreach(var name in _columns)_grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=name=="ProductEKN"?"EKN":name,Width=name=="ProductEKN"?150:210,Visible=name!="ProductCode"||!_columns.Contains("ProductEKN"),SortMode=DataGridViewColumnSortMode.NotSortable});
                 _pages[0]=page;_grid.RowCount=checked((int)_total);
-                if(_grid.Columns.Contains("ProductCode"))_grid.Columns["ProductCode"]!.DisplayIndex=0;
+                if(_grid.Columns.Contains("ProductEKN"))_grid.Columns["ProductEKN"]!.DisplayIndex=0;
             } finally {_grid.ResumeLayout();}
             _count.Text=$"Всего строк: {_total:N0} · полей: {_columns.Length}";ShowCell();
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested||generation!=_generation) {}
@@ -116,23 +119,44 @@ internal sealed class ArticlesPanel : UserControl {
         if(row is null)QueuePage(cell.RowIndex);
     }
     public void RefreshPermissions()=>UpdateButtons();
-    private void OpenEditor() {
+    private void OpenEditor(ArticleEditView? source=null) {
         if(_editor is not null||_create is null)return;
-        _editor=new ArticleEditor(_create){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+        _editor=new ArticleEditor(_create,source,copy:source is not null){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
         _editor.Saved+=()=>_ = RefreshAsync();
         _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();};
         Controls.Add(_editor);_editor.BringToFront();
     }
-    private string? SelectedCode {
-        get {int column=Array.IndexOf(_columns,"ProductCode");var row=_grid.CurrentCell is {} cell?Row(cell.RowIndex):null;return column>=0&&row is not null?row[column]:null;}
+    private string?[]? SelectedRow=>_grid.CurrentCell is {} cell?Row(cell.RowIndex):null;
+    private string? Field(string?[] row,string name) {
+        int column=Array.IndexOf(_columns,name);
+        return column>=0?row[column]:null;
     }
-    private async Task EditAsync() {
+    private string? SelectedCode {
+        get {
+            if(SelectedRow is not {} row)return null;
+            return Field(row,"ProductEKN")??(Field(row,"ProductCode") is {} legacy?ManualArticles.LegacyKeyPrefix+legacy:null);
+        }
+    }
+    private void CopySelected() {
+        if(!_copy.Enabled||SelectedRow is not {} row||SelectedCode is not {} key)return;
+        OpenEditor(new(key,"",ArticleFields.All.ToDictionary(f=>f.Name,f=>Field(row,f.Name),StringComparer.Ordinal)));
+    }
+    private async Task EditAsync(bool delete=false) {
         if(!Administrator||_client is null||_editor is not null||_editing||SelectedCode is not {} code)return;
         _editing=true;UpdateButtons();
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticleForEdit,ProductCode:code),_stop);
             if(IsDisposed)return;
             if(!reply.Accepted||reply.ArticleEdit is not {} article)throw new InvalidOperationException(reply.Message);
+            if(delete) {
+                string ekn=article.Fields.GetValueOrDefault("ProductEKN")??"без EKN";
+                if(MessageBox.Show(this,"Удалить артикул "+ekn+"? Партии и история печати сохранятся.","Удаление артикула",
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                var deleted=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.DeleteLocalArticle,ProductCode:article.ProductCode,
+                    ExpectedArticleVersion:article.Version),_stop);
+                if(!deleted.Accepted)throw new InvalidOperationException(deleted.Message);
+                await RefreshAsync();return;
+            }
             _editor=new ArticleEditor(draft=>_client.SendAsync(new(Guid.NewGuid(),CommandKind.UpdateLocalArticle,ProductCode:article.ProductCode,
                 ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
             _editor.Saved+=()=>_ = RefreshAsync();_editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
@@ -146,17 +170,19 @@ internal sealed class ArticlesPanel : UserControl {
         _refresh.Enabled=!_stop.IsCancellationRequested;
         _chooseBatch.Enabled=_batchPending&&!_stop.IsCancellationRequested;
         _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
-        _edit.Enabled=Administrator&&!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
+        bool selected=!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
+        _edit.Enabled=_delete.Enabled=Administrator&&selected;
+        _copy.Enabled=_create is not null&&selected;
         _edit.AccessibleDescription=Administrator?"Редактирование выбранного локального артикула":"Доступно только администратору компьютера. Запустите программу от имени администратора.";
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
         int top=_batch?.Visible==true?344:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),336);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),36);
-        Button[] buttons=_batch is null?[_edit,_add,_refresh]:[_chooseBatch,_edit,_add,_refresh];
-        int buttonWidth=228,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
+        Button[] buttons=_batch is null?[_edit,_copy,_delete,_add,_refresh]:[_chooseBatch,_edit,_copy,_delete,_add,_refresh];
+        int buttonWidth=174,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
         _count.SetBounds(16,top+54,Math.Max(1,x-24),44);
-        foreach(var button in buttons){button.Font=Theme.Font(18);button.SetBounds(x,top+48,buttonWidth,56);x+=buttonWidth+8;}
+        foreach(var button in buttons){button.Font=Theme.Font(16);button.SetBounds(x,top+48,buttonWidth,56);x+=buttonWidth+8;}
         int gridTop=top+112,available=Math.Max(1,Height-gridTop-12);
         int valueHeight=Math.Min(136,Math.Max(32,(available-52)/2));
         int gridHeight=Math.Max(1,available-valueHeight-44);

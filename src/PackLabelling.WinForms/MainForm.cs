@@ -24,14 +24,15 @@ internal sealed class MainForm : Form {
     private readonly ToolTip _deviceNotes=new();
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
     private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—");
-    private readonly Label[] _productLabels=[Theme.Label("АРТИКУЛ",16),Theme.Label("ПАРТИЯ",16),Theme.Label("ДАТА ПАРТИИ",16)];
+    private readonly Label[] _productLabels=[Theme.Label("EKN",16),Theme.Label("ПАРТИЯ",16),Theme.Label("ДАТА ПАРТИИ",16)];
     private readonly Label[] _productValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("—")];
     private readonly Label _rollTitle=Theme.Label("РУЛОН",26),_palletTitle=Theme.Label("ПОДДОН",26),_journalTitle=Theme.Label("ЖУРНАЛ",20);
     private readonly Label[] _rollLabels=[Theme.Label("НОМЕР",16),Theme.Label("ДЛИНА, М",16),Theme.Label("КОПИЙ",16)];
     private readonly Label[] _rollValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("1")];
     private readonly Label[] _palletLabels=[Theme.Label("НОМЕР",16),Theme.Label("РУЛОНОВ",16),Theme.Label("КОПИЙ",16)];
     private readonly Label[] _palletValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("2")];
-    private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",AccessibleName="Рулон: без маркировки"},_palletDisabled=new(){Name="PalletMarkingDisabled",AccessibleName="Поддон: без маркировки, обе стороны"};
+    private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",AccessibleName="Рулон: без маркировки"},_palletSide1Disabled=new(){Name="PalletSide1MarkingDisabled",Text="Сторона 1",Font=Theme.Font(12),AccessibleName="Поддон: сторона 1 без маркировки"},_palletSide2Disabled=new(){Name="PalletSide2MarkingDisabled",Text="Сторона 2",Font=Theme.Font(12),AccessibleName="Поддон: сторона 2 без маркировки"};
+    private readonly Label _palletBypassLabel=Theme.Label("Без маркировки",14);
     private readonly LabelPreview _rollPreview=new(UnitKind.Roll){Compact=true},_palletPreview=new(UnitKind.Pallet){Compact=true};
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Panel _markerRow=new(){BackColor=Theme.Canvas};
@@ -132,7 +133,7 @@ internal sealed class MainForm : Form {
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Theme.Ink;
         _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode]);
-        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletDisabled,_palletMode]);
+        _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletBypassLabel,_palletSide1Disabled,_palletSide2Disabled,_palletMode]);
         _markerRow.Controls.AddRange(_markers);Controls.Add(_markerRow);_markerRow.BringToFront();
         if(!formTest)_markerOrder=_layoutStore.Read();
         _arrange.Font=Theme.Font(14);_status.Controls.Add(_arrange);
@@ -162,8 +163,9 @@ internal sealed class MainForm : Form {
         _grid.CellValueNeeded+=(_,e)=>{if(e.RowIndex>=_rows.Length)return;var r=_rows[e.RowIndex];
             e.Value=e.ColumnIndex switch{0=>r.Time.ToLocalTime().ToString("HH:mm:ss"),1=>r.Zone,2=>r.Message,3=>r.State,_=>""};};
         for(int i=0;i<_tabs.Length;i++){int index=i;_tabs[i].Click+=async(_,_)=>await OpenTabAsync(index);}
-        _rollDisabled.Click+=async(_,_)=>await ChangeMarkingAsync(UnitKind.Roll,_rollDisabled);
-        _palletDisabled.Click+=async(_,_)=>await ChangeMarkingAsync(UnitKind.Pallet,_palletDisabled);
+        _rollDisabled.Click+=async(_,_)=>await ChangeMarkingAsync(MarkerId.Roll,_rollDisabled);
+        _palletSide1Disabled.Click+=async(_,_)=>await ChangeMarkingAsync(MarkerId.PalletSide1,_palletSide1Disabled);
+        _palletSide2Disabled.Click+=async(_,_)=>await ChangeMarkingAsync(MarkerId.PalletSide2,_palletSide2Disabled);
         foreach(var marker in _markers)marker.Command=async(id,kind)=>await SendAsync(kind,id);
         foreach(var preview in new[]{_rollPreview,_palletPreview})preview.Click+=(_,_)=>{if(preview.Preview is {} image)ShowImage(image);};
         _client.SnapshotReceived+=snapshot=>OnUi(()=>ObserveSnapshot(snapshot));
@@ -262,7 +264,9 @@ internal sealed class MainForm : Form {
                 pair.Item3[i].SetBounds(inset,72+i*70,dataWidth,42);
             }
         }
-        _rollDisabled.SetBounds(inset,266,dataWidth,76);_palletDisabled.SetBounds(inset,266,dataWidth,76);
+        _rollDisabled.SetBounds(inset,266,dataWidth,76);
+        _palletBypassLabel.TextAlign=ContentAlignment.MiddleCenter;_palletBypassLabel.SetBounds(inset,260,dataWidth,22);
+        _palletSide1Disabled.SetBounds(inset,286,dataWidth/2,56);_palletSide2Disabled.SetBounds(inset+dataWidth/2,286,dataWidth/2,56);
         _rollMode.SetBounds(inset,346,dataWidth,Math.Max(1,markerTop-352));_palletMode.SetBounds(inset,346,dataWidth,Math.Max(1,markerTop-352));
         _markerRow.SetBounds(margin,mainTop+markerTop,usable,markerHeight+gap);
         int cardWidth=(usable-4*gap)/3;
@@ -337,16 +341,18 @@ internal sealed class MainForm : Form {
             !_online?Theme.Red:s?.Configuration?.Blocked==true?Color.DarkOrange:automatic?Theme.Green:Theme.Muted);
         _statusIcons[2].ShowState(_statusLabels[2].Text,s?.Simulation==true?Theme.Muted:_statusLabels[2].ForeColor);
         _statusIcons[3].ShowState(_statusLabels[3].Text,_statusLabels[3].ForeColor);
-        _rollDisabled.ObserveMode(s?.Marking?.RollEnabled!=false);_palletDisabled.ObserveMode(s?.Marking?.PalletEnabled!=false);
-        _rollDisabled.Enabled=_palletDisabled.Enabled=_online&&!_sending&&s?.Marking is not null&&s.Configuration?.Blocked!=true;
+        _rollDisabled.ObserveMode(s?.Marking?.IsEnabled(MarkerId.Roll)!=false);
+        _palletSide1Disabled.ObserveMode(s?.Marking?.IsEnabled(MarkerId.PalletSide1)!=false);
+        _palletSide2Disabled.ObserveMode(s?.Marking?.IsEnabled(MarkerId.PalletSide2)!=false);
+        _rollDisabled.Enabled=_palletSide1Disabled.Enabled=_palletSide2Disabled.Enabled=_online&&!_sending&&s?.Marking is not null&&s.Configuration?.Blocked!=true;
         ShowMode(_rollMode,_rollDisabled,s?.Marking?.RollEnabled==true,s?.Marking?.RollAutomaticReady==true,s?.Marking?.RollMessage);
-        ShowMode(_palletMode,_palletDisabled,s?.Marking?.PalletEnabled==true,s?.Marking?.PalletAutomaticReady==true,s?.Marking?.PalletMessage);
+        ShowMode(_palletMode,_palletSide1Disabled,s?.Marking?.PalletEnabled==true,s?.Marking?.PalletAutomaticReady==true,s?.Marking?.PalletMessage);
         foreach(var marker in _markers) {
             var id=Array.IndexOf(_markers,marker) switch{0=>MarkerId.Roll,1=>MarkerId.PalletSide1,_=>MarkerId.PalletSide2};
             var role=id switch{MarkerId.Roll=>PlcRole.RollApplicator,MarkerId.PalletSide1=>PlcRole.PalletSide1Applicator,_=>PlcRole.PalletSide2Applicator};
             marker.SetView(s?.Markers.Single(m=>m.Id==id),_online&&!_sending&&s is {DatabaseConnected:true}&&s.Configuration?.Blocked!=true&&
                 !(id==MarkerId.Roll?s.Marking?.RollAutomaticBusy==true:s.Marking?.PalletAutomaticBusy==true),id==MarkerId.Roll?s?.Roll is not null:s?.Pallet is not null,
-                _online,s?.Plcs.FirstOrDefault(p=>p.Role==role),id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
+                _online,s?.Plcs.FirstOrDefault(p=>p.Role==role),s?.Marking?.IsEnabled(id)!=false,
                 s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
         }
         var rollLine=s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
@@ -364,7 +370,7 @@ internal sealed class MainForm : Form {
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null||s.Roll.LengthMetres<=0?"—":$"{s.Roll.LengthMetres:0.###}";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
-        var side=(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
+        var side=s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false&&(s.Previews??[]).Any(p=>p.Marker==MarkerId.PalletSide1)?MarkerId.PalletSide1:MarkerId.PalletSide2;
         RenderPreview(_palletPreview,s,side,s.Pallet);
         UpdateJournal();
         if(!_history.SequenceEqual(s.History)) {
@@ -438,17 +444,17 @@ internal sealed class MainForm : Form {
         if(snapshot.Revision<_snapshotRevision)return;
         _snapshotRevision=snapshot.Revision;_snapshot=snapshot;Render();
     }
-    private async Task ChangeMarkingAsync(UnitKind kind,MarkingCheckBox box) {
+    private async Task ChangeMarkingAsync(MarkerId marker,MarkingCheckBox box) {
         if(!_online||_sending||box.Pending)return;
         bool enabled=box.BeginChange();_sending=true;Render();
         try {
-            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SetMarking,UnitKind:kind,Enabled:enabled),_stop.Token);
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SetMarking,Marker:marker,UnitKind:marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,Enabled:enabled),_stop.Token);
             if(IsDisposed)return;ObserveSnapshot(reply.Snapshot);
             if(!reply.Accepted)ShowNotice((enabled?"Маркировка не включена: ":"Маркировка не отключена: ")+reply.Message);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
           catch(Exception){if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Переключение не подтверждено: нет ответа службы. Проверьте состояние и журнал перед повтором.");}
         finally {
-            if(!IsDisposed){box.EndChange(kind==UnitKind.Roll?_snapshot?.Marking?.RollEnabled!=false:_snapshot?.Marking?.PalletEnabled!=false);_sending=false;Render();}
+            if(!IsDisposed){box.EndChange(_snapshot?.Marking?.IsEnabled(marker)!=false);_sending=false;Render();}
         }
     }
     // Render the actual child controls at their layout bounds. A CI desktop can clamp a top-level
@@ -484,9 +490,9 @@ internal sealed class MainForm : Form {
             if(!pair.Item1.ClientRectangle.Contains(pair.Item2.Bounds)||pair.Item2.Top!=12||pair.Item2.Left!=148||
                 Math.Abs(pair.Item2.Width-pair.Item2.Height*pair.Item3)>2)throw new InvalidOperationException("Preview alignment or aspect differs.");
         }
-        foreach(var pair in new[]{(_rollDisabled,_roll,_rollPreview,_markers[0]),(_palletDisabled,_pallet,_palletPreview,_markers[1])}) {
+        foreach(var pair in new[]{(_rollDisabled,_roll,_rollPreview,_markers[0]),(_palletSide1Disabled,_pallet,_palletPreview,_markers[1]),(_palletSide2Disabled,_pallet,_palletPreview,_markers[2])}) {
             var box=pair.Item1;
-            if(!pair.Item2.ClientRectangle.Contains(box.Bounds)||box.Height<56||box.Width<100||box.Top<254||box.Right>pair.Item3.Left-6||box.Bottom>_markerRow.Top-pair.Item2.Top-6)
+            if(!pair.Item2.ClientRectangle.Contains(box.Bounds)||box.Height<56||box.Width<60||box.Top<254||box.Right>pair.Item3.Left-6||box.Bottom>_markerRow.Top-pair.Item2.Top-6)
                 throw new InvalidOperationException("Touch marking checkboxes must fit the data column without overlapping previews or markers.");
         }
         if(_journal.Controls.OfType<Button>().Any(b=>b.Text is "ПУСК" or "ПАУЗА")||_grid.Right!=_journal.Width-12)
@@ -516,7 +522,7 @@ internal sealed class MainForm : Form {
         }
         if(_roll.BackColor!=_pallet.BackColor||_roll.BackColor!=_journal.BackColor||_markers.Any(m=>m.BackColor.GetBrightness()<=_roll.BackColor.GetBrightness()))
             throw new InvalidOperationException("Widget levels must share colors and marker cards must be lighter.");
-        return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletDisabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
+        return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletSide1Disabled,_palletSide2Disabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
         LabelPrinterSetupForm.CheckLayoutSizes();
@@ -573,7 +579,7 @@ internal sealed class MainForm : Form {
     }
     private async Task CheckMarkingSwitchesAsync() {
         if(!_client.IsFormTest||_snapshot is null)return;
-        foreach(var pair in new[]{(UnitKind.Roll,_rollDisabled),(UnitKind.Pallet,_palletDisabled)}) {
+        foreach(var pair in new[]{(MarkerId.Roll,_rollDisabled),(MarkerId.PalletSide1,_palletSide1Disabled),(MarkerId.PalletSide2,_palletSide2Disabled)}) {
             var before=_snapshot;bool checkedBefore=pair.Item2.Checked;
             await ChangeMarkingAsync(pair.Item1,pair.Item2);
             if(pair.Item2.Checked==checkedBefore||pair.Item2.Pending)throw new InvalidOperationException("A marking checkbox did not switch after acknowledgement.");

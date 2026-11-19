@@ -116,6 +116,7 @@ var cases=new (string,Func<Task>)[] {
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
+    ("Either pallet side can be bypassed while the other prints and applies",PalletPositionChecks.SelectiveBypass),
     ("Pallet positions prepare and apply independently",PalletPositionChecks.IndependentRequests),
     ("A failed pallet side never commands the other applicator",PalletPositionChecks.FailureIsolation),
     ("A stale apply request cannot move the applicator",ApplicatorCycleChecks.WrongApplySequence),

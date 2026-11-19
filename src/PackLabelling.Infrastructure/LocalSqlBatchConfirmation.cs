@@ -42,6 +42,7 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         var date=confirmation.Product.BatchDate;
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await LockArticleCatalogAsync(c,tx,ct);
         var existing=await FindArticleForRefreshAsync(c,tx,expected,ct);
         var current=existing is null?null:await ReadArticleInTransactionAsync(c,tx,existing,ct,locked:true);
         var local=ArticleLocalFields(current?.LocalFields??expected.LocalFields.Clear());

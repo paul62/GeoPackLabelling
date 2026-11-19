@@ -91,7 +91,7 @@ RequestSequence не сбрасывается при обычном переза
 
 | Nodes / Status | Тип TIA / OPC UA | Значение |
 | --- | --- | --- |
-| ProductCode | STRING[64] / String | Код продукта линии, фиксируется вместе с запросом |
+| ProductCode | STRING[64] / String | EKN артикула с ведущими нулями, фиксируется вместе с запросом |
 | ApplyRequest | BOOL / Boolean | Отдельный запрос наклеивания |
 | ApplyRequestSequence | UDINT / UInt32 | Номер запроса подготовки для наклеивания |
 | PrintPermitSequence | UDINT / UInt32 | Номер задания, для которого проверены датчики и включён поддув; сохраняется до сброса/следующей подготовки |

@@ -14,7 +14,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 article=await local.ReadArticleByEknAsync(ekn,ct)??throw new InvalidDataException("Артикул с таким EKN отсутствует в локальной базе.");
                 if(article.Ekn!=ekn)throw new InvalidDataException("Локальная база вернула другой EKN.");
             } else {
-                ArticleProductionRepository.RequireCode(code??"");
+                ArticleProductionRepository.RequireEkn(code??"");
                 article=await local.ReadArticleAsync(code!,ct)??throw new InvalidDataException("Артикул отсутствует в локальной базе.");
                 if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
             }
@@ -22,7 +22,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к ERP не настроено.");
             article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции ERP.")).ReadCurrentArticleAsync(ct)
                 ??throw new InvalidDataException("В ERP нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
-            ArticleProductionRepository.RequireCode(article.Code);
+            ArticleProductionRepository.RequireEkn(article.Ekn??"");
         } else throw new ArgumentException("Неизвестный источник артикула.");
         bool templateKnown=true;
         if(!string.IsNullOrWhiteSpace(previewTemplate)) {
@@ -41,6 +41,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         var product=article.Product(requireBatch:false);var snapshot=state.Snapshot();
         var fields=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+        fields.TryAdd("ProductCode",product.Code);
         foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
         var unit=marker==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
         // ERP's current row can differ from the production snapshot even if its

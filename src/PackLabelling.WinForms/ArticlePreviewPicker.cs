@@ -16,7 +16,7 @@ internal sealed class ArticlePreviewPicker : Form {
         _client=client;_marker=marker;_templateFile=templateFile;Text="Выбор данных для макета";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterParent;
         ClientSize=new(1100,650);MinimumSize=new(850,550);MaximizeBox=false;MinimizeBox=false;
         _source.Items.AddRange(["Локальные артикулы","Текущая продукция ERP"]);_source.SelectedIndex=0;
-        foreach(string name in new[]{"EKN","Артикул","Продукт"})_grid.Columns.Add(name,name);
+        foreach(string name in new[]{"EKN","Продукт"})_grid.Columns.Add(name,name);
         _grid.Columns[2].FillWeight=300;_grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=40;
         _source.SelectedIndexChanged+=async(_,_)=>{_offset=0;await LoadAsync();};
         _previous.Click+=async(_,_)=>{_offset=Math.Max(0,_offset-100);await LoadAsync();};
@@ -43,10 +43,9 @@ internal sealed class ArticlePreviewPicker : Form {
                 if(IsDisposed)return;_total=table.Total;
                 string? Value(string?[] row,string key){int i=Array.IndexOf(table.Columns,key);return i<0?null:row[i];}
                 foreach(var row in table.Rows) {
-                    string code=Value(row,"ProductCode")??"";
                     string name=string.Join(" ",new[]{Value(row,"ProductCategory"),Value(row,"ProductMark"),Value(row,"ProductType")}.Where(v=>!string.IsNullOrWhiteSpace(v)));
                     string? ekn=Value(row,"ProductEKN")?.Trim();
-                    int i=_grid.Rows.Add(ekn??"",code,name);
+                    int i=_grid.Rows.Add(ekn??"",name);
                     if(!string.IsNullOrEmpty(ekn))_grid.Rows[i].Tag=ekn;
                 }
                 _page.Text=$"{(_total==0?0:_offset+1)}–{_offset+_grid.Rows.Count} из {_total}";
@@ -55,7 +54,7 @@ internal sealed class ArticlePreviewPicker : Form {
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,PreviewSource:PreviewArticleSource.ErpCurrent,PreviewTemplate:_templateFile),_stop.Token);
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
                 if(IsDisposed)return;_erp=reply.ArticlePreview;var p=_erp.Product;
-                _grid.Rows.Add(_erp.Fields.GetValueOrDefault("ProductEKN")??"",p.Code,p.Name);_total=1;_page.Text="ERP · 1 строка";
+                _grid.Rows.Add(p.Code,p.Name);_total=1;_page.Text="ERP · 1 строка";
                 _status.Text="";
             }
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }

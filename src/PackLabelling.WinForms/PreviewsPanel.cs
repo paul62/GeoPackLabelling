@@ -214,7 +214,7 @@ internal sealed class PreviewsPanel : UserControl {
         string path=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","LabelConvert","Samples","roll-qr.mxl"));
         _mxl=await File.ReadAllBytesAsync(path);_fileName="МАКЕТ ДЛЯ ПРОВЕРКИ";_data=null;await RenderMxlCoreAsync();CheckSidebarSizes();
         string? original=_selected?.Info.PngSha256;
-        var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductCode:"00000002",PreviewSource:PreviewArticleSource.Local),default);
+        var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:MarkerId.Roll,ProductEkn:"000002",PreviewSource:PreviewArticleSource.Local),default);
         _data=reply.ArticlePreview??throw new InvalidOperationException("Missing preview chooser data.");await RenderMxlCoreAsync();CheckSidebarSizes();
         using(var bindings=new MxlBindingsForm(_mxl,_data.ProfileJson,_client,MarkerId.Roll,"Проверка привязок",shared:true,data:_data,preview:true)) {
             await bindings.CheckEditorAsync();
@@ -228,7 +228,7 @@ internal sealed class PreviewsPanel : UserControl {
             profiles.CheckLayoutSizes();profiles.CheckEditing();
         } finally {profileTest.Delete(recursive:true);}
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
-        if(_data.Product.Code!="00000101"||image.Info.ProductCode!=_data.Product.Code||image.Info.PngSha256==original||!_article.Text.Contains("000101",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
+        if(_data.Product.Code!="000101"||image.Info.ProductCode!=_data.Product.Code||image.Info.PngSha256==original||!_article.Text.Contains("000101",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);
         using(var editor=new PreviewCodeEditor(descriptions)) {
             foreach(var size in new[]{new Size(760,520),new Size(1200,800)}){editor.ClientSize=size;editor.CheckLayout();}

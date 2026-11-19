@@ -9,7 +9,7 @@ internal static class ArticlePreviewChecks {
     private static void Check(bool value,string text){if(!value)throw new Exception(text);}
     public static async Task ReadOnlySources() {
         var article=ArticleChecks.Example();article=article with{LocalFields=article.LocalFields.Add("Бригада","2").Add("__packlabelling_secret","hidden")};
-        var local=new Store{Value=article};var remote=new Source{Value=ArticleChecks.Example("00009999")};
+        var local=new Store{Value=article};var remote=new Source{Value=ArticleChecks.Example("009999")};
         var options=new EquipmentOptions{ConnectionString="configured-test-source",ErpArticles=new(){Enabled=true},Markers=[new(){Id=MarkerId.Roll}]};
         var state=new RuntimeState(options);var before=state.Snapshot();
         var source=new SelectedArticlePreviewSource(local,remote,state,options,Path.GetTempPath());
@@ -17,7 +17,7 @@ internal static class ArticlePreviewChecks {
         Check(first.Product==article.Product()&&first.Fields["Номенклатура"]==article.Product().Name&&first.Fields["НормативныйДокумент"]=="ТУ ТЕСТ"&&first.Fields["Бригада"]=="2","Local fields or standard aliases lost.");
         Check(!first.Fields.ContainsKey("УникКод")&&!first.Fields.ContainsKey("UNIT_NUMBER")&&!first.Fields.ContainsKey("__packlabelling_secret"),"Preview created a new production identifier or exposed internal metadata.");
         var second=await source.ReadAsync(MarkerId.Roll,null,PreviewArticleSource.ErpCurrent,default);
-        Check(second.Product.Code=="00009999"&&second.Source==PreviewArticleSource.ErpCurrent&&remote.CurrentReads==1&&remote.CodeReads==0,"ERP preview did not read the unique current row.");
+        Check(second.Product.Code=="009999"&&second.Source==PreviewArticleSource.ErpCurrent&&remote.CurrentReads==1&&remote.CodeReads==0,"ERP preview did not read the unique current row.");
         Check(local.Reads==1&&local.Writes==0&&state.Snapshot().Product==before.Product&&state.Snapshot().Revision==before.Revision,"Choosing preview data mutated the cache or active production.");
         remote.Error=new ErpUnavailableException("offline");bool failed=false;
         try{await source.ReadAsync(MarkerId.Roll,null,PreviewArticleSource.ErpCurrent,default);}catch(ErpUnavailableException){failed=true;}
@@ -54,7 +54,7 @@ internal static class ArticlePreviewChecks {
     }
     public static Task FilledRaster() {
         var bytes=LabelChecks.Source();var profile=LabelChecks.Profile(203,"WindowsDriver");profile.JobBindings.Clear();
-        var values=LabelChecks.Values();var product=new ProductData("00001234","ТЕСТ","42",new(2026,10,16));
+        var values=LabelChecks.Values();var product=new ProductData("001234","ТЕСТ","42",new(2026,10,16));
         var data=new ArticlePreviewData(product,MarkerId.Roll,values,JsonSerializer.Serialize(profile),[]);
         var result=ArticleMxlPreview.Render(bytes,data);
         var expected=new MxlConverter().Convert(MxlDocument.Load(bytes),profile,values,previewOnly:true);

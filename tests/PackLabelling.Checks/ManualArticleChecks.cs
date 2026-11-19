@@ -3,12 +3,12 @@ using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 internal static class ManualArticleChecks {
-    internal static ManualArticleDraft Draft(string code="MAN00001")=>new(new(){["ProductCode"]=code,["ProductCategory"]="Ручной артикул",["ProductEKN"]=code[^6..],["QREnabled"]="0"});
+    internal static ManualArticleDraft Draft(string ekn="N00001")=>new(new(){["ProductCategory"]="Ручной артикул",["ProductEKN"]=ekn,["QREnabled"]="0"});
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
     public static async Task ValidationAndSelection() {
         var draft=Draft();var record=ManualArticles.Validate(draft);
-        Check(record.IsManual&&record.Code=="MAN00001"&&record.Ekn=="N00001"&&record.Batch() is null,"A manual article lost its identity or acquired a batch.");
-        foreach(var invalid in new[]{("ProductCode","TOO-LONG-CODE"),("BatchNumber","12"),("BatchDate","2026-11-09"),("ProductEKN",""),("ProductCategory",""),("QREnabled","2"),("EANCodeSingle","4601234567890"),("ProductMaterial",new string('X',251)),("badfield","value")}) {
+        Check(record.IsManual&&record.Code=="N00001"&&record.Ekn=="N00001"&&record.Batch() is null,"A manual article lost its identity or acquired a batch.");
+        foreach(var invalid in new[]{("ProductEKN","TOO-LONG-EKN"),("BatchNumber","12"),("BatchDate","2026-11-09"),("ProductEKN",""),("ProductCategory",""),("QREnabled","2"),("EANCodeSingle","4601234567890"),("ProductMaterial",new string('X',251)),("badfield","value")}) {
             var values=new Dictionary<string,string?>(draft.Fields){[invalid.Item1]=invalid.Item2};bool rejected=false;
             try{ManualArticles.Validate(new(values));}catch(ArgumentException){rejected=true;}Check(rejected,"Invalid manual article field accepted: "+invalid.Item1);
         }

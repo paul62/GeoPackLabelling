@@ -19,7 +19,6 @@ internal sealed class BatchesPanel : UserControl {
     public BatchesPanel(EquipmentClient client,CancellationToken stop) {
         _client=client;_stop=stop;
         _grid.Columns.Add("EKN","EKN");
-        _grid.Columns.Add("ProductCode","Артикул");
         _grid.Columns.Add("BatchNumber","Номер партии");
         _grid.Columns.Add("BatchDate","Дата партии");
         _grid.Columns.Add("Active","Активная");
@@ -55,7 +54,7 @@ internal sealed class BatchesPanel : UserControl {
             if(!reply.Accepted||reply.Batches is not {} page)throw new InvalidDataException(reply.Message);
             _offset=page.Offset;
             _grid.Rows.Clear();
-            foreach(var row in page.Rows)_grid.Rows.Add(row.ProductEkn??"",row.ProductCode,row.BatchNumber?.ToString()??"",
+            foreach(var row in page.Rows)_grid.Rows.Add(row.ProductEkn??"",row.BatchNumber?.ToString()??"",
                 row.BatchDate?.ToString("dd.MM.yyyy")??"",row.Active?"●":"");
             _status.ForeColor=Theme.Ink;
             _status.Text=page.Total==0?"0":$"{_offset+1}–{_offset+page.Rows.Length} из {page.Total}";

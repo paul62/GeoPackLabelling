@@ -5,8 +5,8 @@ using PackLabelling.Infrastructure;
 
 internal static class ArticleChecks {
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
-    public static ArticleRecord Example(string code="00001234")=>new(new Dictionary<string,string?> {
-        ["ProductCode"]=code,["BatchNumber"]="42",["BatchDate"]="2026-10-16",["ProductCategory"]="ТЕСТ",["ProductMark"]="МАРКА",["ProductType"]="ТИП",
+    public static ArticleRecord Example(string code="001234")=>new(new Dictionary<string,string?> {
+        ["ProductCode"]="PC"+code,["ProductEKN"]=code,["BatchNumber"]="42",["BatchDate"]="2026-10-16",["ProductCategory"]="ТЕСТ",["ProductMark"]="МАРКА",["ProductType"]="ТИП",
         ["QREnabled"]="1",["QRSiteAddress"]="test.invalid",["QRManufacturer"]="00",["EANCodeSingle"]="4601234567893",["EANCodeGroup"]="0000000000000",
         ["Standart"]="ТУ ТЕСТ",["RollDimensions"]="1 x 10",["Mass1sqm"]="4,0",["StandartNotify"]=null
     }.ToImmutableSortedDictionary(StringComparer.Ordinal),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),DateTimeOffset.UtcNow);
@@ -14,26 +14,26 @@ internal static class ArticleChecks {
         var source=new Source();var local=new Store();var state=new RuntimeState(new());
         var options=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4},QrPattern="{ProductCode}{QRSiteAddress}{QRManufacturer}ABCDE"}};
         var jobs=new SimulationRepository();var repository=new ArticleProductionRepository(jobs,local,source,options,state);
-        await repository.GetProductAsync("00001234",default);
-        Check(local.Current!.Code=="00001234"&&!state.Snapshot().Article!.Offline,"Online selection was not cached.");
+        await repository.GetProductAsync("001234",default);
+        Check(local.Current!.Code=="001234"&&!state.Snapshot().Article!.Offline,"Online selection was not cached.");
         var unit=await repository.GetUnitAsync(UnitKind.Roll,"000001",default);
         var old=await jobs.GetOrCreateJobAsync("old",MarkerId.Roll,unit,default);
         source.Current=source.Current with{Fields=source.Current.Fields.SetItem("Mass1sqm","5,0").SetItem("StandartNotify",null),CachedUtc=DateTimeOffset.UtcNow};
-        await repository.GetProductAsync("00001234",default);
+        await repository.GetProductAsync("001234",default);
         Check(source.Calls==2 && local.Current.Value("Mass1sqm")=="5,0","Repeated online selection skipped the ERP refresh.");
         Check(old.Unit.LabelFields!["Масса1квм"]=="4,0","Refreshing an article changed a frozen print job.");
         var timestamp=local.Current.CachedUtc;source.Offline=true;
-        await repository.GetProductAsync("00001234",default);
+        await repository.GetProductAsync("001234",default);
         var offline=await repository.GetUnitAsync(UnitKind.Roll,"000002",default);
         Check(offline.LabelFields!["Масса1квм"]=="5,0" && offline.LabelFields["УникКод"].StartsWith("test.invalid00",StringComparison.Ordinal) && offline.LabelFields["УникКод"].Length==27 && state.Snapshot().Article!.Offline,"Offline unit does not use the selected cached article.");
         Check(local.Current.CachedUtc==timestamp,"Offline selection extended cache validity.");
-        bool failed=false;try{await repository.GetProductAsync("missing",default);}catch(ReferenceDataUnavailableException){failed=true;}Check(failed,"Unknown offline article was accepted.");
+        bool failed=false;try{await repository.GetProductAsync("absent",default);}catch(ReferenceDataUnavailableException){failed=true;}Check(failed,"Unknown offline article was accepted.");
         source.Offline=false;source.Missing=true;failed=false;
-        try{await repository.GetProductAsync("00001234",default);}catch(KeyNotFoundException){failed=true;}Check(failed,"An ERP deletion fell back to stale data.");
+        try{await repository.GetProductAsync("001234",default);}catch(KeyNotFoundException){failed=true;}Check(failed,"An ERP deletion fell back to stale data.");
         source.Missing=false;source.Duplicate=true;failed=false;
-        try{await repository.GetProductAsync("00001234",default);}catch(InvalidDataException){failed=true;}Check(failed,"Duplicate ERP article was ignored.");
+        try{await repository.GetProductAsync("001234",default);}catch(InvalidDataException){failed=true;}Check(failed,"Duplicate ERP article was ignored.");
         source.Duplicate=false;source.Offline=true;local.Current=local.Current with{CachedUtc=DateTimeOffset.UtcNow.AddHours(-49)};failed=false;
-        try{await repository.GetProductAsync("00001234",default);}catch(ReferenceDataUnavailableException){failed=true;}Check(failed,"Expired article was accepted offline.");
+        try{await repository.GetProductAsync("001234",default);}catch(ReferenceDataUnavailableException){failed=true;}Check(failed,"Expired article was accepted offline.");
     }
     public static async Task QrAlgorithm() {
         var time=new DateTimeOffset(2020,2,25,12,23,15,TimeSpan.Zero).AddMilliseconds(693);
@@ -58,11 +58,11 @@ internal static class ArticleChecks {
         var source=new Source();source.Current=source.Current with{Fields=source.Current.Fields.SetItem("PalletNotify",new string('X',13))};var store=new Store();var jobs=new SimulationRepository();
         var options=new EquipmentOptions{ErpArticles=new(){Enabled=true,QrPattern="{QRSiteAddress}{QRManufacturer}{PalletNotify}",OfflineQr=settings}};
         var repository=new ArticleProductionRepository(jobs,store,source,options,new RuntimeState(new()),new FixedTime(time));
-        await repository.GetProductAsync("00001234",default);
+        await repository.GetProductAsync("001234",default);
         var online=await repository.GetUnitAsync(UnitKind.Roll,"1",default);
         foreach(int size in new[]{26,28}){Reject(()=>QrRules.Validate(new string('X',size)));}QrRules.Validate(new string('X',27));
         Check(online.LabelFields!["УникКод"]=="test.invalid00"+new string('X',13),"Online QR added an unconfigured separator or required UnitNumber.");
-        source.Offline=true;await repository.GetProductAsync("00001234",default);
+        source.Offline=true;await repository.GetProductAsync("001234",default);
         var offline=await repository.GetUnitAsync(UnitKind.Roll,"2",default);
         Check(offline.LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal),"Offline ERP selection did not use timestamp QR.");
         var frozen=await repository.GetOrCreateJobAsync("qr-frozen",MarkerId.Roll,offline,default);
@@ -71,14 +71,14 @@ internal static class ArticleChecks {
         Check(same.Unit.LabelFields!["УникКод"]==frozen.Unit.LabelFields!["УникКод"],"Retry regenerated the durable QR.");
         Check(frozen.Unit.LabelFields[QrRules.VariablePartField]==frozen.Unit.LabelFields["УникКод"]["test.invalid00".Length..]&&
             same.Unit.LabelFields[QrRules.VariablePartField]==frozen.Unit.LabelFields[QrRules.VariablePartField],"Variable QR caption was not frozen with the exact printed code.");
-        options.ErpArticles.Enabled=false;await repository.GetProductAsync("00001234",default);
+        options.ErpArticles.Enabled=false;await repository.GetProductAsync("001234",default);
         Check((await repository.GetUnitAsync(UnitKind.Roll,"5",default)).LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal),"ERP disabled did not select the cached article autonomously.");
         options.ErpArticles.Enabled=true;
         store.Current=store.Current! with{LocalFields=store.Current.LocalFields.Add(ArticleFields.ManualOriginKey,"1")};
-        source.Offline=false;await repository.GetProductAsync("00001234",default);
+        source.Offline=false;await repository.GetProductAsync("001234",default);
         var manual=await repository.GetUnitAsync(UnitKind.Pallet,"3",default);
         Check(manual.LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal),"Manual article did not use autonomous QR.");
-        store.Current=store.Current with{Fields=store.Current.Fields.SetItem("QREnabled","0")};await repository.GetProductAsync("00001234",default);
+        store.Current=store.Current with{Fields=store.Current.Fields.SetItem("QREnabled","0")};await repository.GetProductAsync("001234",default);
         Check(!(await repository.GetUnitAsync(UnitKind.Roll,"4",default)).LabelFields!.ContainsKey("УникКод"),"Disabled QR was generated.");
     }
     private sealed class FixedTime(DateTimeOffset value) : TimeProvider {public override DateTimeOffset GetUtcNow()=>value;}

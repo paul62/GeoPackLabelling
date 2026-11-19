@@ -54,11 +54,11 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                         if(transport.CpuStatus.Mode is PlcCpuMode.Stop or PlcCpuMode.Startup)frame=frame! with{ProgramRunning=false};
                         var health=_liveness.Observe(frame!);
                         state.Plc(Id,frame,health);
-                        PlcLiveness? secondHealth=null;PlcFrame? second=null;
+                        PlcFrame? second=null;
                         if(PlcAreas.HasSecond(options)) {
                             await IoAsync(async token=>{second=await transport.ReadAreaAsync(1,token);},transport,stoppingToken);
                             if(transport.CpuStatus.Mode is PlcCpuMode.Stop or PlcCpuMode.Startup)second=second! with{ProgramRunning=false};
-                            secondHealth=_secondLiveness.Observe(second!);state.Plc(PlcAreas.SecondId(Id),second,secondHealth);
+                            var secondHealth=_secondLiveness.Observe(second!);state.Plc(PlcAreas.SecondId(Id),second,secondHealth);
                         }
                         // The same serial worker publishes status even in pause and during RUN qualification.
                         // It never reuses a production command or requires Ready/no Fault to recover a watchdog.
@@ -71,9 +71,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                             await IoAsync(ct=>transport.PublishPcStatusAsync(sent,ct),transport,stoppingToken);state.PcStatusSent(PlcAreas.SecondId(Id),sent);_secondLiveness.Sent(sent.Heartbeat,sent.RunEpoch);
                         }
                         reconnect=300;
-                        if(health.Execution!=PlcExecutionState.Running || (secondHealth is not null&&secondHealth.Execution!=PlcExecutionState.Running)) {
-                            FailQueued(new IOException($"ПЛК {Id}: {health.Error}"));
-                        } else if(_commands.Reader.TryRead(out var item)) {
+                        if(_commands.Reader.TryRead(out var item)) {
                             if(item.Token.IsCancellationRequested) { item.Completion.TrySetCanceled(item.Token); }
                             else {
                             try {state.RequirePlc(LogicalId(item.Command?.Area??0),item.Permit.Generation,item.Permit.Frame.RunEpoch);}

@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -33,7 +33,7 @@ if(!$licenses.Accepted -or @($licenses.ReviewRequired).Count -ne 0){throw 'Packa
 if(Test-Path (Join-Path $package 'Start-Demo.cmd')){throw 'Test launcher found in the production package.'}
 if(Get-ChildItem $package -File -Recurse | Where-Object {$_.FullName -match '[/\\]LocalConfig[/\\]|database-credentials|Setup-x64\.exe$'}){throw 'Private configuration or installer found in the portable package.'}
 foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','PC-WATCHDOG-AND-TOOLS.md','MARKING-CONTROLS.md','ADMINISTRATOR-SETTINGS.md',
-    'Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Service/appsettings.ConnectionCheck.S7.example.json',
+    'Service/PackLabelling.Service.exe','WinForms/PackLabelling.WinForms.exe','Update-Local-Database.cmd','Transfer-Print-Queues.cmd','sql/009-mssql-local.sql','Service/appsettings.ConnectionCheck.S7.example.json',
     'plc/labeller-s7/01_Types.scl','plc/labeller-s7/DB_Interface.scl','plc/labeller-s7/02_FB_LABELLER.scl','plc/labeller-s7/ApplicatorExample.scl',
     'plc/labeller-s7/winder/FB_WinderExchange.scl','plc/labeller-s7/palletizer/FB_PalletizerExchange.scl','plc/labeller-s7/s7-contract.json')) {
     if(!(Test-Path (Join-Path $package $required))){throw ('Missing release component: '+$required)}

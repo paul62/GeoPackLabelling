@@ -113,14 +113,22 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой. Обновите службу и интерфейс.");
                 var article=await editable.ReadArticleForEditAsync(r.ProductCode??throw new ArgumentException("Выберите артикул."),ct);
                 return new(r.Id,true,"",state.Snapshot(),ArticleEdit:article);
-            } else if(r.Kind==CommandKind.UpdateLocalArticle) {
+            } else if(r.Kind is CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle) {
                 if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
-                await editable.UpdateLocalArticleAsync(r.ProductCode??throw new ArgumentException("Выберите артикул."),
-                    r.ExpectedArticleVersion??throw new ArgumentException("Повторно откройте артикул для редактирования."),
-                    r.ManualArticle??throw new ArgumentException("Данные артикула не переданы."),ct);
-                state.Log("Артикул","Изменён локальный артикул: "+r.ProductCode+". Рабочий снимок партии не изменён.","Сохранено");
-                return new(r.Id,true,"Изменения сохранены локально. Для работы с ними повторно подтвердите артикул и партию. Следующее подтверждение из ERP обновит локальные данные.",state.Snapshot());
+                string key=r.ProductCode??throw new ArgumentException("Выберите артикул.");
+                string version=r.ExpectedArticleVersion??throw new ArgumentException("Повторно откройте артикул.");
+                bool delete=r.Kind==CommandKind.DeleteLocalArticle;
+                var draft=delete?null:r.ManualArticle??throw new ArgumentException("Данные артикула не переданы.");
+                bool changesKey=delete||ManualArticles.Validate(draft!).Ekn!=key;
+                using var identityChange=changesKey?state.BeginArticleIdentityChange(key):null;
+                if(delete)await editable.DeleteLocalArticleAsync(key,version,ct);
+                else await editable.UpdateLocalArticleAsync(key,version,draft!,ct);
+                foreach(var token in _batchCandidates.Where(x=>x.Value.Article.Code==key).Select(x=>x.Key).ToArray())_batchCandidates.Remove(token);
+                if(changesKey&&repository is ArticleProductionRepository articles)state.ClearChangedArticle(key,articles.ClearSelectedArticle);
+                string message=delete?"Артикул удалён из локального каталога.":"Изменения сохранены локально.";
+                state.Log("Артикул",key+" · "+message,"Сохранено");
+                return new(r.Id,true,message,state.Snapshot());
             } else if(r.Kind==CommandKind.CreateManualArticle) {
                 if(catalog is not IManualArticleCatalog manual)throw new InvalidOperationException("Ручное добавление артикулов недоступно.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
@@ -140,7 +148,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                         r.ExpectedSettingsRevision??throw new ArgumentException("Версия настроек не передана."),ct);
                 return new(r.Id,true,"",state.Snapshot(),EquipmentSettings:view);
             } else if(r.Kind==CommandKind.SetMarking) {
-                state.SetMarking(r.UnitKind??throw new ArgumentException("Тип изделия не указан."),r.Enabled??throw new ArgumentException("Состояние маркировки не указано."));
+                state.SetMarking(r.UnitKind??throw new ArgumentException("Тип изделия не указан."),r.Enabled??throw new ArgumentException("Состояние маркировки не указано."),r.Marker);
             } else if(r.Kind is CommandKind.Pause or CommandKind.Start) {
                 throw new InvalidOperationException("Общие ПУСК и ПАУЗА не используются. Управляйте маркировкой рулона и поддона чекбоксами.");
             } else if(r.Kind==CommandKind.LookupBatchProduct) {
@@ -181,7 +189,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(state.ConfigurationBlocked)throw new InvalidOperationException("Сохранены новые настройки подключений. Перезапустите службу оборудования перед командами маркираторам.");
                 if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
-                if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
+                if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
                 if(r.Kind is CommandKind.Print or CommandKind.Apply) {
                     if(r.Kind==CommandKind.Print&&state.Batches?.AdmissionReason(snapshot.Product) is {} batchReason)throw new InvalidOperationException(batchReason);

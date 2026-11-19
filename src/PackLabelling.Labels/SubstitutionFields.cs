@@ -8,7 +8,7 @@ public sealed record SubstitutionResult(Dictionary<string,string> Fields,string[
 public static class SubstitutionFields {
     private sealed record Part(string Text,bool Field);
     private static readonly Regex Name=new(@"^[\p{L}_][\p{L}\p{N}_]{0,127}$",RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> Reserved=ArticleFields.All.Select(f=>f.Name).Concat(new[]{"PRODUCT_CODE","PRODUCT_NAME","BATCH","BATCH_DATE","BATCH_DATE_SHORT","UNIT_NUMBER","LENGTH_M","ROLL_COUNT","JOB_ID","JOB_SEQUENCE","УникКод",QrRules.VariablePartField}).ToHashSet(StringComparer.Ordinal);
+    private static readonly HashSet<string> Reserved=ArticleFields.All.Select(f=>f.Name).Concat(new[]{"ProductCode","PRODUCT_CODE","PRODUCT_NAME","BATCH","BATCH_DATE","BATCH_DATE_SHORT","UNIT_NUMBER","LENGTH_M","ROLL_COUNT","JOB_ID","JOB_SEQUENCE","УникКод",QrRules.VariablePartField}).ToHashSet(StringComparer.Ordinal);
     public static void Validate(IReadOnlyDictionary<string,string> definitions) {
         if(definitions.Count>32)throw new InvalidDataException("Допускается до 32 пользовательских подстановок.");
         foreach(var pair in definitions) {

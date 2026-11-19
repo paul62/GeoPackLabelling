@@ -1,6 +1,8 @@
 ﻿-- Local SQL Server Express 2022/2025. Run in the dedicated local application database.
 -- Repeat-safe. Does not delete history, reset sequence or reassign StationId.
 SET XACT_ABORT ON;
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
 BEGIN TRANSACTION;
 IF SCHEMA_ID(N'marking') IS NULL EXEC(N'CREATE SCHEMA marking AUTHORIZATION dbo');
 IF OBJECT_ID(N'marking.station_settings',N'U') IS NULL
@@ -143,14 +145,46 @@ BEGIN
 END;
 IF COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NOT NULL ALTER TABLE dbo.LabelData DROP COLUMN BatchNumber;
 IF COL_LENGTH(N'dbo.LabelData',N'BatchDate') IS NOT NULL ALTER TABLE dbo.LabelData DROP COLUMN BatchDate;
-IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.LabelData') AND name=N'ix_labeldata_ekn')
- CREATE INDEX ix_labeldata_ekn ON dbo.LabelData(ProductEKN);
+-- EKN is the catalog key. Rows with no EKN are kept so an operator can supply one.
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.LabelData') AND name=N'ux_labeldata_ekn')
+BEGIN
+ UPDATE dbo.LabelData SET ProductEKN=NULLIF(LTRIM(RTRIM(ProductEKN)),N'')
+ WHERE ProductEKN IS NOT NULL AND (LEN(ProductEKN)=0 OR DATALENGTH(ProductEKN)<>DATALENGTH(LTRIM(RTRIM(ProductEKN))));
+ IF EXISTS(SELECT ProductEKN COLLATE Latin1_General_100_BIN2 FROM dbo.LabelData WHERE ProductEKN IS NOT NULL
+  GROUP BY ProductEKN COLLATE Latin1_General_100_BIN2 HAVING COUNT_BIG(*)>1)
+  THROW 51009,N'В dbo.LabelData есть повторяющиеся EKN. Укажите уникальные EKN перед обновлением. Обновление отменено.',1;
+ IF EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.LabelData') AND name=N'ix_labeldata_ekn')
+  DROP INDEX ix_labeldata_ekn ON dbo.LabelData;
+ DECLARE @old_article_pk sysname=(SELECT name FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.LabelData') AND type=N'PK');
+ IF @old_article_pk IS NOT NULL
+ BEGIN
+  DECLARE @drop_article_pk nvarchar(256)=N'ALTER TABLE dbo.LabelData DROP CONSTRAINT '+QUOTENAME(@old_article_pk);
+  EXEC(@drop_article_pk);
+ END;
+ ALTER TABLE dbo.LabelData ALTER COLUMN ProductEKN nvarchar(6) COLLATE Latin1_General_100_BIN2 NULL;
+ ALTER TABLE dbo.LabelData ALTER COLUMN ProductCode nvarchar(8) COLLATE Latin1_General_100_BIN2 NULL;
+ ALTER TABLE dbo.LabelData ADD CONSTRAINT ck_labeldata_identity CHECK(
+  (ProductEKN IS NOT NULL AND LEN(ProductEKN)>0) OR (ProductEKN IS NULL AND ProductCode IS NOT NULL));
+ CREATE UNIQUE INDEX ux_labeldata_ekn ON dbo.LabelData(ProductEKN) WHERE ProductEKN IS NOT NULL;
+ CREATE UNIQUE INDEX ux_labeldata_legacy ON dbo.LabelData(ProductCode) WHERE ProductEKN IS NULL;
+ -- Old confirmation proofs used ProductCode. Require confirmation by EKN after upgrade.
+ UPDATE marking.batches SET is_active=0 WHERE is_active=1 AND (
+  product_ekn IS NULL OR ISNULL(JSON_VALUE(confirmation,'$.product.code'),N'') COLLATE Latin1_General_100_BIN2<>product_ekn);
+END;
 IF DATABASE_PRINCIPAL_ID(N'packlabelling_runtime') IS NULL CREATE ROLE packlabelling_runtime AUTHORIZATION dbo;
 GRANT SELECT,INSERT,UPDATE ON SCHEMA::marking TO packlabelling_runtime;
 DENY DELETE ON SCHEMA::marking TO packlabelling_runtime;
 GRANT SELECT,INSERT,UPDATE ON OBJECT::dbo.LabelData TO packlabelling_runtime;
 DENY DELETE ON OBJECT::dbo.LabelData TO packlabelling_runtime;
 DENY UPDATE,DELETE ON OBJECT::marking.print_artifacts TO packlabelling_runtime;
+-- The runtime role can delete a single locked catalog row through the owner.
+EXEC(N'CREATE OR ALTER PROCEDURE marking.delete_article @ekn nvarchar(6),@legacy nvarchar(8) AS
+BEGIN
+ SET NOCOUNT OFF;
+ IF @ekn IS NOT NULL DELETE FROM dbo.LabelData WHERE ProductEKN=@ekn;
+ ELSE DELETE FROM dbo.LabelData WHERE ProductEKN IS NULL AND ProductCode=@legacy;
+END');
+GRANT EXECUTE ON OBJECT::marking.delete_article TO packlabelling_runtime;
 -- Sequence NEXT VALUE FOR requires UPDATE; schema-level grant above covers it.
 COMMIT;
 
