@@ -10,11 +10,11 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         ArticleRecord article;
         if(source==PreviewArticleSource.Local) {
             if(ekn is not null) {
-                ArticleProductionRepository.RequireEkn(ekn);
+                ArticleProductionRepository.RequireStoredEkn(ekn);
                 article=await local.ReadArticleByEknAsync(ekn,ct)??throw new InvalidDataException("Артикул с таким EKN отсутствует в локальной базе.");
                 if(article.Ekn!=ekn)throw new InvalidDataException("Локальная база вернула другой EKN.");
             } else {
-                ArticleProductionRepository.RequireEkn(code??"");
+                ArticleProductionRepository.RequireStoredEkn(code??"");
                 article=await local.ReadArticleAsync(code!,ct)??throw new InvalidDataException("Артикул отсутствует в локальной базе.");
                 if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
             }

@@ -55,6 +55,7 @@ internal static class PlcCpuChecks {
         var state=new RuntimeState(new(){Plcs=[new(){Id="line",Role=PlcRole.RollLine}]});
         var run=new PlcCpuStatus(PlcCpuMode.Run,DateTimeOffset.UtcNow,ResponseCode:8);
         state.PlcCpu("line",run);int entries=state.Snapshot().Journal.Length;
+        if(entries!=0)throw new Exception("The first UNKNOWN to RUN transition entered the operator journal.");
         state.PlcCpu("line",run with{ReadUtc=DateTimeOffset.UtcNow.AddSeconds(1)});
         if(state.Snapshot().Journal.Length!=entries)throw new Exception("CPU poll spammed the journal.");
         state.Plc("line",null,error:"Invalid DB header",protocolError:true);

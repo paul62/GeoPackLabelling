@@ -8,7 +8,11 @@ internal static class ManualArticleChecks {
     public static async Task ValidationAndSelection() {
         var draft=Draft();var record=ManualArticles.Validate(draft);
         Check(record.IsManual&&record.Code=="N00001"&&record.Ekn=="N00001"&&record.Batch() is null,"A manual article lost its identity or acquired a batch.");
-        foreach(var invalid in new[]{("ProductEKN","TOO-LONG-EKN"),("BatchNumber","12"),("BatchDate","2026-11-09"),("ProductEKN",""),("ProductCategory",""),("QREnabled","2"),("EANCodeSingle","4601234567890"),("ProductMaterial",new string('X',251)),("badfield","value")}) {
+        foreach(string ekn in new[]{"123456","A123456","00123456","АБ12-345"}) {
+            var value=ManualArticles.Validate(Draft(ekn));
+            Check(value.Ekn==ekn,"Validation padded or changed the entered EKN.");
+        }
+        foreach(var invalid in new[]{("ProductEKN","12345"),("ProductEKN","12 345"),("ProductEKN","TOO-LONG-EKN"),("BatchNumber","12"),("BatchDate","2026-11-09"),("ProductEKN",""),("ProductCategory",""),("QREnabled","2"),("EANCodeSingle","4601234567890"),("ProductMaterial",new string('X',251)),("badfield","value")}) {
             var values=new Dictionary<string,string?>(draft.Fields){[invalid.Item1]=invalid.Item2};bool rejected=false;
             try{ManualArticles.Validate(new(values));}catch(ArgumentException){rejected=true;}Check(rejected,"Invalid manual article field accepted: "+invalid.Item1);
         }

@@ -12,7 +12,7 @@ CREATE TABLE dbo.BF_LabelData(
     [SinglePackQuantity] int NULL,
     [GroupPackQuantity] int NULL,
     [ProductCode] char(8) COLLATE Cyrillic_General_100_CI_AS NULL,
-    [ProductEKN] char(6) COLLATE Cyrillic_General_100_CI_AS NULL,
+    [ProductEKN] nvarchar(8) COLLATE Cyrillic_General_100_CI_AS NULL,
     [ProductCategory] char(100) COLLATE Cyrillic_General_100_CI_AS NULL,
     [ProductMark] char(100) COLLATE Cyrillic_General_100_CI_AS NULL,
     [ProductType] char(100) COLLATE Cyrillic_General_100_CI_AS NULL,

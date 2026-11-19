@@ -23,7 +23,8 @@ internal sealed class MainForm : Form {
     private readonly CpuIndicators _rollCpu=new(),_palletCpu=new();
     private readonly ToolTip _deviceNotes=new();
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
-    private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—");
+    private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—"),
+        _eknAlert=Theme.Label("",15);
     private readonly Label[] _productLabels=[Theme.Label("EKN",16),Theme.Label("ПАРТИЯ",16),Theme.Label("ДАТА ПАРТИИ",16)];
     private readonly Label[] _productValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("—")];
     private readonly Label _rollTitle=Theme.Label("РУЛОН",26),_palletTitle=Theme.Label("ПОДДОН",26),_journalTitle=Theme.Label("ЖУРНАЛ",20);
@@ -131,7 +132,8 @@ internal sealed class MainForm : Form {
         _palletPlcGroup.Controls.AddRange([_palletPlcTitle,_palletPlc,_palletCpu]);
         foreach(var title in new[]{_rollPlcTitle,_palletPlcTitle})title.ForeColor=Theme.Muted;
         foreach(var label in new[]{_rollPlc,_palletPlc})label.ForeColor=Theme.Ink;
-        _product.Controls.AddRange([_productCaption,_productName,.._productLabels,.._productValues]);
+        _eknAlert.Visible=false;_eknAlert.ForeColor=Theme.Red;_eknAlert.AutoEllipsis=true;
+        _product.Controls.AddRange([_productCaption,_productName,_eknAlert,.._productLabels,.._productValues]);
         _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_rollMode]);
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletBypassLabel,_palletSide1Disabled,_palletSide2Disabled,_palletMode]);
         _markerRow.Controls.AddRange(_markers);Controls.Add(_markerRow);_markerRow.BringToFront();
@@ -246,7 +248,9 @@ internal sealed class MainForm : Form {
         int nameWidth=Math.Max(200,usable-822);
         int[] px=[6,6+190+gap+nameWidth+gap,6+190+gap+nameWidth+gap+250+gap];int[] pw=[190,250,Math.Max(1,usable-(px[2]+6))];
         for(int i=0;i<3;i++){_productLabels[i].SetBounds(px[i]+6,4,pw[i]-6,24);_productValues[i].SetBounds(px[i],28,pw[i],40);}
-        _productCaption.SetBounds(208,4,nameWidth-6,24);_productName.SetBounds(202,28,nameWidth,40);
+        _productCaption.SetBounds(208,4,nameWidth-6,24);
+        _productName.SetBounds(202,28,nameWidth,_eknAlert.Visible?24:40);
+        _eknAlert.SetBounds(208,52,nameWidth-6,18);
         int statusTop=h-40,journalTop=statusTop-gap-130;
         int mainTop=166,mainHeight=Math.Max(350,journalTop-gap-mainTop);
         int markerWidth=(usable-6*gap)/3,rollWidth=markerWidth+2*gap;
@@ -341,10 +345,10 @@ internal sealed class MainForm : Form {
             !_online?Theme.Red:s?.Configuration?.Blocked==true?Color.DarkOrange:automatic?Theme.Green:Theme.Muted);
         _statusIcons[2].ShowState(_statusLabels[2].Text,s?.Simulation==true?Theme.Muted:_statusLabels[2].ForeColor);
         _statusIcons[3].ShowState(_statusLabels[3].Text,_statusLabels[3].ForeColor);
-        _rollDisabled.ObserveMode(s?.Marking?.IsEnabled(MarkerId.Roll)!=false);
-        _palletSide1Disabled.ObserveMode(s?.Marking?.IsEnabled(MarkerId.PalletSide1)!=false);
-        _palletSide2Disabled.ObserveMode(s?.Marking?.IsEnabled(MarkerId.PalletSide2)!=false);
-        _rollDisabled.Enabled=_palletSide1Disabled.Enabled=_palletSide2Disabled.Enabled=_online&&!_sending&&s?.Marking is not null&&s.Configuration?.Blocked!=true;
+        UpdateMarkingCheckBox(_rollDisabled,MarkerId.Roll,s);
+        UpdateMarkingCheckBox(_palletSide1Disabled,MarkerId.PalletSide1,s);
+        UpdateMarkingCheckBox(_palletSide2Disabled,MarkerId.PalletSide2,s);
+        UpdateEknAlert(s);
         ShowMode(_rollMode,_rollDisabled,s?.Marking?.RollEnabled==true,s?.Marking?.RollAutomaticReady==true,s?.Marking?.RollMessage);
         ShowMode(_palletMode,_palletSide1Disabled,s?.Marking?.PalletEnabled==true,s?.Marking?.PalletAutomaticReady==true,s?.Marking?.PalletMessage);
         foreach(var marker in _markers) {
@@ -381,11 +385,28 @@ internal sealed class MainForm : Form {
         }
         if(_batch.Request is null && !_sending && Enabled)foreach(var change in s.BatchChanges??[]) {
             string key=$"{change.LineId}/{change.RequestSequence}/{change.LineProductCode}/{change.SelectedProductCode}/{change.ShiftKey}";
-            if(!_batchPrompts.Add(key))continue;
-            if(_batchPrompts.Count>200)_batchPrompts.Clear();
-            BeginInvoke(()=>{if(!IsDisposed && Enabled && _batch.Request is null && _snapshot?.BatchChanges?.Contains(change)==true){_batch.ShowRequest(change);_ = OpenTabAsync(ArticlesTab);}});
+            if(_batchPrompts.Contains(key))continue;
+            BeginInvoke(()=>{
+                if(IsDisposed||!Enabled||_sending||_batch.Request is not null||_snapshot?.BatchChanges?.Contains(change)!=true)return;
+                if(_batchPrompts.Count>200)_batchPrompts.Clear();
+                if(!_batchPrompts.Add(key))return;
+                _batch.ShowRequest(change);_ = OpenTabAsync(ArticlesTab);
+            });
             break;
         }
+    }
+    private void UpdateEknAlert(UiSnapshot? snapshot) {
+        var mismatch=_online?snapshot?.BatchChanges?.FirstOrDefault(x=>x.Kind==UnitKind.Roll&&
+            !string.Equals(x.LineProductCode.Trim(),x.SelectedProductCode.Trim(),StringComparison.Ordinal)):null;
+        _eknAlert.Text=mismatch is null?"":$"НАМОТЧИК · EKN не совпадает · линия {mismatch.LineProductCode} · выбран {mismatch.SelectedProductCode}";
+        _deviceNotes.SetToolTip(_eknAlert,_eknAlert.Text);
+        bool visible=mismatch is not null;
+        if(_eknAlert.Visible!=visible&&_selectedTab==0){_eknAlert.Visible=visible;PerformLayout();}
+        else if(_selectedTab!=0)_eknAlert.Visible=visible;
+    }
+    private void UpdateMarkingCheckBox(MarkingCheckBox box,MarkerId marker,UiSnapshot? snapshot) {
+        box.ObserveMode(snapshot?.Marking?.IsEnabled(marker)!=false,snapshot?.Marking?.IsDisablePending(marker)==true);
+        box.Enabled=_online&&!_sending&&!box.Pending&&snapshot?.Marking is not null&&snapshot.Configuration?.Blocked!=true;
     }
     private void UpdateService(UiSnapshot s) {
         if(_selectedTab!=5)return;
@@ -454,7 +475,7 @@ internal sealed class MainForm : Form {
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
           catch(Exception){if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Переключение не подтверждено: нет ответа службы. Проверьте состояние и журнал перед повтором.");}
         finally {
-            if(!IsDisposed){box.EndChange(_snapshot?.Marking?.IsEnabled(marker)!=false);_sending=false;Render();}
+            if(!IsDisposed){box.EndChange(_snapshot?.Marking?.IsEnabled(marker)!=false,_snapshot?.Marking?.IsDisablePending(marker)==true);_sending=false;Render();}
         }
     }
     // Render the actual child controls at their layout bounds. A CI desktop can clamp a top-level

@@ -57,9 +57,13 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     EquipmentOptions options,RuntimeState state,TimeProvider? timeProvider=null) : IProductionRepository {
     private ArticleRecord? _selected;
     private bool _offline;
+    public static bool ValidEkn(string ekn)=>ekn.Length is >=6 and <=ArticleFields.EknMaxLength&&
+        !ekn.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c));
     public static void RequireEkn(string ekn) {
-        if(string.IsNullOrWhiteSpace(ekn)||ekn.Length>6||ekn.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c)))
-            throw new ArgumentException("EKN должен содержать от 1 до 6 символов без пробелов.");
+        if(!ValidEkn(ekn))throw new ArgumentException("EKN должен содержать от 6 до 8 символов без пробелов.");
+    }
+    public static void RequireStoredEkn(string ekn) {
+        if(ekn.Length is <1 or >ArticleFields.EknMaxLength)throw new ArgumentException("Некорректный EKN сохранённого артикула.");
     }
     // Batch changes always query ERP. Reading a candidate never changes the selected article.
     public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {
@@ -145,7 +149,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public async Task TryRestoreConfirmedProductAsync(string code,CancellationToken ct) {
         var batches=state.Batches;if(batches is null||!string.IsNullOrWhiteSpace(state.Snapshot().Product.Code))return;
         var original=local is IArticleBatchStore history?await history.ReadActiveArticleAsync(ct):null;if(original is null)return;
-        batches.ObserveHistory(original);if(original.Ekn!=code)return;
+        batches.ObserveHistory(original);if(!ValidEkn(code)||original.Ekn!=code)return;
         var active=batches.ApplyStoredManualBatch(original);var stamp=batches.Read(active);
         if(stamp is null||stamp.ShiftKey!=batches.Current.Key||stamp.Product!=active.Product()||stamp.SourceHash!=BatchCoordinator.Fingerprint(active))return;
         state.TryRestoreConfirmedProduct(active.Product(),()=>SelectArticle(active,stamp.Manual,snapshot:true));

@@ -157,7 +157,7 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 var manual=await local.ReadArticleForEditAsync("N00001",default);await local.UpdateLocalArticleAsync(manual.ProductCode,manual.Version,new(new(manual.Fields){["ProductCategory"]="Правка ручного артикула"}),default);
                 Check((await local.ReadArticleAsync(manual.ProductCode,default))!.IsManual,"Editing lost manual origin and its ERP overwrite protection.");
                 var latest=await local.ReadArticleForEditAsync(source.Code,default);
-                const string renamed="000091",copy="000092";
+                const string renamed="ABC00091",copy="00000092";
                 await local.CreateManualArticleAsync(new(new(latest.Fields){["ProductEKN"]=copy}),default);
                 Check((await local.ReadArticleAsync(copy,default))!.Batch() is null,"Copy inherited production batches.");
                 await local.UpdateLocalArticleAsync(source.Code,latest.Version,new(new(latest.Fields){["ProductEKN"]=renamed}),default);
@@ -467,14 +467,15 @@ VALUES('00001234','001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','
                 await c.OpenAsync();
                 using(var view=new SqlCommand("CREATE OR ALTER VIEW dbo.labeldata AS SELECT * FROM dbo.BF_LabelData",c))await view.ExecuteNonQueryAsync();
                 using var rows=new SqlCommand(@"INSERT dbo.BF_LabelData(ProductCode,ProductEKN,BatchNumber,BatchDate,ProductCategory)
-VALUES('00002222','002222',51,'2026-10-18',N'Нужный продукт'),('00003333','003333',52,'2026-10-18',N'Другой продукт'),('00004444','004444',53,'2026-10-18',N'Дубль 1'),('00004444','004444',54,'2026-10-18',N'Дубль 2')",c);
+VALUES('00002222','002222',51,'2026-10-18',N'Нужный продукт'),('00003333','003333',52,'2026-10-18',N'Другой продукт'),('00004444','004444',53,'2026-10-18',N'Дубль 1'),('00004444','004444',54,'2026-10-18',N'Дубль 2'),('00005555',N'АБ12-345',55,'2026-10-18',N'EKN из восьми символов')",c);
                 await rows.ExecuteNonQueryAsync();
             }
             var source=new ErpArticleSource(ms,"dbo.labeldata");
             var row=await source.ReadArticleAsync("002222",default);
             Check(row?.Code=="002222" && row.Product().Batch=="51","labeldata returned an unrelated row.");
             Check(await source.ReadArticleAsync("005555",default) is null,"A missing code returned the whole ERP table.");
-            Check(await source.ReadArticleAsync("A'B",default) is null,"A quoted product code was interpreted as SQL.");
+            Check(await source.ReadArticleAsync("A'B234",default) is null,"A quoted product code was interpreted as SQL.");
+            Check((await source.ReadArticleAsync("АБ12-345",default))?.Product().Batch=="55","An eight-character Unicode EKN was truncated or converted.");
             await Fails<InvalidDataException>(async()=>{await source.ReadArticleAsync("004444",default);});
         })}).ToArray();
         cases=cases.Concat(new (string,Func<Task>)[]{("Local equipment settings survive restart with the restricted runtime login",async()=> {

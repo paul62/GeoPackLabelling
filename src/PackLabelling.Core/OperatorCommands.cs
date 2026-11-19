@@ -89,7 +89,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     var role=pending.Marker==MarkerId.Roll?PlcRole.RollLine:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==role)??throw new InvalidOperationException("Нет канала линии.");
                     var current=state.RequirePlc(line.Id).Frame;
-                    if(!current.Request||current.ProductCode!=pending.ProductCode||current.UnitNumber.ToString("D6")!=pending.UnitNumber)
+                    if(!current.Request||current.ProductCode.Trim()!=pending.ProductCode.Trim()||current.UnitNumber.ToString("D6")!=pending.UnitNumber)
                         throw new InvalidOperationException("Линия больше не подтверждает это изделие.");
                     if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id))throw new InvalidOperationException("Маркиратор занят.");
                     _=task.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);

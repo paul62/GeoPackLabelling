@@ -6,7 +6,7 @@ internal sealed class ArticlePreviewPicker : Form {
     private readonly string? _templateFile;
     private readonly CancellationTokenSource _stop=new();
     private readonly ComboBox _source=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
-    private readonly TextBox _ekn=new(){Font=Theme.Font(20),MaxLength=6,PlaceholderText="EKN"};
+    private readonly TextBox _ekn=new(){Font=Theme.Font(20),MaxLength=ArticleFields.EknMaxLength,PlaceholderText="EKN"};
     private readonly Button _find=Theme.Button("НАЙТИ"),_previous=Theme.Button("НАЗАД"),_next=Theme.Button("ДАЛЕЕ"),_choose=Theme.Button("ЗАПОЛНИТЬ"),_cancel=Theme.Button("ОТМЕНА");
     private readonly Label _title=Theme.Label("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ",24),_status=Theme.Label("",18),_page=Theme.Label("",17);
     private readonly DataGridView _grid=new(){ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(18)};

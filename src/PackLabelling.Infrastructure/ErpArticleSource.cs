@@ -3,6 +3,7 @@ using System.Data;
 using System.Globalization;
 using Microsoft.Data.SqlClient;
 using PackLabelling.Core;
+using PackLabelling.Contracts;
 
 namespace PackLabelling.Infrastructure;
 public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource,ICurrentErpArticleSource {
@@ -26,7 +27,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             // Older ERP installations need not add the optional QR field immediately.
             string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token);
             using var q=new SqlCommand("SELECT TOP(2) "+columns+" FROM "+_table+(code is null?"":" WHERE ProductEKN COLLATE Latin1_General_100_BIN2=@code"),c){CommandTimeout=2};
-            if(code is not null)q.Parameters.Add("@code",SqlDbType.Char,6).Value=code;
+            if(code is not null)q.Parameters.Add("@code",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=code;
             var fetched=DateTimeOffset.UtcNow;
             await using var r=await q.ExecuteReaderAsync(deadline.Token);
             if(!await r.ReadAsync(deadline.Token))return null;

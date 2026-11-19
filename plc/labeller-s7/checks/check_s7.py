@@ -33,8 +33,8 @@ class Line(Scan):
         return self
 
 
-def started():
-    line=Line();line.set('FirstScan',True);line.scan()
+def started(source=LINE_FILES[0]):
+    line=Line(source);line.set('FirstScan',True);line.scan()
     line.set('LINE_IN.Request',True);line.set('LINE_IN.RequestSequence',9);line.set('HMI_CMD.RequestSequence',9)
     line.set('FirstScan',False);line.pc_auto=True;line.wait(220);return line
 
@@ -101,6 +101,26 @@ class Checks(unittest.TestCase):
         self.assertEqual(data['Version'],2)
         cmd=data['Structures'][1]
         self.assertEqual([(f['Offset'],f['Bit']) for f in cmd['Fields'] if f['Name'].startswith('Manual')],[(26,0),(26,1),(26,2),(26,3)])
+    def test_winder_reports_ready_for_valid_preparation_request(self):
+        p=started()
+        self.assertFalse(p.get('LINE_IN.Ready'))
+        self.assertTrue(p.status.Ready)
+        p.set('LINE_IN.RequestSequence',0);p.scan()
+        self.assertFalse(p.status.Ready)
+        p.set('LINE_IN.RequestSequence',9);p.set('LINE_IN.Fault',True);p.scan()
+        self.assertFalse(p.status.Ready)
+        p.set('LINE_IN.Fault',False);p.set('LINE_IN.ApplyRequest',True)
+        p.set('LineMarkingEnabled',False);p.scan()
+        self.assertFalse(p.status.Ready)
+        self.assertFalse(p.status.Request)
+        self.assertFalse(p.status.ApplyRequest)
+        p.set('LineMarkingEnabled',True);p.pc_auto=False
+        p.publish_pc(marking=False).scan()
+        self.assertTrue(p.status.Ready)  # Windows still admits intentional bypasses.
+        p.wait(3050)
+        self.assertFalse(p.status.Ready)
+        self.assertFalse(started(LINE_FILES[1]).status.Ready)
+
     def test_pc_loss_raises_line_fault_and_hmi_disable_survives_reconnect(self):
         p=started();self.assertTrue(p.get('PcConnected'));self.assertTrue(p.get('MarkingAvailable'))
         p.pc_auto=False;p.wait(3050)

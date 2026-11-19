@@ -66,7 +66,7 @@ CREATE TABLE dbo.LabelData(
  [SinglePackQuantity] int NULL,
  [GroupPackQuantity] int NULL,
  [ProductCode] nvarchar(8) COLLATE Latin1_General_100_BIN2 PRIMARY KEY CHECK(LEN(LTRIM(RTRIM([ProductCode]))) BETWEEN 1 AND 8),
- [ProductEKN] nvarchar(6) NULL,
+ [ProductEKN] nvarchar(8) NULL,
  [ProductCategory] nvarchar(100) NULL,
  [ProductMark] nvarchar(100) NULL,
  [ProductType] nvarchar(100) NULL,
@@ -94,7 +94,7 @@ IF OBJECT_ID(N'marking.batches',N'U') IS NULL
 BEGIN
  CREATE TABLE marking.batches(
   id bigint IDENTITY PRIMARY KEY,
-  product_ekn nvarchar(6) COLLATE Latin1_General_100_BIN2 NULL,
+  product_ekn nvarchar(8) COLLATE Latin1_General_100_BIN2 NULL,
   product_code nvarchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL,
   batch_number int NULL,
   batch_date date NULL,
@@ -107,7 +107,7 @@ BEGIN
  CREATE UNIQUE INDEX ux_batches_active ON marking.batches(is_active) WHERE is_active=1;
  CREATE INDEX ix_batches_recorded ON marking.batches(recorded_utc DESC,id DESC);
  CREATE TABLE #prior_batches(
-  ekn nvarchar(6) COLLATE Latin1_General_100_BIN2, code nvarchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL,
+  ekn nvarchar(8) COLLATE Latin1_General_100_BIN2, code nvarchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL,
   number int, date date, cached datetime2(7) NOT NULL, confirmation nvarchar(max), active bit NOT NULL);
  IF COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NOT NULL AND COL_LENGTH(N'dbo.LabelData',N'BatchDate') IS NOT NULL
   EXEC(N'INSERT #prior_batches
@@ -161,7 +161,7 @@ BEGIN
   DECLARE @drop_article_pk nvarchar(256)=N'ALTER TABLE dbo.LabelData DROP CONSTRAINT '+QUOTENAME(@old_article_pk);
   EXEC(@drop_article_pk);
  END;
- ALTER TABLE dbo.LabelData ALTER COLUMN ProductEKN nvarchar(6) COLLATE Latin1_General_100_BIN2 NULL;
+ ALTER TABLE dbo.LabelData ALTER COLUMN ProductEKN nvarchar(8) COLLATE Latin1_General_100_BIN2 NULL;
  ALTER TABLE dbo.LabelData ALTER COLUMN ProductCode nvarchar(8) COLLATE Latin1_General_100_BIN2 NULL;
  ALTER TABLE dbo.LabelData ADD CONSTRAINT ck_labeldata_identity CHECK(
   (ProductEKN IS NOT NULL AND LEN(ProductEKN)>0) OR (ProductEKN IS NULL AND ProductCode IS NOT NULL));
@@ -171,6 +171,23 @@ BEGIN
  UPDATE marking.batches SET is_active=0 WHERE is_active=1 AND (
   product_ekn IS NULL OR ISNULL(JSON_VALUE(confirmation,'$.product.code'),N'') COLLATE Latin1_General_100_BIN2<>product_ekn);
 END;
+-- Widen published six-character catalog and batch keys without changing existing values.
+IF COL_LENGTH(N'dbo.LabelData',N'ProductEKN')=12
+BEGIN
+ DROP INDEX ux_labeldata_ekn ON dbo.LabelData;
+ DROP INDEX ux_labeldata_legacy ON dbo.LabelData;
+ ALTER TABLE dbo.LabelData ALTER COLUMN ProductEKN nvarchar(8) COLLATE Latin1_General_100_BIN2 NULL;
+ CREATE UNIQUE INDEX ux_labeldata_ekn ON dbo.LabelData(ProductEKN) WHERE ProductEKN IS NOT NULL;
+ CREATE UNIQUE INDEX ux_labeldata_legacy ON dbo.LabelData(ProductCode) WHERE ProductEKN IS NULL;
+END;
+IF COL_LENGTH(N'marking.batches',N'product_ekn')=12
+BEGIN
+ DROP INDEX ux_batches_ekn ON marking.batches;
+ DROP INDEX ux_batches_legacy ON marking.batches;
+ ALTER TABLE marking.batches ALTER COLUMN product_ekn nvarchar(8) COLLATE Latin1_General_100_BIN2 NULL;
+ CREATE UNIQUE INDEX ux_batches_ekn ON marking.batches(product_ekn,batch_date,batch_number) WHERE product_ekn IS NOT NULL;
+ CREATE UNIQUE INDEX ux_batches_legacy ON marking.batches(product_code,batch_date,batch_number) WHERE product_ekn IS NULL;
+END;
 IF DATABASE_PRINCIPAL_ID(N'packlabelling_runtime') IS NULL CREATE ROLE packlabelling_runtime AUTHORIZATION dbo;
 GRANT SELECT,INSERT,UPDATE ON SCHEMA::marking TO packlabelling_runtime;
 DENY DELETE ON SCHEMA::marking TO packlabelling_runtime;
@@ -178,7 +195,7 @@ GRANT SELECT,INSERT,UPDATE ON OBJECT::dbo.LabelData TO packlabelling_runtime;
 DENY DELETE ON OBJECT::dbo.LabelData TO packlabelling_runtime;
 DENY UPDATE,DELETE ON OBJECT::marking.print_artifacts TO packlabelling_runtime;
 -- The runtime role can delete a single locked catalog row through the owner.
-EXEC(N'CREATE OR ALTER PROCEDURE marking.delete_article @ekn nvarchar(6),@legacy nvarchar(8) AS
+EXEC(N'CREATE OR ALTER PROCEDURE marking.delete_article @ekn nvarchar(8),@legacy nvarchar(8) AS
 BEGIN
  SET NOCOUNT OFF;
  IF @ekn IS NOT NULL DELETE FROM dbo.LabelData WHERE ProductEKN=@ekn;

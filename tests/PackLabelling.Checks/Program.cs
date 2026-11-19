@@ -114,6 +114,8 @@ var cases=new (string,Func<Task>)[] {
     ("Applicator nominal preparation/contact/return sequence",ApplicatorCycleChecks.Nominal),
     ("Applicator sensor faults and timeouts never confirm success",ApplicatorCycleChecks.Alarms),
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
+    ("An early winder apply request rejects if the current label never becomes ready",ApplicatorCycleChecks.EarlyApplyTimeout),
+    ("An accepted disable finishes the current cycle and bypasses the next request",CheckboxControlChecks.DisableAfterAdmittedCycle),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
     ("Either pallet side can be bypassed while the other prints and applies",PalletPositionChecks.SelectiveBypass),
@@ -322,7 +324,7 @@ sealed class FakePlc : IPlcTransport {
     public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();if(status.Area==1&&Second is not null)return Second.PublishPcStatusAsync(status with{Area=0},ct);_heartbeat=status.Heartbeat;return Task.CompletedTask;}
     private int _active;
     public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations;
-    public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest;
+    public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest,Ready=true;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures,ApplyFailures;
@@ -346,7 +348,7 @@ sealed class FakePlc : IPlcTransport {
     }
     public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
         await Operation(ct);Interlocked.Increment(ref Reads);if(FailReads)throw new IOException("Injected disconnect.");
-        return new(OfferedSequence,Request,true,_label,_fault,UnitNumber,_printed,_applied,true,_heartbeat,Epoch,
+        return new(OfferedSequence,Request,Ready,_label,_fault,UnitNumber,_printed,_applied,true,_heartbeat,Epoch,
             ProductCode:ProductCode,ApplyRequest:ApplyRequest,ApplyRequestSequence:ApplySequence,
             PrintPermitSequence:IssuePrintPermit?_announced:0,Cycle:_fault?ApplicatorStep.Fault:_label?ApplicatorStep.AwaitingApply:_announced!=0&&_announced!=_applied?ApplicatorStep.Printing:ApplicatorStep.Idle,
             FaultCode:_faultCode,LabelPresent:_label);
@@ -382,7 +384,7 @@ sealed class Fixture : IAsyncDisposable {
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
-    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false,Func<IProductionRepository,IProductionRepository>? repositoryFactory=null,TimeProvider? clock=null) {
+    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false,Func<IProductionRepository,IProductionRepository>? repositoryFactory=null,TimeProvider? clock=null,Action<MarkingMode>? saveMarking=null) {
         var o=new EquipmentOptions{Simulation=true,InitialProductCode="100241",PrintedTimeoutMs=250,ApplyTimeoutMs=500,PrepareAckTimeoutMs=200};Settings=o;
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
@@ -393,7 +395,7 @@ sealed class Fixture : IAsyncDisposable {
             LinePlcs[kind]=new(){Request=true,OfferedSequence=1,UnitNumber=kind==UnitKind.Roll?34827u:1284u};
         }
         if(includeLines)LinePlcs[UnitKind.Pallet].Second=new(){OfferedSequence=11,UnitNumber=1284u};
-        State=new(o,clock);var production=repositoryFactory?.Invoke(Repository)??Repository;
+        State=new(o,clock,saveMarking:saveMarking);var production=repositoryFactory?.Invoke(Repository)??Repository;
         var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>p.Role is PlcRole.RollLine or PlcRole.PalletLine?LinePlcs[p.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet]:Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {

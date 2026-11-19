@@ -23,7 +23,7 @@ internal sealed class BatchChangePanel : UserControl {
         _row.ReadOnly=true;_row.AllowUserToAddRows=false;_row.AllowUserToDeleteRows=false;_row.RowHeadersVisible=false;
         _row.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_row.Font=Theme.Font(18);_row.BackgroundColor=Theme.Widget;
         _row.ColumnHeadersHeight=36;_row.RowTemplate.Height=48;
-        foreach(var title in new[]{"Артикул","Продукт","Партия","Дата партии"})_row.Columns.Add(title,title);
+        foreach(var title in new[]{"EKN","Продукт","Партия","Дата партии"})_row.Columns.Add(title,title);
         _row.Columns[1].FillWeight=260;_row.Visible=false;
         _yes.Click+=async(_,_)=>await AcceptAsync();
         _no.Click+=(_,_)=>{Clear();Dismissed?.Invoke();};
@@ -32,7 +32,7 @@ internal sealed class BatchChangePanel : UserControl {
     public void ShowRequest(BatchChangeRequest request) {
         ++_version;Request=request;_candidate=null;_invalid=false;_busy=false;_row.Visible=false;_row.Rows.Clear();
         ShowOfflineFields(false);
-        _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\n{request.Reason??"Поступил запрос выбора продукции."}\r\nКод линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}. Прочитать текущую партию?";
+        _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\n{request.Reason??"Поступил запрос выбора продукции."}\r\nEKN линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}. Прочитать текущую партию?";
         _yes.Text="ДА";_yes.Enabled=true;_no.Enabled=true;_no.Text="НЕТ";Visible=true;
     }
     public void Observe(UiSnapshot? snapshot,bool online) {

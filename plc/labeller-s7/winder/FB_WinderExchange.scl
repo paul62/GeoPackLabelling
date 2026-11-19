@@ -1,7 +1,7 @@
 ﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.3
+VERSION : 4.4
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -148,11 +148,11 @@ BEGIN
    #NextStatus.ForwardActive := FALSE;
    #NextStatus.BackActive := FALSE;
    #NextStatus.ProductCode := #LINE_IN.ProductCode;
-   #NextStatus.Request := #LINE_IN.Request;
+   #NextStatus.Request := #LINE_IN.Request AND #LineMarkingEnabled;
    #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
    #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
    #NextStatus.FaultCode := #LINE_IN.FaultCode;
-   #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest;
+   #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest AND #LineMarkingEnabled;
    #NextStatus.ApplyRequestSequence := #LINE_IN.ApplyRequestSequence;
    #NextStatus.PrintedSequence := #LINE_IN.PrintedSequence;
    #NextStatus.AppliedSequence := #LINE_IN.AppliedSequence;
@@ -161,7 +161,9 @@ BEGIN
    #NextStatus.Busy := #LINE_IN.Busy;
    #NextStatus.ActiveJobSequence := #LINE_IN.ActiveJobSequence;
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
-   #NextStatus.Ready := #LINE_IN.Ready AND NOT #PcCommunicationFault;
+   // A numbered preparation request may arrive before the roll reaches the applicator.
+   #NextStatus.Ready := #PcConnected AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
+      (#LINE_IN.Ready OR (#LINE_IN.Request AND (#LINE_IN.RequestSequence <> UDINT#0)));
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
    #Before := #HMI_CMD.CommandRevision;
    IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN

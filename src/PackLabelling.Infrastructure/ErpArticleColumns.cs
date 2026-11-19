@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using PackLabelling.Contracts;
 
 namespace PackLabelling.Infrastructure;
 internal static class ErpArticleColumns {
@@ -14,7 +15,7 @@ internal static class ErpArticleColumns {
         ("SinglePackQuantity","int",0),
         ("GroupPackQuantity","int",0),
         ("ProductCode","char",8),
-        ("ProductEKN","char",6),
+        ("ProductEKN","nvarchar",ArticleFields.EknMaxLength),
         ("ProductCategory","char",100),
         ("ProductMark","char",100),
         ("ProductType","char",100),

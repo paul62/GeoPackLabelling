@@ -97,7 +97,7 @@ ELSE INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,rec
     }
     private static void AddBatchIdentity(SqlCommand command,ArticleRecord article) {
         command.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=article.Code;
-        command.Parameters.Add("@ekn",SqlDbType.NVarChar,6).Value=(object?)article.Ekn??DBNull.Value;
+        command.Parameters.Add("@ekn",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=(object?)article.Ekn??DBNull.Value;
     }
     private static void AddBatchNumberAndDate(SqlCommand command,int number,DateOnly date) {
         command.Parameters.Add("@number",SqlDbType.Int).Value=number;

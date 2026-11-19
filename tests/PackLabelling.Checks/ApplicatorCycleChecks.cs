@@ -75,18 +75,24 @@ internal static class ApplicatorCycleChecks {
         return Task.CompletedTask;
     }
     public static async Task ProductMismatch() {
-        await using var f=new Fixture(includeLines:true);f.LinePlcs[UnitKind.Roll].ProductCode="OTHER";await f.Start();
+        await using var f=new Fixture(includeLines:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        line.ProductCode="654321  ";line.Ready=false;line.ApplyRequest=true;
+        f.Settings.ApplyTimeoutMs=300;await f.Start();
         // Checkbox admission is active already. A legacy SetRunning(true) here races
         // with the worker recording the mismatch and correctly throws once it does.
         f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);
         await Eventually(()=>f.State.Snapshot().BatchChanges?.Length==1);
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
         Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,MarkerId.Roll),default)).Accepted,"Manual print bypassed the product mismatch.");
-        var s=f.State.Snapshot();Check(!s.Running&&s.BatchChanges![0].LineProductCode=="OTHER","Mismatch did not pause and request a batch change.");
-        Check(f.Printers.Values.All(p=>p.Calls==0)&&f.Repository.Jobs.Length==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Mismatch printed or acknowledged production.");
+        var s=f.State.Snapshot();Check(!s.Running&&s.BatchChanges![0].LineProductCode=="654321","Mismatch did not pause and request a batch change.");
+        await Task.Delay(450);
+        Check(f.Printers.Values.All(p=>p.Calls==0)&&f.Repository.Jobs.Length==0&&line.Completions==0&&line.Rejections==0,"Mismatch printed, acknowledged production or was replaced by a label timeout.");
     }
     public static async Task SeparateApplyRequest() {
-        await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+        await using var f=new Fixture(includeLines:true);
+        f.LinePlcs[UnitKind.Roll].Ready=false;f.LinePlcs[UnitKind.Roll].ProductCode="100241  ";
+        await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Preparations==1);
         await Task.Delay(150);Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Preparation automatically applied the label.");
@@ -99,6 +105,28 @@ internal static class ApplicatorCycleChecks {
         f.LinePlcs[UnitKind.Roll].ApplyRequest=true;
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1);
         Check(f.Plcs[MarkerId.Roll].Applications==1&&f.Repository.Jobs.Single().Stage==JobStage.Applied,"Matching apply request did not complete exactly once.");
+    }
+    public static async Task EarlyApplyTimeout() {
+        foreach(bool printing in new[]{false,true}) {
+            await using var f=new Fixture(includeLines:true);
+            var line=f.LinePlcs[UnitKind.Roll];var app=f.Plcs[MarkerId.Roll];
+            line.Ready=false;line.ApplyRequest=!printing;app.Ready=printing;app.ConfirmPrint=false;
+            f.Settings.ApplyTimeoutMs=900;f.Settings.PrintedTimeoutMs=5000;
+            await f.Start();f.State.SetMarking(UnitKind.Pallet,false);f.State.SetDatabase(true);
+            f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Roll,true);
+            if(printing) {
+                await Eventually(()=>f.Printers[MarkerId.Roll].Calls==1);
+                line.ApplyRequest=true;
+            }
+            await Eventually(()=>line.Rejections==1);
+            Check(line.Completions==0&&line.Preparations==0&&app.Applications==0,"A timed-out request moved the applicator or got a success acknowledgement.");
+            await Eventually(()=>f.State.Snapshot().Journal.Any(e=>e.Message.Contains("нет готовой этикетки для нанесения",StringComparison.Ordinal)));
+            Check(f.Printers[MarkerId.Roll].Calls==(printing?1:0),$"Unexpected number of print jobs after timeout ({printing} ready, {f.Printers[MarkerId.Roll].Calls} calls).");
+            if(printing)Check(f.Repository.Jobs.Single().Stage==JobStage.Uncertain,"A possibly printed label was lost from recovery.");
+            app.ConfirmPrint=true;app.CompletePrint();
+            await Task.Delay(150);
+            Check(line.Rejections==1&&app.Applications==0,"A late label revived a rejected line request.");
+        }
     }
     public static async Task ChangedUnit() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);

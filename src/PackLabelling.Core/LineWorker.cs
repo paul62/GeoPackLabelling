@@ -9,11 +9,15 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
     private MarkerId Marker=>PlcAreas.Marker(options.Role);
     private readonly MarkerWorker[] _markers=allMarkers.Where(m=>m.Id==PlcAreas.Marker(options.Role)).ToArray();
     private readonly HashSet<string> _reported=new();
+    private (PlcFrame Request,long Since)? _applyPreparation;
     protected override async Task ExecuteAsync(CancellationToken ct) {
         try {
             while(!ct.IsCancellationRequested) {
                 var frame=state.Frame(options.Id);
-                if(state.Snapshot().DatabaseConnected && frame is {Request:true,Ready:true,Fault:false,RequestSequence:>0}) {
+                if(frame is not {Request:true,ApplyRequest:true,Fault:false}||_applyPreparation is {} waiting&&!SameRequest(waiting.Request,frame))
+                    _applyPreparation=null;
+                if(state.Snapshot().DatabaseConnected&&frame is {Request:true,Fault:false,RequestSequence:>0}&&
+                    (Marker==MarkerId.Roll||frame.Ready)) {
                     string key=$"{options.Id}/{options.SequenceEpoch}/{frame.RequestSequence}";
                     try { await HandleRequestAsync(key,frame,ct); }
                     catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
@@ -34,30 +38,47 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
     private async Task HandleRequestAsync(string key,PlcFrame frame,CancellationToken ct) {
         var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
-        if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
+        if(!SameRequest(frame,permit.Frame))return;
         var request=await repository.AcceptRequestAsync(key,ct);
         if(request.Stage==RequestStage.Completed) {
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);return;
+        }
+        if(request.Stage==RequestStage.Faulted) {
+            await SendRejectAsync(frame,permit,ct);return;
         }
         if(request.Stage!=RequestStage.Queued) {
             if(_reported.Add(key))state.Log(options.Id,"Запрос требует проверки результата; автоматический пропуск и повтор запрещены: "+key,"Проверить результат");return;
         }
         if(!state.MarkingEnabled(Marker)) {
+            _applyPreparation=null;
             using var bypass=state.TryBeginLine(kind,Marker,bypass:true);if(bypass is null)return;
             var current=state.RequirePlc(options.Id,permit.Generation,frame.RunEpoch).Frame;
-            if(!current.Request||current.RequestSequence!=frame.RequestSequence||current.UnitNumber!=frame.UnitNumber||current.ProductCode!=frame.ProductCode)return;
+            if(!SameRequest(frame,current))return;
             await repository.SetRequestStageAsync(key,RequestStage.Completed,ct);
             if(_reported.Add(key))state.Log(options.Id,"Пропущено: маркировка отключена. Запрос "+frame.RequestSequence+", изделие "+frame.UnitNumber+".","Без маркировки");
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);return;
         }
         if(repository is ArticleProductionRepository articles)await articles.TryRestoreConfirmedProductAsync(frame.ProductCode.Trim(),ct);
         var product=state.Snapshot().Product;
-        if(frame.ProductCode.Trim()!=product.Code.Trim()){state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());return;}
+        if(frame.ProductCode.Trim()!=product.Code.Trim()||
+            repository is ArticleProductionRepository&&!ArticleProductionRepository.ValidEkn(frame.ProductCode.Trim())) {
+            _applyPreparation=null;
+            state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());
+            return;
+        }
         UnitData? frozen=options.Role==PlcRole.PalletSide2Line?await repository.ReadFrozenPalletAsync(frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture),product.Code,ct):null;
         if(frozen is not null&&(frozen.Product.Batch!=product.Batch||frozen.Product.BatchDate!=product.BatchDate))frozen=null;
         // The second side finishes the already admitted pallet with its frozen batch,
         // even when the shift boundary occurs between its two applicators.
-        if(frozen is null&&state.Batches?.AdmissionReason(product) is not null){state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());return;}
+        if(frozen is null&&state.Batches?.AdmissionReason(product) is not null) {
+            _applyPreparation=null;
+            state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());
+            return;
+        }
+        if(ApplyPreparationExpired(permit.Frame)) {
+            await RejectUnpreparedAsync(key,frame,permit,ct);
+            return;
+        }
         if(!state.AutomaticEnabled(Marker,frozenContinuation:frozen is not null))return;
         await ProcessAsync(key,frame,ct,frozen);
     }
@@ -66,7 +87,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         using var operation=state.TryBeginLine(kind,Marker,automatic:true,frozenContinuation:frozen is not null);
         if(operation is null)return;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
-        if(permit.Frame.RequestSequence!=frame.RequestSequence)return;
+        if(!SameRequest(frame,permit.Frame))return;
         if(!string.Equals(permit.Frame.ProductCode.Trim(),state.Snapshot().Product.Code.Trim(),StringComparison.Ordinal)) {
             state.RequireBatchChange(options.Id,kind,frame.RequestSequence,permit.Frame.ProductCode.Trim());return;
         }
@@ -90,20 +111,35 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         var unit=frozen??await repository.GetUnitAsync(kind,number,ct);
         if(unit.Product.Code!=state.Snapshot().Product.Code)throw new ReferenceDataUnavailableException("Код продукта изделия отличается от выбранного.");
         if(state.Batches is not null&&(unit.Product.Batch!=state.Snapshot().Product.Batch||unit.Product.BatchDate!=state.Snapshot().Product.BatchDate))throw new ReferenceDataUnavailableException("Первая сторона этого поддона относится к другой партии.");
-        state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch);
+        var current=state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch).Frame;
+        if(!SameRequest(frame,current))return;
+        if(ApplyPreparationExpired(current)) {
+            await RejectUnpreparedAsync(key,frame,permit,ct);
+            return;
+        }
         if(!await repository.TryStartRequestAsync(key,ct))return;
         bool completed=false;
         try {
             state.SetUnit(unit);
             state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — запрос маркировки от ПЛК.","Принято");
+            using var preparationStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
             var tasks=new List<Task>();
             foreach(var marker in _markers) {
                 try {
-                    if(marker.TryQueue(MarkerAction.PrintOnly,key,unit,out var done,lineOwned:true))tasks.Add(done);
+                    if(marker.TryQueue(MarkerAction.PrintOnly,key,unit,out var done,lineOwned:true,preparationToken:preparationStop.Token))tasks.Add(done);
                     else tasks.Add(Task.FromException(new InvalidOperationException($"Маркиратор {marker.Id} занят.")));
                 } catch(Exception ex){tasks.Add(Task.FromException(ex));}
             }
-            await Task.WhenAll(tasks);
+            var preparation=Task.WhenAll(tasks);
+            try {
+                if(Marker==MarkerId.Roll)await WaitForPreparationAsync(preparation,frame,permit,ct);
+                else await preparation;
+            } catch {
+                preparationStop.Cancel();
+                try {await preparation;}catch(Exception) { /* The line retains the original failure. */ }
+                throw;
+            }
+            _applyPreparation=null;
             RequireAllPrepared();
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Prepared,frame.RequestSequence,frame.RequestSequence),ct,permit);
             state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — подготовлено. Ожидание запроса наклеивания.","Подготовлено");
@@ -120,23 +156,79 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             completed=true;
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
         } catch(Exception ex) {
-            state.HoldAutomatic(Marker,"Цикл прерван. Проверьте результат и выключите/включите маркировку.");
+            _applyPreparation=null;
+            state.HoldAutomatic(Marker,ex is LabelPreparationTimeoutException?ex.Message:"Цикл прерван. Проверьте результат и выключите/включите маркировку.");
+            if(ex is LabelPreparationTimeoutException)state.LogApplicatorWork(Marker,"Рулон",ex.Message,"Ошибка");
             if(!completed) {
                 foreach(var marker in _markers)marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try {await repository.SetRequestStageAsync(key,RequestStage.Uncertain,save.Token);}catch(Exception){state.SetDatabase(false);}
-                try {if(ex is not ApplicationRecoveryRequiredException)await bus.WriteAsync(options.Id,new(PlcCommandCode.Reject,frame.RequestSequence,frame.RequestSequence),save.Token,permit);}catch(Exception){ }
+                try {if(ex is not ApplicationRecoveryRequiredException)await SendRejectAsync(frame,permit,save.Token);}catch(Exception){ }
             }
-            if(_reported.Add(key))state.Log(options.Id,ex.Message,completed?"Ожидание подтверждения линии":"Проверить результат");
+            if(_reported.Add(key)||ex is LabelPreparationTimeoutException)state.Log(options.Id,ex.Message,completed?"Ожидание подтверждения линии":"Проверить результат");
         }
     }
+    private static bool SameRequest(PlcFrame expected,PlcFrame current)=>
+        current.Request&&current.RunEpoch==expected.RunEpoch&&current.RequestSequence==expected.RequestSequence&&
+        current.UnitNumber==expected.UnitNumber&&string.Equals(current.ProductCode.Trim(),expected.ProductCode.Trim(),StringComparison.Ordinal);
+
+    private bool ApplyPreparationExpired(PlcFrame frame) {
+        if(Marker!=MarkerId.Roll)return false;
+        if(!frame.ApplyRequest||frame.ApplyRequestSequence!=frame.RequestSequence) {
+            _applyPreparation=null;
+            return false;
+        }
+        if(_applyPreparation is not {} waiting||!SameRequest(waiting.Request,frame)) {
+            _applyPreparation=(frame,state.Clock.GetTimestamp());
+            return false;
+        }
+        return state.Clock.GetElapsedTime(waiting.Since)>=TimeSpan.FromMilliseconds(settings.ApplyTimeoutMs);
+    }
+
+    private string LabelTimeoutMessage(PlcFrame frame)=>
+        $"Намотчик · рулон {frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture)}: нет готовой этикетки для нанесения.";
+
+    private async Task WaitForPreparationAsync(Task preparation,PlcFrame request,PlcPermit permit,CancellationToken ct) {
+        while(!preparation.IsCompleted) {
+            ct.ThrowIfCancellationRequested();
+            var current=state.RequirePlc(options.Id,permit.Generation,request.RunEpoch).Frame;
+            if(current.Fault)throw new PlcFaultException(options.Id,current.FaultCode);
+            if(!SameRequest(request,current))throw new IOException("Линия изменила изделие во время подготовки этикетки.");
+            if(ApplyPreparationExpired(current))throw new LabelPreparationTimeoutException(LabelTimeoutMessage(request));
+            await Task.WhenAny(preparation,Task.Delay(50,ct));
+        }
+        await preparation;
+    }
+
+    private async Task RejectUnpreparedAsync(string key,PlcFrame frame,PlcPermit permit,CancellationToken ct) {
+        var current=state.RequirePlc(options.Id,permit.Generation,frame.RunEpoch).Frame;
+        if(current.Fault||!SameRequest(frame,current)||!ApplyPreparationExpired(current)||!state.MarkingEnabled(Marker))return;
+        if(!await repository.TryStartRequestAsync(key,ct))return;
+        await repository.SetRequestStageAsync(key,RequestStage.Faulted,ct);
+        string message=LabelTimeoutMessage(frame);
+        state.HoldAutomatic(Marker,message);
+        state.Marker(Marker,v=>!v.Busy&&!v.CanApply?v with{Phase="Ошибка",Error=message}:v);
+        state.Log(options.Id,message,"Ошибка");
+        state.LogApplicatorWork(Marker,"Рулон",message,"Ошибка");
+        _applyPreparation=null;
+        await SendRejectAsync(frame,permit,ct);
+    }
+
+    private async Task SendRejectAsync(PlcFrame frame,PlcPermit permit,CancellationToken ct) {
+        var current=state.RequirePlc(options.Id,permit.Generation,frame.RunEpoch).Frame;
+        if(SameRequest(frame,current))
+            await bus.WriteAsync(options.Id,new(PlcCommandCode.Reject,frame.RequestSequence,frame.RequestSequence),ct,permit);
+    }
+
+    private sealed class LabelPreparationTimeoutException(string message):TimeoutException(message);
+
     private async Task WaitForApplyAsync(PlcFrame prepared,PlcPermit permit,CancellationToken ct) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(settings.ApplyRequestTimeoutMs);
         try {
             while(true) {
                 var line=state.RequirePlc(options.Id,permit.Generation,permit.Frame.RunEpoch).Frame;
                 if(line.Fault)throw new PlcFaultException(options.Id,line.FaultCode);
-                if(!line.Request||line.RequestSequence!=prepared.RequestSequence||line.UnitNumber!=prepared.UnitNumber||line.ProductCode!=prepared.ProductCode)
+                if(!SameRequest(prepared,line))
                     throw new IOException("Линия изменила изделие до окончания цикла маркировки.");
                 RequireAllPrepared();
                 if(line.ApplyRequest) {

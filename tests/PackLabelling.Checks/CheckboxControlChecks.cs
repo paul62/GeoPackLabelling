@@ -57,6 +57,26 @@ internal static class CheckboxControlChecks {
         Check(station.AutomaticEnabled(UnitKind.Roll),"Qualifying the named applicator did not allow rearming.");
         return Task.CompletedTask;
     }
+    public static async Task DisableAfterAdmittedCycle() {
+        MarkingMode? saved=null;
+        await using var f=new Fixture(includeLines:true,saveMarking:mode=>saved=mode);
+        await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        using var timeout=new CancellationTokenSource(6000);
+        async Task Wait(Func<bool> condition) {while(!condition())await Task.Delay(20,timeout.Token);}
+        await Wait(()=>line.Preparations==1);
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
+        var reply=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SetMarking,Marker:MarkerId.Roll,UnitKind:UnitKind.Roll,Enabled:false),default);
+        Check(reply.Accepted&&reply.Snapshot.Marking is {RollEnabled:true,RollDisablePending:true}&&saved?.RollEnabled==false,
+            "The operator needs another click, or an in-flight job lost its marking permission.");
+        Check(f.State.PcStatus(PlcRole.RollApplicator,1,1).MarkingEnabled,"The applicator switched modes in the middle of a prepared job.");
+        line.ApplyRequest=true;
+        await Wait(()=>line.Completions==1&&f.State.Snapshot().Marking?.RollEnabled==false);
+        line.ApplyRequest=false;line.OfferedSequence++;line.UnitNumber++;line.Request=true;
+        await Wait(()=>line.Completions==2);
+        Check(f.Printers[MarkerId.Roll].Calls==1&&f.Plcs[MarkerId.Roll].Applications==1&&
+            f.State.Snapshot().Marking?.RollDisablePending==false,"The queued disable changed the active job or printed the next job.");
+    }
     public static async Task ResetWithMarkingDisabled() {
         await using var f=new Fixture();await f.Start();
         f.State.SetMarking(UnitKind.Roll,false);

@@ -64,8 +64,15 @@ public sealed record MarkingMode(bool RollEnabled=true,bool PalletEnabled=true,b
         _=>throw new ArgumentOutOfRangeException(nameof(marker))
     };
 }
-public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false,bool RollAutomaticReady=false,bool PalletAutomaticReady=false,string? RollMessage=null,string? PalletMessage=null,bool? PalletSide1Enabled=null,bool? PalletSide2Enabled=null) {
+public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCanChange,bool PalletCanChange,bool RollAutomaticBusy=false,bool PalletAutomaticBusy=false,bool RollAutomaticReady=false,bool PalletAutomaticReady=false,string? RollMessage=null,string? PalletMessage=null,bool? PalletSide1Enabled=null,bool? PalletSide2Enabled=null,
+    bool RollDisablePending=false,bool PalletSide1DisablePending=false,bool PalletSide2DisablePending=false) {
     public bool IsEnabled(MarkerId marker)=>new MarkingMode(RollEnabled,PalletEnabled,PalletSide1Enabled,PalletSide2Enabled).IsEnabled(marker);
+    public bool IsDisablePending(MarkerId marker)=>marker switch {
+        MarkerId.Roll=>RollDisablePending,
+        MarkerId.PalletSide1=>PalletSide1DisablePending,
+        MarkerId.PalletSide2=>PalletSide2DisablePending,
+        _=>throw new ArgumentOutOfRangeException(nameof(marker))
+    };
 }
 public sealed record WindowsPrinterCatalogView(string[] Names,string Account);
 public enum PreviewArticleSource { Local, ErpCurrent }

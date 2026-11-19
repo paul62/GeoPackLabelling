@@ -57,12 +57,12 @@ SELECT @result;",tx);
             if(legacy.Length is <1 or >8)throw new ArgumentException("Некорректный ключ старого артикула.");
             return (null,legacy);
         }
-        ArticleProductionRepository.RequireEkn(key);
+        ArticleProductionRepository.RequireStoredEkn(key);
         return (key,null);
     }
     private static void AddCatalogIdentity(SqlCommand command,string key) {
         var (ekn,legacy)=ParseCatalogKey(key);
-        command.Parameters.Add("@existingEkn",SqlDbType.NVarChar,6).Value=(object?)ekn??DBNull.Value;
+        command.Parameters.Add("@existingEkn",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=(object?)ekn??DBNull.Value;
         command.Parameters.Add("@legacyCode",SqlDbType.NVarChar,8).Value=(object?)legacy??DBNull.Value;
     }
     private static Task<ArticleRecord?> ReadCatalogArticleAsync(SqlConnection c,SqlTransaction? tx,string key,CancellationToken ct,bool locked=false) {
@@ -90,7 +90,7 @@ WHERE b.product_ekn=@nextEkn AND EXISTS(SELECT 1 FROM marking.batches a WITH(UPD
 UPDATE marking.batches SET product_ekn=@nextEkn,is_active=0,
  confirmation=JSON_MODIFY(confirmation,'$.productEkn',@nextEkn) WHERE "+BatchIdentity,tx);
         AddBatchIdentity(move,current);
-        move.Parameters.Add("@nextEkn",SqlDbType.NVarChar,6).Value=ekn;
+        move.Parameters.Add("@nextEkn",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=ekn;
         await move.ExecuteNonQueryAsync(ct);
     }
     public async Task CreateManualArticleAsync(ManualArticleDraft draft,CancellationToken ct) {
@@ -136,7 +136,7 @@ UPDATE marking.batches SET product_ekn=@nextEkn,is_active=0,
 
     public Task<ArticleRecord?> ReadArticleAsync(string ekn,CancellationToken ct)=>ReadArticleByEknAsync(ekn,ct);
     public async Task<ArticleRecord?> ReadArticleByEknAsync(string ekn,CancellationToken ct) {
-        ArticleProductionRepository.RequireEkn(ekn);
+        ArticleProductionRepository.RequireStoredEkn(ekn);
         await using var c=await OpenAsync(ct);
         return await ReadArticleInTransactionAsync(c,null,ekn,ct);
     }
@@ -151,7 +151,7 @@ UPDATE marking.batches SET product_ekn=@nextEkn,is_active=0,
         string batchColumns=lookup is null?"":",b.batch_number,b.batch_date,b.confirmation,b.is_active";
         await using var q=Command(c,"SELECT TOP(2) "+ArticleProjection+",a.cached_utc,a.local_fields"+batchColumns+" FROM dbo.LabelData a "+
             (locked?"WITH(UPDLOCK,HOLDLOCK) ":"")+lookup+" WHERE "+filter,tx);
-        if(key is not null)q.Parameters.Add("@key",SqlDbType.NVarChar,byEkn?6:8).Value=key;
+        if(key is not null)q.Parameters.Add("@key",SqlDbType.NVarChar,byEkn?ArticleFields.EknMaxLength:8).Value=key;
         await using var r=await q.ExecuteReaderAsync(ct);
         if(!await r.ReadAsync(ct))return null;
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string?>(StringComparer.Ordinal);
@@ -198,7 +198,7 @@ UPDATE marking.batches SET product_ekn=@nextEkn,is_active=0,
         string ekn=article.Ekn??throw new InvalidDataException("Не заполнен EKN.");
         ArticleProductionRepository.RequireEkn(ekn);
         using var q=Command(c,"SELECT ProductEKN FROM dbo.LabelData WITH(UPDLOCK,HOLDLOCK) WHERE ProductEKN=@ekn",tx);
-        q.Parameters.Add("@ekn",SqlDbType.NVarChar,6).Value=ekn;
+        q.Parameters.Add("@ekn",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=ekn;
         return (string?)await q.ExecuteScalarAsync(ct);
     }
     private static async Task<int> StoreArticleInTransactionAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,string? existing,CancellationToken ct) {
@@ -206,7 +206,7 @@ UPDATE marking.batches SET product_ekn=@nextEkn,is_active=0,
             "UPDATE dbo.LabelData SET "+ArticleUpdates+",cached_utc=@cached WHERE ProductEKN=@existing AND cached_utc<=@cached AND JSON_VALUE(local_fields,'$.__packlabelling_manual') IS NULL";
         using var q=Command(c,sql,tx);
         AddArticleParameters(q,article);
-        if(existing is not null)q.Parameters.Add("@existing",SqlDbType.NVarChar,6).Value=existing;
+        if(existing is not null)q.Parameters.Add("@existing",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=existing;
         return await q.ExecuteNonQueryAsync(ct);
     }
 }
