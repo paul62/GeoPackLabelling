@@ -1,6 +1,6 @@
 ﻿FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 4.2
    VAR_INPUT
       CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
       CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).

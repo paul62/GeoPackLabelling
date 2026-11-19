@@ -1,6 +1,6 @@
 ﻿DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 1.0
+VERSION : 4.2
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
       LayoutVersion : UDInt := UDINT#2;
@@ -19,7 +19,7 @@ END_DATA_BLOCK
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 4.2
 "FB_LABELLER"
 BEGIN
 END_DATA_BLOCK
@@ -27,7 +27,7 @@ END_DATA_BLOCK
 // Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 4.2
    VAR_INPUT
       CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
       CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).

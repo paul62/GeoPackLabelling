@@ -1,7 +1,7 @@
 ﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 0.1
+VERSION : 4.2
    VAR_INPUT
       CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
       CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).

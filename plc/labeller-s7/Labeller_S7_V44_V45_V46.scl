@@ -2,7 +2,7 @@
 // PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
 // Standard DB: verify offsets in the S7 contract before commissioning.
 TYPE "UDT_LABELLER_HMI_SET"
-VERSION : 1.0
+VERSION : 4.2
    STRUCT
       SetRevision : UDInt := UDINT#2; // Writer: odd -> payload -> new even revision.
       BlowLead_ms : DInt := DINT#100;
@@ -19,7 +19,7 @@ VERSION : 1.0
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_CMD"
-VERSION : 1.0
+VERSION : 4.2
    STRUCT
       ContractToken : UDInt; // Committed CommandRevision XOR 16#504C0004.
       CommandRevision : UDInt; // Existing C# v3 transaction commit.
@@ -40,7 +40,7 @@ VERSION : 1.0
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_STS"
-VERSION : 1.0
+VERSION : 4.2
    STRUCT
       ContractVersion : UDInt;
       ReadRevision : UDInt;
@@ -80,7 +80,7 @@ VERSION : 1.0
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_DIAG"
-VERSION : 1.0
+VERSION : 4.2
    STRUCT
       InterfaceVersion : UDInt;
       ReadRevision : UDInt; // Same snapshot revision as HMI_STS.
@@ -117,7 +117,7 @@ END_TYPE
 
 // Business data only. Never connect HMI_STS back to this input.
 TYPE "UDT_LINE_INPUTS"
-VERSION : 1.0
+VERSION : 4.2
    STRUCT
       ProductCode : WString[64];
       Request : Bool;
@@ -139,7 +139,7 @@ END_TYPE
 
 DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 1.0
+VERSION : 4.2
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
       LayoutVersion : UDInt := UDINT#2;
@@ -158,7 +158,7 @@ END_DATA_BLOCK
 
 FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 4.2
    VAR_INPUT
       CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
       CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).
@@ -793,7 +793,7 @@ END_FUNCTION_BLOCK
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 4.2
 "FB_LABELLER"
 BEGIN
 END_DATA_BLOCK
@@ -801,7 +801,7 @@ END_DATA_BLOCK
 // Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 4.2
    VAR_INPUT
       CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
       CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).

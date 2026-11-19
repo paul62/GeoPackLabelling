@@ -17,6 +17,13 @@
 содержат карту адресов для проверки в TIA. Подключение аппликатора описано
 в [CYCLE-AND-WIRING.md](CYCLE-AND-WIRING.md).
 
+Суффикс SCL-файла в архиве совпадает с версией блока в поле `VERSION` в TIA.
+Например, `winder/FB_WinderExchange-v4.2.scl` создаёт блок
+`FB_WinderExchange` версии `4.2`. Версия исходников учитывается отдельно
+от номера протокола S7. Для нового архива задайте `SCL_VERSION` в
+`build_package.py` и запустите из корня проекта
+`python3 -B plc/labeller-s7/build_package.py --archive artifacts`.
+
 ## Подключение линии
 
 1. Создайте стандартный DB обмена с заголовком и структурами из
