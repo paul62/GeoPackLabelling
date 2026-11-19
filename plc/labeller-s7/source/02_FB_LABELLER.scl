@@ -72,6 +72,7 @@ VERSION : 1.0
       ManualReturning : Bool;
       ManualForwardBlocked : Bool;
       PreviousService : Bool;
+      ServiceHoldUp : Bool;
       BlowTimer : TON_TIME;
       PrintTimer : TON_TIME;
       ArrivalTimer : TON_TIME;
@@ -87,6 +88,7 @@ VERSION : 1.0
       Alarm : UInt;
       Executing : Bool;
       MotionAllowed : Bool;
+      AtUpperPosition : Bool;
       CleanHome : Bool;
       ResetFault : Bool;
       ParametersOk : Bool;
@@ -226,7 +228,8 @@ BEGIN
    #ReturnTimer(IN := ((#Step = USINT#40) OR #ManualReturning) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.ReturnTimeout_ms));
    #ReleaseTimer(IN := (#Step = USINT#40) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.LabelReleaseDelay_ms));
    #MotionAllowed := #Executing AND #Enable AND #MachinePermit AND #HaveSettings AND #PcHealthy;
-   #CleanHome := #Home AND NOT #LabelPresent AND NOT #PadContact AND NOT #LowerLimit AND NOT #PrintFinished;
+   #AtUpperPosition := #Home AND NOT #PadContact AND NOT #LowerLimit;
+   #CleanHome := #AtUpperPosition AND NOT #LabelPresent AND NOT #PrintFinished;
    IF #ResetHold AND #MotionAllowed AND #CleanHome AND NOT #AnyManual AND NOT #ManualReturning THEN
       #ResetHold := FALSE;
    END_IF;
@@ -459,17 +462,21 @@ BEGIN
    #Blow := (#Step = USINT#5) OR (#Step = USINT#10);
    #Vacuum := (#Step = USINT#20) OR (#Step = USINT#30);
    #ForwardValve := (#Step = USINT#30);
-   #BackValve := (#Step = USINT#40) AND NOT #Home;
-   IF #Service AND #ManualArmed AND (#Step = USINT#0) THEN
-      IF #ManualReturning THEN
-         #BackValve := NOT #Home;
-      ELSE
-         #Blow := #HMI_CMD.ManualBlow;
-         #Vacuum := #HMI_CMD.ManualVacuum;
-         #ForwardValve := #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #ApplyPermit;
-         #BackValve := #HMI_CMD.ManualBack AND NOT #Home;
-      END_IF;
+   IF #Service AND #ManualArmed AND (#Step = USINT#0) AND NOT #ManualReturning THEN
+      #Blow := #HMI_CMD.ManualBlow;
+      #Vacuum := #HMI_CMD.ManualVacuum;
+      #ForwardValve := #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #ApplyPermit;
    END_IF;
+   // Keep upward pressure after Home until a deliberate service descent.
+   IF NOT #Service OR (#Step <> USINT#0) OR #ForwardValve THEN
+      #ServiceHoldUp := FALSE;
+   ELSIF #AtUpperPosition THEN
+      #ServiceHoldUp := TRUE;
+   END_IF;
+   #BackValve := #MotionAllowed AND #ApplyPermit AND (#Step <> USINT#250) AND NOT #ForwardValve AND
+      NOT (#Home AND NOT #AtUpperPosition) AND
+      (#AtUpperPosition OR #ServiceHoldUp OR (NOT #Service AND NOT #ResetHold) OR
+       (#Service AND #ManualArmed AND (#ManualReturning OR (#HMI_CMD.ManualBack AND NOT #Home))));
    #PrintPermit := (#Step = USINT#10);
    #Ready := (((#Step = USINT#0) AND #CleanHome AND #PrinterReady AND NOT #ResetHold) OR
       (#Step = USINT#20)) AND #MotionAllowed AND #PcMarkingMode;

@@ -21,9 +21,9 @@ internal static class ApplicatorCycleChecks {
         c.Scan(Home with{Label=true},0,new(PlcCommandCode.Apply,41));Check(!c.ForwardValve,"Stale job moved the applicator.");
         c.Scan(Home with{Label=true},0,new(PlcCommandCode.Apply,42));Check(c.ForwardValve&&c.Vacuum,"Apply did not move forward with vacuum.");
         c.Scan(new(false,true,true),100);Check(!c.ForwardValve&&c.BackValve(new(false))&&!c.Vacuum,"Contact did not reverse motion and release vacuum.");
-        c.Scan(Home,100);Check(c.AppliedSequence==0&&!c.SuccessPulse,"Home before release delay falsely confirmed application.");
+        c.Scan(Home,100);Check(c.BackValve(Home)&&c.AppliedSequence==0&&!c.SuccessPulse,"Home stopped upward holding or confirmed application too early.");
         c.Scan(Home,200);Check(c.AppliedSequence==42&&c.SuccessPulse&&c.Step==ApplicatorStep.Idle,"Home and label removal did not confirm success.");
-        c.Scan(Home,10,new(PlcCommandCode.Apply,42));Check(!c.SuccessPulse&&!c.ForwardValve&&!c.BackValve(Home),"Duplicate command repeated physical application.");
+        c.Scan(Home,10,new(PlcCommandCode.Apply,42));Check(!c.SuccessPulse&&!c.ForwardValve&&c.BackValve(Home),"Duplicate command interrupted holding at home.");
         return Task.CompletedTask;
     }
     public static Task Alarms() {

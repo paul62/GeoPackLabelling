@@ -42,7 +42,8 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public bool Blow=>Step is ApplicatorStep.AirAssist or ApplicatorStep.Printing;
     public bool Vacuum=>Step is ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
     public bool ForwardValve=>Step==ApplicatorStep.Forward;
-    public bool BackValve(ApplicatorInputs input)=>Step==ApplicatorStep.Returning&&!input.Home;
+    public bool BackValve(ApplicatorInputs input)=>input.Permit&&!_resetHold&&
+        !(input.Home&&(input.PadContact||input.LowerLimit))&&Step is not (ApplicatorStep.Forward or ApplicatorStep.Fault);
     public bool Ready=>!_resetHold&&(Step is ApplicatorStep.Idle or ApplicatorStep.AwaitingApply);
     public bool LabelReady=>Step==ApplicatorStep.AwaitingApply;
     public bool SuccessPulse {get;private set;}
