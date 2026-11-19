@@ -1,10 +1,13 @@
 using System.Drawing.Drawing2D;
 using System.ComponentModel;
+using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
 internal sealed class SignalLamp : Control {
     private bool? _active;
     private bool _dimmed;
+    private Color? _modeColor;
+    private static readonly Color Off=ColorTranslator.FromHtml("#a5afbd"),Unavailable=ColorTranslator.FromHtml("#e1e6ed");
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Alarm {get;init;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -12,7 +15,13 @@ internal sealed class SignalLamp : Control {
         get=>_active;
         set {if(_active==value)return;_active=value;AccessibleDescription=value switch{true=>"Сигнал включён",false=>"Сигнал выключен",_=>"Состояние неизвестно"};Invalidate();}
     }
-    internal Color LampColor=>_active switch{true when !_dimmed=>Alarm?Theme.Red:Theme.Green,null=>Color.DarkOrange,_=>Color.FromArgb(160,160,160)};
+    internal Color LampColor=>_modeColor??(_active switch{true when !_dimmed=>Alarm?Theme.Red:Theme.Green,null=>Unavailable,_=>Off});
+    internal void ShowCpuMode(PlcCpuMode mode) {
+        Color? color=mode switch {PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.DarkOrange,PlcCpuMode.Startup=>Theme.Blue,_=>null};
+        AccessibleDescription=mode==PlcCpuMode.Unknown?"Режим ЦПУ неизвестен":mode.ToString().ToUpperInvariant();
+        if(_modeColor==color)return;
+        _modeColor=color;Invalidate();
+    }
     internal void SetBlinkPhase(bool dimmed) {
         if(_dimmed==dimmed)return;
         _dimmed=dimmed;
@@ -25,12 +34,11 @@ internal sealed class SignalLamp : Control {
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        var lamp=new Rectangle(1,Math.Max(1,(Height-18)/2),18,18);
-        using var fill=new SolidBrush(LampColor);using var edge=new Pen(Theme.Muted);
+        const int diameter=12;
+        var lamp=new Rectangle(1,Math.Max(1,(Height-diameter)/2),diameter,diameter);
+        using var fill=new SolidBrush(LampColor);using var edge=new Pen(Theme.Edge);
         g.FillEllipse(fill,lamp);g.DrawEllipse(edge,lamp);
-        if(_active is null)TextRenderer.DrawText(g,"?",Font,lamp,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-        string state=_active switch{true=>"ВКЛ",false=>"ВЫКЛ",_=>"—"};
-        TextRenderer.DrawText(g,(string.IsNullOrWhiteSpace(Text)?"":Text+": ")+state,Font,new Rectangle(26,0,Math.Max(1,Width-26),Height),ForeColor,
+        TextRenderer.DrawText(g,Text,Font,new Rectangle(18,0,Math.Max(1,Width-18),Height),ForeColor,
             TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
     }
     internal static void CheckStates() {
@@ -47,5 +55,11 @@ internal sealed class SignalLamp : Control {
         if(alarm.LampColor==Theme.Red||alarm.Active!=true)throw new InvalidOperationException("Blinking altered the alarm state.");
         alarm.SetBlinkPhase(false);
         if(alarm.LampColor!=Theme.Red)throw new InvalidOperationException("The active alarm did not light up in the next blink phase.");
+        using var cpu=new SignalLamp{Text="RUN/STOP"};
+        foreach(var (mode,color) in new[]{(PlcCpuMode.Run,Theme.Green),(PlcCpuMode.Stop,Color.DarkOrange),
+            (PlcCpuMode.Startup,Theme.Blue),(PlcCpuMode.Unknown,Unavailable)}) {
+            cpu.ShowCpuMode(mode);
+            if(cpu.LampColor!=color||cpu.Text!="RUN/STOP")throw new InvalidOperationException("CPU mode lamp does not match the current mode.");
+        }
     }
 }

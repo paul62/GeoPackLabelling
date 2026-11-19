@@ -2,49 +2,81 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class LineSignalsPanel:Panel {
-    private readonly Label _title=Theme.Label("ПЛК ЛИНИИ",16,true),_code=Theme.Label("Артикул ПЛК: —",14),_selected=Theme.Label("Артикул ПК: —",14);
-    private readonly SignalLamp[] _signals=Enumerable.Range(0,8).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
-    private readonly SignalLamp _cpuError=new(){Text="ERROR",Alarm=true,Font=Theme.Font(14)};
-    private readonly Label _cpu=Theme.Label("ЦПУ: неизвестно",14);
-    internal const int ContentHeight=132;
-    internal LineSignalsPanel() {
-        BackColor=Theme.Widget;Controls.AddRange([_title,_code,_selected,_cpu,_cpuError,.._signals]);
+internal sealed class LineSignalsPanel : BorderPanel {
+    private static readonly string[] SignalNames=["Запрос","Готов","Этикетка готова","Запрос нанесения",
+        "Печать завершена","Авария","Heartbeat ПЛК","Heartbeat ПК"];
+    private readonly Label _title,_connection=Theme.Label("НЕТ СВЯЗИ",14,true),_selected=Theme.Label("Артикул ПК: —",14);
+    private readonly Label[] _codes=[Theme.Label("",14),Theme.Label("",14)];
+    private readonly SignalLamp[][] _signals=[CreateSignals(),CreateSignals()];
+    private readonly CpuIndicators _cpu=new();
+    private readonly ToolTip _notes=new();
+    private readonly bool _pallet;
+    private bool _hasSecond;
+    internal const int ContentHeight=146;
+
+    internal LineSignalsPanel(bool pallet) {
+        _pallet=pallet;
+        Name=pallet?"PalletizerServiceZone":"WinderServiceZone";
+        _title=Theme.Label(pallet?"ПЛК ПАЛЛЕТАЙЗЕРА":"ПЛК НАМОТЧИКА",17,true);
+        Controls.AddRange([_title,_connection,_selected,_cpu,.._codes,.._signals[0],.._signals[1]]);
+        SetArea(1,null,false,false);
     }
-    internal void SetCpuBlinkPhase(bool dimmed)=>_cpuError.SetBlinkPhase(dimmed);
-    internal void SetView(PlcView? plc,bool online,string selectedProduct) {
-        bool known=online&&plc?.CanCommand==true;
-        var now=DateTimeOffset.UtcNow;
-        _cpu.Text=PlcCpuText.Display(plc,online,now);
-        _cpu.ForeColor=ServiceEquipmentCard.CpuModeColor(PlcCpuText.CurrentMode(plc,online,now));
-        _cpuError.Active=PlcCpuText.ErrorActive(plc,online);
-        _title.Text=plc?.Role switch{PlcRole.RollLine=>"ПЛК НАМОТЧИКА",PlcRole.PalletLine=>"ПЛК ПАЛЛЕТАЙЗЕРА",PlcRole.PalletSide2Line=>"ПЛК ПАЛЛЕТАЙЗЕРА · 2",_=>"ПЛК ЛИНИИ"};
-        _code.Text="Артикул ПЛК: "+(known&&!string.IsNullOrWhiteSpace(plc?.Exchange?.ProductCode)?plc.Exchange.ProductCode:"—");
+    private static SignalLamp[] CreateSignals()=>SignalNames.Select((name,i)=>
+        new SignalLamp{Text=name,Alarm=i==5,Font=Theme.Font(14)}).ToArray();
+
+    internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
+    internal void SetView(PlcView? plc,PlcView? second,bool online,string selectedProduct,DateTimeOffset now) {
+        bool twoAreas=_pallet&&second is not null;
+        _cpu.SetView(plc,online,now);
+        var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
+        _connection.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
+        _connection.ForeColor=status==PlcCommunicationState.Running?Theme.Green:status==PlcCommunicationState.NoConnection?Theme.Red:Color.DarkOrange;
+        _notes.SetToolTip(_connection,plc?.Error);
         _selected.Text="Артикул ПК: "+(online&&!string.IsNullOrWhiteSpace(selectedProduct)?selectedProduct:"—");
-        string[] names=["Запрос","Готов","Этикетка готова","Запрос нанесения","Печать завершена","Авария","Heartbeat ПЛК","Heartbeat ПК"];
-        for(int i=0;i<_signals.Length;i++) {
-            _signals[i].Text=names[i];
-            _signals[i].Active=!known?null:i==6?true:i==7?plc?.Exchange?.PcHeartbeatHealthy:plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==names[i])?.Active;
+        _hasSecond=twoAreas;
+        SetArea(0,plc,online,true);
+        SetArea(1,second,online,twoAreas);
+        PerformLayout();
+    }
+    private void SetArea(int area,PlcView? plc,bool online,bool visible) {
+        bool known=online&&plc?.CanCommand==true;
+        var prefix=_hasSecond?$"Сторона {area+1} · ":"";
+        _codes[area].Text=prefix+"Артикул ПЛК: "+(known&&!string.IsNullOrWhiteSpace(plc?.Exchange?.ProductCode)?plc.Exchange.ProductCode:"—");
+        _codes[area].Visible=visible;
+        _notes.SetToolTip(_codes[area],plc?.Error);
+        for(int i=0;i<SignalNames.Length;i++) {
+            var lamp=_signals[area][i];lamp.Visible=visible;
+            lamp.Active=!known?null:i==6?true:i==7?plc?.Exchange?.PcHeartbeatHealthy:
+                plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==SignalNames[i])?.Active;
         }
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
-        int w=Math.Max(1,(Width-12)/2);
-        const int cpuWidth=121,errorWidth=98;
-        int cpuLeft=Math.Max(4,Width-cpuWidth-errorWidth-12);
-        _title.SetBounds(4,0,Math.Max(1,cpuLeft-8),23);
-        _cpu.SetBounds(cpuLeft,0,cpuWidth,23);
-        _cpuError.SetBounds(Width-errorWidth-4,0,errorWidth,23);
-        _code.SetBounds(4,24,w,20);
-        _selected.SetBounds(8+w,24,w,20);
-        int height=Math.Max(88,Height-44),rows=(_signals.Length+1)/2;
-        for(int i=0;i<_signals.Length;i++) {
-            int row=i/2,top=height*row/rows,bottom=height*(row+1)/rows;
-            _signals[i].SetBounds(4+i%2*(w+4),44+top,w,bottom-top);
+        const int inset=10,gap=8;
+        int width=Math.Max(1,ClientSize.Width-2*inset);
+        int cpuWidth=CpuIndicators.PreferredWidth;
+        _title.SetBounds(inset,5,Math.Max(1,width-cpuWidth-gap),22);
+        _cpu.SetBounds(inset+width-cpuWidth,5,cpuWidth,22);
+        int half=(width-gap)/2;
+        _connection.SetBounds(inset,27,half,19);
+        _selected.SetBounds(inset+half+gap,27,width-half-gap,19);
+        int areaWidth=_hasSecond?half:width;
+        for(int area=0;area<(_hasSecond?2:1);area++) {
+            int left=inset+area*(areaWidth+gap);
+            _codes[area].SetBounds(left,48,areaWidth,19);
+            int cell=(areaWidth-gap)/2;
+            for(int i=0;i<SignalNames.Length;i++)
+                _signals[area][i].SetBounds(left+i%2*(cell+gap),68+i/2*18,cell,18);
         }
     }
-    internal void CheckUnknown(PlcView? plc) {
-        SetView(plc,false,"test");
-        if(_signals.Any(s=>s.Active is not null)||!_code.Text.EndsWith("—",StringComparison.Ordinal))throw new InvalidOperationException("Disconnected line retained active signals or a current product code.");
+    internal void CheckLayout() {
+        LayoutAudit.Check(this);
+        LayoutAudit.Check(_cpu);
     }
+    internal void CheckUnknown(PlcView? plc,PlcView? second) {
+        SetView(plc,second,false,"test",DateTimeOffset.UtcNow);
+        if(_signals.SelectMany(s=>s).Any(s=>s.Active is not null)||_codes.Any(c=>!c.Text.EndsWith("—",StringComparison.Ordinal)))
+            throw new InvalidOperationException("Disconnected line retained active signals or a current product code.");
+    }
+    protected override void Dispose(bool disposing){if(disposing)_notes.Dispose();base.Dispose(disposing);}
 }

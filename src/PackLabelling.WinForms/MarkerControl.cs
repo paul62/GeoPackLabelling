@@ -5,18 +5,20 @@ internal sealed class MarkerControl : BorderPanel {
     private readonly Label _title=Theme.Label("",20),_phase=Theme.Label("Ожидание",18),
         _printer=Theme.Label("● ПРИНТЕР: НЕТ СВЯЗИ",18),_applicator=Theme.Label("● АППЛИКАТОР: НЕТ СВЯЗИ",18);
     private readonly Button _print=Theme.Button("ПЕЧАТЬ"),_apply=Theme.Button("НАНЕСЕНИЕ"),_reset=Theme.Button("СБРОС");
+    private readonly CpuIndicators _cpu=new();
     private readonly ToolTip _notes=new();
     public Func<MarkerId,CommandKind,Task>? Command;
     public MarkerControl(MarkerId id) {
         _id=id;Name="Marker"+id;BackColor=Theme.Card;
         _title.Text=id switch{MarkerId.Roll=>"МАРКИРАТОР РУЛОНА",MarkerId.PalletSide1=>"МАРКИРАТОР ПОДДОНА 1",_=>"МАРКИРАТОР ПОДДОНА 2"};
         _phase.TextAlign=ContentAlignment.MiddleRight;
-        Controls.AddRange([_title,_phase,_printer,_applicator,_print,_apply,_reset]);
+        Controls.AddRange([_title,_phase,_printer,_applicator,_cpu,_print,_apply,_reset]);
         _print.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Print);};
         _apply.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Apply);};
         _reset.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Reset);};
     }
     public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,PlcView? plc,bool markingEnabled=true,bool productMatches=true) {
+        _cpu.SetView(plc,serviceOnline,DateTimeOffset.UtcNow);
         _phase.Text=!serviceOnline?"Нет связи":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
         _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
         var availability=serviceOnline?v?.Availability:null;
@@ -36,17 +38,20 @@ internal sealed class MarkerControl : BorderPanel {
         _print.Enabled=enabled&&productMatches&&hasUnit&&v is {CanApply:false,Error:null}&&applicator=="Готов";
         _apply.Enabled=enabled&&v?.CanApply==true;_reset.Enabled=true;
     }
+    internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
         _title.SetBounds(12,12,Math.Max(1,Width-204),24);_phase.SetBounds(Math.Max(12,Width-186),12,174,24);
         _printer.SetBounds(12,42,Math.Max(1,Width/2-18),24);
         _applicator.SetBounds(Width/2+6,42,Math.Max(1,Width/2-18),24);
+        _cpu.SetBounds(12,70,CpuIndicators.PreferredWidth,22);
         int column=Math.Max(1,(Width-24)/3);
         _print.SetBounds(6,100,column,56);_apply.SetBounds(12+column,100,column,56);_reset.SetBounds(18+2*column,100,column,56);
     }
     internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds,b.Enabled}).ToArray()};
     internal void CheckLayout() {
         LayoutAudit.Check(this);
+        LayoutAudit.Check(_cpu);
         var buttons=new[]{_print,_apply,_reset};
         if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top<=_applicator.Bottom)
             throw new InvalidOperationException("Marker captions must have 12px insets and remain clear of the buttons.");

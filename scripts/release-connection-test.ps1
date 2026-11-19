@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -52,6 +52,11 @@ $sourceArchive=Join-Path (Get-Location) $sourceName
 Copy-Item -LiteralPath $sourceOriginal -Destination $sourceArchive
 $sourceHash=$sourceName+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $sourceHash),((Get-FileHash $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$sourceName+"`n"),[Text.UTF8Encoding]::new($false))
+& python -B plc/labeller-s7/build_package.py --archive artifacts/PLC
+if($LASTEXITCODE -ne 0){throw 'SCL archive creation failed.'}
+$sclArchives=@(Get-ChildItem artifacts/PLC -File -Filter 'PackLabelling-PLC-S7-v*-SCL.zip')
+if($sclArchives.Count -ne 1){throw 'Expected one versioned SCL archive.'}
+$sclArchive=$sclArchives[0]
 [ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
@@ -65,12 +70,13 @@ if($LASTEXITCODE -eq 0) {
 $editorShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-bindings-form.png'
 $fieldsShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-custom-fields.png'
 if(!(Test-Path $editorShot) -or !(Test-Path $fieldsShot)){throw 'Actual Windows editor screenshots are missing.'}
-& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $editorShot $fieldsShot --repo $repo --clobber
+& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $sclArchive.FullName $editorShot $fieldsShot --repo $repo --clobber
 if($LASTEXITCODE -ne 0){throw 'Connection ZIP upload failed; draft preserved.'}
 $verify=Join-Path (Get-Location) 'verify-connection-release'
 & gh release download $tag --repo $repo --dir $verify
 if($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $verify $name) -Algorithm SHA256).Hash -cne (Get-FileHash $archive -Algorithm SHA256).Hash){throw 'Downloaded ZIP checksum differs.'}
 if((Get-FileHash (Join-Path $verify $sourceName) -Algorithm SHA256).Hash -cne (Get-FileHash $sourceArchive -Algorithm SHA256).Hash){throw 'Downloaded Visual Studio archive checksum differs.'}
+if((Get-FileHash (Join-Path $verify $sclArchive.Name) -Algorithm SHA256).Hash -cne (Get-FileHash $sclArchive.FullName -Algorithm SHA256).Hash){throw 'Downloaded SCL archive checksum differs.'}
 $unpacked=Join-Path (Get-Location) 'verify-connection-files'
 Expand-Archive -LiteralPath (Join-Path $verify $name) -DestinationPath $unpacked
 $entries=Get-Content (Join-Path $unpacked 'SHA256SUMS.txt')

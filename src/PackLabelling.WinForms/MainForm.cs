@@ -20,7 +20,7 @@ internal sealed class MainForm : Form {
     private readonly BorderPanel _rollPlcGroup=new(){BackColor=Theme.Widget,Name="WinderPlcStatus"},_palletPlcGroup=new(){BackColor=Theme.Widget,Name="PalletizerPlcStatus"};
     private readonly Label _rollPlcTitle=Theme.Label("ПЛК НАМОТЧИКА",11),_palletPlcTitle=Theme.Label("ПЛК ПАЛЛЕТАЙЗЕРА",11);
     private readonly Label _rollPlc=Theme.Label("НЕТ СВЯЗИ",14),_palletPlc=Theme.Label("НЕТ СВЯЗИ",14);
-    private readonly Label _rollCpu=Theme.Label("ЦПУ: неизвестно",14),_palletCpu=Theme.Label("ЦПУ: неизвестно",14);
+    private readonly CpuIndicators _rollCpu=new(),_palletCpu=new();
     private readonly ToolTip _deviceNotes=new();
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
     private readonly Label _productCaption=Theme.Label("ПРОДУКТ",16),_productName=Theme.Value("—");
@@ -58,7 +58,8 @@ internal sealed class MainForm : Form {
     private PlcExchangeForm? _plcExchangeForm;
     private ApplicatorJournalForm? _applicatorJournalForm;
     private readonly TableLayoutPanel _serviceList=new(){AutoScroll=false,ColumnCount=3,RowCount=1,GrowStyle=TableLayoutPanelGrowStyle.FixedSize,BackColor=Theme.Canvas};
-    private readonly ServiceEquipmentCard[] _serviceCards=[new("РУЛОН"),new("ПОДДОН 1"),new("ПОДДОН 2")];
+    private readonly ServiceEquipmentCard[] _serviceCards=[new("ПЛК АППЛИКАТОРА РУЛОНА"),new("ПЛК АППЛИКАТОРА ПОДДОНА 1"),new("ПЛК АППЛИКАТОРА ПОДДОНА 2")];
+    private readonly LineSignalsPanel _winderService=new(false),_palletizerService=new(true);
     private readonly PreviewsPanel _previews;
     private readonly BatchChangePanel _batch;
     private readonly AdministratorSettingsPanel _settings;
@@ -93,7 +94,7 @@ internal sealed class MainForm : Form {
             ShowBatches(!_showBatches);
             if(_showBatches)await _batches.RefreshAsync();
         };
-        _servicePage.Controls.AddRange([_serviceState,_serviceList,_applicatorJournals,_plcExchange]);
+        _servicePage.Controls.AddRange([_serviceState,_winderService,_palletizerService,_serviceList,_applicatorJournals,_plcExchange]);
         _applicatorJournals.Font=Theme.Font(17);
         _applicatorJournals.Click+=(_,_)=>{
             if(_applicatorJournalForm is {IsDisposed:false}){_applicatorJournalForm.Activate();return;}
@@ -170,6 +171,11 @@ internal sealed class MainForm : Form {
         _client.PreviewReceived+=()=>OnUi(Render);
         _clock.Tick+=(_,_)=>{
             _cpuAlarmDimmed=!_cpuAlarmDimmed;
+            _rollCpu.SetBlinkPhase(_cpuAlarmDimmed);
+            _palletCpu.SetBlinkPhase(_cpuAlarmDimmed);
+            _winderService.SetCpuBlinkPhase(_cpuAlarmDimmed);
+            _palletizerService.SetCpuBlinkPhase(_cpuAlarmDimmed);
+            foreach(var marker in _markers)marker.SetCpuBlinkPhase(_cpuAlarmDimmed);
             foreach(var card in _serviceCards)card.SetCpuBlinkPhase(_cpuAlarmDimmed);
             if(_cpuAlarmDimmed)return;
             _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");UpdateExchangeAge();
@@ -281,7 +287,10 @@ internal sealed class MainForm : Form {
         _serviceState.SetBounds(12,6,Math.Max(1,page.Width-490),40);
         _applicatorJournals.SetBounds(page.Width-466,6,240,40);
         _plcExchange.SetBounds(page.Width-214,6,202,40);
-        _serviceList.SetBounds(6,52,Math.Max(1,page.Width-12),Math.Max(1,page.Height-58));
+        int lineWidth=(page.Width-24)/2;
+        _winderService.SetBounds(9,52,lineWidth,LineSignalsPanel.ContentHeight);
+        _palletizerService.SetBounds(15+lineWidth,52,lineWidth,LineSignalsPanel.ContentHeight);
+        _serviceList.SetBounds(6,58+LineSignalsPanel.ContentHeight,Math.Max(1,page.Width-12),ServiceEquipmentCard.ContentHeight+6);
         if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
         for(int i=0;i<_statusIcons.Length;i++)_statusIcons[i].SetBounds(12+i*48,0,40,40);
         _statusLabels[4].SetBounds(212,0,280,40);
@@ -340,10 +349,13 @@ internal sealed class MainForm : Form {
                 _online,s?.Plcs.FirstOrDefault(p=>p.Role==role),id==MarkerId.Roll?s?.Marking?.RollEnabled!=false:s?.Marking?.PalletEnabled!=false,
                 s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
         }
-        RenderPlc(_rollPlc,"ПЛК НАМОТЧИКА",s?.Plcs.Single(p=>p.Role==PlcRole.RollLine));
-        RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",s?.Plcs.Single(p=>p.Role==PlcRole.PalletLine));
-        RenderCpu(_rollCpu,s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine));
-        RenderCpu(_palletCpu,s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine));
+        var rollLine=s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
+        var palletLine=s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine);
+        RenderPlc(_rollPlc,"ПЛК НАМОТЧИКА",rollLine);
+        RenderPlc(_palletPlc,"ПЛК ПАЛЛЕТАЙЗЕРА",palletLine);
+        var now=DateTimeOffset.UtcNow;
+        _rollCpu.SetView(rollLine,_online,now);
+        _palletCpu.SetView(palletLine,_online,now);
         UpdateExchangeAge();
         if(s is null)return;
         if(s.Configuration?.RestartRequired==true)_statusLabels[1].Text="Перезапуск";
@@ -372,16 +384,18 @@ internal sealed class MainForm : Form {
     private void UpdateService(UiSnapshot s) {
         if(_selectedTab!=5)return;
         PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
-        PlcRole[] lines=[PlcRole.RollLine,PlcRole.PalletLine,PlcRole.PalletSide2Line];
+        var now=DateTimeOffset.UtcNow;
+        _winderService.SetView(s.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine),null,_online,s.Product.Code,now);
+        _palletizerService.SetView(s.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine),
+            s.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletSide2Line),_online,s.Product.Code,now);
         for(int i=0;i<roles.Length;i++) {
             var plc=s.Plcs.SingleOrDefault(p=>p.Role==roles[i]);
             var io=s.ServiceIo?.FirstOrDefault(x=>x.PlcId==plc?.Id);
             bool canWrite=_online&&!_sending&&s.Marking is {RollEnabled:false,PalletEnabled:false}&&plc?.CanCommand==true&&io?.ServiceModeActive==true&&
                 s.Markers.All(m=>!m.Busy&&!m.CanApply)&&s.Marking?.RollAutomaticBusy!=true&&s.Marking?.PalletAutomaticBusy!=true&&
-                s.Marking?.PalletAutomaticBusy!=true&&s.Configuration?.Blocked!=true;
+                s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite);
             _serviceCards[i].SetAlarm(s.ApplicatorAlarms?.FirstOrDefault(a=>a.Marker==(MarkerId)i),_online);
-            _serviceCards[i].SetLine(s.Plcs.SingleOrDefault(p=>p.Role==lines[i]),_online,s.Product.Code);
         }
     }
     private void UpdateExchangeAge() {
@@ -403,11 +417,6 @@ internal sealed class MainForm : Form {
         label.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
         label.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
         _deviceNotes.SetToolTip(label,title+"\n"+(_online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
-    }
-    private void RenderCpu(Label label,PlcView? plc) {
-        label.Text=PlcCpuText.Display(plc,_online,DateTimeOffset.UtcNow);
-        label.ForeColor=PlcCpuText.CurrentMode(plc,_online,DateTimeOffset.UtcNow) switch{PlcCpuMode.Run=>Theme.Green,PlcCpuMode.Stop=>Color.DarkOrange,_=>Theme.Muted};
-        _deviceNotes.SetToolTip(label,PlcCpuText.Diagnostics(plc,_online));
     }
     private void UpdateJournal() {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;
@@ -497,6 +506,7 @@ internal sealed class MainForm : Form {
             if(!_toolbar.ClientRectangle.Contains(group.Bounds))throw new InvalidOperationException("PLC status frame leaves the toolbar.");
             foreach(Control child in group.Controls)if(!group.ClientRectangle.Contains(child.Bounds))throw new InvalidOperationException("PLC indicator leaves its frame.");
         }
+        LayoutAudit.Check(_rollCpu);LayoutAudit.Check(_palletCpu);
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
             if(pair.Item1.Left+pair.Item1.Width/2!=pair.Item3[0].Left+pair.Item3[0].Width/2||
                 TextRenderer.MeasureText(pair.Item1.Text,pair.Item1.Font).Width>pair.Item1.Width||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)
@@ -533,10 +543,9 @@ internal sealed class MainForm : Form {
                 if(tab==4)_settings.CheckLayout();
                 if(tab==PreviewTab){await _previews.CheckArticlePreviewAsync(Path.GetDirectoryName(screenshot));_previews.CheckLayout();}
                 if(tab==5) {
-                    if(_serviceState.Bounds.IntersectsWith(_plcExchange.Bounds)||_serviceList.Bounds.IntersectsWith(_plcExchange.Bounds))
-                        throw new InvalidOperationException("PLC exchange button overlaps service controls.");
-                    if(new[]{_serviceState,_plcExchange,(Control)_serviceList}.Any(c=>c.Bounds.IntersectsWith(_applicatorJournals.Bounds)))
-                        throw new InvalidOperationException("Applicator journals button overlaps service controls.");
+                    LayoutAudit.Check(_servicePage);
+                    _winderService.CheckLayout();
+                    _palletizerService.CheckLayout();
                     if(_client.IsFormTest){using var exchange=new PlcExchangeForm(_client,_snapshot?.Plcs??[]);await exchange.CheckAsync();}
                     if(_client.IsFormTest){using var journals=new ApplicatorJournalForm(_client);await journals.CheckAsync();}
                     _serviceList.PerformLayout();
@@ -544,6 +553,9 @@ internal sealed class MainForm : Form {
                         throw new InvalidOperationException("Service equipment must occupy three columns without scrolling.");
                     foreach(var card in _serviceCards){card.CheckLayout();if(!_serviceList.ClientRectangle.Contains(card.Bounds))throw new InvalidOperationException("Service equipment column is clipped.");}
                     if(_client.IsFormTest&&_snapshot is {} serviceSnapshot) {
+                        _winderService.CheckUnknown(serviceSnapshot.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine),null);
+                        _palletizerService.CheckUnknown(serviceSnapshot.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine),
+                            serviceSnapshot.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletSide2Line));
                         PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
                         for(int i=0;i<roles.Length;i++){var plc=serviceSnapshot.Plcs.Single(p=>p.Role==roles[i]);_serviceCards[i].CheckStaleSignals(plc,serviceSnapshot.ServiceIo?.Single(x=>x.PlcId==plc.Id));}
                         UpdateService(serviceSnapshot);
