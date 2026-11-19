@@ -30,8 +30,11 @@ try {
     }
     $plcOutput=Join-Path $output 'plc/labeller-s7'
     New-Item -ItemType Directory -Path $plcOutput -Force | Out-Null
-    foreach($plcFile in @('FB_Line_S7.scl','LineExchangeExample.scl','PalletLineAreas.scl','s7-contract.json','s7-offsets.tsv','README.md','CYCLE-AND-WIRING.md')) {
+    foreach($plcFile in @('s7-contract.json','s7-offsets.tsv','README.md','CYCLE-AND-WIRING.md')) {
         Copy-Item (Join-Path 'plc/labeller-s7' $plcFile) (Join-Path $plcOutput $plcFile)
+    }
+    foreach($line in @('winder','palletizer')) {
+        Copy-Item (Join-Path 'plc/labeller-s7' $line) $plcOutput -Recurse
     }
     New-Item -ItemType Directory (Join-Path $output 'scripts') | Out-Null
     Copy-Item scripts/install-label-fonts.ps1 (Join-Path $output 'scripts/install-label-fonts.ps1')

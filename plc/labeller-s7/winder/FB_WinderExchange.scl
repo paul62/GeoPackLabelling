@@ -1,24 +1,23 @@
-﻿// Call once per scan. Publish HMI_STS and HMI_DIAG through FC_S7_PUBLISH after the FB call.
-FUNCTION_BLOCK "FB_Line_S7"
-{ S7_Optimized_Access := 'TRUE' }
+﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
+FUNCTION_BLOCK "FB_WinderExchange"
+{ S7_Optimized_Access := 'FALSE' }
 VERSION : 0.1
    VAR_INPUT
       CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
       CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).
-      LINE_IN : "UDT_LINE_INPUTS"; // Independent business inputs; HMI_STS is output only.
+      LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
       FirstScan : Bool; // CPU system-memory FirstScan bit, TRUE only on the first cyclic scan after STARTUP.
-      PreviousRunEpoch : UDInt; // Last published epoch in the standard exchange DB.
    END_VAR
    VAR_IN_OUT
       // Read-only in this FB. The revision checks read the live PC buffers.
       HMI_SET : "UDT_LABELLER_HMI_SET"; // PC owns writes.
       HMI_CMD : "UDT_LABELLER_HMI_CMD"; // PC owns writes.
-   END_VAR
-   VAR_OUTPUT
+      // Use direct references to the same standard exchange DB. This FB owns writes.
       HMI_STS : "UDT_LABELLER_HMI_STS";
       HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
-      HmiChanged : Bool;
+   END_VAR
+   VAR_OUTPUT
       PcConnected : Bool;
       PcMarkingEnabled : Bool;
       PcAutomaticEnabled : Bool;
@@ -32,13 +31,13 @@ VERSION : 0.1
       RequestSequence : UDInt;
    END_VAR
    VAR
-      LastRevision : UDInt; // Set RETAIN for these five variables in the instance DB.
+      LastRevision : UDInt; // Retain the instance DB to keep the command history.
       LastJob : UDInt;
       LastCode : USInt;
       LastRequest : UDInt;
       HasAccepted : Bool;
-      EpochCounter : UDInt; // RETAIN, never reset/reuse during normal STOP/RUN or power cycling.
-      Started : Bool; // Non-retentive, cleared when the instance is reinitialized.
+      EpochCounter : UDInt;
+      Started : Bool; // Reinitialization clears this flag; FirstScan handles CPU restarts.
       HeartbeatCounter : UDInt;
       EpochExhausted : Bool;
       PcLastHeartbeat : UDInt;
@@ -65,6 +64,9 @@ VERSION : 0.1
       PcChanged : Bool;
       PcSettingsValid : Bool;
       NextStatus : "UDT_LABELLER_HMI_STS";
+      ReadBase : UDInt;
+      Preparing : UDInt;
+      Committed : UDInt;
       PcBeforeRead : UDInt;
       PcAfterRead : UDInt;
       IncomingPcHeartbeat : UDInt;
@@ -79,8 +81,8 @@ BEGIN
    #Initializing := #FirstScan OR NOT #Started;
    IF #Initializing THEN
       #Started := TRUE;
-      IF #PreviousRunEpoch > #EpochCounter THEN
-         #EpochCounter := #PreviousRunEpoch;
+      IF #HMI_STS.RunEpoch > #EpochCounter THEN
+         #EpochCounter := #HMI_STS.RunEpoch;
       END_IF;
       #EpochExhausted := (#EpochCounter = UDINT#4294967295);
       IF NOT #EpochExhausted THEN
@@ -127,11 +129,10 @@ BEGIN
    #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
    #MarkingAvailable := #MarkingEnabled AND #PcAutomaticEnabled;
    #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
-   #NextStatus.ContractVersion := UDINT#0;
-   #NextStatus.ReadRevision := UDINT#0;
-   #NextStatus.ProgramRunning := FALSE;
-   #NextStatus.Heartbeat := UDINT#0;
-   #NextStatus.RunEpoch := UDINT#0;
+   #NextStatus.ContractVersion := UDINT#4;
+   #NextStatus.ProgramRunning := #Executing;
+   #NextStatus.Heartbeat := #HeartbeatCounter;
+   #NextStatus.RunEpoch := #EpochCounter;
    #NextStatus.CycleState := USINT#0;
    #NextStatus.HomePosition := FALSE;
    #NextStatus.PadContact := FALSE;
@@ -150,8 +151,6 @@ BEGIN
    #NextStatus.Request := #LINE_IN.Request;
    #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
    #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
-   #NextStatus.Ready := #LINE_IN.Ready;
-   #NextStatus.Fault := #LINE_IN.Fault;
    #NextStatus.FaultCode := #LINE_IN.FaultCode;
    #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest;
    #NextStatus.ApplyRequestSequence := #LINE_IN.ApplyRequestSequence;
@@ -199,13 +198,13 @@ BEGIN
       END_IF;
    END_IF;
 
-   // Signal changes to the wire publisher. Updating its revision every scan can starve the reader.
+   // Update only when needed so an S7 client can read a stable snapshot.
    #ErrorLedActive := (#CpuErrorLed = INT#2) OR (#CpuErrorLed = INT#4) OR (#CpuErrorLed = INT#7);
    #ErrorLedKnown := #ErrorLedActive OR (#CpuErrorLed = INT#1);
    #RunLedActive := (#CpuRunLed = INT#2) OR (#CpuRunLed = INT#7);
    #RunLedKnown := #RunLedActive OR (#CpuRunLed = INT#1) OR (#CpuRunLed = INT#8);
    #Changed :=
-      (#HMI_STS.ContractVersion <> UDINT#4) OR
+      (#HMI_STS.ContractVersion <> #NextStatus.ContractVersion) OR
       (#HMI_STS.RequestSequence <> #NextStatus.RequestSequence) OR
       (#HMI_STS.Request <> #NextStatus.Request) OR
       (#HMI_STS.Ready <> #NextStatus.Ready) OR
@@ -214,9 +213,9 @@ BEGIN
       (#HMI_STS.UnitNumber <> #NextStatus.UnitNumber) OR
       (#HMI_STS.PrintedSequence <> #NextStatus.PrintedSequence) OR
       (#HMI_STS.AppliedSequence <> #NextStatus.AppliedSequence) OR
-      (#HMI_STS.ProgramRunning <> #Executing) OR
-      (#HMI_STS.Heartbeat <> #HeartbeatCounter) OR
-      (#HMI_STS.RunEpoch <> #EpochCounter) OR
+      (#HMI_STS.ProgramRunning <> #NextStatus.ProgramRunning) OR
+      (#HMI_STS.Heartbeat <> #NextStatus.Heartbeat) OR
+      (#HMI_STS.RunEpoch <> #NextStatus.RunEpoch) OR
       (#HMI_STS.ProductCode <> #NextStatus.ProductCode) OR
       (#HMI_STS.ApplyRequest <> #NextStatus.ApplyRequest) OR
       (#HMI_STS.ApplyRequestSequence <> #NextStatus.ApplyRequestSequence) OR
@@ -247,41 +246,25 @@ BEGIN
       (#HMI_DIAG.CpuErrorActive <> #ErrorLedActive) OR
       (#HMI_DIAG.CpuRunKnown <> #RunLedKnown) OR
       (#HMI_DIAG.CpuRunActive <> #RunLedActive);
-   #HmiChanged := #Changed OR #Initializing;
-   IF #HmiChanged THEN
-      #HMI_STS.ContractVersion := UDINT#4;
-      #HMI_STS.RequestSequence := #NextStatus.RequestSequence;
-      #HMI_STS.Request := #NextStatus.Request;
-      #HMI_STS.Ready := #NextStatus.Ready;
-      #HMI_STS.LabelReady := #NextStatus.LabelReady;
-      #HMI_STS.Fault := #NextStatus.Fault;
-      #HMI_STS.UnitNumber := #NextStatus.UnitNumber;
-      #HMI_STS.PrintedSequence := #NextStatus.PrintedSequence;
-      #HMI_STS.AppliedSequence := #NextStatus.AppliedSequence;
-      #HMI_STS.ProgramRunning := #Executing;
-      #HMI_STS.Heartbeat := #HeartbeatCounter;
-      #HMI_STS.RunEpoch := #EpochCounter;
-      #HMI_STS.ProductCode := #NextStatus.ProductCode;
-      #HMI_STS.ApplyRequest := #NextStatus.ApplyRequest;
-      #HMI_STS.ApplyRequestSequence := #NextStatus.ApplyRequestSequence;
-      #HMI_STS.PrintPermitSequence := #NextStatus.PrintPermitSequence;
-      #HMI_STS.CycleState := #NextStatus.CycleState;
-      #HMI_STS.FaultCode := #NextStatus.FaultCode;
-      #HMI_STS.HomePosition := #NextStatus.HomePosition;
-      #HMI_STS.PadContact := #NextStatus.PadContact;
-      #HMI_STS.LowerPosition := #NextStatus.LowerPosition;
-      #HMI_STS.PrintFinished := #NextStatus.PrintFinished;
-      #HMI_STS.LabelPresent := #NextStatus.LabelPresent;
-      #HMI_STS.Busy := #NextStatus.Busy;
-      #HMI_STS.ActiveJobSequence := #NextStatus.ActiveJobSequence;
-      #HMI_STS.MachinePermit := #NextStatus.MachinePermit;
-      #HMI_STS.ApplyPermit := #NextStatus.ApplyPermit;
-      #HMI_STS.PrinterReady := #NextStatus.PrinterReady;
-      #HMI_STS.ServiceModeActive := #NextStatus.ServiceModeActive;
-      #HMI_STS.BlowActive := #NextStatus.BlowActive;
-      #HMI_STS.VacuumActive := #NextStatus.VacuumActive;
-      #HMI_STS.ForwardActive := #NextStatus.ForwardActive;
-      #HMI_STS.BackActive := #NextStatus.BackActive;
+   IF #Changed OR #Initializing OR
+      ((#HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0) OR
+      (#HMI_STS.ReadRevision <> #HMI_DIAG.ReadRevision) THEN
+      // Continue the revision in the exchange DB after an instance DB reset.
+      #ReadBase := #HMI_STS.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
+         ELSE #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #Preparing := #ReadBase + UDINT#1;
+      IF #Preparing = UDINT#4294967295 THEN #Committed := UDINT#0;
+      ELSE #Committed := #Preparing + UDINT#1;
+      END_IF;
+      #NextStatus.ReadRevision := #Preparing;
+      #HMI_STS.ReadRevision := #Preparing;
+      #HMI_DIAG.ReadRevision := #Preparing;
+      #HMI_STS := #NextStatus;
+
       #HMI_DIAG.InterfaceVersion := UDINT#4;
       #HMI_DIAG.CpuErrorKnown := #ErrorLedKnown;
       #HMI_DIAG.CpuErrorActive := #ErrorLedActive;
@@ -293,56 +276,7 @@ BEGIN
       #HMI_DIAG.PcMarkingEnabled := #PcMarkingEnabled;
       #HMI_DIAG.PcAutomaticEnabled := #PcAutomaticEnabled;
       #HMI_DIAG.PcCommunicationFault := #PcCommunicationFault;
+      #HMI_DIAG.ReadRevision := #Committed;
+      #HMI_STS.ReadRevision := #Committed;
    END_IF;
 END_FUNCTION_BLOCK
-
-// Keep this FC and the wire DBs in standard access. WireStatus and WireDiagnosis must be
-// direct references to standard DB fields so the odd revision is visible before the copy.
-FUNCTION "FC_S7_PUBLISH" : Void
-{ S7_Optimized_Access := 'FALSE' }
-VERSION : 1.0
-   VAR_INPUT
-      Publish : Bool;
-      Status : "UDT_LABELLER_HMI_STS";
-      Diagnosis : "UDT_LABELLER_HMI_DIAG";
-   END_VAR
-   VAR_IN_OUT
-      WireStatus : "UDT_LABELLER_HMI_STS";
-      WireDiagnosis : "UDT_LABELLER_HMI_DIAG";
-   END_VAR
-   VAR_TEMP
-      StatusCopy : "UDT_LABELLER_HMI_STS";
-      DiagnosisCopy : "UDT_LABELLER_HMI_DIAG";
-      ReadBase : UDInt;
-      Preparing : UDInt;
-      Committed : UDInt;
-   END_VAR
-BEGIN
-   IF #Publish OR (#WireStatus.RunEpoch <> #Status.RunEpoch) OR
-      (#WireStatus.ContractVersion <> #Status.ContractVersion) OR
-      (#WireDiagnosis.InterfaceVersion <> #Diagnosis.InterfaceVersion) OR
-      ((#WireStatus.ReadRevision MOD UDINT#2) <> UDINT#0) OR
-      (#WireStatus.ReadRevision <> #WireDiagnosis.ReadRevision) THEN
-      // Continue the wire revision even when the FB instance was reset mid-run.
-      #ReadBase := #WireStatus.ReadRevision;
-      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
-         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
-         ELSE #ReadBase := #ReadBase + UDINT#1;
-         END_IF;
-      END_IF;
-      #Preparing := #ReadBase + UDINT#1;
-      IF #Preparing = UDINT#4294967295 THEN #Committed := UDINT#0;
-      ELSE #Committed := #Preparing + UDINT#1;
-      END_IF;
-      #StatusCopy := #Status;
-      #DiagnosisCopy := #Diagnosis;
-      #StatusCopy.ReadRevision := #Preparing;
-      #DiagnosisCopy.ReadRevision := #Preparing;
-      #WireStatus.ReadRevision := #Preparing;
-      #WireDiagnosis.ReadRevision := #Preparing;
-      #WireStatus := #StatusCopy;
-      #WireDiagnosis := #DiagnosisCopy;
-      #WireDiagnosis.ReadRevision := #Committed;
-      #WireStatus.ReadRevision := #Committed;
-   END_IF;
-END_FUNCTION

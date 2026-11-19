@@ -1,0 +1,282 @@
+﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
+FUNCTION_BLOCK "FB_PalletizerExchange"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   VAR_INPUT
+      CpuErrorLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#2).
+      CpuRunLed : Int := INT#0; // LED(LADDR := CPU hardware ID, LED := UINT#1).
+      LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
+      LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
+      FirstScan : Bool; // CPU system-memory FirstScan bit, TRUE only on the first cyclic scan after STARTUP.
+   END_VAR
+   VAR_IN_OUT
+      // Read-only in this FB. The revision checks read the live PC buffers.
+      HMI_SET : "UDT_LABELLER_HMI_SET"; // PC owns writes.
+      HMI_CMD : "UDT_LABELLER_HMI_CMD"; // PC owns writes.
+      // Use direct references to the same standard exchange DB. This FB owns writes.
+      HMI_STS : "UDT_LABELLER_HMI_STS";
+      HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
+   END_VAR
+   VAR_OUTPUT
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+      MarkingEnabled : Bool;
+      MarkingAvailable : Bool;
+      PcCommunicationFault : Bool;
+      CommandPulse : Bool;
+      CommandRejected : Bool;
+      Code : USInt;
+      JobSequence : UDInt;
+      RequestSequence : UDInt;
+   END_VAR
+   VAR
+      LastRevision : UDInt; // Retain the instance DB to keep the command history.
+      LastJob : UDInt;
+      LastCode : USInt;
+      LastRequest : UDInt;
+      HasAccepted : Bool;
+      EpochCounter : UDInt;
+      Started : Bool; // Reinitialization clears this flag; FirstScan handles CPU restarts.
+      HeartbeatCounter : UDInt;
+      EpochExhausted : Bool;
+      PcLastHeartbeat : UDInt;
+      PcQualification : USInt;
+      PcMarkingMode : Bool;
+      PcAutomaticMode : Bool;
+      PcTimer : TON_TIME;
+   END_VAR
+   VAR_TEMP
+      ErrorLedKnown : Bool;
+      ErrorLedActive : Bool;
+      RunLedKnown : Bool;
+      RunLedActive : Bool;
+      Initializing : Bool;
+      Before : UDInt;
+      After : UDInt;
+      IncomingJob : UDInt;
+      IncomingCode : USInt;
+      IncomingRequest : UDInt;
+      IncomingEpoch : UDInt;
+      IncomingToken : UDInt;
+      ExpectedToken : UDInt;
+      Changed : Bool;
+      PcChanged : Bool;
+      PcSettingsValid : Bool;
+      NextStatus : "UDT_LABELLER_HMI_STS";
+      ReadBase : UDInt;
+      Preparing : UDInt;
+      Committed : UDInt;
+      PcBeforeRead : UDInt;
+      PcAfterRead : UDInt;
+      IncomingPcHeartbeat : UDInt;
+      IncomingPcEpoch : UDInt;
+      IncomingPcMarking : Bool;
+      IncomingPcAutomatic : Bool;
+      Executing : Bool;
+   END_VAR
+BEGIN
+   #CommandPulse := FALSE;
+   #CommandRejected := FALSE;
+   #Initializing := #FirstScan OR NOT #Started;
+   IF #Initializing THEN
+      #Started := TRUE;
+      IF #HMI_STS.RunEpoch > #EpochCounter THEN
+         #EpochCounter := #HMI_STS.RunEpoch;
+      END_IF;
+      #EpochExhausted := (#EpochCounter = UDINT#4294967295);
+      IF NOT #EpochExhausted THEN
+         #EpochCounter := #EpochCounter + UDINT#1;
+      END_IF;
+      // Discard commands stored/written while STOP. They must never become a pulse in RUN.
+      #LastRevision := #HMI_CMD.CommandRevision;
+      #PcLastHeartbeat := #HMI_CMD.PcHeartbeat;
+      #PcQualification := USINT#0;
+      #PcMarkingMode := FALSE;
+      #PcAutomaticMode := FALSE;
+      #HeartbeatCounter := UDINT#0;
+   END_IF;
+   #Executing := NOT #Initializing AND (#EpochCounter <> UDINT#0) AND NOT #EpochExhausted;
+   // PC state has its own seqlock and cannot replay a mechanical command.
+   #PcChanged := FALSE;
+   #PcBeforeRead := #HMI_CMD.PcStateRevision;
+   IF #Executing AND ((#PcBeforeRead MOD UDINT#2) = UDINT#0) THEN
+      #IncomingPcHeartbeat := #HMI_CMD.PcHeartbeat;
+      #IncomingPcEpoch := #HMI_CMD.PcRunEpoch;
+      #IncomingPcMarking := #HMI_CMD.PcMarkingEnabled;
+      #IncomingPcAutomatic := #HMI_CMD.PcAutomaticEnabled;
+      #PcAfterRead := #HMI_CMD.PcStateRevision;
+      IF (#PcBeforeRead = #PcAfterRead) AND (#IncomingPcEpoch = #EpochCounter) THEN
+         #PcChanged := #IncomingPcHeartbeat <> #PcLastHeartbeat;
+         IF #PcChanged THEN
+            #PcLastHeartbeat := #IncomingPcHeartbeat;
+            #HeartbeatCounter := #IncomingPcHeartbeat; // Echo only after FB validates the PC snapshot and epoch.
+            IF #PcQualification < USINT#2 THEN #PcQualification := #PcQualification + USINT#1; END_IF;
+         END_IF;
+         #PcMarkingMode := #IncomingPcMarking;
+         #PcAutomaticMode := #IncomingPcAutomatic;
+      END_IF;
+   END_IF;
+   #PcSettingsValid := #HMI_SET.PcWatchdogEnabled AND
+      ((#HMI_SET.SetRevision MOD UDINT#2) = UDINT#0) AND
+      (#HMI_SET.PcWatchdogTimeout_ms >= DINT#1000) AND (#HMI_SET.PcWatchdogTimeout_ms <= DINT#60000);
+   #PcTimer(IN := #PcSettingsValid AND NOT #PcChanged AND NOT #Initializing,
+      PT := DINT_TO_TIME(#HMI_SET.PcWatchdogTimeout_ms));
+   IF #PcTimer.Q OR NOT #Executing OR NOT #PcSettingsValid THEN #PcQualification := USINT#0; END_IF;
+   #PcConnected := #Executing AND #PcSettingsValid AND (#PcQualification >= USINT#2) AND NOT #PcTimer.Q;
+   #PcMarkingEnabled := #PcConnected AND #PcMarkingMode;
+   #PcAutomaticEnabled := #PcMarkingEnabled AND #PcAutomaticMode;
+   #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
+   #MarkingAvailable := #MarkingEnabled AND #PcAutomaticEnabled;
+   #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
+   #NextStatus.ContractVersion := UDINT#4;
+   #NextStatus.ProgramRunning := #Executing;
+   #NextStatus.Heartbeat := #HeartbeatCounter;
+   #NextStatus.RunEpoch := #EpochCounter;
+   #NextStatus.CycleState := USINT#0;
+   #NextStatus.HomePosition := FALSE;
+   #NextStatus.PadContact := FALSE;
+   #NextStatus.LowerPosition := FALSE;
+   #NextStatus.PrintFinished := FALSE;
+   #NextStatus.LabelPresent := FALSE;
+   #NextStatus.MachinePermit := FALSE;
+   #NextStatus.ApplyPermit := FALSE;
+   #NextStatus.PrinterReady := FALSE;
+   #NextStatus.ServiceModeActive := FALSE;
+   #NextStatus.BlowActive := FALSE;
+   #NextStatus.VacuumActive := FALSE;
+   #NextStatus.ForwardActive := FALSE;
+   #NextStatus.BackActive := FALSE;
+   #NextStatus.ProductCode := #LINE_IN.ProductCode;
+   #NextStatus.Request := #LINE_IN.Request;
+   #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
+   #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
+   #NextStatus.FaultCode := #LINE_IN.FaultCode;
+   #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest;
+   #NextStatus.ApplyRequestSequence := #LINE_IN.ApplyRequestSequence;
+   #NextStatus.PrintedSequence := #LINE_IN.PrintedSequence;
+   #NextStatus.AppliedSequence := #LINE_IN.AppliedSequence;
+   #NextStatus.LabelReady := #LINE_IN.LabelReady;
+   #NextStatus.PrintPermitSequence := #LINE_IN.PrintPermitSequence;
+   #NextStatus.Busy := #LINE_IN.Busy;
+   #NextStatus.ActiveJobSequence := #LINE_IN.ActiveJobSequence;
+   #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
+   #NextStatus.Ready := #LINE_IN.Ready AND NOT #PcCommunicationFault;
+   IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
+   #Before := #HMI_CMD.CommandRevision;
+   IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
+      #IncomingJob := #HMI_CMD.JobSequence;
+      #IncomingCode := #HMI_CMD.CommandCode;
+      #IncomingRequest := #HMI_CMD.RequestSequence;
+      #IncomingEpoch := #HMI_CMD.RunEpoch;
+      #IncomingToken := #HMI_CMD.ContractToken;
+      #After := #HMI_CMD.CommandRevision;
+      IF #Before = #After THEN
+         #LastRevision := #After;
+         #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0004);
+         IF #Executing AND #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
+            (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND #LINE_IN.Request AND
+            (#IncomingJob = #LINE_IN.RequestSequence) AND (#IncomingRequest = #LINE_IN.RequestSequence) AND (#IncomingJob <> UDINT#0) THEN
+            IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
+               #CommandRejected := TRUE;
+            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
+               #CommandPulse := FALSE; // A terminal result cannot be undone by delayed commands.
+            ELSIF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
+                    (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN
+               #Code := #IncomingCode;
+               #JobSequence := #IncomingJob;
+               #RequestSequence := #IncomingRequest;
+               #CommandPulse := TRUE;
+               #HasAccepted := TRUE;
+               #LastJob := #IncomingJob;
+               #LastCode := #IncomingCode;
+               #LastRequest := #IncomingRequest;
+            END_IF;
+         ELSE
+            #CommandRejected := TRUE;
+         END_IF;
+      END_IF;
+   END_IF;
+
+   // Update only when needed so an S7 client can read a stable snapshot.
+   #ErrorLedActive := (#CpuErrorLed = INT#2) OR (#CpuErrorLed = INT#4) OR (#CpuErrorLed = INT#7);
+   #ErrorLedKnown := #ErrorLedActive OR (#CpuErrorLed = INT#1);
+   #RunLedActive := (#CpuRunLed = INT#2) OR (#CpuRunLed = INT#7);
+   #RunLedKnown := #RunLedActive OR (#CpuRunLed = INT#1) OR (#CpuRunLed = INT#8);
+   #Changed :=
+      (#HMI_STS.ContractVersion <> #NextStatus.ContractVersion) OR
+      (#HMI_STS.RequestSequence <> #NextStatus.RequestSequence) OR
+      (#HMI_STS.Request <> #NextStatus.Request) OR
+      (#HMI_STS.Ready <> #NextStatus.Ready) OR
+      (#HMI_STS.LabelReady <> #NextStatus.LabelReady) OR
+      (#HMI_STS.Fault <> #NextStatus.Fault) OR
+      (#HMI_STS.UnitNumber <> #NextStatus.UnitNumber) OR
+      (#HMI_STS.PrintedSequence <> #NextStatus.PrintedSequence) OR
+      (#HMI_STS.AppliedSequence <> #NextStatus.AppliedSequence) OR
+      (#HMI_STS.ProgramRunning <> #NextStatus.ProgramRunning) OR
+      (#HMI_STS.Heartbeat <> #NextStatus.Heartbeat) OR
+      (#HMI_STS.RunEpoch <> #NextStatus.RunEpoch) OR
+      (#HMI_STS.ProductCode <> #NextStatus.ProductCode) OR
+      (#HMI_STS.ApplyRequest <> #NextStatus.ApplyRequest) OR
+      (#HMI_STS.ApplyRequestSequence <> #NextStatus.ApplyRequestSequence) OR
+      (#HMI_STS.PrintPermitSequence <> #NextStatus.PrintPermitSequence) OR
+      (#HMI_STS.CycleState <> #NextStatus.CycleState) OR
+      (#HMI_STS.FaultCode <> #NextStatus.FaultCode) OR
+      (#HMI_STS.HomePosition <> #NextStatus.HomePosition) OR
+      (#HMI_STS.PadContact <> #NextStatus.PadContact) OR
+      (#HMI_STS.LowerPosition <> #NextStatus.LowerPosition) OR
+      (#HMI_STS.PrintFinished <> #NextStatus.PrintFinished) OR
+      (#HMI_STS.LabelPresent <> #NextStatus.LabelPresent) OR
+      (#HMI_STS.Busy <> #NextStatus.Busy) OR
+      (#HMI_STS.ActiveJobSequence <> #NextStatus.ActiveJobSequence) OR
+      (#HMI_STS.MachinePermit <> #NextStatus.MachinePermit) OR
+      (#HMI_STS.ApplyPermit <> #NextStatus.ApplyPermit) OR
+      (#HMI_STS.PrinterReady <> #NextStatus.PrinterReady) OR
+      (#HMI_STS.ServiceModeActive <> #NextStatus.ServiceModeActive) OR
+      (#HMI_STS.BlowActive <> #NextStatus.BlowActive) OR
+      (#HMI_STS.VacuumActive <> #NextStatus.VacuumActive) OR
+      (#HMI_STS.ForwardActive <> #NextStatus.ForwardActive) OR
+      (#HMI_STS.BackActive <> #NextStatus.BackActive) OR
+      (#HMI_DIAG.PcHeartbeatHealthy <> #PcConnected) OR
+      (#HMI_DIAG.PcMarkingEnabled <> #PcMarkingEnabled) OR
+      (#HMI_DIAG.PcAutomaticEnabled <> #PcAutomaticEnabled) OR
+      (#HMI_DIAG.PcCommunicationFault <> #PcCommunicationFault) OR
+      (#HMI_DIAG.InterfaceVersion <> UDINT#4) OR
+      (#HMI_DIAG.CpuErrorKnown <> #ErrorLedKnown) OR
+      (#HMI_DIAG.CpuErrorActive <> #ErrorLedActive) OR
+      (#HMI_DIAG.CpuRunKnown <> #RunLedKnown) OR
+      (#HMI_DIAG.CpuRunActive <> #RunLedActive);
+   IF #Changed OR #Initializing OR
+      ((#HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0) OR
+      (#HMI_STS.ReadRevision <> #HMI_DIAG.ReadRevision) THEN
+      // Continue the revision in the exchange DB after an instance DB reset.
+      #ReadBase := #HMI_STS.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
+         ELSE #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #Preparing := #ReadBase + UDINT#1;
+      IF #Preparing = UDINT#4294967295 THEN #Committed := UDINT#0;
+      ELSE #Committed := #Preparing + UDINT#1;
+      END_IF;
+      #NextStatus.ReadRevision := #Preparing;
+      #HMI_STS.ReadRevision := #Preparing;
+      #HMI_DIAG.ReadRevision := #Preparing;
+      #HMI_STS := #NextStatus;
+
+      #HMI_DIAG.InterfaceVersion := UDINT#4;
+      #HMI_DIAG.CpuErrorKnown := #ErrorLedKnown;
+      #HMI_DIAG.CpuErrorActive := #ErrorLedActive;
+      #HMI_DIAG.CpuRunKnown := #RunLedKnown;
+      #HMI_DIAG.CpuRunActive := #RunLedActive;
+      #HMI_DIAG.EpochExhausted := #EpochExhausted;
+      #HMI_DIAG.PcWatchdogEnabled := TRUE;
+      #HMI_DIAG.PcHeartbeatHealthy := #PcConnected;
+      #HMI_DIAG.PcMarkingEnabled := #PcMarkingEnabled;
+      #HMI_DIAG.PcAutomaticEnabled := #PcAutomaticEnabled;
+      #HMI_DIAG.PcCommunicationFault := #PcCommunicationFault;
+      #HMI_DIAG.ReadRevision := #Committed;
+      #HMI_STS.ReadRevision := #Committed;
+   END_IF;
+END_FUNCTION_BLOCK

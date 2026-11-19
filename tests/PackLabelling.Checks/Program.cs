@@ -359,7 +359,7 @@ sealed class FakePlc : IPlcTransport {
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);if(ApplyFailures>0){ApplyFailures--;_fault=true;_faultCode=ApplicatorFault.LabelLost;}else _applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Reset){_label=false;_announced=0;_fault=false;_faultCode=ApplicatorFault.None;}
         if(c.Code==PlcCommandCode.Prepared)Interlocked.Increment(ref Preparations);
-        // FB_Line_S7 accepts terminal results only for the current request and
+        // The line exchange FB accepts terminal results only for the current request and
         // never turns a repeated acknowledgement into another completed item.
         if(c.Code==PlcCommandCode.Complete&&c.RequestSequence==OfferedSequence) {
             Request=false;if(_completedRequests.Add((Epoch,c.RequestSequence)))Interlocked.Increment(ref Completions);

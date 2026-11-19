@@ -2,7 +2,6 @@ from pathlib import Path
 import importlib.util
 import json
 import sys
-import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -10,13 +9,22 @@ BASE=ROOT/'source'
 sys.path.insert(0,str(ROOT/'checks'))
 from scl_scan import Scan
 
+LINE_FILES = (
+    ROOT/'winder/FB_WinderExchange.scl',
+    ROOT/'palletizer/FB_PalletizerExchange.scl',
+)
+
+
 class Line(Scan):
-    def __init__(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)
-            (root/'01_Types.scl').write_bytes((BASE/'01_Types.scl').read_bytes())
-            (root/'02_FB_LABELLER.scl').write_bytes((ROOT/'FB_Line_S7.scl').read_bytes())
-            super().__init__(root)
+    def __init__(self, source=LINE_FILES[0]):
+        super().__init__(source=source.read_text(encoding='utf-8-sig'))
+        self.wire_writes=[]
+
+    def set(self,path,value):
+        if path.startswith(('HMI_STS','HMI_DIAG')):
+            self.wire_writes.append((path,self.status.ReadRevision,self.diag.ReadRevision))
+        super().set(path,value)
+
     def scan(self,elapsed=10):
         self.now+=elapsed
         self.advance_pc()
@@ -24,17 +32,6 @@ class Line(Scan):
         self.execute(self.code)
         return self
 
-class Publisher(Scan):
-    def __init__(self):
-        source=(ROOT/'FB_Line_S7.scl').read_text(encoding='utf-8-sig')
-        source='FUNCTION "FC_S7_PUBLISH"'+source.split('FUNCTION "FC_S7_PUBLISH"',1)[1]
-        super().__init__(source=source)
-        self.writes=[]
-
-    def set(self,path,value):
-        if path.startswith('Wire'):
-            self.writes.append((path,self.get('WireStatus.ReadRevision'),self.get('WireDiagnosis.ReadRevision')))
-        super().set(path,value)
 
 def started():
     line=Line();line.set('FirstScan',True);line.scan()
@@ -42,35 +39,45 @@ def started():
     line.set('FirstScan',False);line.pc_auto=True;line.wait(220);return line
 
 class Checks(unittest.TestCase):
-    def test_standard_db_publication_marks_both_bodies_odd_then_commits_status_last(self):
-        p=Publisher()
-        p.set('WireStatus.ReadRevision',2**32-2)
-        p.set('WireDiagnosis.ReadRevision',2**32-2)
-        p.set('Status.ContractVersion',4)
-        p.set('Diagnosis.InterfaceVersion',4)
-        p.set('Status.RunEpoch',8)
-        p.set('Status.Heartbeat',123)
-        p.set('Diagnosis.PcHeartbeatHealthy',True)
-        p.writes.clear()
-        p.execute(p.code)
-        odd=2**32-1
-        self.assertEqual(p.writes[2:4],[('WireStatus',odd,odd),('WireDiagnosis',odd,odd)])
-        self.assertEqual(p.writes[-1],('WireStatus.ReadRevision',odd,0))
-        self.assertEqual(p.get('WireStatus.ReadRevision'),0)
-        self.assertEqual(p.get('WireDiagnosis.ReadRevision'),0)
-        self.assertEqual(p.get('WireStatus.RunEpoch'),8)
-        self.assertEqual(p.get('WireStatus.Heartbeat'),123)
-        self.assertTrue(p.get('WireDiagnosis.PcHeartbeatHealthy'))
-        p.writes.clear()
-        p.execute(p.code)
-        self.assertFalse(p.writes)
-        p.set('Publish',True)
-        p.execute(p.code)
-        self.assertEqual(p.get('WireStatus.ReadRevision'),2)
+    def test_each_line_commits_directly_to_the_standard_db(self):
+        for source in LINE_FILES:
+            with self.subTest(source=source.name):
+                p=Line(source)
+                self.assertIn("{ S7_Optimized_Access := 'FALSE' }",p.source)
+                self.assertEqual(p.source.count('\nFUNCTION_BLOCK '),1)
+                self.assertNotIn('\nFUNCTION ',p.source)
+                self.assertNotIn('DATA_BLOCK ',p.source)
+                p.set('HMI_STS.ReadRevision',2**32-2)
+                p.set('HMI_DIAG.ReadRevision',2**32-2)
+                p.set('HMI_STS.RunEpoch',7)
+                p.set('CpuRunLed',2)
+                p.set('CpuErrorLed',4)
+                p.wire_writes.clear()
+                p.scan()
+                odd=2**32-1
+                self.assertEqual(p.wire_writes[:3],[
+                    ('HMI_STS.ReadRevision',odd-1,odd-1),
+                    ('HMI_DIAG.ReadRevision',odd,odd-1),
+                    ('HMI_STS',odd,odd)])
+                self.assertTrue(all((r,d)==(odd,odd) for _,r,d in p.wire_writes[3:-1]))
+                self.assertEqual(p.wire_writes[-1],('HMI_STS.ReadRevision',odd,0))
+                self.assertEqual(p.status.ReadRevision,0)
+                self.assertEqual(p.diag.ReadRevision,0)
+                self.assertEqual(p.status.RunEpoch,8)
+                self.assertTrue(p.diag.CpuRunActive)
+                self.assertTrue(p.diag.CpuErrorActive)
+                p.scan()
+                p.wire_writes.clear()
+                p.scan()
+                self.assertFalse(p.wire_writes)
+                p.set('HMI_DIAG.ReadRevision',p.status.ReadRevision+1)
+                p.scan()
+                self.assertEqual(p.status.ReadRevision,p.diag.ReadRevision)
+                self.assertEqual(p.status.ReadRevision%2,0)
 
     def test_line_reinitialized_in_run_echoes_new_challenges_and_discards_old_command(self):
         p=Line()
-        p.set('PreviousRunEpoch',14)
+        p.set('HMI_STS.RunEpoch',14)
         p.set('LINE_IN.Request',True)
         p.set('LINE_IN.RequestSequence',8)
         p.set('HMI_CMD.RequestSequence',8)
@@ -128,10 +135,11 @@ class Checks(unittest.TestCase):
         self.assertIn(fb,source)
         self.assertIn('DATA_BLOCK "DB_LABELLER_S7"\n{ S7_Optimized_Access := \'FALSE\' }',source)
 
-    def test_line_run_heartbeat_and_common_publication(self):
+    def test_line_run_heartbeat_and_direct_db_update(self):
         p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,4)
         self.assertEqual(p.diag.InterfaceVersion,4)
-        p.scan();self.assertFalse(p.get('HmiChanged'))
+        revision=p.status.ReadRevision
+        p.scan();self.assertEqual(p.status.ReadRevision,revision)
         p.pc_auto=False;p.publish_pc();p.scan();self.assertEqual(p.status.Heartbeat,p.get('HMI_CMD.PcHeartbeat'))
         p.set('LINE_IN.ProductCode','Артикул-123');p.set('LINE_IN.Request',True);p.set('LINE_IN.RequestSequence',9);p.scan()
         self.assertEqual(p.status.ProductCode,'Артикул-123');self.assertEqual(p.status.RequestSequence,9)
