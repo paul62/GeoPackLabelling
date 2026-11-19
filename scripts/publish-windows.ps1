@@ -65,6 +65,7 @@ try {
     Copy-Item docs/windows-service-printer-setup.md (Join-Path $output 'WINDOWS-PRINTER-SETUP.md')
     Copy-Item docs/windows-startup.md (Join-Path $output 'WINDOWS-STARTUP.md')
     Copy-Item scripts/configure-label-printers.cmd (Join-Path $output 'Configure-Label-Printers.cmd')
+    Copy-Item scripts/transfer-print-queues.cmd (Join-Path $output 'Transfer-Print-Queues.cmd')
     Copy-Item docs/label-printer-setup.md (Join-Path $output 'LABEL-PRINTER-SETUP.md')
     Copy-Item scripts/collect-service-diagnostics.cmd (Join-Path $output 'Collect-Service-Diagnostics.cmd')
     Copy-Item docs/service-diagnostics.md (Join-Path $output 'SERVICE-DIAGNOSTICS.md')

@@ -23,7 +23,7 @@ try {
         if (!$runtime.runtimeOptions.includedFrameworks -or $runtime.runtimeOptions.framework -or $runtime.runtimeOptions.frameworks) { throw "$name requires a shared runtime" }
     }
     foreach($relative in @('Setup-Local-Database.cmd','Update-Local-Database.cmd','scripts/update-local-db.ps1','Start-PackLabelling.cmd','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','WINDOWS-STARTUP.md',
-        'Configure-Label-Printers.cmd','LABEL-PRINTER-SETUP.md','Collect-Service-Diagnostics.cmd','SERVICE-DIAGNOSTICS.md','scripts/collect-service-diagnostics.ps1','scripts/setup-local-db.ps1','scripts/setup-sql-express.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql',
+        'Configure-Label-Printers.cmd','Transfer-Print-Queues.cmd','LABEL-PRINTER-SETUP.md','Collect-Service-Diagnostics.cmd','SERVICE-DIAGNOSTICS.md','scripts/collect-service-diagnostics.ps1','scripts/setup-local-db.ps1','scripts/setup-sql-express.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql',
         'Service/appsettings.ConnectionCheck.S7.example.json','Service/appsettings.Production.example.json',
         'plc/labeller-s7/01_Types.scl','plc/labeller-s7/02_FB_LABELLER.scl','plc/labeller-s7/DB_Interface.scl','plc/labeller-s7/ApplicatorExample.scl',
         'plc/labeller-s7/winder/FB_WinderExchange.scl','plc/labeller-s7/palletizer/FB_PalletizerExchange.scl','plc/labeller-s7/s7-contract.json','plc/labeller-s7/s7-offsets.tsv','ThirdPartyLicenses/inventory.json')) {
