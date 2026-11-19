@@ -46,18 +46,19 @@ internal static class ApplicatorCycleChecks {
         };
         foreach(var(expected,make) in cases) {
             var c=make();Check(c.Step==ApplicatorStep.Fault&&c.Fault==expected,"Wrong alarm: expected "+expected+", got "+c.Fault);
-            Check(!c.Blow&&!c.Vacuum&&!c.ForwardValve&&!c.BackValve(Home)&&!c.SuccessPulse&&c.AppliedSequence==0,"Fault retained software outputs or confirmed success: "+expected);
+            Check(!c.Blow&&!c.Vacuum&&!c.ForwardValve&&c.BackValve(Home with{Permit=false})&&!c.BackValve(Home with{Enable=false})&&
+                !c.SuccessPulse&&c.AppliedSequence==0,"Fault allowed a process output or changed the upward hold: "+expected);
         }
         var restarted=Forward();
         restarted.Scan(Home with{Permit=false},20);
         restarted.Scan(Home,0,new(PlcCommandCode.Apply,42),firstScan:true);
         Check(restarted.Step==ApplicatorStep.Idle&&restarted.Fault==ApplicatorFault.None&&!restarted.Ready&&
-            !restarted.Blow&&!restarted.ForwardValve&&!restarted.SuccessPulse&&restarted.PrintPermitSequence==0,
-            "Restart must clear the old fault with all outputs and old commands off.");
+            !restarted.Blow&&!restarted.ForwardValve&&restarted.BackValve(Home)&&!restarted.SuccessPulse&&restarted.PrintPermitSequence==0,
+            "Restart must clear the old fault and keep only the enabled upward hold.");
         restarted.Scan(Home,20,new(PlcCommandCode.AnnouncePrint,42));
         Check(restarted.Ready&&!restarted.Blow,"Restart replayed the interrupted job.");
         var reset=Returning();reset.Scan(new(false,false),5000);
-        var unsafeInputs=new ApplicatorInputs(Home:false,Label:true,Permit:false);
+        var unsafeInputs=new ApplicatorInputs(Home:false,Label:true,Permit:false,Enable:false);
         reset.Scan(unsafeInputs,0,new(PlcCommandCode.Reset,100));
         Check(reset.Step==ApplicatorStep.Idle&&reset.Fault==ApplicatorFault.None&&!reset.Ready&&!reset.SuccessPulse&&reset.AppliedSequence==0,"Reset failed to acknowledge or fabricated application success.");
         reset.Scan(unsafeInputs,20,new(PlcCommandCode.AnnouncePrint,100));

@@ -26,7 +26,7 @@ public sealed class ApplicatorParameters {
     }
 }
 public sealed record ApplicatorInputs(bool Home=true,bool Label=false,bool PadContact=false,bool LowerLimit=false,
-    bool PrintFinished=false,bool Permit=true);
+    bool PrintFinished=false,bool Permit=true,bool Enable=true);
 
 // Executable reference model for simulation/tests. Physical outputs are controlled by the PLC FB.
 public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
@@ -42,8 +42,7 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public bool Blow=>Step is ApplicatorStep.AirAssist or ApplicatorStep.Printing;
     public bool Vacuum=>Step is ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
     public bool ForwardValve=>Step==ApplicatorStep.Forward;
-    public bool BackValve(ApplicatorInputs input)=>input.Permit&&!_resetHold&&
-        !(input.Home&&(input.PadContact||input.LowerLimit))&&Step is not (ApplicatorStep.Forward or ApplicatorStep.Fault);
+    public bool BackValve(ApplicatorInputs input)=>input.Enable&&!ForwardValve;
     public bool Ready=>!_resetHold&&(Step is ApplicatorStep.Idle or ApplicatorStep.AwaitingApply);
     public bool LabelReady=>Step==ApplicatorStep.AwaitingApply;
     public bool SuccessPulse {get;private set;}
@@ -58,10 +57,10 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
         }
         try{parameters.Validate();}catch(ArgumentException){if(!_resetHold)Alarm(ApplicatorFault.InvalidParameters);return;}
         if(_resetHold) {
-            if(!input.Permit||!input.Home||input.Label||input.PadContact||input.LowerLimit||input.PrintFinished)return;
+            if(!input.Enable||!input.Permit||!input.Home||input.Label||input.PadContact||input.LowerLimit||input.PrintFinished)return;
             _resetHold=false;
         }
-        if(!input.Permit){Alarm(ApplicatorFault.PermissionLost);return;}
+        if(!input.Enable||!input.Permit){Alarm(ApplicatorFault.PermissionLost);return;}
         if(command?.Code==PlcCommandCode.AnnouncePrint&&Step==ApplicatorStep.Idle&&command.JobSequence>ActiveJob) {
             if(input.Label){Alarm(ApplicatorFault.LabelBeforePrint);return;}
             if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);return;}

@@ -263,8 +263,9 @@ class Scan:
             self.variables[name] = self.initial(typ, value)
         self.execute(self.code)
         assert not (self.get('ForwardValve') and self.get('BackValve')), 'Conflicting valve commands'
+        assert self.get('BackValve') == (self.get('Enable') and not self.get('ForwardValve')), 'Upward hold changed outside Enable or descent'
         if self.get('Fault'):
-            assert not any(self.get(name) for name in ('Blow', 'Vacuum', 'ForwardValve', 'BackValve',
+            assert not any(self.get(name) for name in ('Blow', 'Vacuum', 'ForwardValve',
                                                       'PrintPermit', 'AppliedPulse')), 'Fault left an output active'
         return self
 
