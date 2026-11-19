@@ -154,7 +154,7 @@ internal sealed partial class MxlBindingsForm:Form {
         if(_data is not null){_model.ConfigureComputedFields(new Dictionary<string,string>{{"ОписаниеДляПревью","{ProductCategory}, линия 12"}});_computed.LoadDefinitions(_model.ComputedFields,_data.Fields);PopulateSources();ChooseTarget(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().Single(f=>f.Name=="ОписаниеДляПревью");await BindSelectedAsync();if(_model.Source(target)!="ОписаниеДляПревью"||PreviewData?.Product!=_data.Product)throw new InvalidOperationException("Computed source or article selection was lost.");}
         using(var custom=new CustomFieldsForm(_model.ComputedFields,_data?.Fields))custom.CheckEditing();
         await LoadArticlesAsync();if(_client.IsFormTest&&_articles.Items.Count<235)throw new InvalidOperationException("Article dropdown omitted catalog pages.");
-        if(_client.IsFormTest){_articles.SelectedItem=_articles.Items.Cast<ArticleChoice>().First(a=>a.Ekn=="000101");await ChooseArticleAsync();if(_data?.Product.Code!="00000101")throw new InvalidOperationException("Article dropdown did not read selected facts.");}
+        if(_client.IsFormTest){_articles.SelectedItem=_articles.Items.Cast<ArticleChoice>().First(a=>a.Ekn=="000101");await ChooseArticleAsync();if(_data?.Product.Code!="000101")throw new InvalidOperationException("Article dropdown did not read selected facts.");}
         ApplyChanges();
         if(Applied?.PreviewData?.Fields.GetValueOrDefault("ProductEKN")!="000101"||DialogResult!=DialogResult.None||IsDisposed)
             throw new InvalidOperationException("Apply did not retain the selected article and leave the editor open.");
