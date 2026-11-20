@@ -60,8 +60,11 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         }
         if(repository is ArticleProductionRepository articles)await articles.TryRestoreConfirmedProductAsync(frame.ProductCode.Trim(),ct);
         var product=state.Snapshot().Product;
-        if(frame.ProductCode.Trim()!=product.Code.Trim()||
-            repository is ArticleProductionRepository&&!ArticleProductionRepository.ValidEkn(frame.ProductCode.Trim())) {
+        if(repository is ArticleProductionRepository&&!ArticleProductionRepository.ValidEkn(frame.ProductCode.Trim())) {
+            if(ApplyPreparationExpired(frame))await RejectUnpreparedAsync(key,frame,permit,ct);
+            return;
+        }
+        if(frame.ProductCode.Trim()!=product.Code.Trim()) {
             _applyPreparation=null;
             state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());
             return;
@@ -70,7 +73,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         if(frozen is not null&&(frozen.Product.Batch!=product.Batch||frozen.Product.BatchDate!=product.BatchDate))frozen=null;
         // The second side finishes the already admitted pallet with its frozen batch,
         // even when the shift boundary occurs between its two applicators.
-        if(frozen is null&&state.Batches?.AdmissionReason(product) is not null) {
+        if(frozen is null&&state.Batches is {} batches&&(batches.AdmissionReason(product) is not null||state.AwaitingStartupConfirmation(Marker))) {
             _applyPreparation=null;
             state.RequireBatchChange(options.Id,kind,frame.RequestSequence,frame.ProductCode.Trim());
             return;

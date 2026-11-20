@@ -32,14 +32,14 @@ internal sealed class BatchChangePanel : UserControl {
     public void ShowRequest(BatchChangeRequest request) {
         ++_version;Request=request;_candidate=null;_invalid=false;_busy=false;_row.Visible=false;_row.Rows.Clear();
         ShowOfflineFields(false);
-        _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\n{request.Reason??"Поступил запрос выбора продукции."}\r\nEKN линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}. Прочитать текущую партию?";
+        _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\n{request.Reason??"Подтвердите партию."}\r\nEKN линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}. Прочитать текущую партию?";
         _yes.Text="ДА";_yes.Enabled=true;_no.Enabled=true;_no.Text="НЕТ";Visible=true;
     }
     public void Observe(UiSnapshot? snapshot,bool online) {
         if(Request is null || _invalid)return;
         if(online&&snapshot?.BatchChanges?.Contains(Request)==true&&snapshot.Plcs.Any(p=>p.Id==Request.LineId&&p.CanCommand))return;
         _invalid=true;_candidate=null;_row.Rows.Clear();_row.Visible=false;_yes.Enabled=false;
-        _message.Text="Запрос смены партии изменился или потеряна связь с линией. Закройте сообщение и проверьте новый запрос.";
+        _message.Text="Запрос смены партии недоступен.";
     }
     private async Task AcceptAsync() {
         var request=Request;if(_busy||_invalid||request is null)return;

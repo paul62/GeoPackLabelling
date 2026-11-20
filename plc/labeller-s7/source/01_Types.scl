@@ -1,7 +1,7 @@
 ﻿// PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
 // Standard DB: verify offsets in the S7 contract before commissioning.
 TYPE "UDT_LABELLER_HMI_SET"
-VERSION : 4.3
+VERSION : 4.5
    STRUCT
       SetRevision : UDInt := UDINT#2; // Writer: odd -> payload -> new even revision.
       BlowLead_ms : DInt := DINT#100;
@@ -18,7 +18,7 @@ VERSION : 4.3
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_CMD"
-VERSION : 4.3
+VERSION : 4.5
    STRUCT
       ContractToken : UDInt; // Committed CommandRevision XOR 16#504C0004.
       CommandRevision : UDInt; // Existing C# v3 transaction commit.
@@ -35,11 +35,13 @@ VERSION : 4.3
       PcRunEpoch : UDInt; // Must match this PLC RUN epoch.
       PcMarkingEnabled : Bool; // Requested checkbox mode for this roll/pallet group.
       PcAutomaticEnabled : Bool; // PC admits new automatic jobs; separate from marking mode.
+      PcPrinterManaged : Bool;
+      PcPrinterReady : Bool;
    END_STRUCT;
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_STS"
-VERSION : 4.3
+VERSION : 4.5
    STRUCT
       ContractVersion : UDInt;
       ReadRevision : UDInt;
@@ -79,7 +81,7 @@ VERSION : 4.3
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_DIAG"
-VERSION : 4.3
+VERSION : 4.5
    STRUCT
       InterfaceVersion : UDInt;
       ReadRevision : UDInt; // Same snapshot revision as HMI_STS.
@@ -116,7 +118,7 @@ END_TYPE
 
 // Business data only. Never connect HMI_STS back to this input.
 TYPE "UDT_LINE_INPUTS"
-VERSION : 4.3
+VERSION : 4.5
    STRUCT
       ProductCode : WString[64];
       Request : Bool;

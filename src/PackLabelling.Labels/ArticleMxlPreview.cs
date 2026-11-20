@@ -3,9 +3,9 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Labels;
 
-public sealed record ArticleMxlPreviewResult(LabelConversion Image,int Dpi,string[] MissingFields);
+public sealed record ArticleMxlPreviewResult(LabelConversion Image,int Dpi,string[] MissingFields,int Rotation=0);
 public static class ArticleMxlPreview {
-    public static ArticleMxlPreviewResult Render(byte[] bytes,ArticlePreviewData data,CancellationToken ct=default,IReadOnlyList<PreviewCode>? codes=null) {
+    public static ArticleMxlPreviewResult Render(byte[] bytes,ArticlePreviewData data,CancellationToken ct=default,IReadOnlyList<PreviewCode>? codes=null,bool blankMissing=false) {
         var document=MxlDocument.Load(bytes);
         var profile=data.ProfileJson is null?MxlFilePreview.ProfileFor(document):
             JsonSerializer.Deserialize<LabelProfile>(data.ProfileJson,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Пустой профиль MXL.");
@@ -38,19 +38,23 @@ public static class ArticleMxlPreview {
         foreach(string name in profile.NamedTextFields.Keys.ToArray())if(!document.NamedItems.Any(n=>n.Name==name&&n.Range is not null))profile.NamedTextFields.Remove(name);
         foreach(string name in profile.Barcodes.Keys.ToArray())if(!document.NamedItems.Any(n=>n.Name==name&&n.DrawingId is not null))profile.Barcodes.Remove(name);
         foreach(string field in profile.RequiredFields(document))if(!values.TryGetValue(field,out var value)||string.IsNullOrWhiteSpace(value))missing.Add(field);
+        var hiddenDrawings=new HashSet<int>();
         foreach(var named in document.NamedItems.Where(n=>n.DrawingId is not null)) {
             if(!profile.Barcodes.TryGetValue(named.Name,out var binding)){warnings.Add("Нет привязки кода «"+named.Name+"»: показан исходный рисунок.");continue;}
-            if(missing.Contains(binding.Field)){profile.Barcodes.Remove(named.Name);continue;}
+            if(missing.Contains(binding.Field)){
+                if(blankMissing)hiddenDrawings.Add(named.DrawingId!.Value);
+                profile.Barcodes.Remove(named.Name);continue;
+            }
             try {
                 string value=values[binding.Field];
                 if(binding.Symbology=="Qr")QrRules.Validate(value);
                 if(binding.Symbology=="Ean13"&&!MxlConverter.ValidEan13(value))throw new InvalidDataException("Неверный EAN-13.");
                 if(binding.Symbology=="Code128"&&binding.Field==LogisticsRules.PayloadField)LogisticsRules.Validate(value);
-            } catch(InvalidDataException ex){warnings.Add("Код «"+named.Name+"» не заполнен: "+ex.Message);profile.Barcodes.Remove(named.Name);missing.Add(binding.Field);}
+            } catch(InvalidDataException ex){warnings.Add("Код «"+named.Name+"» не заполнен: "+ex.Message);profile.Barcodes.Remove(named.Name);missing.Add(binding.Field);if(blankMissing)hiddenDrawings.Add(named.DrawingId!.Value);}
         }
-        foreach(string field in missing)values[field]="[?]";
-        var result=new MxlConverter().Convert(document,profile,values,ct,previewOnly:true);
+        foreach(string field in missing)values[field]=blankMissing?"":"[?]";
+        var result=new MxlConverter().Convert(document,profile,values,ct,previewOnly:true,hiddenDrawings:blankMissing?hiddenDrawings:null);
         if(missing.Count>0)warnings.Add("Незаполненные поля показаны как [?]: "+string.Join(", ",missing.Order(StringComparer.Ordinal))+". Новые номера и коды для просмотра не создаются.");
-        return new(result with{Warnings=warnings.Concat(result.Warnings).Distinct(StringComparer.Ordinal).ToArray()},profile.Dpi,missing.Order(StringComparer.Ordinal).ToArray());
+        return new(result with{Warnings=warnings.Concat(result.Warnings).Distinct(StringComparer.Ordinal).ToArray()},profile.Dpi,missing.Order(StringComparer.Ordinal).ToArray(),profile.Rotation);
     }
 }

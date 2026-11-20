@@ -6,9 +6,9 @@ internal static class PcStatusChecks {
     public static async Task IndependentCommit() {
         var memory=new S7Checks.Memory();var before=memory.Value("HMI_CMD").With(("ManualVacuum",true),("CommandCode",(byte)3),("JobSequence",42u));memory.Set(before);
         await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
-        await plc.PublishPcStatusAsync(new(55,7,false,true),default);
+        await plc.PublishPcStatusAsync(new(55,7,false,true,PrinterManaged:true,PrinterReady:true),default);
         var after=memory.Value("HMI_CMD");
-        Check(after.Get<uint>("PcStateRevision")==2&&after.Get<uint>("PcHeartbeat")==55&&after.Get<uint>("PcRunEpoch")==7&&!after.Get<bool>("PcMarkingEnabled")&&after.Get<bool>("PcAutomaticEnabled"),"PC status was not committed coherently.");
+        Check(after.Get<uint>("PcStateRevision")==2&&after.Get<uint>("PcHeartbeat")==55&&after.Get<uint>("PcRunEpoch")==7&&!after.Get<bool>("PcMarkingEnabled")&&after.Get<bool>("PcAutomaticEnabled")&&after.Get<bool>("PcPrinterManaged")&&after.Get<bool>("PcPrinterReady"),"PC status was not committed coherently.");
         foreach(string field in new[]{"CommandRevision","ContractToken","CommandCode","JobSequence","RequestSequence","RunEpoch","ManualBlow","ManualVacuum","ManualForward","ManualBack"})Check(Equals(before.Fields[field],after.Fields[field]),"Heartbeat rewrote a command or manual bit: "+field);
         Check(memory.Writes.Select(x=>x.Offset).SequenceEqual(new[]{98,92,102,98}),"PC state wrote outside its own fields.");
         await plc.WriteAsync(new(PlcCommandCode.Reset,43,ExpectedRunEpoch:7),default);

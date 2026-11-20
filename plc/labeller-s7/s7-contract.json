@@ -198,6 +198,20 @@
           "Offset": 36,
           "Bit": 1,
           "Size": 1
+        },
+        {
+          "Name": "PcPrinterManaged",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "PcPrinterReady",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 3,
+          "Size": 1
         }
       ]
     },

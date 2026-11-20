@@ -15,7 +15,7 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
         ValidatePngHeader(bytes);
         // GDI/spooler calls can block in the printer driver. A timeout makes the
         // job UN-CERTAIN, never safe for automatic retry (PrintWorker enforces this).
-        return Task.Run(()=>Print(bytes,jobId,ct),CancellationToken.None).WaitAsync(ct);
+        return Task.Run(async()=>{int spoolerId=Print(bytes,jobId,ct);await WaitForDispatchAsync(spoolerId,jobId,ct);},CancellationToken.None).WaitAsync(ct);
     }
 
     private static (int Width,int Height) ValidatePngHeader(byte[] data) {
@@ -28,7 +28,7 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
         return (width,height);
     }
 
-    private void Print(byte[] png,Guid jobId,CancellationToken ct) {
+    private int Print(byte[] png,Guid jobId,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         var (width,height)=ValidatePngHeader(png);
         using var bitmap=SKBitmap.Decode(png)??throw new InvalidDataException("Не удалось декодировать PNG для Windows.");
@@ -71,7 +71,8 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
             };
             var doc=new DocInfo {Size=Marshal.SizeOf<DocInfo>(),Name="PackLabelling "+jobId.ToString("N")};
             ct.ThrowIfCancellationRequested();
-            if(StartDocW(hdc,ref doc)<=0)throw Failure("StartDoc");
+            int spoolerId=StartDocW(hdc,ref doc);
+            if(spoolerId<=0)throw Failure("StartDoc");
             started=true;
             ct.ThrowIfCancellationRequested();
             if(StartPage(hdc)<=0)throw Failure("StartPage");
@@ -85,13 +86,55 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
             ct.ThrowIfCancellationRequested();
             if(EndDoc(hdc)<=0)throw Failure("EndDoc");
             started=false;
-            // EndDoc only means accepted by Windows spooler, NOT physically
-            // printed. PLC label sensor and printed sequence remain authoritative.
+            return spoolerId;
         } finally {
             if(started)AbortDoc(hdc);
             DeleteDC(hdc);
         }
     }
+    private async Task WaitForDispatchAsync(int spoolerId,Guid jobId,CancellationToken ct) {
+        if(!OpenPrinterW(options.WindowsPrinterName,out var printer,IntPtr.Zero))throw Failure("OpenPrinter");
+        try {
+            while(true) {
+                ct.ThrowIfCancellationRequested();
+                // A retired spooler job still needs confirmation from the PLC sensor.
+                bool found=GetJobW(printer,(uint)spoolerId,1,IntPtr.Zero,0,out uint size);
+                int error=Marshal.GetLastWin32Error();
+                if(!found&&error is 87 or 1168)return;
+                if((!found&&error!=122)||size==0||size>1024*1024)throw Failure("GetJob");
+                IntPtr data=Marshal.AllocHGlobal((int)size);
+                try {
+                    if(!GetJobW(printer,(uint)spoolerId,1,data,size,out _)){
+                        if(Marshal.GetLastWin32Error() is 87 or 1168)return;
+                        throw Failure("GetJob");
+                    }
+                    var info=Marshal.PtrToStructure<JobInfo>(data);
+                    if(Marshal.PtrToStringUni(info.Document)!="PackLabelling "+jobId.ToString("N"))
+                        throw new IOException("Очередь вернула другое задание.");
+                    if((info.Status&0x767u)!=0)throw new IOException(SpoolerError(info.Status));
+                    if((info.Status&0x1080u)!=0)return;
+                } finally {Marshal.FreeHGlobal(data);}
+                await Task.Delay(100,ct);
+            }
+        } finally {ClosePrinter(printer);}
+    }
+    private static string SpoolerError(uint status)=>(status&0x40u)!=0?"В принтере нет этикеток.":
+        (status&0x20u)!=0?"Принтер недоступен.":(status&1u)!=0?"Печать приостановлена.":
+        (status&0x104u)!=0?"Задание удалено из очереди.":"Ошибка очереди печати.";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobInfo {
+        public uint Id;
+        public IntPtr Printer,Machine,User,Document,DataType,StatusText;
+        public uint Status;
+    }
+    [DllImport("winspool.drv",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]private static extern bool OpenPrinterW(string name,out IntPtr printer,IntPtr defaults);
+    [DllImport("winspool.drv",ExactSpelling=true,SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]private static extern bool GetJobW(IntPtr printer,uint id,uint level,IntPtr data,uint size,out uint needed);
+    [DllImport("winspool.drv",ExactSpelling=true,SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]private static extern bool ClosePrinter(IntPtr printer);
+
     private static IOException Failure(string operation)=>
         new("Драйвер Windows: "+operation+" завершился ошибкой.",new Win32Exception(Marshal.GetLastWin32Error()));
 

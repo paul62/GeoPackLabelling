@@ -16,6 +16,10 @@ public static class MxlDataProfiles {
         if(found.Length>1)throw new InvalidDataException("Повторное назначение профиля макету: "+template);
         return found.SingleOrDefault().Value;
     }
+    public static int BlowAfterSensorMs(EquipmentOptions options,string template) {
+        string key=TemplateKey(template);
+        return options.MxlTemplateBlowAfterSensorMs.SingleOrDefault(p=>string.Equals(TemplateKey(p.Key),key,StringComparison.OrdinalIgnoreCase)).Value;
+    }
     public static LabelProfile Apply(EquipmentOptions options,string template,LabelProfile printing,MxlDocument document) {
         if(options.MxlDataProfiles.Count==0&&options.MxlTemplateProfiles.Count==0)return printing;
         string name=Assigned(options,template)??throw new InvalidDataException("Макету «"+template+"» не назначен профиль замены данных.");
@@ -28,6 +32,11 @@ public static class MxlDataProfiles {
             RequireName(pair.Key);if(System.Text.Encoding.UTF8.GetByteCount(pair.Value)>65536)throw new InvalidDataException("Профиль замены данных превышает 64 КБ.");
             MxlDataProfile.Read(pair.Value).Validate();
         }
+        var delays=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if(options.MxlTemplateBlowAfterSensorMs.Count>1000)throw new InvalidDataException("Слишком много настроек поддува.");
+        foreach(var pair in options.MxlTemplateBlowAfterSensorMs)
+            if(!delays.Add(TemplateKey(pair.Key))||pair.Value is <0 or >10000)
+                throw new InvalidDataException("Поддув: укажите 0–10 000 мс для "+pair.Key+".");
         var keys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var pair in options.MxlTemplateProfiles) {
             if(!keys.Add(TemplateKey(pair.Key)))throw new InvalidDataException("Повторное назначение профиля макету: "+pair.Key);

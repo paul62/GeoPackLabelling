@@ -10,6 +10,7 @@ public sealed class RuntimeState {
     public BatchCoordinator? Batches {get;private set;}
     public void UseBatchCoordinator(BatchCoordinator value){lock(_gate){Batches=value;_revision++;}}
     private bool _database;
+    private const string StartupHold="Подтвердите партию для запуска маркировки.";
     private readonly Dictionary<MarkerId,string> _automaticHolds=[];
     private int _serviceWrites;
     private bool _configurationChanging,_configurationRestartRequired;
@@ -23,6 +24,12 @@ public sealed class RuntimeState {
     private readonly Dictionary<MarkerId, MarkerView> _markers;
     private readonly Dictionary<string, PlcView> _plcs;
     private readonly Dictionary<string, PlcFrame> _frames = [];
+    private readonly Dictionary<string,PlcDbSnapshot> _plcDb=[];
+    public void ObservePlcDb(string id,PlcDbSnapshot value){lock(_gate)_plcDb[id]=value;}
+    public PlcDbSnapshot? ReadPlcDb(string id){lock(_gate)return _plcDb.GetValueOrDefault(id);}
+    public int BlowAfterSensorMs(PrintJob job){lock(_gate)
+        return _previews.TryGetValue(job.Marker,out var info)&&info.JobId==job.Id?info.BlowAfterSensorMs:0;
+    }
     private readonly Dictionary<string,(long Timestamp,DateTimeOffset Utc)> _heartbeatAt = [];
     private readonly Dictionary<string,int> _heartbeatTimeouts;
     public TimeProvider Clock { get; }
@@ -56,7 +63,7 @@ public sealed class RuntimeState {
     public void RollRecoveries(RollRecoveryView[] rows){lock(_gate){_rollRecoveries=rows;_revision++;}}
     public RuntimeState(EquipmentOptions options,TimeProvider? clock=null,MarkingMode? marking=null,Action<MarkingMode>? saveMarking=null) {
         _marking=marking??new();_saveMarking=saveMarking;
-        foreach(var marker in Enum.GetValues<MarkerId>())_automaticHolds[marker]="После запуска службы проверьте линию и выключите/включите маркировку.";
+        foreach(var marker in Enum.GetValues<MarkerId>())_automaticHolds[marker]=StartupHold;
         _options = options;
         if(!options.Simulation)_product=new("","Артикул не выбран","",DateOnly.MinValue);
         Clock=clock??TimeProvider.System;
@@ -98,7 +105,10 @@ public sealed class RuntimeState {
     public PcPlcStatus PcStatus(PlcRole role,uint heartbeat,uint epoch,byte area=0) {lock(_gate){
         ExpirePlcs();
         var marker=MarkerFor(role==PlcRole.PalletLine&&area==1?PlcRole.PalletSide2Line:role);
-        return new(heartbeat,epoch,_marking.IsEnabled(marker),AutomaticBlockReason(marker) is null,area);
+        bool managesPrinter=(role is PlcRole.RollApplicator or PlcRole.PalletSide1Applicator or PlcRole.PalletSide2Applicator)&&
+            _options.Markers.Any(x=>x.Id==marker&&x.Transport=="WindowsDriver");
+        return new(heartbeat,epoch,_marking.IsEnabled(marker),AutomaticBlockReason(marker) is null,area,
+            managesPrinter,managesPrinter&&AvailabilityView(NetworkDeviceKind.Printer,marker.ToString())?.Status==DeviceProbeStatus.Reachable);
     }}
     public bool MarkingStopped {get{lock(_gate)return !_marking.RollEnabled&&!Enabled(UnitKind.Pallet);}}
     public void PcStatusSent(string id,PcPlcStatus sent) {lock(_gate){
@@ -107,6 +117,7 @@ public sealed class RuntimeState {
         _plcs[id]=plc with{Exchange=exchange with{PcHeartbeat=sent.Heartbeat,PcStatusSentUtc=Clock.GetUtcNow(),MarkingEnabled=sent.MarkingEnabled,AutomaticEnabled=sent.AutomaticEnabled}};
         _revision++;
     }}
+    public bool AwaitingStartupConfirmation(MarkerId marker){lock(_gate)return _automaticHolds.GetValueOrDefault(marker)==StartupHold;}
     public bool AutomaticEnabled(UnitKind kind,bool frozenContinuation=false) {lock(_gate){ExpirePlcs();return AutomaticBlockReason(kind,ignoreBatch:frozenContinuation) is null;}}
     public bool AutomaticEnabled(MarkerId marker,bool frozenContinuation=false) {lock(_gate){ExpirePlcs();return AutomaticBlockReason(marker,ignoreBatch:frozenContinuation) is null;}}
     private static UnitKind KindFor(MarkerId marker)=>marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
@@ -146,16 +157,7 @@ public sealed class RuntimeState {
         var plcs=_plcs.Values.Where(p=>MarkerFor(p.Role)==marker).ToArray();
         if(plcs.Length==0)return "ПЛК для этой группы маркировки не настроены.";
         if(plcs.FirstOrDefault(p=>!p.CanCommand) is {} unavailable) {
-            var view=unavailable with{Availability=AvailabilityView(NetworkDeviceKind.Plc,unavailable.Id)};
-            var status=view.Communication;
-            string connectionReason=status switch {
-                PlcCommunicationState.NotConfigured=>"подключение не настроено",
-                PlcCommunicationState.AwaitingHeartbeat=>"ожидается эхо heartbeat от ФБ",
-                PlcCommunicationState.HeartbeatLost=>"ФБ перестал подтверждать heartbeat",
-                _=>DeviceAvailabilityText.Plc(status).ToLowerInvariant()
-            };
-            return $"{DeviceAvailabilityText.Role(view.Role)} ({view.Id}) · {connectionReason}."+
-                (string.IsNullOrWhiteSpace(view.Error)?"":" "+view.Error);
+            return $"{DeviceAvailabilityText.Role(unavailable.Role)} · нет связи.";
         }
         foreach(var plc in plcs) {
             if(!_frames.TryGetValue(plc.Id,out var frame))continue;
@@ -294,6 +296,8 @@ public sealed class RuntimeState {
         if(product.Code!=expected.LineProductCode)throw new InvalidDataException("Артикул не соответствует коду продукта линии.");
         // Commit both the production article and UI product under the same state lock.
         selectArticle();SetProduct(product);
+        foreach(var marker in MarkersFor(expected.Kind))
+            if(_automaticHolds.GetValueOrDefault(marker)==StartupHold)_automaticHolds.Remove(marker);
     }}
     public IDisposable BeginArticleIdentityChange(string key) {lock(_gate) {
         if(_changingArticle is not null||(_product.Code==key&&(AnyBusy||_markers.Values.Any(m=>m.CanApply))))
@@ -487,12 +491,35 @@ public sealed class RuntimeState {
         }
     }
     private DeviceAvailabilityView? AvailabilityView(NetworkDeviceKind kind,string id) {
-        if(!_options.Availability.Enabled||_options.Simulation)return null;
+        if(_options.Simulation||(!_options.Availability.Enabled&&(kind!=NetworkDeviceKind.Printer||
+            !_options.Markers.Any(m=>m.Id.ToString()==id&&m.Transport=="WindowsDriver"))))return null;
         const string suffix="/side-2";if(kind==NetworkDeviceKind.Plc&&!_options.Plcs.Any(p=>p.Id==id)&&id.EndsWith(suffix,StringComparison.Ordinal))id=id[..^suffix.Length];
         if(!_availability.TryGetValue(kind+"/"+id,out var saved))return new(kind,id,"","Проверка",DeviceProbeStatus.Unknown);
         if(Clock.GetElapsedTime(saved.Timestamp)>=TimeSpan.FromMilliseconds(_options.Availability.ExpiryMs)||Clock.GetUtcNow()-saved.View.CheckedUtc>=TimeSpan.FromMilliseconds(_options.Availability.ExpiryMs))
             return saved.View with{Status=DeviceProbeStatus.Unknown,Error="Результат проверки устарел."};
         return saved.View;
+    }
+    private OperatorProblem[] ActiveProblems() {
+        if(_options.Simulation)return [];
+        var problems=new List<OperatorProblem>();
+        foreach(var line in _plcs.Values.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line)) {
+            var marker=MarkerFor(line.Role);
+            if(!_marking.IsEnabled(marker)||!_frames.TryGetValue(line.Id,out var request)||!request.Request)continue;
+            var equipment=_options.Markers.SingleOrDefault(m=>m.Id==marker);
+            var applicator=equipment is null?null:_frames.GetValueOrDefault(equipment.ApplicatorPlcId);
+            string? reason=request.RequestSequence==0?"Запрос без номера.":!ArticleProductionRepository.ValidEkn(request.ProductCode.Trim())?"Неверный EKN.":
+                request.Fault?"Авария линии.":_batchChanges.ContainsKey(line.Id)?null:AutomaticBlockReason(marker);
+            if(reason is null&&!_batchChanges.ContainsKey(line.Id)&&_lineOperations[KindFor(marker)]==0&&applicator is {Ready:false,Cycle:ApplicatorStep.Idle}) {
+                reason=!applicator.HomePosition?"Аппликатор не дома.":applicator.LabelPresent?"Подушка занята.":
+                    applicator.PadContact||applicator.LowerPosition?"Проверьте датчики аппликатора.":
+                    equipment?.Transport=="WindowsDriver"&&AvailabilityView(NetworkDeviceKind.Printer,marker.ToString())?.Status!=DeviceProbeStatus.Reachable?
+                        "Очередь принтера недоступна.":"Аппликатор не готов.";
+            }
+            if(reason is not null)problems.Add(new(line.Id,DeviceAvailabilityText.Role(line.Role)+" · "+reason));
+        }
+        foreach(var marker in _markers.Values.Where(m=>!m.Busy&&m.Error is not null))
+            problems.Add(new(marker.Id.ToString(),_markers[marker.Id].Title+" · "+Limit(marker.Error,180)));
+        return problems.ToArray();
     }
     public UiSnapshot Snapshot() {
         lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,Running,_database,_product,_roll,_pallet,
@@ -501,7 +528,7 @@ public sealed class RuntimeState {
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
                 new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion,
-            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray());}
+            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray(),ActiveProblems());}
     }
     private MarkerView MarkerSnapshot(MarkerView marker) {
         string id=_options.Markers.SingleOrDefault(m=>m.Id==marker.Id)?.ApplicatorPlcId??"";

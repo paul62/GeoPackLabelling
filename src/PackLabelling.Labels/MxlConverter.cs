@@ -10,14 +10,14 @@ namespace PackLabelling.Labels;
 public sealed record LabelConversion(byte[] Prn,byte[] Png,MonochromeRaster Raster,IReadOnlyList<string> Warnings,double Scale);
 
 public sealed class MxlConverter {
-    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default,bool includePreview=true,bool previewOnly=false) {
+    public LabelConversion Convert(MxlDocument document,LabelProfile profile,IReadOnlyDictionary<string,string> values,CancellationToken ct=default,bool includePreview=true,bool previewOnly=false,IReadOnlySet<int>? hiddenDrawings=null) {
         profile.Validate();if(!previewOnly)profile.ValidateNames(document);ct.ThrowIfCancellationRequested();
         string qrProtection=profile.QrErrorCorrection;
         if(!string.IsNullOrWhiteSpace(profile.QrErrorCorrectionField)&&values.TryGetValue(profile.QrErrorCorrectionField,out var protection)&&!string.IsNullOrWhiteSpace(protection)) {
             qrProtection=protection.Trim();
             if(qrProtection is not ("L" or "M" or "Q" or "H"))throw new InvalidDataException("Поле ERP «"+profile.QrErrorCorrectionField+"» должно содержать L, M, Q или H.");
         }
-        string[] missing=profile.RequiredFields(document).Where(f=>!values.TryGetValue(f,out var v) || string.IsNullOrWhiteSpace(v)).ToArray();
+        string[] missing=profile.RequiredFields(document).Where(f=>!values.TryGetValue(f,out var v) || ((!previewOnly||hiddenDrawings is null)&&string.IsNullOrWhiteSpace(v))).ToArray();
         if(missing.Length!=0)throw new InvalidDataException("Не заполнены поля макета: "+string.Join(", ",missing));
         if(values.Count>128 || values.Any(v=>v.Value is null || v.Value.Length>2048) || values.Sum(v=>v.Value.Length)>65536)
             throw new InvalidDataException("Данные макета превышают допустимый размер.");
@@ -67,6 +67,7 @@ public sealed class MxlConverter {
                 }
             }
             foreach(var drawing in document.Drawings) {
+                if(previewOnly&&hiddenDrawings?.Contains(drawing.Id)==true)continue;
                 ct.ThrowIfCancellationRequested();
                 var rect=new SKRect(originX+(float)(document.ColumnPositions[drawing.BeginColumn]+drawing.BeginColumnOffset)*qpScale,
                     originY+(float)(document.RowPositions[drawing.BeginRow]+drawing.BeginRowOffset)*qpScale,

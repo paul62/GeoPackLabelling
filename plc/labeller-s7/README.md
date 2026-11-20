@@ -18,8 +18,8 @@
 в [CYCLE-AND-WIRING.md](CYCLE-AND-WIRING.md).
 
 Суффикс SCL-файла в архиве совпадает с версией блока в поле `VERSION` в TIA.
-Например, `winder/FB_WinderExchange-v4.4.scl` создаёт блок
-`FB_WinderExchange` версии `4.4`. Версия исходников учитывается отдельно
+Например, `winder/FB_WinderExchange-v4.5.scl` создаёт блок
+`FB_WinderExchange` версии `4.5`. Версия исходников учитывается отдельно
 от номера протокола S7. Обновляйте `VERSION` в изменённых SCL-файлах. Для нового архива задайте `SCL_VERSION` в
 `build_package.py` и запустите из корня проекта
 `python3 -B plc/labeller-s7/build_package.py --archive artifacts`.

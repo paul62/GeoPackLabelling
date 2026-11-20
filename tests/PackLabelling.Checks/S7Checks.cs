@@ -22,8 +22,14 @@ internal static class S7Checks {
         await Fails(()=>{S7NativeCodec.Encode(S7TestData.Default("HMI_CMD").With(("JobSequence",1)));return Task.CompletedTask;});
     }
     public static async Task ReadOnlyAndCommands() {
-        var bytes=new Memory();await using var plc=new S7Transport(Options(),bytes);await plc.ConnectAsync(default);
-        var frame=await plc.ReadAsync(default);Check(frame.ProgramRunning&&frame.RunEpoch==7&&frame.ProductCode=="Артикул-123"&&bytes.Writes.Count==0&&bytes.BitWrites==0,"S7 initialization/read changed data or lost state.");
+        var bytes=new Memory();PlcDbSnapshot? db=null;
+        await using var plc=new S7Transport(Options(),bytes,snapshotRead:(_,snapshot)=>db=snapshot);
+        await plc.ConnectAsync(default);
+        bytes.Reads.Clear();
+        var frame=await plc.ReadAsync(default);
+        Check(bytes.Reads.First()==(0,352)&&bytes.Reads.Count==2&&db?.Blocks.Count==4&&db.Blocks["HMI_STS"]["ProductCode"]=="Артикул-123",
+            "S7 did not read the full DB body and expose all four blocks.");
+        Check(frame.ProgramRunning&&frame.RunEpoch==7&&frame.ProductCode=="Артикул-123"&&bytes.Writes.Count==0&&bytes.BitWrites==0,"S7 initialization/read changed data or lost state.");
         await plc.WriteAsync(new(PlcCommandCode.Apply,42,15,7),default);
         Check(bytes.Writes.Select(w=>w.Offset).SequenceEqual([74,70,74]),"S7 command did not use odd/root/even phases.");
         Check(BinaryPrimitives.ReadUInt32BigEndian(bytes.Writes[0].Bytes)==7&&S7NativeCodec.Decode("HMI_CMD",bytes.Writes[1].Bytes).Get<uint>("CommandRevision")==7&&
@@ -80,11 +86,12 @@ internal static class S7Checks {
         public byte[] Data {get;}=new byte[352];public bool Aborted,BlockRead;public int ReadCount,BitWrites,FailWrite;
         public Func<int,int,byte[]?>? ReadOverride;public Action? AfterWrite;
         public List<(int Offset,byte[] Bytes)> Writes {get;}=[];
+        public List<(int Offset,int Count)> Reads {get;}=[];
         public Memory(){S7NativeCodec.ExpectedHeader().CopyTo(Data,0);foreach(string name in S7NativeCodec.Structures.Select(s=>s.Name))Set(S7TestData.Default(name));}
         public void Set(LabellerUdtValue value)=>S7NativeCodec.Encode(value).CopyTo(Data,S7NativeCodec.Shape(value.Name).Offset);
         public LabellerUdtValue Value(string name){var s=S7NativeCodec.Shape(name);return S7NativeCodec.Decode(name,Data.AsSpan(s.Offset,s.Size).ToArray());}
         public Task OpenAsync(CancellationToken ct)=>Task.CompletedTask;
-        public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct){ct.ThrowIfCancellationRequested();ReadCount++;return BlockRead?new TaskCompletionSource<byte[]>().Task:Task.FromResult(ReadOverride?.Invoke(offset,count)??Data.AsSpan(offset,count).ToArray());}
+        public Task<byte[]> ReadAsync(int offset,int count,CancellationToken ct){ct.ThrowIfCancellationRequested();ReadCount++;Reads.Add((offset,count));return BlockRead?new TaskCompletionSource<byte[]>().Task:Task.FromResult(ReadOverride?.Invoke(offset,count)??Data.AsSpan(offset,count).ToArray());}
         public Task WriteAsync(int offset,byte[] bytes,CancellationToken ct){ct.ThrowIfCancellationRequested();Writes.Add((offset,bytes.ToArray()));if(Writes.Count==FailWrite)throw new IOException("Injected partial S7 write.");bytes.CopyTo(Data,offset);AfterWrite?.Invoke();return Task.CompletedTask;}
         public Task WriteBitAsync(int offset,int bit,bool value,CancellationToken ct){ct.ThrowIfCancellationRequested();BitWrites++;Data[offset]=(byte)(value?Data[offset]|1<<bit:Data[offset]&~(1<<bit));return Task.CompletedTask;}
         public Task<byte[]> ReadDbAsync(int db,int offset,int count,CancellationToken ct)=>db==101&&SecondDb is not null?SecondDb.ReadAsync(offset,count,ct):throw new IOException("Unknown DB.");

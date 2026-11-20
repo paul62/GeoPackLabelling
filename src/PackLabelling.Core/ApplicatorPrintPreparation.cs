@@ -8,7 +8,7 @@ internal sealed class ApplicatorPrintPreparation(MarkerOptions options,Equipment
     RuntimeState state,IPrintRenderer renderer,PlcBus bus) {
     public async Task<byte[]> PrepareAsync(PrintJob job,PlcPermit permit,string sensorError,CancellationToken ct) {
         var bytes=await renderer.RenderAsync(job,ct);
-        await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence),ct,permit);
+        await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence,(uint)state.BlowAfterSensorMs(job)),ct,permit);
         // This acknowledgement means the PLC has checked sensors and enabled the air assist.
         await bus.WaitAsync(options.ApplicatorPlcId,
             f=>f.PrintPermitSequence==job.Sequence&&f.Cycle==ApplicatorStep.Printing,
@@ -18,6 +18,9 @@ internal sealed class ApplicatorPrintPreparation(MarkerOptions options,Equipment
             throw new IOException(sensorError);
         return bytes;
     }
+
+    public Task PrintDispatchedAsync(PrintJob job,PlcPermit permit,CancellationToken ct)=>options.Transport=="WindowsDriver"?
+        bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.PrintDispatched,job.Sequence),ct,permit):Task.CompletedTask;
 
     public Task WaitForLabelAsync(PrintJob job,PlcPermit permit,CancellationToken ct)=>
         bus.WaitAsync(options.ApplicatorPlcId,

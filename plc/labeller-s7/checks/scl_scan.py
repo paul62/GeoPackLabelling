@@ -225,7 +225,7 @@ class Scan:
         if kind == 'not':
             return not self.evaluate(expr[1])
         if kind == 'convert':
-            assert expr[1] in ['DWORD_TO_UDINT', 'UDINT_TO_DWORD', 'DINT_TO_TIME']
+            assert expr[1] in ['DWORD_TO_UDINT', 'UDINT_TO_DWORD', 'UDINT_TO_DINT', 'DINT_TO_TIME']
             return self.evaluate(expr[2])
         if kind == 'led':
             address, number = self.evaluate(expr[1]), self.evaluate(expr[2])

@@ -106,7 +106,7 @@ for(int i=0;i<args.Length;i++) {
     IPrintArtifactStore artifacts=localRepository;
     IPreparedPrintRenderer preparing=new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
-    var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,()=>new S7Transport(p,trace:state.PlcTrace),state)).ToArray();
+    var plcWorkers=options.Plcs.Select(p=>new PlcWorker(p,()=>new S7Transport(p,trace:state.PlcTrace,snapshotRead:state.ObservePlcDb),state)).ToArray();
     var bus=new PlcBus(plcWorkers,state);
     var printers=options.Markers.Select(m=>new PrintWorker(m,m.Transport switch {
             "Ftp"=>new FtpPrinterTransport(m),
@@ -125,7 +125,7 @@ for(int i=0;i<args.Length;i++) {
     hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
     var pipeServer=new PipeServer(options,commands,state);hosted.Add(pipeServer);
     foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>(),diagnostics));
-    state.Log("Система","Служба оборудования запущена. Используется реальная локальная SQL Server. Подтвердите маркировку чекбоксами.","Ожидание");
+    state.Log("Система","Служба запущена.","Ожидание");
     diagnostics.Stage("build-windows-host");
     using var host=builder.Build();
     var lifetime=host.Services.GetRequiredService<IHostApplicationLifetime>();

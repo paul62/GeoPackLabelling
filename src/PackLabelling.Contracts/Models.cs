@@ -8,13 +8,13 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator, PalletSide2Line }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings, ReadArticlePreview, ReadArticleForEdit, UpdateLocalArticle, ReadPlcTrace, ReadApplicatorJournal, ListLocalBatches, DeleteLocalArticle }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings, ReadArticlePreview, ReadArticleForEdit, UpdateLocalArticle, ReadPlcTrace, ReadApplicatorJournal, ListLocalBatches, DeleteLocalArticle, ReadPlcDb, ReadSelectedTemplatePreview }
 public enum NetworkDeviceKind { Plc, Printer, WindowsPrinter }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
 public sealed record EquipmentSettingsView(long Revision,EquipmentConnectionSettings Values,int ActiveLineNumber,bool RestartRequired,bool CanSave,string? Message,DateTimeOffset? UpdatedUtc=null);
 public sealed record ConfigurationStateView(int LineNumber,bool Changing,bool RestartRequired,string? Error=null) {public bool Blocked=>Changing||RestartRequired;}
-public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Complete = 4, Reject = 5, Prepared = 6 }
+public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Complete = 4, Reject = 5, Prepared = 6, PrintDispatched = 7 }
 public enum PlcExecutionState { NoConnection, AwaitingHeartbeat, Running, Stopped, HeartbeatLost, ProtocolError }
 
 public sealed record ProductData(string Code, string Name, string Batch, DateOnly BatchDate);
@@ -48,7 +48,7 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
 }
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
-    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null,int ApplicationSettingsVersion=0,ApplicatorAlarmView[]? ApplicatorAlarms=null);
+    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null,int ApplicationSettingsVersion=0,ApplicatorAlarmView[]? ApplicatorAlarms=null,OperatorProblem[]? Problems=null);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null,
     BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null,EquipmentConnectionSettings? EquipmentSettings=null,long? ExpectedSettingsRevision=null,int Offset=0,int PageSize=100,string? PlcId=null,string? OutputName=null,bool? OutputState=null,ManualArticleDraft? ManualArticle=null,string? ApplicationSettingsJson=null,long? ExpectedConfigurationRevision=null,string? BatchNumber=null,DateOnly? BatchDate=null,PreviewArticleSource? PreviewSource=null,string? ExpectedArticleVersion=null,string? PreviewTemplate=null, Guid? TraceSession=null, long TraceAfter=0, string? ProductEkn=null);
 public sealed record BatchTableRow(string? ProductEkn,string ProductCode,int? BatchNumber,DateOnly? BatchDate,bool Active);
@@ -77,13 +77,16 @@ public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCa
 public sealed record WindowsPrinterCatalogView(string[] Names,string Account);
 public enum PreviewArticleSource { Local, ErpCurrent }
 public sealed record ArticlePreviewData(ProductData Product,MarkerId Marker,Dictionary<string,string> Fields,string? ProfileJson,string[] Warnings,PreviewArticleSource Source=PreviewArticleSource.Local);
-public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null,ArticlePreviewData? ArticlePreview=null,ArticleEditView? ArticleEdit=null, PlcTracePage? PlcTrace=null,ApplicatorJournalView? ApplicatorJournal=null,BatchTablePage? Batches=null);
+public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null,ArticlePreviewData? ArticlePreview=null,ArticleEditView? ArticleEdit=null, PlcTracePage? PlcTrace=null,ApplicatorJournalView? ApplicatorJournal=null,BatchTablePage? Batches=null,PlcDbSnapshot? PlcDb=null);
+
+public sealed record OperatorProblem(string Id,string Message);
+public sealed record PlcDbSnapshot(DateTimeOffset ReadUtc,Dictionary<string,Dictionary<string,string>> Blocks);
 
 public sealed record PlcExchangeView(uint? PcHeartbeat,DateTimeOffset? PcStatusSentUtc,bool? MarkingEnabled,bool? AutomaticEnabled,DiscreteSignal[] Signals,bool? PcHeartbeatHealthy=null,string? ProductCode=null,bool? CpuErrorActive=null,bool? CpuRunActive=null);
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,
-    string[] Warnings,string PrnSha256,string? PngSha256);
+    string[] Warnings,string PrnSha256,string? PngSha256,int BlowAfterSensorMs=0);
 public sealed record ArticleSelectionView(string ProductCode,bool Offline,DateTimeOffset CachedUtc);
 public sealed record LabelPreviewImage(LabelPreviewInfo Info,byte[]? Png);
 public static class LabelIdentity {

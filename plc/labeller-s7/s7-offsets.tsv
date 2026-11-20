@@ -25,6 +25,8 @@ HMI_CMD	PcStateRevision	UDInt	98	0	4
 HMI_CMD	PcRunEpoch	UDInt	102	0	4
 HMI_CMD	PcMarkingEnabled	Bool	106	0	1
 HMI_CMD	PcAutomaticEnabled	Bool	106	1	1
+HMI_CMD	PcPrinterManaged	Bool	106	2	1
+HMI_CMD	PcPrinterReady	Bool	106	3	1
 HMI_STS	ContractVersion	UDInt	108	0	4
 HMI_STS	ReadRevision	UDInt	112	0	4
 HMI_STS	RequestSequence	UDInt	116	0	4

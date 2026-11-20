@@ -16,7 +16,7 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public bool? CpuRunActive {get;init;}
 }
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
-public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,bool AutomaticEnabled,byte Area=0);
+public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,bool AutomaticEnabled,byte Area=0,bool PrinterManaged=false,bool PrinterReady=false);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
 public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1,string? OriginalRequestKey=null);

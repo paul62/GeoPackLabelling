@@ -65,7 +65,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             values[binding.Key]=part;
         }
         var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct),ct);
-        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray());
+        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray(),MxlDataProfiles.BlowAfterSensorMs(options,templateFile));
     }
     private string Inside(string file) {
         if(string.IsNullOrWhiteSpace(file))throw new InvalidDataException("MXL profile/template file is not configured.");

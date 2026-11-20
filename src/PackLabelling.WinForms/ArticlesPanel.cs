@@ -10,9 +10,9 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
     private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ"),_copy=Theme.Button("КОПИРОВАТЬ"),_delete=Theme.Button("УДАЛИТЬ");
-    private bool _batchPending;
+    private bool _batchConnected;
     public event Action? BatchRequested;
-    public void ObserveBatchRequest(bool pending){_batchPending=pending;UpdateButtons();}
+    public void ObserveBatchConnection(bool connected){_batchConnected=connected;UpdateButtons();}
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private EquipmentClient? _client;
@@ -168,7 +168,7 @@ internal sealed class ArticlesPanel : UserControl {
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
-        _chooseBatch.Enabled=_batchPending&&!_stop.IsCancellationRequested;
+        _chooseBatch.Enabled=_batchConnected&&!_stop.IsCancellationRequested;
         _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
         bool selected=!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
         _edit.Enabled=_delete.Enabled=Administrator&&selected;

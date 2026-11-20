@@ -15,8 +15,8 @@ internal static class WindowsQueueAvailability {
             if(!GetPrinterW(printer,6,out uint status,4,out _))return new(DeviceProbeStatus.ProbeError,method,Error:new Win32Exception(Marshal.GetLastWin32Error()).Message);
             // Error, offline, not available, server unknown. Other flags are informational:
             // paper out or paused do not mean the queue is unreachable or ready to print.
-            bool unavailable=(status&(0x2u|0x80u|0x1000u|0x800000u))!=0;
-            return new(unavailable?DeviceProbeStatus.Unreachable:DeviceProbeStatus.Reachable,method,Error:status==0?null:$"Состояние очереди Windows: 0x{status:X8}. Готовность принтера не подтверждена.");
+            bool unavailable=(status&(0x1u|0x2u|0x8u|0x10u|0x40u|0x80u|0x1000u|0x40000u|0x100000u|0x800000u))!=0;
+            return new(unavailable?DeviceProbeStatus.Unreachable:DeviceProbeStatus.Reachable,method,Error:status==0?null:$"Очередь принтера: 0x{status:X8}.");
         } finally {ClosePrinter(printer);}
     }
     [DllImport("winspool.drv",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]

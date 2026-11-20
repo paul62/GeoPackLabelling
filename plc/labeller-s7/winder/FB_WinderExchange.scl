@@ -1,7 +1,7 @@
 ﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.4
+VERSION : 4.5
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -29,6 +29,8 @@ VERSION : 4.4
       RequestSequence : UDInt;
    END_VAR
    VAR
+      LastIssuedSequence : UDInt; // RETAIN. Preserve across a PLC restart.
+      ActiveAutoSequence : UDInt; // RETAIN. Hold until the line drops Request.
       LastRevision : UDInt; // Retain the instance DB to keep the command history.
       LastJob : UDInt;
       LastCode : USInt;
@@ -129,6 +131,18 @@ BEGIN
    #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
    #MarkingAvailable := #MarkingEnabled AND #PcAutomaticEnabled;
    #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
+   IF NOT #LINE_IN.Request THEN
+      #ActiveAutoSequence := UDINT#0;
+   ELSIF #LINE_IN.RequestSequence > UDINT#0 THEN
+      IF #LINE_IN.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #LINE_IN.RequestSequence; END_IF;
+   ELSIF #Executing AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
+      (#ActiveAutoSequence = UDINT#0) AND (#LastIssuedSequence < UDINT#4294967295) THEN
+      IF #HMI_STS.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.RequestSequence; END_IF;
+      IF #LastIssuedSequence < UDINT#4294967295 THEN
+         #LastIssuedSequence := #LastIssuedSequence + UDINT#1;
+         #ActiveAutoSequence := #LastIssuedSequence;
+      END_IF;
+   END_IF;
    #NextStatus.ContractVersion := UDINT#4;
    #NextStatus.ProgramRunning := #Executing;
    #NextStatus.Heartbeat := #HeartbeatCounter;
@@ -150,10 +164,14 @@ BEGIN
    #NextStatus.ProductCode := #LINE_IN.ProductCode;
    #NextStatus.Request := #LINE_IN.Request AND #LineMarkingEnabled;
    #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
+   IF #NextStatus.RequestSequence = UDINT#0 THEN #NextStatus.RequestSequence := #ActiveAutoSequence; END_IF;
    #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
    #NextStatus.FaultCode := #LINE_IN.FaultCode;
    #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest AND #LineMarkingEnabled;
    #NextStatus.ApplyRequestSequence := #LINE_IN.ApplyRequestSequence;
+   IF #LINE_IN.RequestSequence = UDINT#0 AND #LINE_IN.ApplyRequestSequence = UDINT#0 THEN
+      #NextStatus.ApplyRequestSequence := #ActiveAutoSequence;
+   END_IF;
    #NextStatus.PrintedSequence := #LINE_IN.PrintedSequence;
    #NextStatus.AppliedSequence := #LINE_IN.AppliedSequence;
    #NextStatus.LabelReady := #LINE_IN.LabelReady;
@@ -163,7 +181,7 @@ BEGIN
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
    // A numbered preparation request may arrive before the roll reaches the applicator.
    #NextStatus.Ready := #PcConnected AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
-      (#LINE_IN.Ready OR (#LINE_IN.Request AND (#LINE_IN.RequestSequence <> UDINT#0)));
+      (#LINE_IN.Ready OR (#LINE_IN.Request AND (#NextStatus.RequestSequence <> UDINT#0)));
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
    #Before := #HMI_CMD.CommandRevision;
    IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
@@ -178,7 +196,7 @@ BEGIN
          #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0004);
          IF #Executing AND #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
             (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND #LINE_IN.Request AND
-            (#IncomingJob = #LINE_IN.RequestSequence) AND (#IncomingRequest = #LINE_IN.RequestSequence) AND (#IncomingJob <> UDINT#0) THEN
+            (#IncomingJob = #NextStatus.RequestSequence) AND (#IncomingRequest = #NextStatus.RequestSequence) AND (#IncomingJob <> UDINT#0) THEN
             IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
                #CommandRejected := TRUE;
             ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN

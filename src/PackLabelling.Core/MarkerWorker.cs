@@ -124,6 +124,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 Phase($"Печать · {attempt}/{options.MaxPrintAttempts}","Печатает");
                 dispatchStarted=true;
                 await printer.SendAsync(new(job,bytes),ct);possiblyPrinted=true;
+                await _preparation.PrintDispatchedAsync(job,permit,ct);
                 Phase("Ожидание отпечатка","Данные переданы");
                 await _preparation.WaitForLabelAsync(job,permit,ct);
                 preparationConfirmed=true;
@@ -225,6 +226,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             Phase("Повторная подготовка","Подготовка");
             var bytes=await _preparation.PrepareAsync(job,permit,"Датчики изменились до повторной печати.",ct);
             await printer.SendAsync(new(job,bytes),ct);
+            await _preparation.PrintDispatchedAsync(job,permit,ct);
             await _preparation.WaitForLabelAsync(job,permit,ct);
             await RememberPrintedAsync(job,permit,ct);
         } catch(Exception ex) {

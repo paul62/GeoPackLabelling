@@ -23,6 +23,7 @@ public sealed class EquipmentOptions {
     public Dictionary<string,string> MxlProfiles {get;set;}=[];
     public Dictionary<string,string> MxlDataProfiles {get;set;}=[];
     public Dictionary<string,string> MxlTemplateProfiles {get;set;}=[];
+    public Dictionary<string,int> MxlTemplateBlowAfterSensorMs {get;set;}=[];
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
     public LogisticsCodeOptions Logistics {get;set;}=new();

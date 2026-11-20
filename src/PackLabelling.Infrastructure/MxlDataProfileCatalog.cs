@@ -15,6 +15,14 @@ public sealed class MxlDataProfileCatalog {
     public string[] Names=>_options.MxlDataProfiles.Keys.Order(StringComparer.Ordinal).ToArray();
     public string Read(string name)=>_options.MxlDataProfiles.TryGetValue(name,out var json)?json:throw new InvalidDataException("Профиль не найден: "+name);
     public string? Assigned(string template)=>MxlDataProfiles.Assigned(_options,template);
+    public int BlowAfterSensorMs(string template)=>MxlDataProfiles.BlowAfterSensorMs(_options,template);
+    public void SetBlowAfterSensorMs(string template,int duration) {
+        if(duration is <0 or >10000)throw new InvalidDataException("Поддув: укажите 0–10 000 мс.");
+        string key=MxlDataProfiles.TemplateKey(template);
+        var saved=_options.MxlTemplateBlowAfterSensorMs;
+        foreach(string old in saved.Keys.Where(k=>string.Equals(MxlDataProfiles.TemplateKey(k),key,StringComparison.OrdinalIgnoreCase)).ToArray())saved.Remove(old);
+        if(duration>0)saved[key]=duration;
+    }
     public string[] Templates(string name)=>_options.MxlTemplateProfiles.Where(p=>p.Value==name).Select(p=>p.Key).Order(StringComparer.Ordinal).ToArray();
     public void Save(string name,string json) {
         MxlDataProfiles.RequireName(name);var profile=MxlDataProfile.Read(json);profile.Validate();

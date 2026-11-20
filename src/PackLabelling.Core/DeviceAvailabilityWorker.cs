@@ -39,15 +39,15 @@ public sealed class DeviceAvailabilityWorker(EquipmentOptions options,RuntimeSta
             targets.Add(new(NetworkDeviceKind.Plc,p.Id,valid?uri!.Host.Trim('[',']'):"",valid?uri!.Port:0,Mode(p.AvailabilityMode)));
         }
         foreach(var p in options.Markers) {
-            bool queue=p.Transport=="WindowsDriver"&&string.IsNullOrWhiteSpace(p.Host);
+            bool queue=p.Transport=="WindowsDriver";
             targets.Add(new(NetworkDeviceKind.Printer,p.Id.ToString(),queue?"":p.Host,p.Port,Mode(p.AvailabilityMode),queue?p.WindowsPrinterName:null));
         }
         return targets.ToArray();
     }
     public async Task PollOnceAsync(CancellationToken ct) {
-        if(!options.Availability.Enabled||options.Simulation)return;
+        if(options.Simulation)return;
         if(!await _pollGate.WaitAsync(0,ct))return;
-        try {await Task.WhenAll(_targets.Select(t=>PollAsync(t,ct)));}
+        try {await Task.WhenAll(_targets.Where(t=>options.Availability.Enabled||t.Queue is not null).Select(t=>PollAsync(t,ct)));}
         finally {_pollGate.Release();}
     }
     private async Task PollAsync(DeviceProbeTarget target,CancellationToken ct) {
@@ -68,7 +68,7 @@ public sealed class DeviceAvailabilityWorker(EquipmentOptions options,RuntimeSta
         }
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-        if(!options.Availability.Enabled||options.Simulation)return;
+        if(options.Simulation||(!options.Availability.Enabled&&!_targets.Any(t=>t.Queue is not null)))return;
         try {while(!stoppingToken.IsCancellationRequested){var started=Stopwatch.GetTimestamp();await PollOnceAsync(stoppingToken);
             var pause=TimeSpan.FromMilliseconds(options.Availability.PollIntervalMs)-Stopwatch.GetElapsedTime(started);
             if(pause>TimeSpan.Zero)await Task.Delay(pause,stoppingToken);}}

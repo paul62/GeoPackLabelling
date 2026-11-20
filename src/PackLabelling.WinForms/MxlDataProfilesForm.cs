@@ -55,6 +55,12 @@ internal sealed class MxlDataProfilesForm:Form {
         _templates.AllowUserToAddRows=false;_templates.AllowUserToDeleteRows=false;
         _templates.Columns.Add(new DataGridViewTextBoxColumn{Name="file",HeaderText="Макет MXL",ReadOnly=true,FillWeight=160});
         _templates.Columns.Add(new DataGridViewComboBoxColumn{Name="profile",HeaderText="Общий профиль данных"});
+        _templates.Columns.Add(new DataGridViewTextBoxColumn{Name="blowMs",HeaderText="Поддув после датчика, мс",ValueType=typeof(string)});
+        _templates.CellValidating+=(_,e)=>{
+            if(!_loading&&e.ColumnIndex==2&&e.RowIndex>=0&&(!int.TryParse(Convert.ToString(e.FormattedValue),out int ms)||ms is <0 or >10000)){
+                e.Cancel=true;_status.Text="Поддув: укажите 0–10 000 мс.";
+            }
+        };
         layout.Controls.Add(tabs,1,0);_status.Dock=DockStyle.Fill;layout.Controls.Add(_status,0,1);layout.SetColumnSpan(_status,2);
         var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
         var cancel=Theme.Button("ЗАКРЫТЬ");var apply=Theme.Button("ПРИМЕНИТЬ");var visual=Theme.Button("НА МАКЕТЕ");var custom=Theme.Button("СВОИ ПОЛЯ");
@@ -80,14 +86,16 @@ internal sealed class MxlDataProfilesForm:Form {
         });
         RefreshNames();
         _loading=true;
-        foreach(string file in templates.Concat(_catalog.Build().MxlTemplateProfiles.Keys).Where(f=>Path.GetExtension(f).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
-            _templates.Rows.Add(file,_catalog.Assigned(file)??"");
+        foreach(string file in templates.Concat(_catalog.Build().MxlTemplateProfiles.Keys).Concat(_catalog.Build().MxlTemplateBlowAfterSensorMs.Keys).Where(f=>Path.GetExtension(f).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+            _templates.Rows.Add(file,_catalog.Assigned(file)??"",_catalog.BlowAfterSensorMs(file).ToString());
         _loading=false;
         _status.Text="";
     }
     private void ApplyChanges() {
         SaveRules();
         if(!_templates.EndEdit())throw new InvalidOperationException("Проверьте назначение профиля.");
+        foreach(DataGridViewRow row in _templates.Rows)
+            _catalog.SetBlowAfterSensorMs(Convert.ToString(row.Cells[0].Value)??throw new InvalidDataException("Не выбран макет."),int.Parse(Convert.ToString(row.Cells[2].Value)??"0"));
         ValidateTemplates();
         Applied=_catalog.Build();
         _status.Text="";

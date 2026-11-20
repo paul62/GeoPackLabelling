@@ -11,6 +11,8 @@ internal sealed class S7Protocol(PlcOptions options,
     private readonly SemaphoreSlim _gate=new(1,1);
     private LabellerUdtValue? _lastStatus;
     private uint _pcRevision;
+    private byte[]? _lastCommandBody;
+    internal Action<PlcDbSnapshot>? SnapshotRead;
     private static readonly (string Name,string Field)[] Inputs=[("Дома","HomePosition"),("Этикетка","LabelPresent"),("Подушка","PadContact"),("Нижнее положение","LowerPosition")];
     private static readonly (string Name,string Field)[] Outputs=[("Поддув","Blow"),("Вакуум","Vacuum"),("Вперёд","Forward"),("Назад","Back")];
     private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine;
@@ -33,10 +35,10 @@ internal sealed class S7Protocol(PlcOptions options,
                 CpuRunActive=value.Diagnostics.Get<bool>("CpuRunKnown")?value.Diagnostics.Get<bool>("CpuRunActive"):null
             };
             if(!frame.ServiceModeActive)return frame;
-            var requests=await read(S7NativeCodec.Address("HMI_CMD","ManualForward").Byte,1,ct);
-            if(requests.Length!=1)throw new IOException("Неполный байт ручных команд S7.");
+            int offset=S7NativeCodec.Address("HMI_CMD","ManualForward").Byte-S7NativeCodec.Shape("HMI_CMD").Offset;
+            byte requests=_lastCommandBody![offset];
             return frame with {ServiceOutputs=frame.ServiceOutputs.Zip(Outputs,(signal,output)=>signal with{
-                Requested=(requests[0]&(1<<S7NativeCodec.Address("HMI_CMD","Manual"+output.Field).Bit))!=0
+                Requested=(requests&(1<<S7NativeCodec.Address("HMI_CMD","Manual"+output.Field).Bit))!=0
             }).ToArray()};
         } finally {_gate.Release();}
     }
@@ -64,22 +66,28 @@ internal sealed class S7Protocol(PlcOptions options,
     private async Task<(LabellerUdtValue Status,LabellerUdtValue Diagnostics)> ReadStateAsync(CancellationToken ct) {
         uint revision=0,after=0,statusRevision=0,diagnosticRevision=0;
         for(int attempt=0;attempt<options.SnapshotAttempts;attempt++) {
-            revision=await RevisionAsync("HMI_STS","ReadRevision",ct);
-            if((revision&1)==0) {
-                var sts=S7NativeCodec.Shape("HMI_STS");var diag=S7NativeCodec.Shape("HMI_DIAG");
-                byte[] body=await read(sts.Offset,sts.Size+diag.Size,ct);
+            var sts=S7NativeCodec.Shape("HMI_STS");var diag=S7NativeCodec.Shape("HMI_DIAG");
+            byte[] body=await read(0,diag.Offset+diag.Size,ct);
+            if(body.Length!=diag.Offset+diag.Size)throw new IOException("Неполный снимок S7.");
+            S7NativeCodec.ValidateHeader(body.AsSpan(0,28).ToArray());
+            byte[] statusBody=body.AsSpan(sts.Offset,sts.Size).ToArray(),diagBody=body.AsSpan(diag.Offset,diag.Size).ToArray();
+            revision=statusRevision=BodyRevision("HMI_STS","ReadRevision",statusBody);
+            diagnosticRevision=BodyRevision("HMI_DIAG","ReadRevision",diagBody);
+            if((revision&1)==0&&diagnosticRevision==revision) {
                 after=await RevisionAsync("HMI_STS","ReadRevision",ct);
-                if(body.Length!=sts.Size+diag.Size)throw new IOException("Неполный снимок S7.");
-                byte[] statusBody=body.AsSpan(0,sts.Size).ToArray(),diagBody=body.AsSpan(sts.Size,diag.Size).ToArray();
-                statusRevision=BodyRevision("HMI_STS","ReadRevision",statusBody);
-                diagnosticRevision=BodyRevision("HMI_DIAG","ReadRevision",diagBody);
                 if(revision==after&&statusRevision==revision&&diagnosticRevision==revision) {
                     var status=S7NativeCodec.Decode("HMI_STS",statusBody);var diagnostics=S7NativeCodec.Decode("HMI_DIAG",diagBody);
                     if(status.Get<uint>("ContractVersion")==0||diagnostics.Get<uint>("InterfaceVersion")==0)
                         throw new InvalidDataException("Блок обмена ПЛК не инициализирован. Проверьте безусловный вызов FB и подключение FirstScan; режим RUN CPU сам по себе не инициализирует HMI_STS.");
                     if(status.Get<uint>("ContractVersion")!=4||diagnostics.Get<uint>("InterfaceVersion")!=4)
                         throw new InvalidDataException($"Версии блока ПЛК: STS={status.Get<uint>("ContractVersion")}, DIAG={diagnostics.Get<uint>("InterfaceVersion")}. Требуется S7-контракт версии 4 с эхо счётчика ПК.");
-                    _=ToFrame(status);_lastStatus=status;return(status,diagnostics);
+                    _=ToFrame(status);_lastStatus=status;
+                    var command=S7NativeCodec.Shape("HMI_CMD");
+                    _lastCommandBody=body.AsSpan(command.Offset,command.Size).ToArray();
+                    LabellerUdtValue[] blocks=SnapshotRead is null?[]:S7NativeCodec.Structures.Select(shape=>S7NativeCodec.Decode(shape.Name,body.AsSpan(shape.Offset,shape.Size).ToArray())).ToArray();
+                    SnapshotRead?.Invoke(new(DateTimeOffset.UtcNow,blocks.ToDictionary(x=>x.Name,x=>x.Fields.ToDictionary(
+                        f=>f.Key,f=>Convert.ToString(f.Value,System.Globalization.CultureInfo.InvariantCulture)??""))));
+                    return(status,diagnostics);
                 }
             }
             if(attempt+1<options.SnapshotAttempts)await Task.Delay(10,ct);
@@ -114,7 +122,7 @@ internal sealed class S7Protocol(PlcOptions options,
     }
     public async Task WriteAsync(PlcCommand command,CancellationToken ct) {
         bool valid=IsLine?command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject or PlcCommandCode.Prepared:
-            command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset;
+            command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset or PlcCommandCode.PrintDispatched;
         if(!valid||command.JobSequence==0||command.ExpectedRunEpoch==0)
             throw new ArgumentException("Команда требует корректный код, номер задания и подтверждённую RUN-эпоху.");
         await _gate.WaitAsync(ct);
@@ -147,14 +155,14 @@ internal sealed class S7Protocol(PlcOptions options,
             byte[] counter=new byte[4],state=new byte[6],revision=new byte[4];
             BinaryPrimitives.WriteUInt32BigEndian(counter,value.Heartbeat);
             BinaryPrimitives.WriteUInt32BigEndian(state,value.RunEpoch);
-            state[4]=(byte)((value.MarkingEnabled?1:0)|(value.AutomaticEnabled?2:0));
+            state[4]=(byte)((value.MarkingEnabled?1:0)|(value.AutomaticEnabled?2:0)|(value.PrinterManaged?4:0)|(value.PrinterReady?8:0));
             int rev=S7NativeCodec.Address("HMI_CMD","PcStateRevision").Byte;
             int heartbeat=S7NativeCodec.Address("HMI_CMD","PcHeartbeat").Byte;
             int stateOffset=S7NativeCodec.Address("HMI_CMD","PcRunEpoch").Byte;
             BinaryPrimitives.WriteUInt32BigEndian(revision,preparing);
             ct.ThrowIfCancellationRequested();await write(rev,revision,ct);
             ct.ThrowIfCancellationRequested();await write(heartbeat,counter,ct);
-            // Six bytes contain the epoch, two packed mode bits and one padding byte.
+            // Six bytes contain the epoch, packed mode bits and one padding byte.
             ct.ThrowIfCancellationRequested();await write(stateOffset,state,ct);
             BinaryPrimitives.WriteUInt32BigEndian(revision,committed);
             ct.ThrowIfCancellationRequested();await write(rev,revision,ct);

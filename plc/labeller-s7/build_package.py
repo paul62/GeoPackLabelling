@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import json,re,zlib
 ROOT=Path(__file__).resolve().parent
-SCL_VERSION = '4.4'
+SCL_VERSION = '4.5'
 
 def members(text,name):
     body=re.search(r'TYPE "'+name+r'".*?STRUCT(.*?)END_STRUCT;',text,re.S).group(1)
@@ -51,7 +51,7 @@ def build(archive_directory=None):
         if byte%2:byte+=1
         structures.append({'Name':name,'Offset':root_offset,'Size':byte,'Fields':fields});root_offset+=byte
     # The optional CPU LED flags occupy existing padding and default to unknown on older PLCs.
-    optional={'CpuErrorKnown','CpuErrorActive','CpuRunKnown','CpuRunActive'}
+    optional={'CpuErrorKnown','CpuErrorActive','CpuRunKnown','CpuRunActive','PcPrinterManaged','PcPrinterReady'}
     required=[{**s,'Fields':[f for f in s['Fields'] if f['Name'] not in optional]} for s in structures]
     canonical=json.dumps(required,ensure_ascii=True,separators=(',',':')).encode()
     signature=zlib.crc32(canonical)

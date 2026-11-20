@@ -4,7 +4,7 @@ namespace PackLabelling.WinForms;
 
 internal sealed class LineSignalsPanel : BorderPanel {
     private static readonly string[] SignalNames=["Запрос","Готов","Этикетка готова","Запрос нанесения",
-        "Печать завершена","Авария","Heartbeat ПЛК","Heartbeat ПК"];
+        "Печать завершена","Авария"];
     private readonly Label _title,_connection=Theme.Label("НЕТ СВЯЗИ",14,true),_selected=Theme.Label("Артикул ПК: —",14);
     private readonly Label[] _codes=[Theme.Label("",14),Theme.Label("",14)];
     private readonly SignalLamp[][] _signals=[CreateSignals(),CreateSignals()];
@@ -12,7 +12,7 @@ internal sealed class LineSignalsPanel : BorderPanel {
     private readonly ToolTip _notes=new();
     private readonly bool _pallet;
     private bool _hasSecond;
-    internal const int ContentHeight=146;
+    internal const int ContentHeight=128;
 
     internal LineSignalsPanel(bool pallet) {
         _pallet=pallet;
@@ -29,8 +29,8 @@ internal sealed class LineSignalsPanel : BorderPanel {
         bool twoAreas=_pallet&&second is not null;
         _cpu.SetView(plc,online,now);
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
-        _connection.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
-        _connection.ForeColor=status==PlcCommunicationState.Running?Theme.Green:status==PlcCommunicationState.NoConnection?Theme.Red:Color.DarkOrange;
+        _connection.Text=status==PlcCommunicationState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
+        _connection.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
         _notes.SetToolTip(_connection,plc?.Error);
         _selected.Text="Артикул ПК: "+(online&&!string.IsNullOrWhiteSpace(selectedProduct)?selectedProduct:"—");
         _hasSecond=twoAreas;
@@ -46,8 +46,7 @@ internal sealed class LineSignalsPanel : BorderPanel {
         _notes.SetToolTip(_codes[area],plc?.Error);
         for(int i=0;i<SignalNames.Length;i++) {
             var lamp=_signals[area][i];lamp.Visible=visible;
-            lamp.Active=!known?null:i==6?true:i==7?plc?.Exchange?.PcHeartbeatHealthy:
-                plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==SignalNames[i])?.Active;
+            lamp.Active=!known?null:plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==SignalNames[i])?.Active;
         }
     }
     protected override void OnLayout(LayoutEventArgs e) {

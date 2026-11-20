@@ -3,13 +3,14 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public sealed record PreparedPrint(byte[] Prn,byte[]? Png=null,int Width=0,int Height=0,int Dpi=0,int Rotation=0,
-    string Language="Raw",string[]? Warnings=null);
+    string Language="Raw",string[]? Warnings=null,int BlowAfterSensorMs=0);
 // Legacy member Prn holds opaque archived print payload. For WindowsDriver it is a
 // PNG image and no PRN is created. The legacy SQL column is kept for migration safety.
 public sealed record PrintArtifact(LabelPreviewInfo Info,byte[] Prn,byte[]? Png) {
     public bool SameAs(PrintArtifact other)=>System.Text.Json.JsonSerializer.Serialize(Info,WireJson.Options)==System.Text.Json.JsonSerializer.Serialize(other.Info,WireJson.Options)
         && Prn.AsSpan().SequenceEqual(other.Prn) && (Png is null?other.Png is null:other.Png is not null&&Png.AsSpan().SequenceEqual(other.Png));
     public void Validate(PrintJob? job=null) {
+        if(Info.BlowAfterSensorMs is <0 or >10000)throw new InvalidDataException("Некорректное время поддува.");
         if(Prn.Length is <1 or >16*1024*1024 || LabelIdentity.Hash(Prn)!=Info.PrnSha256)
             throw new InvalidDataException("Повреждён сохранённый PRN задания.");
         if(Png is not null && (Png.Length>LabelIdentity.MaximumPngBytes || Png.Length<24 ||
@@ -29,7 +30,7 @@ public sealed record PrintArtifact(LabelPreviewInfo Info,byte[] Prn,byte[]? Png)
         var result=new PrintArtifact(new(job.Id,job.Marker,job.Unit.Number,job.Unit.Product.Code,LabelIdentity.UnitHash(job.Unit),
             job.Sequence,job.CreatedUtc,print.Width,print.Height,print.Dpi,print.Rotation,print.Language,
             (print.Warnings??[]).Take(64).Select(w=>w[..Math.Min(w.Length,500)]).ToArray(),LabelIdentity.Hash(print.Prn),
-            print.Png is null?null:LabelIdentity.Hash(print.Png)),print.Prn,print.Png);
+            print.Png is null?null:LabelIdentity.Hash(print.Png),print.BlowAfterSensorMs),print.Prn,print.Png);
         result.Validate(job);return result;
     }
 }
@@ -50,7 +51,7 @@ public sealed class ArchivedPrintRenderer(IPreparedPrintRenderer renderer,IPrint
             if(job.RetryRoot is {} root) {
                 var original=await store.ReadArtifactAsync(root,ct)??throw new InvalidDataException("Нет исходного отпечатка для повтора.");original.Validate();
                 if(original.Info.UnitSha256!=LabelIdentity.UnitHash(job.Unit)||original.Info.Marker!=job.Marker)throw new InvalidDataException("Данные повтора отличаются от исходных.");
-                artifact=PrintArtifact.Create(job,new(original.Prn,original.Png,original.Info.Width,original.Info.Height,original.Info.Dpi,original.Info.Rotation,original.Info.Language,original.Info.Warnings));
+                artifact=PrintArtifact.Create(job,new(original.Prn,original.Png,original.Info.Width,original.Info.Height,original.Info.Dpi,original.Info.Rotation,original.Info.Language,original.Info.Warnings,original.Info.BlowAfterSensorMs));
             } else artifact=PrintArtifact.Create(job,await renderer.PrepareAsync(job,ct));
             await store.SaveArtifactAsync(artifact,ct);
         }

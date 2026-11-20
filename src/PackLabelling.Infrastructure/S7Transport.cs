@@ -27,7 +27,7 @@ public sealed class S7Transport : IPlcTransport {
     private int _aborted;
     private bool _connected;
     public PlcCpuStatus CpuStatus {get;private set;}=new(PlcCpuMode.Unknown);
-    public S7Transport(PlcOptions options,IS7ByteAccess? access=null,PlcTraceBuffer? trace=null) {
+    public S7Transport(PlcOptions options,IS7ByteAccess? access=null,PlcTraceBuffer? trace=null,Action<string,PlcDbSnapshot>? snapshotRead=null) {
         options.ValidateConnection();(_runCodes,_stopCodes,_startupCodes)=options.S7.ReadCpuModeCodes();
         _options=options;_bytes=access??new S7NetBytes(options);_trace=trace;
         _protocol=new(options,ReadBytesAsync,WriteBytesAsync,WriteBitAsync);
@@ -36,6 +36,10 @@ public sealed class S7Transport : IPlcTransport {
             _second=new(options,(offset,count,ct)=>{Connected();return IoAsync(token=>ReadDbAsync(db,offset,count,token),ct);},
                 (offset,data,ct)=>{Connected();return IoAsync(token=>WriteDbAsync(db,offset,data,token),ct);},
                 (_,_,_,_)=>throw new InvalidOperationException("У области линии нет ручных выходов."));
+        }
+        if(snapshotRead is not null) {
+            _protocol.SnapshotRead=value=>snapshotRead(options.Id,value);
+            if(_second is not null)_second.SnapshotRead=value=>snapshotRead(PlcAreas.SecondId(options.Id),value);
         }
     }
     public async Task ConnectAsync(CancellationToken ct) {

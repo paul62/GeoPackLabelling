@@ -5,21 +5,20 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",14,true),
         _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
-    private readonly Label _heartbeat=Theme.Label("HEARTBEAT: —",14),_replyAge=Theme.Label("Ответ ПЛК: ещё не получен",14);
     private readonly CpuIndicators _cpu=new();
     private readonly SignalLamp _mode=new(){Text="СЕРВИСНЫЙ РЕЖИМ",Font=Theme.Font(14)};
     private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
-    private readonly SignalLamp[] _exchange=Enumerable.Range(0,10).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
+    private readonly SignalLamp[] _exchange=Enumerable.Range(0,8).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
     private readonly List<(SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
     private bool _canWrite;
-    internal const int ContentHeight=368;
+    internal const int ContentHeight=315;
     private readonly ToolTip _notes=new();
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,16,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
-        Controls.AddRange([_title,_status,_heartbeat,_replyAge,_cpu,.._exchange,_alarm,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Controls.AddRange([_title,_status,_cpu,.._exchange,_alarm,_mode,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _empty.Visible=false;
     }
@@ -37,22 +36,15 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         if(!retainNames&&(!_inputNames.SequenceEqual(inputNames)||!_outputNames.SequenceEqual(outputNames)))Rebuild(inputNames,outputNames);
         _view=io;_canWrite=canWrite;
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
-        _status.Text=DeviceAvailabilityText.Plc(status).ToUpperInvariant();
-        _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:status==PlcCommunicationState.NoConnection?Theme.Red:Color.DarkOrange;
+        _status.Text=status==PlcCommunicationState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
+        _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
         var now=DateTimeOffset.UtcNow;
         _cpu.SetView(plc,online,now);
         _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
         bool known=online&&plc?.CanCommand==true&&io is not null;
-        _heartbeat.Text=PlcExchangeText.Counters(plc,online)+"\n"+PlcExchangeText.PcAcknowledgement(plc,online);
-        _heartbeat.ForeColor=!online||plc?.CanCommand!=true||plc.Exchange?.PcHeartbeatHealthy==false?Theme.Red:
-            plc.Exchange?.PcHeartbeat is not null&&plc.Exchange.PcHeartbeatHealthy==true?Theme.Green:Color.DarkOrange;
-        _replyAge.Text=PlcExchangeText.ReplyAge(plc,DateTimeOffset.UtcNow);
-        _replyAge.ForeColor=online&&plc?.CanCommand==true?Theme.Ink:Theme.Red;
-        _notes.SetToolTip(_replyAge,"Последний успешный ответ протокола ПЛК: "+(plc is null||plc.LastSeen==DateTimeOffset.MinValue?"ещё не получен":plc.LastSeen.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss.fff"))+
-            "\nПоследняя успешная отправка состояния ПК: "+(plc?.Exchange?.PcStatusSentUtc?.ToLocalTime().ToString("HH:mm:ss.fff")??"—"));
-        string[] names=["Запрос","Готов","Этикетка готова","Запрос нанесения","Печать завершена","Авария","ПК → маркировка","ПК → автоприём","Heartbeat ПЛК","Heartbeat ПК"];
+        string[] names=["Запрос","Готов","Этикетка готова","Запрос нанесения","Печать завершена","Авария","ПК → маркировка","ПК → автоприём"];
         for(int i=0;i<_exchange.Length;i++) {
-            bool? active=!known?null:i==6?plc?.Exchange?.MarkingEnabled:i==7?plc?.Exchange?.AutomaticEnabled:i==8?true:i==9?plc?.Exchange?.PcHeartbeatHealthy:plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==names[i])?.Active;
+            bool? active=!known?null:i==6?plc?.Exchange?.MarkingEnabled:i==7?plc?.Exchange?.AutomaticEnabled:plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==names[i])?.Active;
             _exchange[i].Text=names[i];_exchange[i].Active=active;
         }
         _mode.Active=known?io!.ServiceModeActive:null;
@@ -99,10 +91,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         Place(_cpu,full-cpuWidth,y,cpuWidth,23);
         y+=24;
         Place(_status,0,y,half,20);
-        Place(_replyAge,right,y,full-right,20);
         y+=21;
-        Place(_heartbeat,0,y,full,33);
-        y+=35;
         for(int i=0;i<_exchange.Length;i++)
             Place(_exchange[i],i%2*right,y+i/2*lampHeight,half,lampHeight);
         y+=(_exchange.Length+1)/2*lampHeight+3;
@@ -143,10 +132,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     internal void CheckStaleSignals(PlcView? plc,PlcServiceIoView? io) {
         if(plc is null||io is null)return;
         SetView(plc,io,true,true);
-        if(!_heartbeat.Text.Contains(plc.Heartbeat?.ToString()??"",StringComparison.Ordinal))throw new InvalidOperationException("PLC heartbeat counter is missing.");
         int inputs=_inputs.Count,outputs=_outputs.Count;
         SetView(plc,new(io.PlcId,false,[],[]),false,true);
-        if(_heartbeat.Text.Contains("HB ПЛК",StringComparison.Ordinal)||_mode.Active is not null||_exchange.Any(s=>s.Active is not null)||_inputs.Any(s=>s.Active is not null)||_outputs.Any(o=>o.Command.Enabled||o.State.Active is not null))
+        if(_mode.Active is not null||_exchange.Any(s=>s.Active is not null)||_inputs.Any(s=>s.Active is not null)||_outputs.Any(o=>o.Command.Enabled||o.State.Active is not null))
             throw new InvalidOperationException("Lost service connection retained active signal indicators or enabled output commands.");
         if(_inputs.Count!=inputs||_outputs.Count!=outputs)throw new InvalidOperationException("A lost connection removed the signal names instead of showing unknown lamps.");
         SetView(plc,io,true,false);

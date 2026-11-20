@@ -5,7 +5,27 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticleSource remote,RuntimeState state,EquipmentOptions options,string root) : IArticlePreviewSource {
-    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct,string? previewTemplate=null,string? ekn=null) {
+    public async Task<ArticlePreviewData> ReadAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct,string? previewTemplate=null,string? ekn=null)=>
+        (await ReadDataAsync(marker,code,source,ct,previewTemplate,ekn)).Data;
+
+    public async Task<LabelPreviewImage?> ReadSelectedTemplateAsync(MarkerId marker,ProductData product,CancellationToken ct) {
+        var (data,template)=await ReadDataAsync(marker,null,PreviewArticleSource.Local,ct,ekn:product.Code,selected:product);
+        if(!Path.GetExtension(template).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return null;
+        string directory=TemplateStorage.Resolve(options,root)+Path.DirectorySeparatorChar;
+        string path=Path.GetFullPath(Path.Combine(directory,MxlDataProfiles.TemplateKey(template)));
+        if(!path.StartsWith(directory,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Макет вне каталога.");
+        await using var stream=File.OpenRead(path);
+        if(stream.Length is <1 or >5*1024*1024)throw new InvalidDataException("Размер MXL вне допустимого диапазона.");
+        byte[] bytes=new byte[(int)stream.Length];
+        await stream.ReadExactlyAsync(bytes,ct);
+        var rendered=PackLabelling.Labels.ArticleMxlPreview.Render(bytes,data,ct,blankMissing:true);
+        var image=rendered.Image;
+        if(image.Png.Length>LabelIdentity.MaximumPngBytes)throw new InvalidDataException("Изображение слишком большое.");
+        return new(new(Guid.NewGuid(),marker,"",product.Code,"",0,DateTimeOffset.UtcNow,image.Raster.Width,image.Raster.Height,
+            rendered.Dpi,rendered.Rotation,"MXL",[],"",LabelIdentity.Hash(image.Png)),image.Png);
+    }
+
+    private async Task<(ArticlePreviewData Data,string Template)> ReadDataAsync(MarkerId marker,string? code,PreviewArticleSource source,CancellationToken ct,string? previewTemplate=null,string? ekn=null,ProductData? selected=null) {
         if(!Enum.IsDefined(marker))throw new ArgumentException("Неизвестный маркиратор.");
         ArticleRecord article;
         if(source==PreviewArticleSource.Local) {
@@ -38,7 +58,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             if(candidates.Count>1)throw new InvalidDataException("Макет назначен и рулону, и поддону. Разделите назначения файлов для автоматического выбора данных.");
             if(candidates.Count==1)marker=candidates.Single();else templateKnown=false;
         }
-        var product=article.Product(requireBatch:false);var snapshot=state.Snapshot();
+        var product=selected??article.Product(requireBatch:false);var snapshot=state.Snapshot();
         var fields=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
         fields.TryAdd("ProductCode",product.Code);
@@ -46,7 +66,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         var unit=marker==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
         // ERP's current row can differ from the production snapshot even if its
         // code/batch match. Never graft an old unit's fields onto that row.
-        if(source!=PreviewArticleSource.Local||unit?.Product!=product||snapshot.Product!=product||
+        if(selected is not null||source!=PreviewArticleSource.Local||unit?.Product!=product||snapshot.Product!=product||
             unit.LabelFields is not {} same||article.Fields.Any(p=>p.Value is not null&&same.GetValueOrDefault(p.Key)!=p.Value)||
             article.LocalFields.Any(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(p.Key)&&same.GetValueOrDefault(p.Key)!=p.Value))unit=null;
         if(unit?.LabelFields is {} frozen)foreach(var pair in frozen)fields[pair.Key]=pair.Value;
@@ -106,6 +126,6 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");
         if(!templateKnown)warnings.Add("Открытый файл не найден в назначениях макетов. Используется контекст данных по умолчанию: "+marker+".");
         if(unit is null)warnings.Add("Нет данных текущего изделия. Номер изделия и новые QR/логистические коды для просмотра не создаются.");
-        return new(product,marker,fields,json,warnings.ToArray(),source);
+        return (new(product,marker,fields,json,warnings.ToArray(),source),templateFile);
     }
 }

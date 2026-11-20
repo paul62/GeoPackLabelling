@@ -22,7 +22,7 @@ try {
         $runtime = Get-Content (Join-Path $folder "PackLabelling.$name.runtimeconfig.json") -Raw | ConvertFrom-Json
         if (!$runtime.runtimeOptions.includedFrameworks -or $runtime.runtimeOptions.framework -or $runtime.runtimeOptions.frameworks) { throw "$name requires a shared runtime" }
     }
-    foreach($relative in @('Setup-Local-Database.cmd','Update-Local-Database.cmd','scripts/update-local-db.ps1','Start-PackLabelling.cmd','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','WINDOWS-STARTUP.md',
+    foreach($relative in @('Setup-Local-Database.cmd','Update-Local-Database.cmd','Install-Service.cmd','scripts/install-service.ps1','scripts/update-local-db.ps1','Start-PackLabelling.cmd','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','WINDOWS-STARTUP.md',
         'Configure-Label-Printers.cmd','Transfer-Print-Queues.cmd','LABEL-PRINTER-SETUP.md','Collect-Service-Diagnostics.cmd','SERVICE-DIAGNOSTICS.md','scripts/collect-service-diagnostics.ps1','scripts/setup-local-db.ps1','scripts/setup-sql-express.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql',
         'Service/appsettings.ConnectionCheck.S7.example.json','Service/appsettings.Production.example.json',
         'plc/labeller-s7/01_Types.scl','plc/labeller-s7/02_FB_LABELLER.scl','plc/labeller-s7/DB_Interface.scl','plc/labeller-s7/ApplicatorExample.scl',

@@ -58,9 +58,9 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     private ArticleRecord? _selected;
     private bool _offline;
     public static bool ValidEkn(string ekn)=>ekn.Length is >=6 and <=ArticleFields.EknMaxLength&&
-        !ekn.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c));
+        !ekn.All(c=>c=='0')&&!ekn.Any(c=>char.IsWhiteSpace(c)||char.IsControl(c));
     public static void RequireEkn(string ekn) {
-        if(!ValidEkn(ekn))throw new ArgumentException("EKN должен содержать от 6 до 8 символов без пробелов.");
+        if(!ValidEkn(ekn))throw new ArgumentException("Некорректный EKN. Нужны 6–8 символов. Код из одних нулей запрещён.");
     }
     public static void RequireStoredEkn(string ekn) {
         if(ekn.Length is <1 or >ArticleFields.EknMaxLength)throw new ArgumentException("Некорректный EKN сохранённого артикула.");

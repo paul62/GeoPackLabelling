@@ -11,6 +11,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.Snapshot)return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot()));
         if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
         if(request.Kind==CommandKind.ListWindowsPrinters)return ReadWindowsPrintersAsync(request,ct);
+        if(request.Kind==CommandKind.ReadPlcDb) {
+            var data=state.ReadPlcDb(request.PlcId??"");
+            return Task.FromResult(new UiReply(request.Id,data is not null,data is null?"Нет данных DB.":"",state.Snapshot(),PlcDb:data));
+        }
+        if(request.Kind==CommandKind.ReadSelectedTemplatePreview)return ReadSelectedTemplateAsync(request,ct);
         if(request.Kind==CommandKind.ReadArticlePreview)return ReadArticlePreviewAsync(request,ct);
         if(request.Kind==CommandKind.ListLocalBatches)return ListBatchesAsync(request,ct);
         if(request.Kind==CommandKind.ReadPlcTrace)
@@ -21,6 +26,16 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 ApplicatorJournal:state.ReadApplicatorJournal()));
         // Lazy prevents concurrent GetOrAdd factories from executing the same command twice.
         return ExecuteCachedAsync(request,ct);
+    }
+    private async Task<UiReply> ReadSelectedTemplateAsync(UiRequest request,CancellationToken ct) {
+        var snapshot=state.Snapshot();
+        if(articlePreview is null||request.Marker is not {} marker||string.IsNullOrWhiteSpace(request.ProductCode)||snapshot.Product.Code!=request.ProductCode)
+            return new(request.Id,false,"Макет недоступен.",snapshot);
+        try {
+            var preview=await articlePreview.ReadSelectedTemplateAsync(marker,snapshot.Product,ct);
+            var current=state.Snapshot();
+            return preview is null||current.Product!=snapshot.Product?new(request.Id,false,"Макет недоступен.",current):new(request.Id,true,"",current,preview);
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ReadArticlePreviewAsync(UiRequest request,CancellationToken ct) {
         try {
