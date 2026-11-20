@@ -141,7 +141,7 @@ internal sealed partial class MxlBindingsForm:Form {
     }
     private async Task ChangeQrAsync(){if(_refreshing)return;try{_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},(_qrSource.SelectedItem as FieldChoice)?.Name??"",(int)_qrMargin.Value);await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}}
     private async Task RenderAsync() {
-        if(IsDisposed)return;_renderAgain=true;if(_rendering)return;_rendering=true;_apply.Enabled=false;
+        if(IsDisposed)return;_renderAgain=true;if(_rendering)return;_rendering=true;UpdateApplyButton();
         try {
             do {
                 _renderAgain=false;var bytes=_bytes.ToArray();string profile=ProfileJson;var data=_data;var ct=_stop.Token;
@@ -174,6 +174,8 @@ internal sealed partial class MxlBindingsForm:Form {
         using(var custom=new CustomFieldsForm(_model.ComputedFields,_data?.Fields))custom.CheckEditing();
         await LoadArticlesAsync();if(_client.IsFormTest&&_articles.Items.Count<235)throw new InvalidOperationException("Article dropdown omitted catalog pages.");
         if(_client.IsFormTest){_articles.SelectedItem=_articles.Items.Cast<ArticleChoice>().First(a=>a.Ekn=="000101");await ChooseArticleAsync();if(_data?.Product.Code!="000101")throw new InvalidOperationException("Article dropdown did not read selected facts.");}
+        using(var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            while(_articleLoads>0)await Task.Delay(20,deadline.Token);
         if(!_apply.Enabled)throw new InvalidOperationException("Profile changes did not enable Apply.");
         ApplyChanges();
         if(_apply.Enabled||Applied?.PreviewData?.Fields.GetValueOrDefault("ProductEKN")!="000101"||DialogResult!=DialogResult.None||IsDisposed)

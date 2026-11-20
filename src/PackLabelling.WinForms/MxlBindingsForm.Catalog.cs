@@ -134,7 +134,7 @@ internal sealed partial class MxlBindingsForm {
     }
     private bool HasLooseChanges()=>_savedLoose.GetValueOrDefault(_templateFile??"Макет")!=ProfileJson;
     private void UpdateApplyButton() {
-        if(!IsDisposed)_apply.Enabled=!_rendering&&!_templateLoading&&_articleLoads==0&&HasChanges();
+        if(!IsDisposed)_apply.Enabled=!_templateLoading&&_articleLoads==0&&HasChanges();
     }
 
     private async Task LoadArticlesAsync() {
