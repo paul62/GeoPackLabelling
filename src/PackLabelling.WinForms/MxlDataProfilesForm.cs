@@ -56,7 +56,7 @@ internal sealed class MxlDataProfilesForm:Form {
         _templates.Columns.Add(new DataGridViewTextBoxColumn{Name="file",HeaderText="Макет MXL",ReadOnly=true,FillWeight=160});
         _templates.Columns.Add(new DataGridViewComboBoxColumn{Name="profile",HeaderText="Общий профиль данных"});
         _templates.Columns.Add(new DataGridViewTextBoxColumn{Name="blowMs",HeaderText="Поддув после датчика, мс",ValueType=typeof(string)});
-        _templates.CellValidating+=(_,e)=>{
+        _templates.CellValidating+=(sender,e)=>{
             if(!_loading&&e.ColumnIndex==2&&e.RowIndex>=0&&!TryBlowDuration(e.FormattedValue,out _)){
                 e.Cancel=true;_status.Text="Поддув: укажите 0–10 000 мс.";
             }
