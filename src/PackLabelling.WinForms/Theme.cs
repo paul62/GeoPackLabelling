@@ -21,6 +21,7 @@ internal static class Theme {
         foreach(Control child in control.Controls)Apply(child);
     }
     public static Font Font(int pixels,bool bold=false)=>new("Segoe UI",pixels,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
+    internal static Font ActionFont { get; } = Font(18);
     public static Label Label(string text,int size=18,bool bold=false)=>new() {
         Text=text,Font=Font(size,bold),ForeColor=Ink,BackColor=Color.Transparent,AutoSize=false,AutoEllipsis=true,
         TextAlign=ContentAlignment.MiddleLeft
@@ -28,7 +29,7 @@ internal static class Theme {
     public static Label Value(string text)=>new RoundedValue{Text=text,Font=Font(24),ForeColor=Color.White,BackColor=Blue,
         AutoEllipsis=true,TextAlign=ContentAlignment.MiddleCenter};
     public static Button Button(string text)=>new RoundedButton {
-        Text=text,Font=Font(22),ForeColor=Color.White,BackColor=Blue,FlatStyle=FlatStyle.Flat,Height=56,
+        Text=text,Font=ActionFont,ForeColor=Color.White,BackColor=Blue,FlatStyle=FlatStyle.Flat,Height=56,
         Cursor=Cursors.Hand,UseVisualStyleBackColor=false,FlatAppearance={BorderSize=0}
     };
     public static GraphicsPath Outline(Rectangle bounds,int radius=8) {
@@ -84,7 +85,7 @@ internal sealed class NavigationTab : Button {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool Selected {get=>_selected;set{if(_selected==value)return;_selected=value;Invalidate();}}
     public NavigationTab(string text) {
-        Text=text;Font=Theme.Font(22);FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
+        Text=text;Font=Theme.ActionFont;FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
         UseVisualStyleBackColor=false;BackColor=Theme.Header;Cursor=Cursors.Hand;AccessibleRole=AccessibleRole.PageTab;
         SetStyle(ControlStyles.UserPaint|ControlStyles.Opaque|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
     }

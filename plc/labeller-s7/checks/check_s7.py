@@ -101,18 +101,18 @@ class Checks(unittest.TestCase):
         self.assertEqual(data['Version'],2)
         cmd=data['Structures'][1]
         self.assertEqual([(f['Offset'],f['Bit']) for f in cmd['Fields'] if f['Name'].startswith('Manual')],[(26,0),(26,1),(26,2),(26,3)])
-    def test_winder_reports_ready_for_valid_preparation_request(self):
+    def test_line_ready_depends_on_link_and_line_fault(self):
         p=started()
         self.assertFalse(p.get('LINE_IN.Ready'))
         self.assertTrue(p.status.Ready)
         p.set('LINE_IN.Request',False);p.scan()
-        self.assertFalse(p.status.Ready)
+        self.assertTrue(p.status.Ready)
         p.set('LINE_IN.Request',True)
         p.set('LINE_IN.RequestSequence',9);p.set('LINE_IN.Fault',True);p.scan()
         self.assertFalse(p.status.Ready)
         p.set('LINE_IN.Fault',False);p.set('LINE_IN.ApplyRequest',True)
         p.set('LineMarkingEnabled',False);p.scan()
-        self.assertFalse(p.status.Ready)
+        self.assertTrue(p.status.Ready)
         self.assertFalse(p.status.Request)
         self.assertFalse(p.status.ApplyRequest)
         p.set('LineMarkingEnabled',True);p.pc_auto=False
@@ -120,7 +120,7 @@ class Checks(unittest.TestCase):
         self.assertTrue(p.status.Ready)  # Windows still admits intentional bypasses.
         p.wait(3050)
         self.assertFalse(p.status.Ready)
-        self.assertFalse(started(LINE_FILES[1]).status.Ready)
+        self.assertTrue(started(LINE_FILES[1]).status.Ready)
 
     def test_winder_allocates_one_sequence_for_each_request_of_the_same_roll(self):
         p=started()
@@ -158,10 +158,10 @@ class Checks(unittest.TestCase):
         p.publish_pc().scan();self.assertTrue(p.get('PcConnected'))
         self.assertFalse(p.get('LineMarkingEnabled'));self.assertFalse(p.get('MarkingAvailable'))
         p.command(4,job=9);self.assertFalse(p.get('CommandPulse'))
-    def test_pc_mode_and_pause_never_change_local_hmi_bit_or_emit_commands(self):
+    def test_pc_mode_uses_one_bit_and_never_changes_local_hmi_or_emits_commands(self):
         p=started();p.pc_auto=False
         p.publish_pc(marking=True,automatic=False).scan()
-        self.assertTrue(p.get('PcConnected'));self.assertTrue(p.get('MarkingEnabled'));self.assertFalse(p.get('MarkingAvailable'))
+        self.assertTrue(p.get('PcConnected'));self.assertTrue(p.get('MarkingEnabled'));self.assertTrue(p.get('MarkingAvailable'))
         p.publish_pc(marking=False).scan()
         self.assertTrue(p.get('LineMarkingEnabled'));self.assertFalse(p.get('MarkingEnabled'));self.assertFalse(p.get('PcCommunicationFault'))
         self.assertFalse(p.get('CommandPulse'));self.assertFalse(p.get('CommandRejected'))

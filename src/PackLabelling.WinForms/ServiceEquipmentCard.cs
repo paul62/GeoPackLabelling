@@ -6,9 +6,10 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
     private readonly CpuIndicators _cpu=new();
-    private readonly SignalLamp _mode=new(){Text="СЕРВИСНЫЙ РЕЖИМ",Font=Theme.Font(14)};
+    private readonly CheckBox _manual=new(){Text="Включить управление",Font=Theme.ActionFont,Enabled=false};
+    private readonly SignalLamp _mode=new(){Text="СЕРВИС",Font=Theme.Font(14)};
     private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
-    private readonly SignalLamp[] _exchange=Enumerable.Range(0,8).Select(i=>new SignalLamp{Alarm=i==5,Font=Theme.Font(14)}).ToArray();
+    private readonly SignalLamp[] _exchange=Enumerable.Range(0,6).Select(i=>new SignalLamp{Alarm=i==4,Font=Theme.Font(14)}).ToArray();
     private readonly List<(SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
@@ -18,8 +19,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     public Func<string,string,bool,Task>? OutputRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,16,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
-        Controls.AddRange([_title,_status,_cpu,.._exchange,_alarm,_mode,_inputsTitle,_outputsTitle,_empty]);
+        Controls.AddRange([_title,_status,_cpu,.._exchange,_alarm,_mode,_manual,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
+        _manual.CheckedChanged+=(_,_)=>UpdateCommands();
         _empty.Visible=false;
     }
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
@@ -30,11 +32,13 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _alarm.ForeColor=!known?Theme.Muted:code is null?Theme.Green:Theme.Red;
         _notes.SetToolTip(_alarm,_alarm.Text);
     }
-    public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite) {
+    public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite,bool markingDisabled=false) {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
         bool retainNames=(!online||plc?.CanCommand!=true)&&inputNames.Length==0&&outputNames.Length==0;
         if(!retainNames&&(!_inputNames.SequenceEqual(inputNames)||!_outputNames.SequenceEqual(outputNames)))Rebuild(inputNames,outputNames);
         _view=io;_canWrite=canWrite;
+        _manual.Enabled=online&&markingDisabled;
+        if(!_manual.Enabled||plc?.CanCommand!=true)_manual.Checked=false;
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
         _status.Text=status==PlcCommunicationState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
         _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
@@ -42,9 +46,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _cpu.SetView(plc,online,now);
         _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
         bool known=online&&plc?.CanCommand==true&&io is not null;
-        string[] names=["Запрос","Готов","Этикетка готова","Запрос нанесения","Печать завершена","Авария","ПК → маркировка","ПК → автоприём"];
+        string[] names=["Запрос","Готов","Этикетка готова","Запрос нанесения","Авария","ПК → маркировка"];
         for(int i=0;i<_exchange.Length;i++) {
-            bool? active=!known?null:i==6?plc?.Exchange?.MarkingEnabled:i==7?plc?.Exchange?.AutomaticEnabled:plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==names[i])?.Active;
+            bool? active=!known?null:i==5?plc?.Exchange?.MarkingEnabled:plc?.Exchange?.Signals.FirstOrDefault(s=>s.Name==names[i])?.Active;
             _exchange[i].Text=names[i];_exchange[i].Active=active;
         }
         _mode.Active=known?io!.ServiceModeActive:null;
@@ -54,9 +58,13 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         for(int i=0;i<_outputs.Count;i++) {
             var signal=io?.Outputs.FirstOrDefault(s=>s.Name==_outputNames[i]);var row=_outputs[i];
             row.State.Active=known?signal?.Active:null;
-            row.Command.Text=(signal?.Requested??signal?.Active)==true?"ВЫКЛЮЧИТЬ":"ВКЛЮЧИТЬ";row.Command.Enabled=known&&canWrite&&signal is not null;
+            row.Command.Text=(signal?.Requested??signal?.Active)==true?"ВЫКЛЮЧИТЬ":"ВКЛЮЧИТЬ";row.Command.Enabled=known&&canWrite&&_manual.Checked&&signal is not null;
         }
         _empty.Visible=_inputs.Count==0&&_outputs.Count==0;
+    }
+    private void UpdateCommands() {
+        for(int i=0;i<_outputs.Count;i++)
+            _outputs[i].Command.Enabled=_canWrite&&_manual.Checked&&_view?.Outputs.Any(s=>s.Name==_outputNames[i])==true;
     }
     private void Rebuild(string[] inputs,string[] outputs) {
         SuspendLayout();
@@ -67,11 +75,11 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
             foreach(string name in inputs){var label=new SignalLamp{Text=name,Font=Theme.Font(14)};_inputs.Add(label);Controls.Add(label);}
             foreach(string name in outputs) {
                 var state=new SignalLamp{Text=name,Font=Theme.Font(15),AccessibleName=name};
-                var command=Theme.Button("ВКЛЮЧИТЬ");command.Font=Theme.Font(15);command.AccessibleName=name;command.Enabled=false;
+                var command=Theme.Button("ВКЛЮЧИТЬ");command.AccessibleName=name;command.Enabled=false;
                 string captured=name;
                 command.Click+=async(_,_)=> {
                     var view=_view;var signal=view?.Outputs.FirstOrDefault(x=>x.Name==captured);
-                    if(!_canWrite||view is null||signal is null||OutputRequested is null)return;
+                    if(!_canWrite||!_manual.Checked||view is null||signal is null||OutputRequested is null)return;
                     await OutputRequested(view.PlcId,captured,!(signal.Requested??signal.Active));
                 };
                 _outputs.Add((state,command));Controls.AddRange([state,command]);
@@ -91,12 +99,13 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         Place(_cpu,full-cpuWidth,y,cpuWidth,23);
         y+=24;
         Place(_status,0,y,half,20);
+        Place(_mode,right,y,full-right,20);
         y+=21;
         for(int i=0;i<_exchange.Length;i++)
             Place(_exchange[i],i%2*right,y+i/2*lampHeight,half,lampHeight);
         y+=(_exchange.Length+1)/2*lampHeight+3;
         Place(_alarm,0,y,half,21);
-        Place(_mode,right,y,full-right,21);
+        Place(_manual,right,y,full-right,21);
         y+=23;
         int inputWidth=(full-gap)*2/5,outputsLeft=inputWidth+gap;
         int outputWidth=(full-outputsLeft-gap)/2;

@@ -4,13 +4,27 @@ using PackLabelling.Infrastructure;
 
 internal static class ApplicationRecoveryChecks {
     private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    private static async Task RequireRecovery(Task attempt) {
+        try {await attempt.WaitAsync(TimeSpan.FromSeconds(6));}
+        catch(ApplicationRecoveryRequiredException){return;}
+        throw new Exception("Expected an operator decision.");
+    }
+    private static async Task<Task> Retry(Fixture f,MarkerId marker) {
+        var pending=(await f.Repository.ReadRollRecoveriesAsync(default)).Single();
+        Check(pending.Marker==marker,"Recovery addressed the wrong applicator.");
+        Check(f.Markers[marker].TryQueue(MarkerAction.RetryApplication,"operator-repeat",null,out var done,failedJob:pending.JobId),"Operator retry was not queued.");
+        return done;
+    }
     public static async Task TwoAttempts() {
         foreach(int failures in new[]{1,2}) {
-            await using var f=new Fixture(recoveries:true);f.Plcs[MarkerId.Roll].ApplyFailures=failures;await f.Start();
+            await using var f=new Fixture(recoveries:true);
+            f.Plcs[MarkerId.Roll].ApplyFailures=failures;await f.Start();
             var unit=f.Roll with{LabelFields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>().Add("УникКод","UNCHANGED-QR000000000000000")};
-            f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"retry-apply",unit,out var done);
-            try{await done.WaitAsync(TimeSpan.FromSeconds(6));Check(failures==1,"Two failures completed without operator input.");}
-            catch(ApplicationRecoveryRequiredException){Check(failures==2,"First failure did not get its second attempt.");}
+            Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"retry-apply",unit,out var done),"Queue rejected.");
+            await RequireRecovery(done);
+            Check(f.Printers[MarkerId.Roll].Calls==1&&f.Plcs[MarkerId.Roll].Applications==1,"The failed cycle reprinted without a decision.");
+            var retry=await Retry(f,MarkerId.Roll);
+            if(failures==1)await retry.WaitAsync(TimeSpan.FromSeconds(6));else await RequireRecovery(retry);
             Check(f.Plcs[MarkerId.Roll].Applications==2&&f.Printers[MarkerId.Roll].Calls==2,"Wrong application/print attempt count.");
             Check(f.Repository.Jobs.All(j=>j.Unit.LabelFields!["УникКод"]=="UNCHANGED-QR000000000000000"),"Retry changed the code.");
             var pending=await f.Repository.ReadRollRecoveriesAsync(default);
@@ -20,7 +34,9 @@ internal static class ApplicationRecoveryChecks {
     public static async Task PalletSides() {
         foreach(var id in new[]{MarkerId.PalletSide1,MarkerId.PalletSide2}) {
             await using var f=new Fixture(recoveries:true);f.Plcs[id].ApplyFailures=1;await f.Start();
-            f.Markers[id].TryQueue(MarkerAction.PrintAndApply,"pallet-attempt",f.Pallet,out var done);await done.WaitAsync(TimeSpan.FromSeconds(6));
+            Check(f.Markers[id].TryQueue(MarkerAction.PrintAndApply,"pallet-attempt",f.Pallet,out var done),"Queue rejected.");
+            await RequireRecovery(done);
+            await (await Retry(f,id)).WaitAsync(TimeSpan.FromSeconds(6));
             Check(f.Plcs[id].Applications==2&&f.Plcs.Where(p=>p.Key!=id).All(p=>p.Value.Applications==0),"A pallet retry moved another applicator.");
         }
     }
@@ -33,7 +49,6 @@ internal static class ApplicationRecoveryChecks {
             plc.ApplyFailures=1;
             f.Settings.PrepareAckTimeoutMs=1000;
             f.Settings.PrintedTimeoutMs=1000;
-            f.Settings.Markers[0].MaxPrintAttempts=3;
             beforeRetry=()=>{
                 if(failure=="permit")plc.IssuePrintPermit=false;
                 if(failure=="confirmation")plc.ConfirmPrint=false;
@@ -41,10 +56,12 @@ internal static class ApplicationRecoveryChecks {
             };
             await f.Start();
             Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"retry-"+failure,f.Roll,out var done),"Queue rejected.");
-            try {
-                await done.WaitAsync(TimeSpan.FromSeconds(6));
-                throw new Exception("Retry preparation failure was accepted: "+failure);
-            } catch(ApplicationRecoveryRequiredException) { }
+            await RequireRecovery(done);
+            var retry=await Retry(f,MarkerId.Roll);
+            bool failed=false;
+            try {await retry.WaitAsync(TimeSpan.FromSeconds(6));}
+            catch(Exception ex) when(ex is TimeoutException or IOException) {failed=true;}
+            Check(failed,"Retry preparation failure was accepted: "+failure);
             Check(plc.Applications==1,"An unconfirmed retry moved the applicator: "+failure);
             Check(printer.Calls==(failure=="permit"?1:2),"Retry printed without permission or repeated an uncertain delivery: "+failure);
             Check(f.Repository.Jobs.Length==2&&f.Repository.Jobs.All(j=>j.Stage==JobStage.Uncertain),"Failed retry lost its durable audit: "+failure);

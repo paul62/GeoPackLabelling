@@ -78,18 +78,17 @@ public sealed class EquipmentOptions {
             throw new ArgumentException("A physical PLC must have one connection worker; adapt multiple areas instead of duplicating its endpoint.");
         if(!Simulation && Markers.Where(m=>m.Transport!="WindowsDriver"&&!string.IsNullOrWhiteSpace(m.Host)).GroupBy(m=>m.Host.ToUpperInvariant()).Any(g=>g.Count()>1))
             throw new ArgumentException("A physical network printer must have one serial queue.");
-        if(!Simulation && Markers.Where(m=>m.Transport=="WindowsDriver").GroupBy(m=>m.WindowsPrinterName,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
+        if(!Simulation && Markers.Where(m=>m.Transport=="WindowsDriver"&&!string.IsNullOrWhiteSpace(m.WindowsPrinterName)).GroupBy(m=>m.WindowsPrinterName,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))
             throw new ArgumentException("One Windows printer queue cannot be shared by multiple marker workers.");
         foreach (var m in Markers) {
-            if(m.MaxPrintAttempts is <1 or >5 || m.PrintRetryDelayMs is <100 or >30000)throw new ArgumentException("Некорректное число попыток печати или задержка повтора.");
             if(m.SendTimeoutMs is <100 or >120000)throw new ArgumentException("Invalid printer timeout.");
             if(m.Transport=="WindowsDriver") {
-                if(string.IsNullOrWhiteSpace(m.WindowsPrinterName)||m.WindowsPrinterName.Length>256||
+                if((!allowUnconfiguredDevices&&!Simulation&&string.IsNullOrWhiteSpace(m.WindowsPrinterName))||m.WindowsPrinterName.Length>256||
                     m.WindowsPrinterName.Contains("REPLACE",StringComparison.OrdinalIgnoreCase)||
                     m.WindowsDpi is not (203 or 300 or 406))
                     throw new ArgumentException("Для WindowsDriver задайте очередь WindowsPrinterName и её DPI (203/300/406).");
             } else if(m.Port<1||m.Port>65535)throw new ArgumentException("Invalid printer port.");
-            if (!Simulation && ((m.Transport!="WindowsDriver" && ((!allowUnconfiguredDevices&&string.IsNullOrWhiteSpace(m.Host))||m.Host.Contains("REPLACE"))) || (string.IsNullOrWhiteSpace(m.TemplateFile)&&ErpArticles.Templates.Count==0)))
+            if (!Simulation && ((m.Transport!="WindowsDriver" && ((!allowUnconfiguredDevices&&string.IsNullOrWhiteSpace(m.Host))||m.Host.Contains("REPLACE"))) || (m.Transport!="WindowsDriver"&&string.IsNullOrWhiteSpace(m.TemplateFile)&&ErpArticles.Templates.Count==0)))
                 throw new ArgumentException($"Configure printer and template for {m.Id}.");
             if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
                 throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");
@@ -176,7 +175,7 @@ public sealed class MarkerOptions {
     public MarkerId Id { get; set; }
     public string ApplicatorPlcId { get; set; } = "";
     public string Host { get; set; } = "";
-    public string Transport { get; set; } = "Ftp";
+    public string Transport { get; set; } = "WindowsDriver";
     public string AvailabilityMode {get;set;}="Default";
     public string WindowsPrinterName { get; set; } = "";
     public int WindowsDpi { get; set; } = 300;
@@ -188,8 +187,6 @@ public sealed class MarkerOptions {
     public string MxlProfileFile { get; set; } = "";
     public string Encoding { get; set; } = "utf-8";
     public int SendTimeoutMs { get; set; } = 8000;
-    public int MaxPrintAttempts {get;set;}=1;
-    public int PrintRetryDelayMs {get;set;}=1000;
 }
 
 

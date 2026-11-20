@@ -24,7 +24,7 @@ internal static class PalletPositionChecks {
             f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Pallet,false);
             await f.Start();f.State.SetDatabase(true);
             var enabled=disabled==MarkerId.PalletSide1?MarkerId.PalletSide2:MarkerId.PalletSide1;
-            f.State.SetMarking(UnitKind.Pallet,true,enabled);
+            f.State.SetMarking(UnitKind.Pallet,true,enabled);f.State.ResetCycleHold(enabled);
             Check(f.State.PcStatus(PlcRole.PalletLine,1,1).MarkingEnabled==(enabled==MarkerId.PalletSide1)&&
                 f.State.PcStatus(PlcRole.PalletLine,1,1,1).MarkingEnabled==(enabled==MarkerId.PalletSide2),
                 "The pallet PLC got a marking setting for the wrong position.");

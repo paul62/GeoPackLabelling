@@ -43,7 +43,10 @@ public interface IPrintArtifactStore {
 }
 
 // Persist the exact outgoing bytes and PNG before the printer is announced or contacted.
-public sealed class ArchivedPrintRenderer(IPreparedPrintRenderer renderer,IPrintArtifactStore store,RuntimeState state) : IPrintRenderer {
+public sealed class ArchivedPrintRenderer(IPreparedPrintRenderer renderer,IPrintArtifactStore store,RuntimeState state) : IPrintRenderer,IPrintTemplateValidator {
+    public void ValidateTemplate(UnitData unit,MarkerId marker) {
+        if(renderer is IPrintTemplateValidator validator)validator.ValidateTemplate(unit,marker);
+    }
     public async Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct) {
         state.ClearPreview(job.Marker);
         var artifact=await store.ReadArtifactAsync(job.Id,ct);

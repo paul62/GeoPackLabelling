@@ -11,6 +11,7 @@ internal sealed class S7Protocol(PlcOptions options,
     private readonly SemaphoreSlim _gate=new(1,1);
     private LabellerUdtValue? _lastStatus;
     private uint _pcRevision;
+    private bool? _lastPublishedMarking;
     private byte[]? _lastCommandBody;
     internal Action<PlcDbSnapshot>? SnapshotRead;
     private static readonly (string Name,string Field)[] Inputs=[("Дома","HomePosition"),("Этикетка","LabelPresent"),("Подушка","PadContact"),("Нижнее положение","LowerPosition")];
@@ -122,7 +123,7 @@ internal sealed class S7Protocol(PlcOptions options,
     }
     public async Task WriteAsync(PlcCommand command,CancellationToken ct) {
         bool valid=IsLine?command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject or PlcCommandCode.Prepared:
-            command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset or PlcCommandCode.PrintDispatched;
+            command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset;
         if(!valid||command.JobSequence==0||command.ExpectedRunEpoch==0)
             throw new ArgumentException("Команда требует корректный код, номер задания и подтверждённую RUN-эпоху.");
         await _gate.WaitAsync(ct);
@@ -151,11 +152,17 @@ internal sealed class S7Protocol(PlcOptions options,
             var status=_lastStatus??throw new IOException("Состояние блока ПЛК ещё не прочитано.");
             if(!status.Get<bool>("ProgramRunning")||status.Get<uint>("RunEpoch")!=value.RunEpoch)
                 throw new IOException("ПЛК перезапущен перед передачей состояния ПК.");
+            if(!IsLine&&value.MarkingEnabled&&(_lastPublishedMarking!=true||status.Get<bool>("ServiceModeActive"))) {
+                foreach(var (_,field) in Outputs) {
+                    var command=S7NativeCodec.Address("HMI_CMD","Manual"+field);
+                    await writeBit(command.Byte,command.Bit,false,ct);
+                }
+            }
             var(preparing,committed)=Next(_pcRevision);
             byte[] counter=new byte[4],state=new byte[6],revision=new byte[4];
             BinaryPrimitives.WriteUInt32BigEndian(counter,value.Heartbeat);
             BinaryPrimitives.WriteUInt32BigEndian(state,value.RunEpoch);
-            state[4]=(byte)((value.MarkingEnabled?1:0)|(value.AutomaticEnabled?2:0)|(value.PrinterManaged?4:0)|(value.PrinterReady?8:0));
+            state[4]=value.MarkingEnabled?(byte)1:(byte)0;
             int rev=S7NativeCodec.Address("HMI_CMD","PcStateRevision").Byte;
             int heartbeat=S7NativeCodec.Address("HMI_CMD","PcHeartbeat").Byte;
             int stateOffset=S7NativeCodec.Address("HMI_CMD","PcRunEpoch").Byte;
@@ -167,6 +174,7 @@ internal sealed class S7Protocol(PlcOptions options,
             BinaryPrimitives.WriteUInt32BigEndian(revision,committed);
             ct.ThrowIfCancellationRequested();await write(rev,revision,ct);
             _pcRevision=committed;
+            _lastPublishedMarking=value.MarkingEnabled;
         } finally {_gate.Release();}
     }
     public async Task<uint> WriteSettingsAsync(LabellerUdtValue settings,uint expectedRevision,uint expectedRunEpoch,CancellationToken ct) {
@@ -189,7 +197,7 @@ internal sealed class S7Protocol(PlcOptions options,
     }
     private static void ValidateSettings(LabellerUdtValue s) {
         new ApplicatorParameters{BlowLeadMs=s.Get<int>("BlowLead_ms"),PrintTimeoutMs=s.Get<int>("PrintTimeout_ms"),
-            LabelArrivalTimeoutMs=s.Get<int>("LabelArrivalTimeout_ms"),ForwardTimeoutMs=s.Get<int>("ForwardTimeout_ms"),
+            ForwardTimeoutMs=s.Get<int>("ForwardTimeout_ms"),
             ReturnTimeoutMs=s.Get<int>("ReturnTimeout_ms"),LabelReleaseDelayMs=s.Get<int>("LabelReleaseDelay_ms")}.Validate();
         if(s.Get<int>("AwaitApplyTimeout_ms") is <1000 or >3600000||s.Get<int>("ManualMaxOn_ms") is <100 or >10000||
             s.Get<int>("PcWatchdogTimeout_ms") is <1000 or >60000||!s.Get<bool>("PcWatchdogEnabled"))

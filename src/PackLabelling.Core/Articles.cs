@@ -106,9 +106,16 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         return cached;
     }
     public void ClearSelectedArticle()=>_selected=null;
+    public async Task RefreshSelectedTemplatesAsync(string code,CancellationToken ct) {
+        if(_selected?.Code!=code)return;
+        var saved=await local.ReadArticleAsync(code,ct);
+        if(saved is null||_selected is not {} selected||selected.Code!=code)return;
+        _selected=selected with{LocalFields=ManualArticles.WithTemplates(selected.LocalFields,ManualArticles.Templates(saved.LocalFields))};
+        state.Article(new(code,_offline,saved.CachedUtc),ManualArticles.Templates(saved.LocalFields));
+    }
     public void SelectArticle(ArticleRecord article,bool offline=false,bool snapshot=false) {
         state.Batches?.ObserveSelection(article);
-        _selected=article;_offline=offline;state.Article(new(article.Code,offline,article.CachedUtc));
+        _selected=article;_offline=offline;state.Article(new(article.Code,offline,article.CachedUtc),ManualArticles.Templates(article.LocalFields));
         state.Log("Артикул",snapshot?article.Code+" — восстановлен подтверждённый локальный снимок партии.":offline?article.Code+" — выбран из локальной базы.":article.Code+" — прочитан из ERP и обновлён локально.",snapshot?"Локальный снимок":offline?"Автономно":"ERP");
     }
     public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
@@ -123,7 +130,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(manual?.IsManual==true) {
             if(state.Batches is {} batches)manual=batches.ApplyStoredManualBatch(manual);
             state.Batches?.ObserveSelection(manual);
-            var manualProduct=manual.Product();_selected=manual;_offline=true;state.Article(new(manual.Code,true,manual.CachedUtc));
+            var manualProduct=manual.Product();_selected=manual;_offline=true;state.Article(new(manual.Code,true,manual.CachedUtc),ManualArticles.Templates(manual.LocalFields));
             state.Log("Артикул",manual.Code+" — выбран артикул, созданный вручную.","Локально");return manualProduct;
         }
         if(!options.ErpArticles.Enabled){if(manual is not null){RequireFresh(manual);if(state.Batches is {} batches)manual=batches.ApplyStoredManualBatch(manual);SelectArticle(manual,true);return manual.Product();}_selected=null;return await jobs.GetProductAsync(code,ct);}
@@ -147,9 +154,10 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из ERP: "+article.Code);
     }
     public async Task TryRestoreConfirmedProductAsync(string code,CancellationToken ct) {
-        var batches=state.Batches;if(batches is null||!string.IsNullOrWhiteSpace(state.Snapshot().Product.Code))return;
+        var batches=state.Batches;
+        if(batches is null||!ValidEkn(code)||!state.NeedsConfirmedProductRestore(code))return;
         var original=local is IArticleBatchStore history?await history.ReadActiveArticleAsync(ct):null;if(original is null)return;
-        batches.ObserveHistory(original);if(!ValidEkn(code)||original.Ekn!=code)return;
+        batches.ObserveHistory(original);if(original.Ekn!=code)return;
         var active=batches.ApplyStoredManualBatch(original);var stamp=batches.Read(active);
         if(stamp is null||stamp.ShiftKey!=batches.Current.Key||stamp.Product!=active.Product()||stamp.SourceHash!=BatchCoordinator.Fingerprint(active))return;
         state.TryRestoreConfirmedProduct(active.Product(),()=>SelectArticle(active,stamp.Manual,snapshot:true));
@@ -167,6 +175,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(string.IsNullOrWhiteSpace(number)||number.Length>64)throw new ArgumentException("Не задан номер изделия.");
         var fields=ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
         foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+        foreach(var marker in Enum.GetValues<MarkerId>().Where(m=>(m==MarkerId.Roll)==(kind==UnitKind.Roll)))
+            fields=state.FreezeArticleLayout(marker,article.Code,fields.ToImmutable()).ToBuilder();
         fields.TryAdd("ProductCode",article.Code); // Existing label profiles can still bind the old field name.
         foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
         void Bind(string target,string source){if(article.Value(source) is {} value)fields[target]=value;}

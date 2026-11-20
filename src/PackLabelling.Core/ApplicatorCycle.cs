@@ -2,36 +2,36 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public enum ApplicatorStep : byte { Idle=0, AirAssist=5, Printing=10, AwaitingApply=20, Forward=30, Returning=40, Fault=250 }
+public enum ApplicatorStep : byte { Idle=0, AirAssist=5, Printing=10, BlowAfterSensor=12, VacuumOverlap=15, AwaitingApply=20, Forward=30, Returning=40, Fault=250 }
 public enum ApplicatorFault : ushort {
     None=0, LabelBeforePrint=1, PadBeforePrint=2, NotHome=3, LowerLimit=4,
     PrintTimeout=5, NoLabelAfterPrint=6, LabelLost=7, ForwardTimeout=8,
     LabelNotReleased=9, ReturnTimeout=10, PermissionLost=11, RestartRequired=12,
     PrintFinishedStuck=13, SensorConflict=14, InvalidParameters=15, PcHeartbeatLost=16,
     PrinterNotReady=17, ApplyRequestTimeout=18, ApplyPermissionLost=19, ConflictingServiceCommands=20,
-    ServiceTimeout=21, ServiceDuringCycle=22, EpochExhausted=23
+    ServiceTimeout=21, ServiceDuringCycle=22, EpochExhausted=23, NoMarkingObject=24, PcLinkUnstable=25
 }
 public sealed class ApplicatorParameters {
     public int BlowLeadMs {get;set;}=100;
     public int PrintTimeoutMs {get;set;}=15000;
-    public int LabelArrivalTimeoutMs {get;set;}=1000;
     public int ForwardTimeoutMs {get;set;}=5000;
     public int ReturnTimeoutMs {get;set;}=5000;
     public int LabelReleaseDelayMs {get;set;}=300;
     public void Validate() {
-        if(BlowLeadMs is <20 or >3000 || PrintTimeoutMs is <100 or >120000 || LabelArrivalTimeoutMs is <50 or >10000 ||
+        if(BlowLeadMs is <20 or >3000 || PrintTimeoutMs is <100 or >120000 ||
             ForwardTimeoutMs is <100 or >60000 || ReturnTimeoutMs is <100 or >60000 ||
             LabelReleaseDelayMs is <20 or >10000 || LabelReleaseDelayMs>=ReturnTimeoutMs)
             throw new ArgumentException("Некорректные таймеры цикла аппликатора.");
     }
 }
 public sealed record ApplicatorInputs(bool Home=true,bool Label=false,bool PadContact=false,bool LowerLimit=false,
-    bool PrintFinished=false,bool Permit=true,bool Enable=true);
+    bool Enable=true);
 
 // Executable reference model for simulation/tests. Physical outputs are controlled by the PLC FB.
 public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
-    private long _age,_finishAge;
-    private bool _finished,_leftHome,_resetHold;
+    private long _age;
+    private uint _blowAfterSensorMs;
+    private bool _leftHome,_resetHold;
     private ApplicatorFault _returnFault;
     public ApplicatorStep Step {get;private set;}=ApplicatorStep.Idle;
     public ApplicatorFault Fault {get;private set;}
@@ -39,11 +39,11 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public uint PrintedSequence {get;private set;}
     public uint AppliedSequence {get;private set;}
     public uint PrintPermitSequence {get;private set;}
-    public bool Blow=>Step is ApplicatorStep.AirAssist or ApplicatorStep.Printing;
-    public bool Vacuum=>Step is ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
+    public bool Blow=>Step is ApplicatorStep.AirAssist or ApplicatorStep.Printing or ApplicatorStep.BlowAfterSensor or ApplicatorStep.VacuumOverlap;
+    public bool Vacuum=>Step is ApplicatorStep.VacuumOverlap or ApplicatorStep.AwaitingApply or ApplicatorStep.Forward;
     public bool ForwardValve=>Step==ApplicatorStep.Forward;
     public bool BackValve(ApplicatorInputs input)=>input.Enable&&!ForwardValve;
-    public bool Ready=>!_resetHold&&(Step is ApplicatorStep.Idle or ApplicatorStep.AwaitingApply);
+    public bool Ready=>Step!=ApplicatorStep.Fault;
     public bool LabelReady=>Step==ApplicatorStep.AwaitingApply;
     public bool SuccessPulse {get;private set;}
     private void Go(ApplicatorStep step){Step=step;_age=0;}
@@ -52,22 +52,21 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
         if(elapsedMs<0)throw new ArgumentOutOfRangeException(nameof(elapsedMs));
         SuccessPulse=false;_age=Math.Min(int.MaxValue,_age+(long)elapsedMs);
         if(firstScan||(command?.Code==PlcCommandCode.Reset&&Step==ApplicatorStep.Fault)) {
-            Fault=ApplicatorFault.None;PrintPermitSequence=0;_finished=false;_leftHome=false;
+            Fault=ApplicatorFault.None;PrintPermitSequence=0;_leftHome=false;
             _resetHold=true;_returnFault=ApplicatorFault.None;Go(ApplicatorStep.Idle);return;
         }
         try{parameters.Validate();}catch(ArgumentException){if(!_resetHold)Alarm(ApplicatorFault.InvalidParameters);return;}
         if(_resetHold) {
-            if(!input.Enable||!input.Permit||!input.Home||input.Label||input.PadContact||input.LowerLimit||input.PrintFinished)return;
-            _resetHold=false;
+            if(input.Enable&&input.Home&&!input.Label&&!input.PadContact&&!input.LowerLimit)_resetHold=false;
+            else if(command?.Code!=PlcCommandCode.AnnouncePrint||!input.Enable)return;
         }
-        if(!input.Enable||!input.Permit){Alarm(ApplicatorFault.PermissionLost);return;}
+        if(!input.Enable){Alarm(ApplicatorFault.PermissionLost);return;}
         if(command?.Code==PlcCommandCode.AnnouncePrint&&Step==ApplicatorStep.Idle&&command.JobSequence>ActiveJob) {
             if(input.Label){Alarm(ApplicatorFault.LabelBeforePrint);return;}
             if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);return;}
             if(!input.Home){Alarm(ApplicatorFault.NotHome);return;}
             if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);return;}
-            if(input.PrintFinished){Alarm(ApplicatorFault.PrintFinishedStuck);return;}
-            ActiveJob=command.JobSequence;PrintPermitSequence=0;_finished=false;_finishAge=0;_leftHome=false;Go(ApplicatorStep.AirAssist);
+            ActiveJob=command.JobSequence;PrintPermitSequence=0;_blowAfterSensorMs=command.RequestSequence<=10000?command.RequestSequence:0;_leftHome=false;Go(ApplicatorStep.AirAssist);
             return;
         }
         switch(Step) {
@@ -76,18 +75,21 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
                 else if(input.PadContact)Alarm(ApplicatorFault.PadBeforePrint);
                 else if(!input.Home)Alarm(ApplicatorFault.NotHome);
                 else if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
-                else if(input.PrintFinished)Alarm(ApplicatorFault.PrintFinishedStuck);
                 else if(_age>=parameters.BlowLeadMs){PrintPermitSequence=ActiveJob;Go(ApplicatorStep.Printing);}
                 break;
             case ApplicatorStep.Printing:
                 if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);break;}
                 if(!input.Home){Alarm(ApplicatorFault.NotHome);break;}
                 if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);break;}
-                if(input.PrintFinished&&!_finished){_finished=true;_finishAge=0;}
-                else if(_finished)_finishAge=Math.Min(int.MaxValue,_finishAge+elapsedMs);
-                if(_finished&&input.Label){PrintedSequence=ActiveJob;Go(ApplicatorStep.AwaitingApply);}
-                else if(_finished&&_finishAge>=parameters.LabelArrivalTimeoutMs)Alarm(ApplicatorFault.NoLabelAfterPrint);
-                else if(!_finished&&_age>=parameters.PrintTimeoutMs)Alarm(ApplicatorFault.PrintTimeout);
+                if(_age>=parameters.PrintTimeoutMs)Alarm(ApplicatorFault.NoLabelAfterPrint);
+                else if(input.Label)Go(_blowAfterSensorMs==0?ApplicatorStep.VacuumOverlap:ApplicatorStep.BlowAfterSensor);
+                break;
+            case ApplicatorStep.BlowAfterSensor:
+            case ApplicatorStep.VacuumOverlap:
+                if(!input.Label)Alarm(ApplicatorFault.LabelLost);
+                else if(!input.Home||input.PadContact||input.LowerLimit)Alarm(ApplicatorFault.SensorConflict);
+                else if(Step==ApplicatorStep.BlowAfterSensor&&_age>=_blowAfterSensorMs)Go(ApplicatorStep.VacuumOverlap);
+                else if(Step==ApplicatorStep.VacuumOverlap&&_age>=100){PrintedSequence=ActiveJob;Go(ApplicatorStep.AwaitingApply);}
                 break;
             case ApplicatorStep.AwaitingApply:
                 if(!input.Label){Alarm(ApplicatorFault.LabelLost);break;}
@@ -98,8 +100,8 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
                 break;
             case ApplicatorStep.Forward:
                 if(!input.Home)_leftHome=true;
-                if(input.LowerLimit)Alarm(ApplicatorFault.LowerLimit);
-                else if(input.PadContact&&(input.Home||!_leftHome))Alarm(ApplicatorFault.SensorConflict);
+                if((input.PadContact||input.LowerLimit)&&(input.Home||!_leftHome))Alarm(ApplicatorFault.SensorConflict);
+                else if(input.LowerLimit&&!input.PadContact)Alarm(ApplicatorFault.NoMarkingObject);
                 else if(!input.Label&&input.Home)Alarm(ApplicatorFault.LabelLost);
                 else if(input.PadContact||!input.Label) {
                     if(!input.Label)_returnFault=ApplicatorFault.LabelLost;
@@ -125,7 +127,7 @@ public static class ApplicatorAlarms {
         ApplicatorFault.NotHome=>"Аппликатор не в начальном положении",
         ApplicatorFault.LowerLimit=>"Нижнее положение при движении вперёд",
         ApplicatorFault.PrintTimeout=>"Нет подтверждения окончания печати",
-        ApplicatorFault.NoLabelAfterPrint=>"Нет этикетки после окончания печати",
+        ApplicatorFault.NoLabelAfterPrint=>"Нет этикетки за время печати",
         ApplicatorFault.LabelLost=>"Потеря этикетки до контакта с изделием",
         ApplicatorFault.ForwardTimeout=>"Тайм-аут движения вперёд",
         ApplicatorFault.LabelNotReleased=>"Этикетка не снята с подушки",
@@ -143,6 +145,8 @@ public static class ApplicatorAlarms {
         ApplicatorFault.ServiceTimeout=>"Истекло допустимое время включения сервисного выхода",
         ApplicatorFault.ServiceDuringCycle=>"Сервисный режим включён во время цикла",
         ApplicatorFault.EpochExhausted=>"Исчерпан счётчик запусков блока обмена",
+        ApplicatorFault.NoMarkingObject=>"Нет объекта маркировки",
+        ApplicatorFault.PcLinkUnstable=>"Нестабильная связь",
         _=>"Авария аппликатора: "+(ushort)fault
     };
 }

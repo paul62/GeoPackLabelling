@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -25,9 +25,9 @@ $info=Get-Content (Join-Path $package 'build-info.json') -Raw | ConvertFrom-Json
 $config=Get-Content (Join-Path $package 'Service/appsettings.json') -Raw | ConvertFrom-Json
 $contract=Get-Content (Join-Path $package 'plc/labeller-s7/s7-contract.json') -Raw | ConvertFrom-Json
 if($contract.Version -ne 2 -or $contract.TotalBytes -ne 352 -or $info.PlcNativeLayout -ne 2 -or !$info.PcWatchdog -or !$info.CheckboxOnlyControl -or !$info.AdministratorSettings -or !$info.RegistryConfiguration){throw 'PC watchdog release requires native S7 layout 2 and its migration instructions.'}
-if($info.Version -cne $tag.Substring(1) -or !$info.VisualMxlBindings -or !$info.VisualBindingEditorV2 -or !$info.ConfigurableQrMargin -or !$info.ConfigurableApplicatorOrder){throw 'Release version or visual MXL editor metadata mismatch.'}
+if($info.Version -cne $tag.Substring(1) -or !$info.VisualMxlBindings -or !$info.VisualBindingEditorV2 -or !$info.ConfigurableQrMargin){throw 'Release version or visual MXL editor metadata mismatch.'}
 if($info.Commit -cne $source -or !$info.SelfContained -or $config.Simulation -or $config.ConnectionString -or $config.LocalSqlConnectionString){throw 'Package source/defaults mismatch.'}
-if(@($config.Plcs|Where-Object Protocol -CNE 'S7').Count -ne 0 -or @($config.Markers|Where-Object Transport -CNE 'Tcp').Count -ne 0){throw 'No-cost bench must default to S7 and direct TCP printing.'}
+if(@($config.Plcs|Where-Object Protocol -CNE 'S7').Count -ne 0 -or @($config.Markers|Where-Object Transport -CNE 'WindowsDriver').Count -ne 0){throw 'No-cost bench must default to S7 and Windows driver printing.'}
 $licenses=Get-Content (Join-Path $package 'ThirdPartyLicenses/inventory.json') -Raw|ConvertFrom-Json
 if(!$licenses.Accepted -or @($licenses.ReviewRequired).Count -ne 0){throw 'Package license inventory was not accepted.'}
 if(Test-Path (Join-Path $package 'Start-Demo.cmd')){throw 'Test launcher found in the production package.'}
@@ -57,7 +57,7 @@ if($LASTEXITCODE -ne 0){throw 'SCL archive creation failed.'}
 $sclArchives=@(Get-ChildItem artifacts/PLC -File -Filter 'PackLabelling-PLC-S7-v*-SCL.zip')
 if($sclArchives.Count -ne 1){throw 'Expected one versioned SCL archive.'}
 $sclArchive=$sclArchives[0]
-[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='Tcp';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
+[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='WindowsDriver';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
 if($LASTEXITCODE -eq 0) {

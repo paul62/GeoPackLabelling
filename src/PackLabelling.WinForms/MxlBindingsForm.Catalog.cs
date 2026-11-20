@@ -7,10 +7,15 @@ namespace PackLabelling.WinForms;
 
 internal sealed partial class MxlBindingsForm {
     private sealed record TemplateChoice(string Name,string? Path){public override string ToString()=>Name;}
-    private sealed record ProfileChoice(string? Name){public override string ToString()=>Name??"Текущий";}
+    private sealed record ProfileChoice(string? Name){public override string ToString()=>Name??"Без профиля";}
     private sealed record ArticleChoice(string? Ekn,string Name,PreviewArticleSource Source){public override string ToString()=>Source==PreviewArticleSource.ErpCurrent?(Ekn is null?"ERP · Текущая продукция":"ERP · "+Ekn+" · "+Name):Ekn+" · "+Name;}
     private MxlDataProfileCatalog? _catalog;
     private string _templateRoot="";
+    private readonly Dictionary<string,string> _changedProfiles=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,string> _savedProfiles=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string,string> _savedLoose=new(StringComparer.OrdinalIgnoreCase);
+    private int _templateVersion;
+    private bool _templateLoading;
     private string? _templateFile,_profileName;
     private readonly Dictionary<string,(byte[] Bytes,string Profile)> _loose=new(StringComparer.OrdinalIgnoreCase);
     private bool _articlesLoaded;
@@ -19,31 +24,45 @@ internal sealed partial class MxlBindingsForm {
     private void InitializeCatalog(EquipmentOptions? options,string? root) {
         if(options is null&&!_client.IsFormTest)try{options=new WindowsRegistrySettings().Read()?.Application;}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or JsonException){_status.Text=ex.Message;}
         _catalog=new(options??new());_templateRoot=Path.GetFullPath(root??(options is null?TemplateStorage.SharedDirectory:TemplateStorage.Resolve(options,Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service")))));
+        foreach(string name in MxlProfileFiles.Names(options??new(),_templateRoot))
+            _catalog.Save(name,MxlProfileFiles.Read(options??new(),_templateRoot,name));
+        foreach(string name in _catalog.Names)_savedProfiles[name]=_catalog.Read(name);
+        _savedLoose[_templateFile??"Макет"]=ProfileJson;
         _loose[_templateFile??"Макет"]=(_bytes.ToArray(),ProfileJson);
         _refreshing=true;try {
             _templates.Items.Add(new TemplateChoice(_templateFile??"Макет",null));
-            if(Directory.Exists(_templateRoot))foreach(string path in Directory.EnumerateFiles(_templateRoot,"*.mxl",SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase)) {
+            if(Directory.Exists(_templateRoot))foreach(string path in Directory.EnumerateFiles(_templateRoot,"*.mxl",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Order(StringComparer.OrdinalIgnoreCase)) {
                 string name=Path.GetRelativePath(_templateRoot,path);if(!string.Equals(name,_templateFile,StringComparison.OrdinalIgnoreCase))_templates.Items.Add(new TemplateChoice(name,path));
             }
-            _templates.SelectedIndex=0;_profileName=_templateFile is null?null:_catalog.Assigned(_templateFile);PopulateProfiles();
+            _templates.SelectedIndex=0;LoadModel(_templateFile is null?null:_catalog.Assigned(_templateFile));
         }finally{_refreshing=false;}
     }
     private void PopulateProfiles() {
         bool previous=_refreshing;_refreshing=true;try{_profiles.Items.Clear();_profiles.Items.Add(new ProfileChoice(null));_profiles.Items.AddRange((_catalog?.Names??[]).Select(n=>new ProfileChoice(n)).Cast<object>().ToArray());_profiles.SelectedItem=_profiles.Items.Cast<ProfileChoice>().FirstOrDefault(p=>p.Name==_profileName)??_profiles.Items[0];}finally{_refreshing=previous;}
     }
     private void SaveDraft() {
-        if(_profileName is not null)_catalog!.Save(_profileName,MxlDataProfile.Read(ProfileJson).Json());
-        _loose[_templateFile??"Макет"]=(_bytes.ToArray(),ProfileJson);
+        if(_profileName is not null) {
+            string json=MxlDataProfile.Read(ProfileJson).Json();
+            if(json!=_catalog!.Read(_profileName))_catalog.Save(_profileName,json);
+            if(_savedProfiles.TryGetValue(_profileName,out var saved)&&saved==json)_changedProfiles.Remove(_profileName);
+            else _changedProfiles[_profileName]=json;
+        } else {
+            _loose[_templateFile??"Макет"]=(_bytes.ToArray(),ProfileJson);
+        }
     }
     private void LoadModel(string? profileName) {
         _profileName=profileName;
         var physical=MxlFilePreview.ProfileFor(MxlDocument.Load(_bytes));
         string json=profileName is not null?JsonSerializer.Serialize(MxlDataProfile.Read(_catalog!.Read(profileName)).Apply(physical)):
             _loose.TryGetValue(_templateFile??"Макет",out var draft)?draft.Profile:JsonSerializer.Serialize(physical);
-        _model=new(_bytes,json,_shared);PopulateProfiles();Populate();
+        _model=new(_bytes,json,_shared);
+        if(profileName is null)_savedLoose.TryAdd(_templateFile??"Макет",ProfileJson);
+        PopulateProfiles();
     }
     private async Task ChangeTemplateAsync() {
         if(_refreshing||_templates.SelectedItem is not TemplateChoice choice)return;
+        int version=++_templateVersion;
+        _templateLoading=true;UpdateApplyButton();
         try {
             SaveDraft();
             byte[] bytes;
@@ -53,22 +72,51 @@ internal sealed partial class MxlBindingsForm {
                 if(new FileInfo(path).Length is <1 or >5*1024*1024)throw new InvalidDataException("MXL должен иметь размер до 5 МБ.");
                 bytes=await File.ReadAllBytesAsync(path,_stop.Token);
             }
-            MxlDocument.Load(bytes);_bytes=bytes.ToArray();_templateFile=choice.Name;LoadModel(_catalog!.Assigned(choice.Name));
+            if(version!=_templateVersion||IsDisposed)return;
+            MxlDocument.Load(bytes);_bytes=bytes.ToArray();_templateFile=choice.Name;LoadModel(_profileName);Populate();
             if(_articles.SelectedItem is ArticleChoice)await ChooseArticleAsync();else await RenderAsync();
-        }catch(OperationCanceledException) when(_stop.IsCancellationRequested){}catch(Exception ex){_canvas.ClearImage();_status.Text=ex.Message;}
+        }catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
+        catch(Exception ex){if(version==_templateVersion&&!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
+        finally {if(version==_templateVersion){_templateLoading=false;UpdateApplyButton();}}
     }
     private async Task ChangeProfileAsync() {
         if(_refreshing||_profiles.SelectedItem is not ProfileChoice choice)return;
-        try{SaveDraft();if(_templateFile is not null&&Path.GetExtension(_templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase)){if(choice.Name is null)_catalog!.Unassign(_templateFile);else _catalog!.Assign(_templateFile,choice.Name);}LoadModel(choice.Name);await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}
+        try{SaveDraft();LoadModel(choice.Name);Populate();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}
     }
-    private void ManageProfiles() {
+    private async Task CreateProfileAsync() {
+        if(!_newProfileName.Visible) {
+            _profiles.Visible=false;_newProfileName.Visible=true;_newProfileName.Focus();
+            return;
+        }
         try {
-            SaveDraft();using var editor=new MxlDataProfilesForm(_catalog!.Build(),_templates.Items.Cast<TemplateChoice>().Select(t=>t.Name).ToArray(),_templateRoot,_client);
-            editor.ShowDialog(this);
-            if(editor.Applied is not {} result)return;
-            _catalog=new(result);LoadModel(_templateFile is null?null:_catalog.Assigned(_templateFile));_ = RenderAsync();
-        }catch(Exception ex){_status.Text=ex.Message;}
+            string name=_newProfileName.Text.Trim();
+            if(_catalog!.Names.Contains(name,StringComparer.OrdinalIgnoreCase))
+                throw new InvalidDataException("Профиль с таким именем уже существует.");
+            SaveDraft();
+            string json=MxlDataProfile.Read(ProfileJson).Json();
+            _catalog.Save(name,json);_changedProfiles[name]=json;
+            _newProfileName.Clear();_newProfileName.Visible=false;_profiles.Visible=true;
+            LoadModel(name);Populate();await RenderAsync();
+        } catch(Exception ex){_status.Text=ex.Message;}
     }
+    private void SaveProfiles() {
+        foreach(var (name,json) in _changedProfiles) {
+            MxlProfileFiles.Save(_templateRoot,name,json);
+            _savedProfiles[name]=json;
+        }
+        _changedProfiles.Clear();
+        if(_profileName is null)_savedLoose[_templateFile??"Макет"]=ProfileJson;
+    }
+    private bool HasChanges() {
+        if(_changedProfiles.Any(change=>change.Key!=_profileName))return true;
+        if(_profileName is {} name)return _savedProfiles.GetValueOrDefault(name)!=MxlDataProfile.Read(ProfileJson).Json();
+        return HasLooseChanges();
+    }
+    private bool HasLooseChanges()=>_savedLoose.GetValueOrDefault(_templateFile??"Макет")!=ProfileJson;
+    private void UpdateApplyButton() {
+        if(!IsDisposed)_apply.Enabled=!_rendering&&!_templateLoading&&_articleLoads==0&&HasChanges();
+    }
+
     private async Task LoadArticlesAsync() {
         if(_articlesLoaded||IsDisposed)return;
         _articlesLoaded=true;var choices=new List<ArticleChoice>{new(_data?.Source==PreviewArticleSource.ErpCurrent?_data.Fields.GetValueOrDefault("ProductEKN"):null,_data?.Source==PreviewArticleSource.ErpCurrent?_data.Product.Name:"",PreviewArticleSource.ErpCurrent)};
@@ -104,6 +152,6 @@ internal sealed partial class MxlBindingsForm {
                 _data=reply.ArticlePreview;PopulateSources();_computed.SetData(_data.Fields);RebuildTable();SelectTarget();await RenderAsync();
             }finally{_articleGate.Release();}
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch(Exception ex){if(!IsDisposed){_data=null;RebuildTable();await RenderAsync();_status.Text=ex.Message;}}
-        finally{_articleLoads--;if(!IsDisposed&&!_rendering)_apply.Enabled=_articleLoads==0;}
+        finally{_articleLoads--;UpdateApplyButton();}
     }
 }

@@ -310,9 +310,6 @@ class Scan:
 def started():
     plc = Scan()
     plc.set('Enable', True)
-    plc.set('MachinePermit', True)
-    plc.set('ApplyPermit', True)
-    plc.set('PrinterReady', True)
     plc.set('Home', True)
     plc.set('FirstScan', True)
     plc.scan()

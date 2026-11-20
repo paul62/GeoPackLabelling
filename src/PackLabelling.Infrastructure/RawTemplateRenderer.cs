@@ -14,7 +14,8 @@ public sealed class RawTemplateRenderer(EquipmentOptions options,string root) : 
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         Encoding encoding=Encoding.GetEncoding(marker.Encoding,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback);
         var info=new FileInfo(path);
-        if(!info.Exists || info.Length>5*1024*1024)throw new IOException("Рабочий файл печати отсутствует или слишком большой: "+marker.TemplateFile);
+        if(!info.Exists)throw new FileNotFoundException("Не найден файл печати "+marker.TemplateFile+".");
+        if(info.Length>5*1024*1024)throw new IOException("Файл печати превышает 5 МБ: "+marker.TemplateFile);
         string template=await File.ReadAllTextAsync(path,encoding,ct);
         if(!template.Contains("{{UNIT_NUMBER}}")||!template.Contains("{{PRODUCT_CODE}}"))
             throw new InvalidDataException("Print template must contain UNIT_NUMBER and PRODUCT_CODE variables.");

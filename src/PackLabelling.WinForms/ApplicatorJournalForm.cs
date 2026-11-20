@@ -31,7 +31,7 @@ internal sealed class ApplicatorJournalForm : Form {
         _marker.SelectedIndex = 0;
         _marker.SelectedIndexChanged += (_,_) => RenderJournal();
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Font = Theme.Font(16) };
+        var tabs = new TabControl { Dock = DockStyle.Fill, Font = Theme.ActionFont };
         var alarms = new TabPage("Журнал аварий");
         var work = new TabPage("Журнал работы");
         alarms.Controls.Add(_alarms);

@@ -53,7 +53,6 @@ internal sealed class PlcExchangeForm : Form {
         tools.ColumnStyles.Add(new(SizeType.Absolute,106));
         tools.ColumnStyles.Add(new(SizeType.Absolute,144));
         var copy = Theme.Button("Копировать");
-        copy.Font = Theme.Font(16);
         copy.Dock = DockStyle.Fill;
         tools.Controls.Add(_device,0,0);
         tools.Controls.Add(_pause,1,0);

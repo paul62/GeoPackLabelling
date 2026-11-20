@@ -12,7 +12,7 @@ internal sealed class BatchChangePanel : UserControl {
     private readonly TextBox _batchNumber=new(){Font=Theme.Font(20),MaxLength=10};
     private readonly DateTimePicker _batchDate=new(){Font=Theme.Font(20),Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
     private BatchProductCandidate? _candidate;
-    private bool _invalid,_busy;
+    private bool _busy;
     private long _version;
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public BatchChangeRequest? Request {get;private set;}
@@ -30,19 +30,18 @@ internal sealed class BatchChangePanel : UserControl {
         Controls.AddRange([_message,_row,_yes,_no,_batchCaption,_dateCaption,_batchNumber,_batchDate]);ShowOfflineFields(false);Visible=false;
     }
     public void ShowRequest(BatchChangeRequest request) {
-        ++_version;Request=request;_candidate=null;_invalid=false;_busy=false;_row.Visible=false;_row.Rows.Clear();
+        ++_version;Request=request;_candidate=null;_busy=false;_row.Visible=false;_row.Rows.Clear();
         ShowOfflineFields(false);
         _message.Text=$"СМЕНА ПАРТИИ · {(request.Kind==UnitKind.Roll?"РУЛОН":"ПОДДОН")}\r\n{request.Reason??"Подтвердите партию."}\r\nEKN линии: {request.LineProductCode} · выбран: {request.SelectedProductCode}. Прочитать текущую партию?";
         _yes.Text="ДА";_yes.Enabled=true;_no.Enabled=true;_no.Text="НЕТ";Visible=true;
     }
     public void Observe(UiSnapshot? snapshot,bool online) {
-        if(Request is null || _invalid)return;
+        if(Request is null)return;
         if(online&&snapshot?.BatchChanges?.Contains(Request)==true&&snapshot.Plcs.Any(p=>p.Id==Request.LineId&&p.CanCommand))return;
-        _invalid=true;_candidate=null;_row.Rows.Clear();_row.Visible=false;_yes.Enabled=false;
-        _message.Text="Запрос смены партии недоступен.";
+        Clear();Dismissed?.Invoke();
     }
     private async Task AcceptAsync() {
-        var request=Request;if(_busy||_invalid||request is null)return;
+        var request=Request;if(_busy||request is null)return;
         long version=_version;_busy=true;_yes.Enabled=false;bool confirming=_candidate is not null;_no.Enabled=!confirming;
         _message.Text=confirming?"Сохранение выбранной партии…":"Поиск в ERP: "+request.LineProductCode+"…";
         try {
@@ -51,7 +50,6 @@ internal sealed class BatchChangePanel : UserControl {
             if(IsDisposed||_stop.IsCancellationRequested||version!=_version)return;
             if(!reply.Accepted)throw new InvalidDataException(reply.Message);
             if(confirming){Clear();Confirmed?.Invoke();return;}
-            if(_invalid)return;
             var candidate=reply.BatchProduct??throw new InvalidDataException("Служба не вернула строку ERP.");
             if(candidate.Request!=request||candidate.Product.Code!=request.LineProductCode)throw new InvalidDataException("Строка ERP не соответствует коду линии.");
             _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate==DateOnly.MinValue?"":candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
@@ -61,8 +59,8 @@ internal sealed class BatchChangePanel : UserControl {
                 candidate.NewBatchRequired?"Началась новая смена. Подтвердите новую партию из ERP; прежняя партия не будет принята.":"Подтвердите выбор партии. Данные будут зафиксированы локально.";
             _yes.Text="ВЫБРАТЬ";_no.Text="ОТМЕНА";
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
-          catch(Exception ex){if(!IsDisposed&&version==_version&&!_invalid){_candidate=null;_row.Rows.Clear();_row.Visible=false;ShowOfflineFields(false);_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}
-        finally{if(!IsDisposed&&version==_version){_busy=false;_yes.Enabled=!_invalid;_no.Enabled=true;}}
+          catch(Exception ex){if(!IsDisposed&&version==_version){_candidate=null;_row.Rows.Clear();_row.Visible=false;ShowOfflineFields(false);_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}
+        finally{if(!IsDisposed&&version==_version){_busy=false;_yes.Enabled=true;_no.Enabled=true;}}
     }
     private void ShowOfflineFields(bool visible){foreach(var c in new Control[]{_batchCaption,_dateCaption,_batchNumber,_batchDate})c.Visible=visible;}
     private void Clear(){++_version;Request=null;_candidate=null;_busy=false;ShowOfflineFields(false);Visible=false;}

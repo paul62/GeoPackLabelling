@@ -56,6 +56,7 @@ internal static class HeartbeatChecks {
         void Feed(uint hb,uint epoch=1){var f=Frame(hb,epoch);state.Plc(options.Id,f,monitor.Observe(f));if(!monitor.WaitingForEcho)monitor.Sent(unchecked(hb+1),epoch);}
         Feed(1);clock.Advance(100);Feed(2);
         var permit=state.RequirePlc(options.Id);state.SetDatabase(true);state.SetRunning(true);
+        using var active=state.TryBeginLine(UnitKind.Roll,MarkerId.Roll,automatic:true)??throw new Exception("The cycle did not start.");
         Feed(1,2);Check(!state.Running&&state.Frame(options.Id) is null,"Restart kept automatic operation enabled.");
         clock.Advance(100);Feed(2,2);
         Check(state.RequirePlc(options.Id).Frame.RunEpoch==2&&!state.Running,"Link recovery resumed marking automatically.");
@@ -101,7 +102,7 @@ internal static class HeartbeatChecks {
             await Eventually(()=>state.Snapshot().Plcs.Single().Execution==PlcExecutionState.Stopped);
             await Fails(worker.WriteAsync(new(PlcCommandCode.Reset,1),default));
             fake.Running=true;await Eventually(()=>state.Frame(options.Id) is not null);
-            Check(!state.Running,"RUN recovery restarted reception.");
+            Check(state.Running,"An idle PLC did not return to Auto after reconnecting.");
             fake.Freeze=true;
             await Eventually(()=>state.Snapshot().Plcs.Single().Execution==PlcExecutionState.HeartbeatLost);
             await Fails(worker.WriteAsync(new(PlcCommandCode.Reset,2),default));

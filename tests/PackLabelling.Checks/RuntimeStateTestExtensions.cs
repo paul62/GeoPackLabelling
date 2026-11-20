@@ -9,9 +9,7 @@ internal static class RuntimeStateTestExtensions {
             foreach(var marker in Enum.GetValues<MarkerId>())state.HoldAutomatic(marker,"Test scenario requires operator confirmation.");
             return;
         }
-        foreach(var kind in Enum.GetValues<UnitKind>()) {
-            if(!state.MarkingEnabled(kind)||!state.Snapshot().Plcs.Any(p=>(p.Role is PlcRole.RollLine or PlcRole.RollApplicator)==(kind==UnitKind.Roll)))continue;
-            state.SetMarking(kind,false);state.SetMarking(kind,true);
-        }
+        foreach(var marker in Enum.GetValues<MarkerId>())
+            if(state.MarkingEnabled(marker))state.ResetCycleHold(marker);
     }
 }

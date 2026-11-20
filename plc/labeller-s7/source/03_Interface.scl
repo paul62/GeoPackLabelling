@@ -1,6 +1,6 @@
 ﻿DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.3
+VERSION : 4.6
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
       LayoutVersion : UDInt := UDINT#2;
@@ -19,7 +19,7 @@ END_DATA_BLOCK
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.3
+VERSION : 4.6
 "FB_LABELLER"
 BEGIN
 END_DATA_BLOCK
@@ -27,19 +27,14 @@ END_DATA_BLOCK
 // Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.3
+VERSION : 4.6
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
-      MachinePermit : Bool;
-      ApplyPermit : Bool;
-      ServicePermit : Bool; // Local permission for service when PC marking is disabled.
-      PrinterReady : Bool;
       Home : Bool;
       LabelPresent : Bool;
       PadContact : Bool;
       LowerLimit : Bool;
-      PrintFinished : Bool; // Physical printer EndOfPrint, NOT Windows spooler completion.
    END_VAR
    VAR_OUTPUT
       AppliedPulse : Bool;
@@ -47,7 +42,6 @@ VERSION : 4.3
       Fault : Bool;
       PcConnected : Bool;
       PcMarkingEnabled : Bool;
-      PcAutomaticEnabled : Bool;
       Blow : Bool;
       Vacuum : Bool;
       ForwardValve : Bool;
@@ -58,15 +52,10 @@ BEGIN
    "DB_LABELLER_INSTANCE"(
       FirstScan := #FirstScan,
       Enable := #Enable,
-      MachinePermit := #MachinePermit,
-      ApplyPermit := #ApplyPermit,
-      ServicePermit := #ServicePermit,
-      PrinterReady := #PrinterReady,
       Home := #Home,
       LabelPresent := #LabelPresent,
       PadContact := #PadContact,
       LowerLimit := #LowerLimit,
-      PrintFinished := #PrintFinished,
       HMI_SET := "DB_LABELLER_S7".HMI_SET,
       HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
       Blow => #Blow,
@@ -78,6 +67,5 @@ BEGIN
       Ready => #Ready,
       Fault => #Fault,
       PcConnected => #PcConnected,
-      PcMarkingEnabled => #PcMarkingEnabled,
-      PcAutomaticEnabled => #PcAutomaticEnabled);
+      PcMarkingEnabled => #PcMarkingEnabled);
 END_FUNCTION

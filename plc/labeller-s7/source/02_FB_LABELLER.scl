@@ -1,18 +1,13 @@
 ﻿FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.5
+VERSION : 4.8
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
-      MachinePermit : Bool;
-      ApplyPermit : Bool;
-      ServicePermit : Bool; // Local permission for service when PC marking is disabled.
-      PrinterReady : Bool;
       Home : Bool;
       LabelPresent : Bool;
       PadContact : Bool;
       LowerLimit : Bool;
-      PrintFinished : Bool; // Physical printer EndOfPrint, NOT Windows spooler completion.
       HMI_SET : "UDT_LABELLER_HMI_SET";
       HMI_CMD : "UDT_LABELLER_HMI_CMD";
    END_VAR
@@ -22,7 +17,6 @@ VERSION : 4.5
       Fault : Bool;
       PcConnected : Bool;
       PcMarkingEnabled : Bool;
-      PcAutomaticEnabled : Bool;
       HMI_STS : "UDT_LABELLER_HMI_STS";
       HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
       Blow : Bool;
@@ -56,7 +50,6 @@ VERSION : 4.5
       CommandResult : UInt;
       RejectedCount : UDInt;
       HeartbeatCounter : UDInt;
-      FinishedSeen : Bool;
       LeftHome : Bool;
       PrintPermitJob : UDInt;
       HaveSettings : Bool;
@@ -65,11 +58,12 @@ VERSION : 4.5
       PcLastHeartbeat : UDInt;
       PcQualification : USInt;
       PcMarkingMode : Bool;
-      PcAutomaticMode : Bool;
-      PcPrinterManaged : Bool;
-      PcPrinterReady : Bool;
-      ManagedJob : Bool;
-      Dispatched : Bool;
+      PcWasHealthy : Bool;
+      PcLossFirst : Bool;
+      PcLossSecond : Bool;
+      PcLinkUnstable : Bool;
+      PcLossFirstTimer : TON_TIME;
+      PcLossSecondTimer : TON_TIME;
       BlowAfterSensorMs : DInt;
       AfterSensorTimer : TON_TIME;
       VacuumOverlap : TON_TIME;
@@ -79,7 +73,6 @@ VERSION : 4.5
       PreviousService : Bool;
       BlowTimer : TON_TIME;
       PrintTimer : TON_TIME;
-      ArrivalTimer : TON_TIME;
       WaitApplyTimer : TON_TIME;
       ForwardTimer : TON_TIME;
       ReturnTimer : TON_TIME;
@@ -96,6 +89,7 @@ VERSION : 4.5
       MotionAllowed : Bool;
       CleanHome : Bool;
       ResetFault : Bool;
+      ResetPcFault : Bool;
       ParametersOk : Bool;
       ServiceRequested : Bool;
       Service : Bool;
@@ -106,11 +100,6 @@ VERSION : 4.5
       IncomingPcHeartbeat : UDInt;
       IncomingPcEpoch : UDInt;
       IncomingPcMarking : Bool;
-      IncomingPcAutomatic : Bool;
-      IncomingPrinterManaged : Bool;
-      IncomingPrinterReady : Bool;
-      EffectivePrinterReady : Bool;
-      EffectivePrintFinished : Bool;
       PcHealthy : Bool;
       NewCommand : Bool;
       CommitObserved : Bool;
@@ -152,7 +141,6 @@ BEGIN
       #ErrorJob := UDINT#0;
       #ResetHold := TRUE;
       #ReturnFault := UINT#0;
-      #FinishedSeen := FALSE;
       #LeftHome := FALSE;
       #PrintPermitJob := UDINT#0;
       #ManualArmed := FALSE;
@@ -162,7 +150,10 @@ BEGIN
       #PcLastHeartbeat := #HMI_CMD.PcHeartbeat;
       #PcQualification := USINT#0;
       #PcMarkingMode := FALSE;
-      #PcAutomaticMode := FALSE;
+      #PcWasHealthy := FALSE;
+      #PcLossFirst := FALSE;
+      #PcLossSecond := FALSE;
+      #PcLinkUnstable := FALSE;
       #HaveSettings := FALSE;
       #SettingsRejected := FALSE;
       #EpochExhausted := (#EpochCounter = UDINT#4294967295);
@@ -181,8 +172,7 @@ BEGIN
       #CandidateSet := #HMI_SET;
       #ParametersOk := (#CandidateSet.BlowLead_ms >= DINT#20) AND (#CandidateSet.BlowLead_ms <= DINT#3000) AND
          (#CandidateSet.PrintTimeout_ms >= DINT#100) AND (#CandidateSet.PrintTimeout_ms <= DINT#120000) AND
-         (#CandidateSet.LabelArrivalTimeout_ms >= DINT#50) AND (#CandidateSet.LabelArrivalTimeout_ms <= DINT#10000) AND
-         (#CandidateSet.AwaitApplyTimeout_ms >= DINT#1000) AND (#CandidateSet.AwaitApplyTimeout_ms <= DINT#3600000) AND
+            (#CandidateSet.AwaitApplyTimeout_ms >= DINT#1000) AND (#CandidateSet.AwaitApplyTimeout_ms <= DINT#3600000) AND
          (#CandidateSet.ForwardTimeout_ms >= DINT#100) AND (#CandidateSet.ForwardTimeout_ms <= DINT#60000) AND
          (#CandidateSet.ReturnTimeout_ms >= DINT#100) AND (#CandidateSet.ReturnTimeout_ms <= DINT#60000) AND
          (#CandidateSet.LabelReleaseDelay_ms >= DINT#20) AND (#CandidateSet.LabelReleaseDelay_ms <= DINT#10000) AND
@@ -205,9 +195,6 @@ BEGIN
       #IncomingPcHeartbeat := #HMI_CMD.PcHeartbeat;
       #IncomingPcEpoch := #HMI_CMD.PcRunEpoch;
       #IncomingPcMarking := #HMI_CMD.PcMarkingEnabled;
-      #IncomingPcAutomatic := #HMI_CMD.PcAutomaticEnabled;
-      #IncomingPrinterManaged := #HMI_CMD.PcPrinterManaged;
-      #IncomingPrinterReady := #HMI_CMD.PcPrinterReady;
       #PcAfterRead := #HMI_CMD.PcStateRevision;
       IF (#PcBeforeRead = #PcAfterRead) AND (#IncomingPcEpoch = #EpochCounter) THEN
          #PcChanged := #IncomingPcHeartbeat <> #PcLastHeartbeat;
@@ -217,48 +204,53 @@ BEGIN
             IF #PcQualification < USINT#2 THEN #PcQualification := #PcQualification + USINT#1; END_IF;
          END_IF;
          #PcMarkingMode := #IncomingPcMarking;
-         #PcAutomaticMode := #IncomingPcAutomatic;
-         #PcPrinterManaged := #IncomingPrinterManaged;
-         #PcPrinterReady := #IncomingPrinterReady;
       END_IF;
    END_IF;
    #PcTimer(IN := #HaveSettings AND #ActiveSet.PcWatchdogEnabled AND NOT #PcChanged AND NOT #Initializing,
       PT := DINT_TO_TIME(#ActiveSet.PcWatchdogTimeout_ms));
    IF #PcTimer.Q THEN #PcQualification := USINT#0; END_IF;
    #PcHealthy := #ActiveSet.PcWatchdogEnabled AND (#PcQualification >= USINT#2) AND NOT #PcTimer.Q AND #Executing;
-   #EffectivePrinterReady := (#PcPrinterManaged AND #PcPrinterReady) OR (NOT #PcPrinterManaged AND #PrinterReady);
-   #EffectivePrintFinished := NOT #PcPrinterManaged AND #PrintFinished;
-   #AfterSensorTimer(IN := (#ManagedJob OR (#BlowAfterSensorMs > DINT#0)) AND #LabelPresent AND ((#Step = USINT#10) OR (#Step = USINT#12)) AND NOT #Initializing,
+   // Keep each of the last two confirmed losses in its own rolling 60 s window.
+   #PcLossFirstTimer(IN := #PcLossFirst AND NOT #PcLossFirstTimer.Q, PT := DINT_TO_TIME(DINT#60000));
+   #PcLossSecondTimer(IN := #PcLossSecond AND NOT #PcLossSecondTimer.Q, PT := DINT_TO_TIME(DINT#60000));
+   IF #PcLossFirstTimer.Q THEN #PcLossFirst := FALSE; END_IF;
+   IF #PcLossSecondTimer.Q THEN #PcLossSecond := FALSE; END_IF;
+   IF #PcWasHealthy AND NOT #PcHealthy AND NOT #PcLinkUnstable THEN
+      IF NOT #PcLossFirst THEN #PcLossFirst := TRUE;
+      ELSIF NOT #PcLossSecond THEN #PcLossSecond := TRUE;
+      ELSE #PcLinkUnstable := TRUE;
+      END_IF;
+   END_IF;
+   #PcWasHealthy := #PcHealthy;
+   #AfterSensorTimer(IN := #LabelPresent AND ((#Step = USINT#10) OR (#Step = USINT#12)) AND NOT #Initializing,
       PT := DINT_TO_TIME(#BlowAfterSensorMs));
    #VacuumOverlap(IN := (#Step = USINT#15) AND NOT #Initializing, PT := DINT_TO_TIME(DINT#100));
    #PcConnected := #PcHealthy;
    #PcMarkingEnabled := #PcHealthy AND #PcMarkingMode;
-   #PcAutomaticEnabled := #PcMarkingEnabled AND #PcAutomaticMode;
 
    // Call every timer every scan. State/timer memory is not retentive.
    #BlowTimer(IN := (#Step = USINT#5) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.BlowLead_ms));
-   #PrintTimer(IN := (#Step = USINT#10) AND NOT #FinishedSeen AND NOT #Initializing,
+   // The label sensor must respond within the configured print time.
+   #PrintTimer(IN := (#Step = USINT#10) AND NOT #Initializing,
       PT := DINT_TO_TIME(#ActiveSet.PrintTimeout_ms));
-   #ArrivalTimer(IN := (#Step = USINT#10) AND #FinishedSeen AND NOT #Initializing,
-      PT := DINT_TO_TIME(#ActiveSet.LabelArrivalTimeout_ms));
    #WaitApplyTimer(IN := (#Step = USINT#20) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.AwaitApplyTimeout_ms));
    #ForwardTimer(IN := (#Step = USINT#30) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.ForwardTimeout_ms));
    #ReturnTimer(IN := ((#Step = USINT#40) OR #ManualReturning) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.ReturnTimeout_ms));
    #ReleaseTimer(IN := (#Step = USINT#40) AND NOT #Initializing, PT := DINT_TO_TIME(#ActiveSet.LabelReleaseDelay_ms));
-   #MotionAllowed := #Executing AND #Enable AND #MachinePermit AND #HaveSettings AND #PcHealthy;
-   #CleanHome := #Home AND NOT #LabelPresent AND NOT #PadContact AND NOT #LowerLimit AND NOT #EffectivePrintFinished;
+   #MotionAllowed := #Executing AND #Enable AND #HaveSettings AND #PcHealthy;
+   #CleanHome := #Home AND NOT #LabelPresent AND NOT #PadContact AND NOT #LowerLimit;
    IF #ResetHold AND #MotionAllowed AND #CleanHome AND NOT #AnyManual AND NOT #ManualReturning THEN
       #ResetHold := FALSE;
    END_IF;
-   #ServiceRequested := #ServicePermit AND NOT #PcMarkingMode;
+   #ServiceRequested := NOT #PcMarkingMode;
    #Service := #ServiceRequested AND (#Step = USINT#0) AND #MotionAllowed;
    IF NOT #Service OR NOT #PreviousService THEN #ManualArmed := FALSE; END_IF;
    IF NOT #Service THEN #ManualReturning := FALSE; END_IF;
    IF NOT #Service OR NOT #HMI_CMD.ManualForward THEN #ManualForwardBlocked := FALSE; END_IF;
    IF #Service AND NOT #AnyManual THEN #ManualArmed := TRUE; END_IF;
    #ManualTimer(IN := #Service AND #ManualArmed AND NOT #ManualReturning AND
-      (#HMI_CMD.ManualBlow OR #HMI_CMD.ManualVacuum OR #HMI_CMD.ManualBack OR
-       (#HMI_CMD.ManualForward AND NOT #ManualForwardBlocked)),
+      (#HMI_CMD.ManualBlow OR #HMI_CMD.ManualVacuum OR (#HMI_CMD.ManualBack AND NOT #Home) OR
+       (#HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND NOT #LowerLimit)),
       PT := DINT_TO_TIME(#ActiveSet.ManualMaxOn_ms));
 
    // Snapshot a newly committed C# v3 command. Consume invalid commits too.
@@ -282,7 +274,7 @@ BEGIN
          ELSIF NOT #Executing THEN #CommandResult := UINT#11;
          ELSIF #IncomingEpoch <> #EpochCounter THEN #CommandResult := UINT#12;
          ELSIF #IncomingJob = UDINT#0 THEN #CommandResult := UINT#13;
-         ELSIF (#IncomingCode < USINT#1) OR ((#IncomingCode > USINT#3) AND (#IncomingCode <> USINT#7)) THEN #CommandResult := UINT#14;
+         ELSIF (#IncomingCode < USINT#1) OR (#IncomingCode > USINT#3) THEN #CommandResult := UINT#14;
          ELSIF #IncomingCode = USINT#3 THEN #NewCommand := TRUE;
          ELSIF NOT #Enable THEN #CommandResult := UINT#11;
          ELSIF NOT #HaveSettings THEN #CommandResult := UINT#15;
@@ -294,29 +286,34 @@ BEGIN
    END_IF;
 
    #ResetFault := #NewCommand AND (#IncomingCode = USINT#3) AND (#Step = USINT#250);
+   #ResetPcFault := (#Step = USINT#250) AND (#ErrorCode = UINT#16) AND #PcHealthy AND NOT #PcLinkUnstable;
    IF #NewCommand AND (#IncomingCode = USINT#3) AND NOT #ResetFault THEN
       #CommandResult := UINT#2; // Acknowledge an already clear fault without stopping an active cycle.
    END_IF;
    // An acknowledged fault remains clear while waiting for the enable conditions.
    // Motion and new work still have to pass their own interlocks.
    IF #EpochExhausted THEN #Alarm := UINT#23;
+   ELSIF #PcLinkUnstable THEN #Alarm := UINT#25;
    ELSIF #ResetHold THEN #Alarm := UINT#0;
    ELSIF NOT #HaveSettings THEN #Alarm := UINT#15;
-   ELSIF NOT #Executing OR NOT #Enable OR NOT #MachinePermit THEN #Alarm := UINT#11;
+   ELSIF NOT #Executing OR NOT #Enable THEN #Alarm := UINT#11;
    ELSIF NOT #PcHealthy THEN #Alarm := UINT#16;
    ELSIF (#Step = USINT#20) AND #WaitApplyTimer.Q THEN #Alarm := UINT#18;
    ELSIF (#Step <> USINT#0) AND (#Step <> USINT#250) AND #ServiceRequested THEN #Alarm := UINT#22;
-   ELSIF ((#Step = USINT#30) OR (#Step = USINT#40)) AND NOT #ApplyPermit THEN #Alarm := UINT#19;
    END_IF;
 
-   IF #ResetFault THEN
+   IF #ResetFault OR #ResetPcFault THEN
+      IF #ResetFault AND #PcLinkUnstable THEN
+         #PcLossFirst := FALSE;
+         #PcLossSecond := FALSE;
+         #PcLinkUnstable := FALSE;
+      END_IF;
       #Alarm := UINT#0;
       #ErrorCode := UINT#0;
       #Step := USINT#0;
       #PrintPermitJob := UDINT#0;
       #ResetHold := NOT (#MotionAllowed AND #CleanHome AND NOT #AnyManual);
       #ReturnFault := UINT#0;
-      #FinishedSeen := FALSE;
       #LeftHome := FALSE;
       #ManualArmed := FALSE;
       #ManualReturning := FALSE;
@@ -328,34 +325,24 @@ BEGIN
                IF (#IncomingJob = #ActiveJob) AND (#IncomingJob <= #HighestJob) THEN
                   #CommandResult := UINT#2; // Already consumed; never print again.
                ELSIF #IncomingJob <= #HighestJob THEN #CommandResult := UINT#21;
-               ELSIF (#Step <> USINT#0) OR #ResetHold THEN #CommandResult := UINT#20;
+               ELSIF #Step <> USINT#0 THEN #CommandResult := UINT#20;
                ELSE
                   IF #LabelPresent THEN #Alarm := UINT#1;
                   ELSIF #PadContact THEN #Alarm := UINT#2;
                   ELSIF NOT #Home THEN #Alarm := UINT#3;
                   ELSIF #LowerLimit THEN #Alarm := UINT#4;
-                  ELSIF #EffectivePrintFinished THEN #Alarm := UINT#13;
-                  ELSIF NOT #EffectivePrinterReady THEN #Alarm := UINT#17;
+                  ELSIF #ResetHold THEN #CommandResult := UINT#20;
                   ELSE
                      #ActiveJob := #IncomingJob;
                      #HighestJob := #IncomingJob;
-                     #ManagedJob := #PcPrinterManaged;
-                     #Dispatched := FALSE;
                      #BlowAfterSensorMs := DINT#0;
                      IF #IncomingRequest <= UDINT#10000 THEN
                         #BlowAfterSensorMs := UDINT_TO_DINT(#IncomingRequest);
                      END_IF;
                      #PrintPermitJob := UDINT#0;
-                     #FinishedSeen := FALSE;
                      #LeftHome := FALSE;
                      #Step := USINT#5;
                   END_IF;
-               END_IF;
-            USINT#7:
-               IF #ManagedJob AND (#Step = USINT#10) AND (#ActiveJob = #IncomingJob) THEN
-                  #Dispatched := TRUE;
-               ELSE
-                  #CommandResult := UINT#20;
                END_IF;
             USINT#2:
                IF (#IncomingJob = #AppliedJob) OR ((#IncomingJob = #ActiveJob) AND
@@ -363,7 +350,6 @@ BEGIN
                   #CommandResult := UINT#2;
                ELSIF (#IncomingJob <> #ActiveJob) OR (#IncomingJob <> #PrintedJob) THEN #CommandResult := UINT#22;
                ELSIF #Step <> USINT#20 THEN #CommandResult := UINT#20;
-               ELSIF NOT #ApplyPermit THEN #CommandResult := UINT#23;
                ELSE
                   // Rechecked below in the same scan before any valve is enabled.
                   IF NOT #LabelPresent THEN #Alarm := UINT#7;
@@ -382,21 +368,17 @@ BEGIN
                IF #Service AND #ManualArmed THEN
                   IF #ManualReturning THEN
                      IF #HMI_CMD.ManualForward THEN #ManualForwardBlocked := TRUE; END_IF;
-                     IF NOT #ApplyPermit THEN #Alarm := UINT#19;
-                     ELSIF #Home AND (#PadContact OR #LowerLimit) THEN #Alarm := UINT#14;
+                     IF #Home AND (#PadContact OR #LowerLimit) THEN #Alarm := UINT#14;
                      ELSIF #Home THEN #ManualReturning := FALSE;
                      ELSIF #ReturnTimer.Q THEN #Alarm := UINT#10;
                      END_IF;
                   ELSIF #ForwardValve AND (#PadContact OR #HMI_CMD.ManualBack) THEN
-                     IF NOT #ApplyPermit THEN #Alarm := UINT#19;
-                     ELSIF #LowerLimit THEN #Alarm := UINT#4;
-                     ELSIF #PadContact AND #Home THEN #Alarm := UINT#14;
+                     IF #Home AND (#PadContact OR #LowerLimit) THEN #Alarm := UINT#14;
                      ELSE
                         #ManualReturning := NOT #Home;
                         #ManualForwardBlocked := #HMI_CMD.ManualForward;
                      END_IF;
-                  ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND NOT #ApplyPermit THEN #Alarm := UINT#19;
-                  ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #LowerLimit THEN #Alarm := UINT#4;
+                  ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #Home AND #LowerLimit THEN #Alarm := UINT#14;
                   ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #PadContact THEN #Alarm := UINT#2;
                   ELSIF ((#HMI_CMD.ManualForward AND NOT #ManualForwardBlocked) AND #HMI_CMD.ManualBack) OR
                      (#HMI_CMD.ManualBlow AND #HMI_CMD.ManualVacuum) THEN #Alarm := UINT#20;
@@ -408,31 +390,16 @@ BEGIN
                ELSIF #PadContact THEN #Alarm := UINT#2;
                ELSIF NOT #Home THEN #Alarm := UINT#3;
                ELSIF #LowerLimit THEN #Alarm := UINT#4;
-               ELSIF #EffectivePrintFinished THEN #Alarm := UINT#13;
-               ELSIF NOT #EffectivePrinterReady THEN #Alarm := UINT#17;
                ELSIF #BlowTimer.Q THEN #PrintPermitJob := #ActiveJob; #Step := USINT#10;
                END_IF;
             USINT#10:
                IF #PadContact THEN #Alarm := UINT#2;
                ELSIF NOT #Home THEN #Alarm := UINT#3;
                ELSIF #LowerLimit THEN #Alarm := UINT#4;
-               ELSE
-                  IF #EffectivePrintFinished THEN #FinishedSeen := TRUE; END_IF;
-                  IF #ManagedJob AND #Dispatched AND #LabelPresent THEN
-                     IF (#BlowAfterSensorMs = DINT#0) OR #AfterSensorTimer.Q THEN #Step := USINT#15;
-                     ELSE #Step := USINT#12;
-                     END_IF;
-                  ELSIF #FinishedSeen AND #LabelPresent THEN
-                     IF #BlowAfterSensorMs > DINT#0 THEN
-                        IF #AfterSensorTimer.Q THEN #Step := USINT#15;
-                        ELSE #Step := USINT#12;
-                        END_IF;
-                     ELSE
-                        #PrintedJob := #ActiveJob;
-                        #Step := USINT#20;
-                     END_IF;
-                  ELSIF #ArrivalTimer.Q THEN #Alarm := UINT#6;
-                  ELSIF #PrintTimer.Q AND NOT #FinishedSeen THEN #Alarm := UINT#5;
+               ELSIF #PrintTimer.Q THEN #Alarm := UINT#6;
+               ELSIF #LabelPresent THEN
+                  IF (#BlowAfterSensorMs = DINT#0) OR #AfterSensorTimer.Q THEN #Step := USINT#15;
+                  ELSE #Step := USINT#12;
                   END_IF;
                END_IF;
             USINT#12, USINT#15:
@@ -450,12 +417,15 @@ BEGIN
                END_IF;
             USINT#30:
                IF NOT #Home THEN #LeftHome := TRUE; END_IF;
-               IF #LowerLimit THEN #Alarm := UINT#4;
-               ELSIF #PadContact THEN
+               IF #PadContact THEN
                   IF #Home OR NOT #LeftHome THEN #Alarm := UINT#14;
                   ELSE
                      IF NOT #LabelPresent THEN #ReturnFault := UINT#7; END_IF;
                      #Step := USINT#40;
+                  END_IF;
+               ELSIF #LowerLimit THEN
+                  IF #Home THEN #Alarm := UINT#14;
+                  ELSE #Alarm := UINT#24; // Full stroke without pad contact: no object.
                   END_IF;
                ELSIF NOT #LabelPresent THEN
                   IF #Home THEN #Alarm := UINT#7;
@@ -483,7 +453,7 @@ BEGIN
    END_IF;
 
    IF #Alarm <> UINT#0 THEN
-      IF (#Step <> USINT#250) OR (#ErrorCode = UINT#0) THEN
+      IF (#Step <> USINT#250) OR (#ErrorCode = UINT#0) OR ((#ErrorCode = UINT#16) AND (#Alarm = UINT#25)) THEN
          #ErrorState := #Step;
          #ErrorJob := #ActiveJob;
          #ErrorCode := #Alarm;
@@ -510,14 +480,13 @@ BEGIN
    IF #Service AND #ManualArmed AND (#Step = USINT#0) AND NOT #ManualReturning THEN
       #Blow := #HMI_CMD.ManualBlow;
       #Vacuum := #HMI_CMD.ManualVacuum;
-      #ForwardValve := #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #ApplyPermit;
+      #ForwardValve := #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked;
    END_IF;
    // Default to upward hold, including during a latched process fault.
    #BackValve := #Enable AND NOT #ForwardValve;
    #PrintPermit := (#Step = USINT#10);
-   #Ready := (((#Step = USINT#0) AND #CleanHome AND #EffectivePrinterReady AND NOT #ResetHold) OR
-      (#Step = USINT#20)) AND #MotionAllowed AND #PcMarkingMode;
    #Fault := (#Step = USINT#250);
+   #Ready := #PcHealthy AND NOT #Fault;
    #PreviousService := #Service AND (#Step = USINT#0);
 
    #NextStatus.ContractVersion := UDINT#4;
@@ -546,13 +515,13 @@ BEGIN
    #NextStatus.HomePosition := #Home;
    #NextStatus.PadContact := #PadContact;
    #NextStatus.LowerPosition := #LowerLimit;
-   #NextStatus.PrintFinished := #PrintFinished;
+   #NextStatus.PrintFinished := FALSE;
    #NextStatus.LabelPresent := #LabelPresent;
    #NextStatus.Busy := (#Step <> USINT#0) AND (#Step <> USINT#250);
    #NextStatus.ActiveJobSequence := #ActiveJob;
-   #NextStatus.MachinePermit := #MachinePermit;
-   #NextStatus.ApplyPermit := #ApplyPermit;
-   #NextStatus.PrinterReady := #EffectivePrinterReady;
+   #NextStatus.MachinePermit := FALSE;
+   #NextStatus.ApplyPermit := FALSE;
+   #NextStatus.PrinterReady := FALSE;
    #NextStatus.ServiceModeActive := #PreviousService AND #ManualArmed;
    #NextStatus.BlowActive := #Blow;
    #NextStatus.VacuumActive := #Vacuum;
@@ -578,8 +547,8 @@ BEGIN
    #NextDiag.PcWatchdogEnabled := #ActiveSet.PcWatchdogEnabled;
    #NextDiag.PcHeartbeatHealthy := #PcHealthy;
    #NextDiag.PcMarkingEnabled := #PcMarkingEnabled;
-   #NextDiag.PcAutomaticEnabled := #PcAutomaticEnabled;
-   #NextDiag.PcCommunicationFault := NOT #PcHealthy;
+   #NextDiag.PcAutomaticEnabled := FALSE;
+   #NextDiag.PcCommunicationFault := NOT #PcHealthy OR #PcLinkUnstable;
    #NextDiag.ServiceArmed := #ManualArmed;
    #NextDiag.RestartRequiredReset := FALSE; // Retained in the wire layout for older clients.
    #NextDiag.EpochExhausted := #EpochExhausted;

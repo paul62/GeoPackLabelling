@@ -20,9 +20,11 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         var current=await RequireCurrentArticleAsync(c,tx,key,expectedVersion,ct);
         if(current.Ekn!=updated.Ekn&&await FindArticleForRefreshAsync(c,tx,updated,ct) is not null)
             throw new InvalidOperationException("Артикул с таким EKN уже существует.");
-        updated=updated with{Fields=updated.Fields.SetItem("ProductCode",current.LegacyCode)};
-        if(current.Fields.SequenceEqual(updated.Fields)){await tx.CommitAsync(ct);return;}
-        var local=ArticleLocalFields(current.LocalFields);
+        updated=updated with{Fields=updated.Fields.SetItem("ProductCode",current.LegacyCode).SetItem("LabelTemplate",current.Value("LabelTemplate"))};
+        bool fieldsChanged=!current.Fields.SequenceEqual(updated.Fields);
+        var previousLocal=ArticleLocalFields(current.LocalFields);
+        var local=ManualArticles.WithTemplates(previousLocal,draft.Templates);
+        if(!fieldsChanged&&previousLocal.SequenceEqual(local)){await tx.CommitAsync(ct);return;}
         string filter=ParseCatalogKey(key).Ekn is not null?"ProductEKN=@existingEkn":"ProductEKN IS NULL AND ProductCode=@legacyCode";
         await using var save=Command(c,"UPDATE dbo.LabelData SET "+ArticleUpdates+",cached_utc=@cached,local_fields=@local WHERE "+filter,tx);
         AddArticleParameters(save,updated);
@@ -30,7 +32,7 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         save.Parameters.Add("@local",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(local,WireJson.Options);
         if(await save.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Артикул не сохранён. Обновите список.");
         if(current.Ekn!=updated.Ekn)await MoveArticleBatchesAsync(c,tx,current,updated.Ekn!,ct);
-        else await ClearActiveBatchAsync(c,tx,current,ct);
+        else if(fieldsChanged)await ClearActiveBatchAsync(c,tx,current,ct);
         await tx.CommitAsync(ct);
     }
     public async Task DeleteLocalArticleAsync(string key,string expectedVersion,CancellationToken ct) {
@@ -201,9 +203,12 @@ UPDATE marking.batches SET product_ekn=@nextEkn,is_active=0,
         q.Parameters.Add("@ekn",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=ekn;
         return (string?)await q.ExecuteScalarAsync(ct);
     }
-    private static async Task<int> StoreArticleInTransactionAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,string? existing,CancellationToken ct) {
+    private static async Task<int> StoreArticleInTransactionAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,string? existing,CancellationToken ct,bool explicitErpRefresh=false) {
         string sql=existing is null?"INSERT dbo.LabelData("+ErpArticleColumns.LocalList+",cached_utc) VALUES("+ArticleValues+",@cached)":
-            "UPDATE dbo.LabelData SET "+ArticleUpdates+",cached_utc=@cached WHERE ProductEKN=@existing AND cached_utc<=@cached AND JSON_VALUE(local_fields,'$.__packlabelling_manual') IS NULL";
+            "UPDATE dbo.LabelData SET "+ArticleUpdates+",cached_utc=@cached"+
+            (explicitErpRefresh?",local_fields=JSON_MODIFY(local_fields,'$.__packlabelling_manual',NULL)":"")+
+            " WHERE ProductEKN=@existing AND cached_utc<=@cached"+
+            (explicitErpRefresh?"":" AND JSON_VALUE(local_fields,'$.__packlabelling_manual') IS NULL");
         using var q=Command(c,sql,tx);
         AddArticleParameters(q,article);
         if(existing is not null)q.Parameters.Add("@existing",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=existing;

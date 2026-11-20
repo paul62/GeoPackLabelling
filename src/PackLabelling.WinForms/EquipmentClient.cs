@@ -34,7 +34,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         // A periodic snapshot must not time out while an ERP request owns the pipe.
         await _gate.WaitAsync(ct);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(request.Kind==CommandKind.ListWindowsPrinters?5000:request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings or CommandKind.ListLocalArticles or CommandKind.CreateManualArticle or CommandKind.ReadArticleForEdit or CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle or CommandKind.SaveApplicationSettings?15000:
+        timeout.CancelAfter(request.Kind==CommandKind.ListWindowsPrinters?5000:request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings or CommandKind.ListLocalArticles or CommandKind.ListArticleTemplates or CommandKind.CreateManualArticle or CommandKind.ReadArticleForEdit or CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle or CommandKind.SaveApplicationSettings?15000:
             request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct?10000:3000);
         try {
             if(_pipe is null||!_pipe.IsConnected) {

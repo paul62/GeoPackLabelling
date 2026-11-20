@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
 
-public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null,IApplicationConfigurationStore? applicationConfiguration=null,IArticlePreviewSource? articlePreview=null) {
+public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null,IApplicationConfigurationStore? applicationConfiguration=null,IArticlePreviewSource? articlePreview=null,IArticleTemplateCatalog? articleTemplates=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
     private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
@@ -96,7 +96,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(state.AnyBusy||snapshot.Configuration?.Blocked==true||snapshot.Markers.Any(m=>m.Busy||m.CanApply)||!snapshot.DatabaseConnected)
                     throw new InvalidOperationException("Для восстановления завершите движения и проверьте аппликатор.");
                 var pending=(await rollRecovery.ReadRollRecoveriesAsync(ct)).SingleOrDefault(x=>x.JobId==id)??throw new InvalidOperationException("Запрос восстановления устарел.");
-                if(state.AutomaticEnabled(pending.Marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Автоматический приём этого узла должен быть заблокирован до восстановления.");
+                if(state.AutomaticEnabled(pending.Marker))throw new InvalidOperationException("Автоматический приём этого узла должен быть заблокирован до восстановления.");
                 var applicator=options?.Markers.Single(m=>m.Id==pending.Marker)??throw new InvalidOperationException("Аппликатор не настроен.");
                 var frame=state.RequirePlc(applicator.ApplicatorPlcId).Frame;
                 if(!frame.HomePosition||frame.PadContact||frame.LowerPosition||frame.LabelPresent)throw new InvalidOperationException("Аппликатор должен быть дома, подушка свободна.");
@@ -104,13 +104,16 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     var role=pending.Marker==MarkerId.Roll?PlcRole.RollLine:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==role)??throw new InvalidOperationException("Нет канала линии.");
                     var current=state.RequirePlc(line.Id).Frame;
-                    if(!current.Request||current.ProductCode.Trim()!=pending.ProductCode.Trim()||current.UnitNumber.ToString("D6")!=pending.UnitNumber)
+                    string numberFormat=PlcAreas.Expand(options!.Plcs).Single(p=>p.Id==line.Id).NumberFormat;
+                    if(!current.Request||current.ProductCode.Trim()!=pending.ProductCode.Trim()||
+                        current.UnitNumber.ToString(numberFormat,System.Globalization.CultureInfo.InvariantCulture)!=pending.UnitNumber)
                         throw new InvalidOperationException("Линия больше не подтверждает это изделие.");
                     if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id))throw new InvalidOperationException("Маркиратор занят.");
                     _=task.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
                 } else {
                     await rollRecovery.ConfirmManualRollAppliedAsync(id,ct);
-                    state.Marker(pending.Marker,m=>m with{Error=null,CanApply=false,Phase="Наклеено вручную"});
+                    state.Marker(pending.Marker,m=>m with{Error=null,CanApply=false,Phase="Наклеено"});
+                    state.FinishApplicationRecovery(pending.Marker);
                 }
                 state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
                 return new(r.Id,true,"Решение оператора принято.",state.Snapshot());
@@ -124,10 +127,17 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 }
                 state.ServiceOutputSent(plc,output,active);
                 return new(r.Id,true,"Команда отправлена; состояние будет считано с ПЛК.",state.Snapshot());
+            } else if(r.Kind==CommandKind.ListArticleTemplates) {
+                var choices=articleTemplates?.List(ct)??new([],[]);
+                return new(r.Id,true,"",state.Snapshot(),ArticleTemplates:choices);
+            } else if(r.Kind==CommandKind.SetManualTemplateMode) {
+                state.SetManualTemplateMode(r.Marker??throw new ArgumentException("Выберите маркиратор."),
+                    r.Enabled??throw new ArgumentException("Укажите режим макета."));
             } else if(r.Kind==CommandKind.ReadArticleForEdit) {
                 if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой. Обновите службу и интерфейс.");
                 var article=await editable.ReadArticleForEditAsync(r.ProductCode??throw new ArgumentException("Выберите артикул."),ct);
-                return new(r.Id,true,"",state.Snapshot(),ArticleEdit:article);
+                if(articleTemplates is not null)article=article with{Templates=articleTemplates.ForEditor(article)};
+                return new(r.Id,true,"",state.Snapshot(),ArticleEdit:article,ArticleTemplates:articleTemplates?.List(ct));
             } else if(r.Kind is CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle) {
                 if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой.");
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
@@ -136,11 +146,15 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 bool delete=r.Kind==CommandKind.DeleteLocalArticle;
                 var draft=delete?null:r.ManualArticle??throw new ArgumentException("Данные артикула не переданы.");
                 bool changesKey=delete||ManualArticles.Validate(draft!).Ekn!=key;
-                using var identityChange=changesKey?state.BeginArticleIdentityChange(key):null;
+                if(draft?.Templates is {} requested)articleTemplates?.Validate(requested,ct);
+                using var identityChange=changesKey||draft?.Templates is not null?state.BeginArticleIdentityChange(key):null;
                 if(delete)await editable.DeleteLocalArticleAsync(key,version,ct);
                 else await editable.UpdateLocalArticleAsync(key,version,draft!,ct);
                 foreach(var token in _batchCandidates.Where(x=>x.Value.Article.Code==key).Select(x=>x.Key).ToArray())_batchCandidates.Remove(token);
-                if(changesKey&&repository is ArticleProductionRepository articles)state.ClearChangedArticle(key,articles.ClearSelectedArticle);
+                if(repository is ArticleProductionRepository articles) {
+                    if(changesKey)state.ClearChangedArticle(key,articles.ClearSelectedArticle);
+                    else if(draft?.Templates is not null)await articles.RefreshSelectedTemplatesAsync(key,ct);
+                }
                 string message=delete?"Артикул удалён из локального каталога.":"Изменения сохранены локально.";
                 state.Log("Артикул",key+" · "+message,"Сохранено");
                 return new(r.Id,true,message,state.Snapshot());
@@ -149,6 +163,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
                 var draft=r.ManualArticle??throw new ArgumentException("Данные нового артикула не переданы.");
                 var article=ManualArticles.Validate(draft);
+                if(draft.Templates is {} requested)articleTemplates?.Validate(requested,ct);
                 await manual.CreateManualArticleAsync(draft,ct);
                 state.Log("Артикул","Добавлен вручную: "+article.Code+".","Сохранено");
                 return new(r.Id,true,"Артикул сохранён в локальной базе. Текущий продукт не изменён.",state.Snapshot());
@@ -186,7 +201,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     r.BatchChange!=selected.Candidate.Request || state.Clock.GetElapsedTime(selected.At)>TimeSpan.FromMinutes(2))
                     throw new InvalidOperationException("Результат поиска устарел. Повторите поиск партии.");
                 state.RequireBatchProduct(selected.Candidate.Request,selected.Permit.Generation,selected.Permit.Frame.RunEpoch);
-                if((state.Batches is null&&!state.MarkingStopped) || state.AnyBusy || snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены партии завершите задания и нанесение всех подготовленных этикеток.");
+                if(state.AnyBusy||snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены партии завершите задания и нанесение всех подготовленных этикеток.");
                 await RequirePalletFinishedAsync(ct);
                 var cached=state.Batches is null?await articles.CacheRemoteArticleAsync(selected.Article,ct):await articles.ConfirmBatchAsync(selected.Candidate,selected.Article,r.BatchNumber,r.BatchDate,ct);
                 ct.ThrowIfCancellationRequested();
@@ -233,6 +248,10 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     }
                 }
                 if(r.Kind!=CommandKind.Reset&&unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
+                if(r.Kind==CommandKind.Print&&unit is not null) {
+                    unit=unit with{LabelFields=state.FreezeArticleLayout(id,unit.Product.Code,
+                        unit.LabelFields??System.Collections.Immutable.ImmutableSortedDictionary<string,string>.Empty)};
+                }
                 var action=r.Kind switch {
                     CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,
                     CommandKind.Reset=>MarkerAction.Reset,_=>throw new ArgumentException("Неизвестная команда.")

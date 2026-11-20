@@ -15,10 +15,10 @@ internal static class ExchangeIndicatorChecks {
         var frame=new PlcFrame(10,true,true,false,false,1,2,3,true,4,7){PcHeartbeatHealthy=true};
         state.Plc("app",frame,new(PlcExecutionState.Running,clock.GetTimestamp(),clock.GetUtcNow(),null));
         var initial=state.Snapshot().Plcs.Single();Check(initial.Exchange?.PcHeartbeat is null,"A calculated PC heartbeat was displayed before a successful write.");
-        state.PcStatusSent("app",new(55,7,false,true));var live=state.Snapshot().Plcs.Single();
+        state.PcStatusSent("app",new(55,7,false));var live=state.Snapshot().Plcs.Single();
         var round=JsonSerializer.Deserialize<PlcView>(JsonSerializer.Serialize(live,WireJson.Options),WireJson.Options)!;
-        Check(round.Exchange is {PcHeartbeat:55,MarkingEnabled:false,AutomaticEnabled:true,PcHeartbeatHealthy:true}&&round.Exchange.Signals.Single(s=>s.Name=="Запрос").Active,"IPC lost directional exchange state or PLC watchdog acknowledgement.");
-        state.PcStatusSent("app",new(99,8,true,false));Check(state.Snapshot().Plcs.Single().Exchange?.PcHeartbeat==55,"A write from another PLC epoch changed diagnostics.");
+        Check(round.Exchange is {PcHeartbeat:55,MarkingEnabled:false,AutomaticEnabled:null,PcHeartbeatHealthy:true}&&round.Exchange.Signals.Single(s=>s.Name=="Запрос").Active,"IPC lost directional exchange state or PLC watchdog acknowledgement.");
+        state.PcStatusSent("app",new(99,8,true));Check(state.Snapshot().Plcs.Single().Exchange?.PcHeartbeat==55,"A write from another PLC epoch changed diagnostics.");
         clock.Utc=clock.Utc.AddSeconds(4);var stale=state.Snapshot().Plcs.Single();
         Check(stale.Execution==PlcExecutionState.HeartbeatLost&&stale.Exchange is null&&stale.LastSeen==initial.LastSeen,"Expired heartbeat retained current signal indicators or refreshed the last protocol answer.");
         Check(PlcExchangeText.ReplyAge(stale,clock.Utc).Contains("4,0",StringComparison.Ordinal)&&PlcExchangeText.Counters(stale,true)=="HEARTBEAT: —","Last reply age or unknown heartbeat display is misleading.");

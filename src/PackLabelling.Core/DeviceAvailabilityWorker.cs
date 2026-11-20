@@ -26,7 +26,7 @@ public sealed record DeviceProbeTarget(NetworkDeviceKind Kind,string Id,string H
 public sealed record DeviceProbeResult(DeviceProbeStatus Status,string Method,long? RoundTripMs=null,string? Error=null);
 public interface IDeviceAvailabilityProbe {Task<DeviceProbeResult> CheckAsync(DeviceProbeTarget target,int timeoutMs,CancellationToken ct);}
 
-// Diagnostic only: it never writes PLC commands, printer data or grants a permit.
+// Printer reachability is checked by the PC before starting a job.
 public sealed class DeviceAvailabilityWorker(EquipmentOptions options,RuntimeState state,IDeviceAvailabilityProbe probe):BackgroundService {
     private readonly ConcurrentDictionary<string,Task<DeviceProbeResult>> _pending=[];
     private readonly SemaphoreSlim _pollGate=new(1,1);
@@ -47,7 +47,7 @@ public sealed class DeviceAvailabilityWorker(EquipmentOptions options,RuntimeSta
     public async Task PollOnceAsync(CancellationToken ct) {
         if(options.Simulation)return;
         if(!await _pollGate.WaitAsync(0,ct))return;
-        try {await Task.WhenAll(_targets.Where(t=>options.Availability.Enabled||t.Queue is not null).Select(t=>PollAsync(t,ct)));}
+        try {await Task.WhenAll(_targets.Where(t=>options.Availability.Enabled||t.Kind==NetworkDeviceKind.Printer).Select(t=>PollAsync(t,ct)));}
         finally {_pollGate.Release();}
     }
     private async Task PollAsync(DeviceProbeTarget target,CancellationToken ct) {
@@ -68,7 +68,7 @@ public sealed class DeviceAvailabilityWorker(EquipmentOptions options,RuntimeSta
         }
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-        if(options.Simulation||(!options.Availability.Enabled&&!_targets.Any(t=>t.Queue is not null)))return;
+        if(options.Simulation||(!options.Availability.Enabled&&!_targets.Any(t=>t.Kind==NetworkDeviceKind.Printer)))return;
         try {while(!stoppingToken.IsCancellationRequested){var started=Stopwatch.GetTimestamp();await PollOnceAsync(stoppingToken);
             var pause=TimeSpan.FromMilliseconds(options.Availability.PollIntervalMs)-Stopwatch.GetElapsedTime(started);
             if(pause>TimeSpan.Zero)await Task.Delay(pause,stoppingToken);}}

@@ -12,9 +12,9 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
     private readonly SimulationPlc? _second=PlcAreas.HasSecond(options)?new(PlcAreas.Expand([options]).Last(),parameters,secondLabelsPrepared,automaticRequests:automaticRequests):null;
     private readonly object _gate=new();
     private readonly ApplicatorCycle _cycle=new(parameters??new());
-    private bool _closed,_offered,_applyRequested,_preparedNotice,_label,_printFinished;
+    private bool _closed,_offered,_applyRequested,_preparedNotice,_label;
     private uint _request=1,_unit=options.Role==PlcRole.RollLine?34827u:1284u,_heartbeat;
-    private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_lastScan=DateTimeOffset.UtcNow,_stateAt=DateTimeOffset.UtcNow,_printAt;
+    private DateTimeOffset _next=DateTimeOffset.UtcNow.AddSeconds(4),_lastScan=DateTimeOffset.UtcNow,_stateAt=DateTimeOffset.UtcNow;
     private bool IsLine=>options.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line;
     public bool Prepared {get{lock(_gate)return _cycle.Step==ApplicatorStep.AwaitingApply;}}
     public Task ConnectAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate){_closed=false;_lastScan=DateTimeOffset.UtcNow;}return Task.CompletedTask;}
@@ -23,8 +23,7 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
         bool home=true,pad=false;
         if(_cycle.Step==ApplicatorStep.Forward){home=age<200;pad=age>=600;}
         if(_cycle.Step==ApplicatorStep.Returning){home=age>=600;_label=age<100;}
-        if(_printFinished&&(now-_printAt).TotalMilliseconds>400)_printFinished=false;
-        return new(home,_label,pad,false,_printFinished);
+        return new(home,_label,pad);
     }
     public Task<PlcFrame> ReadAsync(CancellationToken ct) {
         ct.ThrowIfCancellationRequested();lock(_gate) {
@@ -42,10 +41,10 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
             return Task.FromResult(new PlcFrame(0,false,_cycle.Ready,_cycle.LabelReady,_cycle.Step==ApplicatorStep.Fault,_unit,
                 _cycle.PrintedSequence,_cycle.AppliedSequence,true,_heartbeat,1,PrintPermitSequence:_cycle.PrintPermitSequence,
                 Cycle:_cycle.Step,FaultCode:_cycle.Fault,HomePosition:inputs.Home,PadContact:inputs.PadContact,
-                LowerPosition:inputs.LowerLimit,PrintFinished:inputs.PrintFinished,LabelPresent:inputs.Label));
+                LowerPosition:inputs.LowerLimit,LabelPresent:inputs.Label));
         }
     }
-    public void PrintCompleted() {lock(_gate){if(_cycle.Step==ApplicatorStep.Printing){_label=true;_printFinished=true;_printAt=DateTimeOffset.UtcNow;}}}
+    public void PrintCompleted() {lock(_gate){if(_cycle.Step==ApplicatorStep.Printing)_label=true;}}
     public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):area==1&&_second is not null?_second.ReadAsync(ct):throw new ArgumentException("Unknown simulation area.");
     public Task WriteAsync(PlcCommand command,CancellationToken ct) {
         if(command.Area==1&&_second is not null)return _second.WriteAsync(command with{Area=0},ct);

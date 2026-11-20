@@ -92,11 +92,17 @@ for(int i=0;i<args.Length;i++) {
     options.Validate(allowUnconfiguredDevices:true);
     diagnostics.Stage("prepare-shared-template-store");
     TemplateStorage.PrepareShared(options,AppContext.BaseDirectory);
+    try { MxlProfileFiles.Migrate(options,TemplateStorage.Resolve(options,AppContext.BaseDirectory)); }
+    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException) {
+        Console.Error.WriteLine("Перенос профилей MXL: "+ex.Message);
+    }
     var builder=Host.CreateApplicationBuilder(new HostApplicationBuilderSettings{Args=[],ContentRootPath=AppContext.BaseDirectory});
     builder.Logging.AddProvider(diagnostics);
     builder.Services.AddWindowsService(o=>o.ServiceName="PackLabelling.Equipment");
     diagnostics.Stage("load-marking-mode-file");
-    var markingSettings=new MarkingSettings(Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
+    var markingSettings=new MarkingSettings(options.StationId,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PackLabelling","State",options.StationId,"marking-mode.json"),
+        Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
     var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
     if(options.BatchPolicy.Enabled)_=new BatchCoordinator(options,state);
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
@@ -117,7 +123,8 @@ for(int i=0;i<args.Length;i++) {
     IRollRecoveryStore recoveryStore=localRepository;
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,recoveryStore)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,recoveryStore,new WindowsPrinterCatalog(),new RegistryApplicationConfigurationStore(new WindowsRegistrySettings()),
-        new SelectedArticlePreviewSource(localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),state,options,AppContext.BaseDirectory));
+        new SelectedArticlePreviewSource(localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),state,options,AppContext.BaseDirectory),
+        new ArticleTemplateCatalog(options,AppContext.BaseDirectory));
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,recoveryStore)};
     hosted.Add(new DeviceAvailabilityWorker(options,state,new NetworkDeviceAvailabilityProbe()));
     if(!string.IsNullOrWhiteSpace(options.ConnectionString))hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));

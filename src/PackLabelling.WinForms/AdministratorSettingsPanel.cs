@@ -19,12 +19,13 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     private int _editingPasswordRow=-1;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
-    private readonly ComboBox _section=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(22)};
+    private readonly TabControl _settingsTabs=new(){Alignment=TabAlignment.Bottom,Font=Theme.ActionFont,SizeMode=TabSizeMode.Fixed,ItemSize=new(216,44)};
+    private readonly TabControl _sectionTabs=new(){Alignment=TabAlignment.Bottom,Font=Theme.ActionFont,Padding=new(16,10),ShowToolTips=true,Visible=false};
     private readonly DataGridView _grid=new();
     private readonly Label _title=Theme.Label("Настройки администратора",22),_message=Theme.Label("",18),_queueStatus=Theme.Label("",16);
     private readonly Button _save=Theme.Button("Сохранить"),_reload=Theme.Button("Обновить"),_printers=Theme.Button("Принтеры"),_recover=Theme.Button("Восстановить доступ"),_start=Theme.Button("Запустить службу");
-    private readonly Button _profile=Theme.Button("Добавить профиль"),_template=Theme.Button("Добавить макет"),_add=Theme.Button("Добавить привязку"),_remove=Theme.Button("Удалить привязку");
-    private readonly Button _visual=Theme.Button("ПРОФИЛИ ДАННЫХ");
+    private readonly Button _template=Theme.Button("Добавить макет"),_add=Theme.Button("Добавить привязку"),_remove=Theme.Button("Удалить привязку");
+    private readonly Button _visual=Theme.Button("РЕДАКТОР MXL");
     private readonly TextBox _key=new(){Font=Theme.Font(19),PlaceholderText="Имя новой привязки"};
     private readonly ComboBox _fixedKey=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(19),Visible=false};
     private string[] _templates=[];
@@ -54,15 +55,18 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         };
         _grid.DataError+=(_,e)=>{e.ThrowException=false;};
         _grid.SelectionChanged+=(_,_)=>UpdateBindingControls();
-        _section.SelectedIndexChanged+=(_,_)=>PopulateRows();
+        _settingsTabs.Selecting+=(_,e)=>{if(!_populating&&!_grid.EndEdit())e.Cancel=true;};
+        _sectionTabs.Selecting+=(_,e)=>{if(!_populating&&!_grid.EndEdit())e.Cancel=true;};
+        _settingsTabs.SelectedIndexChanged+=(_,_)=>PopulateGroupChoices();
+        _sectionTabs.SelectedIndexChanged+=(_,_)=>PopulateRows();
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
         _printers.Click+=async(_,_)=>await PrintersAsync();_recover.Click+=async(_,_)=>await RecoverAsync();_start.Click+=async(_,_)=>await StartServiceAsync();
-        _profile.Click+=(_,_)=>ImportProfile();_template.Click+=(_,_)=>ImportTemplate();
+        _template.Click+=(_,_)=>ImportTemplate();
         _visual.Click+=(_,_)=>EditVisualBindings();
         _add.Click+=(_,_)=>{try{if(_model is not null&&Selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(_model is not null&&Selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _fixedKey.Items.AddRange(["Roll","Pallet"]);_fixedKey.SelectedIndex=0;
-        Controls.AddRange([_title,_section,_grid,_message,_queueStatus,_save,_reload,_printers,_recover,_start,_profile,_template,_key,_fixedKey,_add,_remove,_visual]);UpdateEnabled();
+        Controls.AddRange([_title,_settingsTabs,_sectionTabs,_grid,_message,_queueStatus,_save,_reload,_printers,_recover,_start,_template,_key,_fixedKey,_add,_remove,_visual]);UpdateEnabled();
     }
     private void UpdateQrContext() {
         if(_model is null)return;var snapshot=_snapshot();
@@ -118,14 +122,53 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         if(_model is null)return;if(_client.IsFormTest){_templates=["roll.mxl","pallet.mxl"];return;}string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);
         _templates=Directory.Exists(root)?Directory.EnumerateFiles(root,"*",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Take(4000).Where(p=>Path.GetExtension(p).Equals(".mxl",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(p).Equals(".prn",StringComparison.OrdinalIgnoreCase)).Take(1000).Select(p=>Path.GetRelativePath(root,p)).ToArray():[];
     }
+    private static string Category(string group) => group switch {
+        "Локальная SQL-база" or "Удалённая SQL-база"=>"Базы данных",
+        "ERP и привязки" or "Логистический код" or "Смена партии и смены"=>"1С",
+        "Цикл аппликатора" or "Опрос устройств"=>"ПЛК",
+        _ when group.StartsWith("ПЛК: ",StringComparison.Ordinal)=>"ПЛК",
+        _ when group.StartsWith("Принтер: ",StringComparison.Ordinal)=>"Печать",
+        _ when group.StartsWith("Профиль MXL: ",StringComparison.Ordinal)=>"Макеты",
+        _=>"Общие"
+    };
+    private IEnumerable<ApplicationSettingRow> VisibleRows() => _model!.Rows().Where(row=>
+        row.Path[0]!="profiles"&&
+        !(row.Path.Length>2&&row.Path[1]=="markers"&&row.Path[^1] is ("templateFile" or "mxlProfileFile"))&&
+        !(row.Path.Length>2&&row.Path[1]=="erpArticles"&&row.Path[2]=="templates"));
     private void PopulateSections(string? selected=null) {
-        if(_model is null)return;selected??=_section.Text;_section.Items.Clear();_section.Items.AddRange(_model.Rows().Select(r=>r.Group).Distinct().Cast<object>().ToArray());
-        int index=_section.Items.IndexOf(selected??"");_section.SelectedIndex=index>=0?index:_section.Items.Count>0?0:-1;PopulateRows();
+        if(_model is null)return;
+        selected??=_sectionTabs.SelectedTab?.Text;
+        if(_settingsTabs.TabPages.Count==0)
+            foreach(string name in new[]{"Общие","Базы данных","ПЛК","Печать","1С","Макеты"})_settingsTabs.TabPages.Add(name);
+        SelectSection(string.IsNullOrEmpty(selected)?"Общие настройки":selected);
+    }
+    private void SelectSection(string group) {
+        if(!_grid.EndEdit())return;
+        _populating=true;
+        try {_settingsTabs.SelectedTab=_settingsTabs.TabPages.Cast<TabPage>().Single(t=>t.Text==Category(group));}
+        finally {_populating=false;}
+        PopulateGroupChoices(group);
+    }
+    private void PopulateGroupChoices(string? selected=null) {
+        if(_model is null||_settingsTabs.SelectedTab is not {} tab||_populating)return;
+        if(!_grid.EndEdit())return;
+        _populating=true;
+        try {
+            foreach(var page in _sectionTabs.TabPages.Cast<TabPage>().ToArray()) {
+                _sectionTabs.TabPages.Remove(page);
+                page.Dispose();
+            }
+            var groups=VisibleRows().Select(r=>r.Group).Distinct().Where(g=>Category(g)==tab.Text).ToArray();
+            foreach(string group in groups)_sectionTabs.TabPages.Add(new TabPage(group){ToolTipText=group});
+            _sectionTabs.SelectedIndex=groups.Length==0?-1:Math.Max(0,Array.IndexOf(groups,selected));
+            _sectionTabs.Visible=groups.Length>1;
+        } finally{_populating=false;}
+        PopulateRows();
     }
     private void PopulateRows() {
         if(_model is null||_populating||IsDisposed||_stop.IsCancellationRequested)return;if(!_grid.EndEdit())return;_populating=true;
         try {
-            _grid.Rows.Clear();foreach(var row in _model.Rows().Where(r=>r.Group==_section.Text)) {
+            _grid.Rows.Clear();foreach(var row in VisibleRows().Where(r=>r.Group==_sectionTabs.SelectedTab?.Text)) {
                 UpdateQrContext();
                 string value=_model.Value(row);int n=_grid.Rows.Add(row.Caption,value);var display=_grid.Rows[n];display.Tag=row;
                 display.Cells[1].ReadOnly=row.ReadOnly||row.Map;
@@ -141,26 +184,35 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     private void UpdateBindingControls() {
         _visual.Enabled=Administrator&&!_busy&&_model is not null;
         var row=Selected;bool fixedKey=row?.Map==true&&row.Path[^1]=="unitBindings";
-        _fixedKey.Visible=fixedKey;_key.Visible=!fixedKey;
-        _remove.Text=row?.Path[0]=="profiles"&&!row.Path.Skip(2).Any(p=>p is "jobBindings" or "barcodes" or "namedTextFields")?"Удалить профиль":"Удалить привязку";
-        _add.Enabled=!_busy&&Administrator&&row?.Map==true;_remove.Enabled=!_busy&&Administrator&&row is not null&&!row.ReadOnly;
+        bool add=row?.Map==true;
+        bool profile=row?.Path[0]=="profiles"&&!row.Path.Skip(2).Any(p=>p is "jobBindings" or "barcodes" or "namedTextFields" or "computedFields");
+        bool remove=profile||row is {ReadOnly:false}&&row.Path.Any(p=>p is "templates" or "unitBindings" or "jobBindings" or "barcodes" or "namedTextFields" or "computedFields");
+        _fixedKey.Visible=fixedKey;_key.Visible=add&&!fixedKey;
+        _remove.Text=profile?"Удалить профиль":"Удалить привязку";
+        _add.Visible=add;_remove.Visible=remove;
+        _add.Enabled=_remove.Enabled=!_busy&&Administrator;
+        bool layouts=_settingsTabs.SelectedTab?.Text=="Макеты";
+        _template.Visible=_visual.Visible=layouts;
     }
     private void EditVisualBindings() {
         if(!Administrator||_busy||_model is null||!_grid.EndEdit())return;
         try {
             var options=_model.Build().Application;
-            using var editor=new MxlDataProfilesForm(options,_templates,TemplateStorage.Resolve(options,_serviceDirectory),_client);
+            string root=TemplateStorage.Resolve(options,_serviceDirectory);
+            string file=_templates.FirstOrDefault(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+                ??throw new InvalidDataException("Добавьте макет MXL.");
+            var info=new FileInfo(Path.Combine(root,file));
+            if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
+            using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
+                shared:true,preview:true,templateFile:file,options:options,templateRoot:root);
             editor.ShowDialog(this);
-            if(editor.Applied is not {} result)return;
-            _model.ImportDataProfiles(result);
-            Notice("Общие профили данных и назначения макетов изменены. Сохраните настройки и перезапустите службу. MXL не изменены.");
         } catch(Exception ex){Notice(ex.Message,true);}
     }
     private void UpdateEnabled() {
         if(IsDisposed||_stop.IsCancellationRequested)return;
-        bool enabled=Administrator&&!_busy;_save.Enabled=enabled&&_model is not null;_reload.Enabled=enabled;_grid.ReadOnly=!enabled;_section.Enabled=enabled;
+        bool enabled=Administrator&&!_busy;_save.Enabled=enabled&&_model is not null;_reload.Enabled=enabled;_grid.ReadOnly=!enabled;_settingsTabs.Enabled=_sectionTabs.Enabled=enabled;
         _printers.Enabled=enabled&&_online&&_model is not null;_recover.Enabled=enabled&&!_online&&_model is not null;_start.Enabled=enabled;
-        _profile.Enabled=_template.Enabled=enabled&&_model is not null;UpdateBindingControls();
+        _template.Enabled=enabled&&_model is not null;UpdateBindingControls();
     }
     private void Notice(string text,bool error=false){if(IsDisposed||_stop.IsCancellationRequested)return;_message.Text=text;_message.ForeColor=error?Theme.Red:Theme.Ink;}
     private async Task PrintersAsync() {
@@ -235,11 +287,6 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
     }
-    private void ImportProfile() {
-        if(_model is null||!Administrator)return;
-        using var dialog=new OpenFileDialog{Filter="Профиль MXL (*.json)|*.json",CheckFileExists=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        try{if(new FileInfo(dialog.FileName).Length>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");string name=Path.GetFileName(dialog.FileName);_model.ImportProfile(name,File.ReadAllText(dialog.FileName));PopulateSections("Профиль MXL: "+name);Notice("Профиль добавлен в настройки. Исходный файл не изменён.");}catch(Exception ex){Notice(ex.Message,true);}
-    }
     private void ImportTemplate() {
         if(_model is null||!Administrator)return;if(_client.IsFormTest){Notice("Проверка формы: файлы не копируются.");return;}
         using var dialog=new OpenFileDialog{Filter="Макеты (*.mxl;*.prn)|*.mxl;*.prn",CheckFileExists=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;
@@ -252,32 +299,39 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
-        int w=Width,h=Height;_title.SetBounds(16,8,360,36);_section.SetBounds(390,8,Math.Max(1,w-686),40);
-        _visual.Font=Theme.Font(17);_visual.SetBounds(w-280,8,264,40);
-        _grid.SetBounds(16,56,Math.Max(1,w-32),Math.Max(80,h-260));
-        int row=h-196;_key.SetBounds(16,row,Math.Max(160,w-760),40);_fixedKey.SetBounds(_key.Left,_key.Top,_key.Width,_key.Height);
-        int actionX=w-716;foreach(var button in new[]{_add,_remove,_profile}){button.Font=Theme.Font(18);button.SetBounds(actionX,row,228,44);actionX+=236;}
-        _message.SetBounds(16,h-144,Math.Max(1,w-32),44);_queueStatus.SetBounds(16,h-100,Math.Max(1,w-32),28);
+        int w=Width,h=Height;
+        _title.SetBounds(16,8,360,36);
+        _visual.SetBounds(w-280,8,264,40);
+        const int tabHeight=54;
+        int tabsTop=h-2*tabHeight-8;
+        _settingsTabs.SetBounds(16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
+        _sectionTabs.SetBounds(16,tabsTop,Math.Max(1,w-32),tabHeight);
+        int row=tabsTop-196;
+        _grid.SetBounds(18,56,Math.Max(1,w-36),Math.Max(80,row-64));
+        _key.SetBounds(16,row,Math.Max(160,w-760),40);_fixedKey.SetBounds(_key.Left,_key.Top,_key.Width,_key.Height);
+        int actionX=w-716;foreach(var button in new[]{_add,_remove}){button.SetBounds(actionX,row,228,44);actionX+=236;}
+        _message.SetBounds(16,tabsTop-144,Math.Max(1,w-32),44);_queueStatus.SetBounds(16,tabsTop-100,Math.Max(1,w-32),28);
         int width=Math.Max(1,(w-16*2-5*8)/6),x=16;
-        foreach(var button in new[]{_template,_recover,_start,_printers,_reload,_save}){button.Font=Theme.Font(18);button.SetBounds(x,h-64,width,56);x+=width+8;}
+        foreach(var button in new[]{_template,_recover,_start,_printers,_reload,_save}){button.SetBounds(x,tabsTop-64,width,56);x+=width+8;}
     }
     internal void CheckOfflineSettings() {
         if(!Administrator||_online||!_activated||_model is null||_printers.Enabled||!_recover.Enabled)throw new InvalidOperationException("Offline administrator settings did not initialize independently of SQL and the equipment service.");
         if(_registry.Read() is not null||File.Exists(Path.Combine(_serviceDirectory,"LocalConfig","appsettings.Local.json")))throw new InvalidOperationException("The offline test requires an isolated package without live configuration.");
-        string selected=_section.Text;_section.SelectedItem="Локальная SQL-база";PopulateRows();
+        string selected=_sectionTabs.SelectedTab?.Text??"Общие настройки";SelectSection("Локальная SQL-база");
         var definition=_model.Rows().Single(r=>r.Secret&&r.Group=="Локальная SQL-база");string original=_model.Value(definition),probe="fixture-only;quote'\" password";
         try {
             _model.Set(definition,probe);PopulateRows();
             var row=_grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag is ApplicationSettingRow x&&x.Secret);
             _grid.CurrentCell=row.Cells[1];if(!_grid.BeginEdit(true)||_grid.EditingControl is not TextBox box||!box.UseSystemPasswordChar||box.Text!=probe)throw new InvalidOperationException("The masked password editor did not load the original value.");
             if(!_grid.EndEdit()||_model.Build().LocalDatabase.Password!=probe)throw new InvalidOperationException("Opening the password editor corrupted its value.");
-        } finally {_model.Set(definition,original);_section.SelectedItem=selected;PopulateRows();}
+        } finally {_model.Set(definition,original);SelectSection(selected);}
         CheckLayout();
     }
     internal void CheckLayout() {
         LayoutAudit.Check(this);
         PerformLayout();foreach(var c in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(c.Bounds))throw new InvalidOperationException("Administrator settings controls are clipped.");
-        if(_section.DropDownStyle!=ComboBoxStyle.DropDownList||_save.Height<56)throw new InvalidOperationException("Settings presets or touch controls changed.");
+        if(_settingsTabs.ItemSize.Height<40||_settingsTabs.Top<=_save.Bottom||_sectionTabs.Top<=_save.Bottom||_save.Height<56)
+            throw new InvalidOperationException("Settings tabs must remain large and below the controls.");
         foreach(DataGridViewRow display in _grid.Rows)if(display.Tag is ApplicationSettingRow {Choices.Length:>0}&&display.Cells[1] is not DataGridViewComboBoxCell)throw new InvalidOperationException("A predefined setting is not a dropdown.");
     }
 }

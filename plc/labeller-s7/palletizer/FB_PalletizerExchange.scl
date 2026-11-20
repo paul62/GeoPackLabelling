@@ -1,7 +1,7 @@
 ﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_PalletizerExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.3
+VERSION : 4.6
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -18,7 +18,6 @@ VERSION : 4.3
    VAR_OUTPUT
       PcConnected : Bool;
       PcMarkingEnabled : Bool;
-      PcAutomaticEnabled : Bool;
       MarkingEnabled : Bool;
       MarkingAvailable : Bool;
       PcCommunicationFault : Bool;
@@ -41,7 +40,6 @@ VERSION : 4.3
       PcLastHeartbeat : UDInt;
       PcQualification : USInt;
       PcMarkingMode : Bool;
-      PcAutomaticMode : Bool;
       PcTimer : TON_TIME;
    END_VAR
    VAR_TEMP
@@ -72,7 +70,6 @@ VERSION : 4.3
       IncomingPcHeartbeat : UDInt;
       IncomingPcEpoch : UDInt;
       IncomingPcMarking : Bool;
-      IncomingPcAutomatic : Bool;
       Executing : Bool;
    END_VAR
 BEGIN
@@ -93,7 +90,6 @@ BEGIN
       #PcLastHeartbeat := #HMI_CMD.PcHeartbeat;
       #PcQualification := USINT#0;
       #PcMarkingMode := FALSE;
-      #PcAutomaticMode := FALSE;
       #HeartbeatCounter := UDINT#0;
    END_IF;
    #Executing := NOT #Initializing AND (#EpochCounter <> UDINT#0) AND NOT #EpochExhausted;
@@ -104,7 +100,6 @@ BEGIN
       #IncomingPcHeartbeat := #HMI_CMD.PcHeartbeat;
       #IncomingPcEpoch := #HMI_CMD.PcRunEpoch;
       #IncomingPcMarking := #HMI_CMD.PcMarkingEnabled;
-      #IncomingPcAutomatic := #HMI_CMD.PcAutomaticEnabled;
       #PcAfterRead := #HMI_CMD.PcStateRevision;
       IF (#PcBeforeRead = #PcAfterRead) AND (#IncomingPcEpoch = #EpochCounter) THEN
          #PcChanged := #IncomingPcHeartbeat <> #PcLastHeartbeat;
@@ -114,7 +109,6 @@ BEGIN
             IF #PcQualification < USINT#2 THEN #PcQualification := #PcQualification + USINT#1; END_IF;
          END_IF;
          #PcMarkingMode := #IncomingPcMarking;
-         #PcAutomaticMode := #IncomingPcAutomatic;
       END_IF;
    END_IF;
    #PcSettingsValid := #HMI_SET.PcWatchdogEnabled AND
@@ -125,9 +119,8 @@ BEGIN
    IF #PcTimer.Q OR NOT #Executing OR NOT #PcSettingsValid THEN #PcQualification := USINT#0; END_IF;
    #PcConnected := #Executing AND #PcSettingsValid AND (#PcQualification >= USINT#2) AND NOT #PcTimer.Q;
    #PcMarkingEnabled := #PcConnected AND #PcMarkingMode;
-   #PcAutomaticEnabled := #PcMarkingEnabled AND #PcAutomaticMode;
    #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
-   #MarkingAvailable := #MarkingEnabled AND #PcAutomaticEnabled;
+   #MarkingAvailable := #MarkingEnabled AND NOT #LINE_IN.Fault;
    #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
    #NextStatus.ContractVersion := UDINT#4;
    #NextStatus.ProgramRunning := #Executing;
@@ -161,7 +154,7 @@ BEGIN
    #NextStatus.Busy := #LINE_IN.Busy;
    #NextStatus.ActiveJobSequence := #LINE_IN.ActiveJobSequence;
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
-   #NextStatus.Ready := #LINE_IN.Ready AND NOT #PcCommunicationFault;
+   #NextStatus.Ready := #PcConnected AND NOT #LINE_IN.Fault;
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
    #Before := #HMI_CMD.CommandRevision;
    IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
@@ -241,7 +234,7 @@ BEGIN
       (#HMI_STS.BackActive <> #NextStatus.BackActive) OR
       (#HMI_DIAG.PcHeartbeatHealthy <> #PcConnected) OR
       (#HMI_DIAG.PcMarkingEnabled <> #PcMarkingEnabled) OR
-      (#HMI_DIAG.PcAutomaticEnabled <> #PcAutomaticEnabled) OR
+      #HMI_DIAG.PcAutomaticEnabled OR
       (#HMI_DIAG.PcCommunicationFault <> #PcCommunicationFault) OR
       (#HMI_DIAG.InterfaceVersion <> UDINT#4) OR
       (#HMI_DIAG.CpuErrorKnown <> #ErrorLedKnown) OR
@@ -276,7 +269,7 @@ BEGIN
       #HMI_DIAG.PcWatchdogEnabled := TRUE;
       #HMI_DIAG.PcHeartbeatHealthy := #PcConnected;
       #HMI_DIAG.PcMarkingEnabled := #PcMarkingEnabled;
-      #HMI_DIAG.PcAutomaticEnabled := #PcAutomaticEnabled;
+      #HMI_DIAG.PcAutomaticEnabled := FALSE;
       #HMI_DIAG.PcCommunicationFault := #PcCommunicationFault;
       #HMI_DIAG.ReadRevision := #Committed;
       #HMI_STS.ReadRevision := #Committed;

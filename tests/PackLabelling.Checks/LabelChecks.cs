@@ -159,7 +159,7 @@ internal static class LabelChecks {
             File.WriteAllBytes(Path.Combine(root,"Templates","roll.mxl"),Source());File.WriteAllText(Path.Combine(root,"Templates","roll.json"),JsonSerializer.Serialize(Profile()));
             var values=Values();var unit=new UnitData(UnitKind.Roll,"000001",new("test",values["Номенклатура"],values["НомерПартии"],new(2026,10,16)),10,0)
                 {LabelFields=LabelFieldsConverter.Parse(JsonSerializer.Serialize(values))};
-            var marker=new MarkerOptions{Id=MarkerId.Roll,TemplateFile="roll.mxl",MxlProfileFile="roll.json"};
+            var marker=new MarkerOptions{Id=MarkerId.Roll,Transport="Tcp",TemplateFile="roll.mxl",MxlProfileFile="roll.json"};
             var renderer=new MxlPrintRenderer(new(){Markers=[marker]},root);var job=new PrintJob(Guid.NewGuid(),"test",MarkerId.Roll,unit,1,JobStage.Queued);
             var prepared=await renderer.PrepareAsync(job,default);var bytes=prepared.Prn;Check(bytes.Length>1000 && Encoding.ASCII.GetString(bytes).StartsWith("CLL",StringComparison.Ordinal),"Service did not produce PRN.");
             Check(prepared.Png is not null,"Service omitted its exact preview.");

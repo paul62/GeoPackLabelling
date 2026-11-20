@@ -4,7 +4,6 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
-    ("Workstation applicator order survives restart and rejects duplicate or unknown device identities",OperatorLayoutChecks.PersistenceAndIdentity),
     ("Custom ERP substitutions combine constants and dependencies without mutating fields and reject missing/cyclic input",SubstitutionFieldChecks.ConstantsDependenciesAndMissingFields),
     ("Physical CPU RUN/STOP stays independent from the FB link and stale/unknown modes never become STOP",PlcCpuChecks.IndependentCpuMode),
     ("CPU transitions retain their answer code without poll spam and protocol errors remain independent",PlcCpuChecks.TransitionsAndProtocolFailure),
@@ -44,6 +43,8 @@ var cases=new (string,Func<Task>)[] {
     ("Both pallet sides finish the frozen old batch across a shift boundary",BatchPolicyChecks.PalletFinishesAcrossShiftBoundary),
     ("Shift identities honor 08:00/20:00 and overnight dates",BatchPolicyChecks.ShiftEdges),
     ("Confirmed ERP rows remain frozen locally across restart and shift changes",BatchPolicyChecks.FrozenRowAndRestart),
+    ("A restored batch starts print then apply when both line requests are already active",BatchPolicyChecks.StartWhenBothRequestsAsserted),
+    ("Only an active line request permits batch confirmation",BatchPolicyChecks.ConfirmationRequiresActiveLineRequest),
     ("Offline batch entry is explicit and stale shift confirmations are rejected",BatchPolicyChecks.OfflineAndStaleConfirmation),
     ("Disabled markers acknowledge durable skips without printing or pneumatic motion",BatchPolicyChecks.DisabledRequestCompletesWithoutHardware),
     ("Arial Narrow uses the original face or explains installation without substitution",MxlRegressionChecks.OriginalNarrowOrInstallationMessage),
@@ -123,7 +124,7 @@ var cases=new (string,Func<Task>)[] {
     ("A failed pallet side never commands the other applicator",PalletPositionChecks.FailureIsolation),
     ("A stale apply request cannot move the applicator",ApplicatorCycleChecks.WrongApplySequence),
     ("Printing requires a positive PLC air-assist permit",ApplicatorCycleChecks.MissingPrintPermit),
-    ("Only a positive missing-label alarm permits bounded print retries",ApplicatorCycleChecks.PrintRetries),
+    ("A missing label rejects the line request without another print",ApplicatorCycleChecks.MissingLabelRejectsLine),
     ("Marking switches block both pallet sides and protect pending prints",MarkingSwitches),
     ("Disabled automatic lines acknowledge skips and only new enabled requests print",AutomaticMarkingSwitches),
     ("IPC framing and size limits",Framing),
@@ -214,7 +215,7 @@ static async Task AutomaticMarkingSwitches() {
     Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
     Check(f.LinePlcs[UnitKind.Pallet].Completions>0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet was not acknowledged as an intentional skip.");
     await Eventually(()=>f.State.Snapshot().Marking is {RollCanChange:true,PalletCanChange:true}&&f.LinePlcs[UnitKind.Pallet].Second!.Completions>0);
-    f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);
+    f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);f.State.SetRunning(true);
     // The old pallet was deliberately skipped. Enabling marking must never print it.
     var pallet=f.LinePlcs[UnitKind.Pallet];pallet.OfferedSequence=2;pallet.UnitNumber=1285;pallet.ApplySequence=2;pallet.Request=true;
     pallet.Second!.OfferedSequence=12;pallet.Second.UnitNumber=1285;pallet.Second.ApplySequence=12;pallet.Second.Request=true;
@@ -384,7 +385,7 @@ sealed class Fixture : IAsyncDisposable {
     public readonly UnitData Roll=new(UnitKind.Roll,"034827",new("100241","Материал","261010-01",new(2026,10,10)),850,0);
     public readonly UnitData Pallet=new(UnitKind.Pallet,"001284",new("100241","Материал","261010-01",new(2026,10,10)),0,24);
     private readonly List<Microsoft.Extensions.Hosting.BackgroundService> _workers=[];
-    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false,Func<IProductionRepository,IProductionRepository>? repositoryFactory=null,TimeProvider? clock=null,Action<MarkingMode>? saveMarking=null) {
+    public Fixture(Func<RuntimeState,IPrintRenderer>? renderFactory=null,bool includeLines=false,bool recoveries=false,Func<IProductionRepository,RuntimeState,EquipmentOptions,IProductionRepository>? repositoryFactory=null,TimeProvider? clock=null,Action<MarkingMode>? saveMarking=null) {
         var o=new EquipmentOptions{Simulation=true,InitialProductCode="100241",PrintedTimeoutMs=250,ApplyTimeoutMs=500,PrepareAckTimeoutMs=200};Settings=o;
         foreach(var id in Enum.GetValues<MarkerId>()) {
             o.Plcs.Add(new(){Id=id.ToString(),Role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator,PollMs=50,IoTimeoutMs=500});
@@ -395,7 +396,7 @@ sealed class Fixture : IAsyncDisposable {
             LinePlcs[kind]=new(){Request=true,OfferedSequence=1,UnitNumber=kind==UnitKind.Roll?34827u:1284u};
         }
         if(includeLines)LinePlcs[UnitKind.Pallet].Second=new(){OfferedSequence=11,UnitNumber=1284u};
-        State=new(o,clock,saveMarking:saveMarking);var production=repositoryFactory?.Invoke(Repository)??Repository;
+        State=new(o,clock,saveMarking:saveMarking);var production=repositoryFactory?.Invoke(Repository,State,o)??Repository;
         var connections=o.Plcs.Select(p=>new PlcWorker(p,()=>p.Role is PlcRole.RollLine or PlcRole.PalletLine?LinePlcs[p.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet]:Plcs[Enum.Parse<MarkerId>(p.Id)],State)).ToArray();
         _workers.AddRange(connections);var bus=new PlcBus(connections,State);
         foreach(var m in o.Markers) {

@@ -10,9 +10,9 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
     private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ"),_copy=Theme.Button("КОПИРОВАТЬ"),_delete=Theme.Button("УДАЛИТЬ");
-    private bool _batchConnected;
+    private bool _batchAvailable;
     public event Action? BatchRequested;
-    public void ObserveBatchConnection(bool connected){_batchConnected=connected;UpdateButtons();}
+    public void ObserveBatchRequest(bool available){_batchAvailable=available;UpdateButtons();}
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private EquipmentClient? _client;
@@ -52,9 +52,9 @@ internal sealed class ArticlesPanel : UserControl {
         _refresh.Click+=async(_,_)=>await RefreshAsync();
         Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_chooseBatch,_copy,_delete]);
         _chooseBatch.Visible=batch is not null;_chooseBatch.Click+=(_,_)=>BatchRequested?.Invoke();
-        _add.Click+=(_,_)=>OpenEditor();
+        _add.Click+=async(_,_)=>await NewArticleAsync();
         _edit.Click+=async(_,_)=>await EditAsync();
-        _copy.Click+=(_,_)=>CopySelected();
+        _copy.Click+=async(_,_)=>await EditAsync(copy:true);
         _delete.Click+=async(_,_)=>await EditAsync(delete:true);
         if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
@@ -119,9 +119,20 @@ internal sealed class ArticlesPanel : UserControl {
         if(row is null)QueuePage(cell.RowIndex);
     }
     public void RefreshPermissions()=>UpdateButtons();
-    private void OpenEditor(ArticleEditView? source=null) {
+    private async Task NewArticleAsync() {
+        if(_client is null||_editor is not null||_editing)return;
+        _editing=true;UpdateButtons();
+        try {
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListArticleTemplates),_stop);
+            if(!IsDisposed&&reply.Accepted)OpenEditor(templates:reply.ArticleTemplates);
+            else if(!IsDisposed)_count.Text=reply.Message;
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+          catch(Exception ex){if(!IsDisposed)_count.Text=ex.Message;}
+        finally{_editing=false;if(!IsDisposed)UpdateButtons();}
+    }
+    private void OpenEditor(ArticleEditView? source=null,ArticleTemplateChoices? templates=null) {
         if(_editor is not null||_create is null)return;
-        _editor=new ArticleEditor(_create,source,copy:source is not null){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+        _editor=new ArticleEditor(_create,source,copy:source is not null,templates:templates){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
         _editor.Saved+=()=>_ = RefreshAsync();
         _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();};
         Controls.Add(_editor);_editor.BringToFront();
@@ -137,11 +148,7 @@ internal sealed class ArticlesPanel : UserControl {
             return Field(row,"ProductEKN")??(Field(row,"ProductCode") is {} legacy?ManualArticles.LegacyKeyPrefix+legacy:null);
         }
     }
-    private void CopySelected() {
-        if(!_copy.Enabled||SelectedRow is not {} row||SelectedCode is not {} key)return;
-        OpenEditor(new(key,"",ArticleFields.All.ToDictionary(f=>f.Name,f=>Field(row,f.Name),StringComparer.Ordinal)));
-    }
-    private async Task EditAsync(bool delete=false) {
+    private async Task EditAsync(bool delete=false,bool copy=false) {
         if(!Administrator||_client is null||_editor is not null||_editing||SelectedCode is not {} code)return;
         _editing=true;UpdateButtons();
         try {
@@ -157,8 +164,9 @@ internal sealed class ArticlesPanel : UserControl {
                 if(!deleted.Accepted)throw new InvalidOperationException(deleted.Message);
                 await RefreshAsync();return;
             }
+            if(copy){OpenEditor(article,reply.ArticleTemplates);return;}
             _editor=new ArticleEditor(draft=>_client.SendAsync(new(Guid.NewGuid(),CommandKind.UpdateLocalArticle,ProductCode:article.ProductCode,
-                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article,templates:reply.ArticleTemplates){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
             _editor.Saved+=()=>_ = RefreshAsync();_editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
             Controls.Add(_editor);_editor.BringToFront();
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
@@ -168,8 +176,8 @@ internal sealed class ArticlesPanel : UserControl {
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
-        _chooseBatch.Enabled=_batchConnected&&!_stop.IsCancellationRequested;
-        _add.Enabled=_create is not null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
+        _chooseBatch.Enabled=_batchAvailable&&!_stop.IsCancellationRequested;
+        _add.Enabled=_create is not null&&!_editing&&_editor is null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
         bool selected=!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
         _edit.Enabled=_delete.Enabled=Administrator&&selected;
         _copy.Enabled=_create is not null&&selected;
@@ -182,7 +190,7 @@ internal sealed class ArticlesPanel : UserControl {
         Button[] buttons=_batch is null?[_edit,_copy,_delete,_add,_refresh]:[_chooseBatch,_edit,_copy,_delete,_add,_refresh];
         int buttonWidth=174,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
         _count.SetBounds(16,top+54,Math.Max(1,x-24),44);
-        foreach(var button in buttons){button.Font=Theme.Font(16);button.SetBounds(x,top+48,buttonWidth,56);x+=buttonWidth+8;}
+        foreach(var button in buttons){button.SetBounds(x,top+48,buttonWidth,56);x+=buttonWidth+8;}
         int gridTop=top+112,available=Math.Max(1,Height-gridTop-12);
         int valueHeight=Math.Min(136,Math.Max(32,(available-52)/2));
         int gridHeight=Math.Max(1,available-valueHeight-44);

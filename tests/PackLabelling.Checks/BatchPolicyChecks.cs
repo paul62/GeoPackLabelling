@@ -22,7 +22,6 @@ internal static class BatchPolicyChecks {
         var first=await f.Repository.GetUnitAsync(UnitKind.Roll,"000001",default);
         Check(first.LabelFields!["Масса1квм"]=="4,0"&&f.Remote.Reads==reads,"The active ERP snapshot was refreshed between units.");
         var again=new Context(f.Store,f.Clock,rearm:false);await again.Repository.TryRestoreConfirmedProductAsync("001234",default);
-        Check(!again.State.AutomaticEnabled(UnitKind.Roll),"Restoring a snapshot bypassed the existing operator startup check.");again.Rearm();
         Check(again.State.Snapshot().Product==f.State.Snapshot().Product&&again.Remote.Reads==0&&again.State.AutomaticEnabled(UnitKind.Roll),"Restart failed to restore the confirmed row locally without ERP.");
         var restored=await again.Repository.GetUnitAsync(UnitKind.Roll,"000002",default);
         Check(restored.LabelFields!["Масса1квм"]=="4,0","Restart changed frozen article fields.");
@@ -52,6 +51,45 @@ internal static class BatchPolicyChecks {
         f.Clock.Utc=new(2026,11,10,7,0,0,TimeSpan.Zero);f.Feed();
         Check(!f.State.AutomaticEnabled(UnitKind.Roll),"Turning the clock back restored an old batch permit.");
         var missing=new Context();missing.Remote.Missing=true;missing.Require();Check(!(await missing.Lookup()).Accepted,"An empty ERP row produced a candidate.");
+    }
+    public static async Task StartWhenBothRequestsAsserted() {
+        var previous=new Context();
+        await previous.ConfirmRemote();
+        await using var f=new Fixture(includeLines:true,clock:previous.Clock,repositoryFactory:(inner,state,options)=>{
+            options.StationId=previous.Options.StationId;
+            options.ErpArticles=previous.Options.ErpArticles;
+            options.BatchPolicy.TimeZoneId="UTC";
+            _=new BatchCoordinator(options,state);
+            return new ArticleProductionRepository(inner,previous.Store,previous.Remote,options,state);
+        });
+        f.State.SetProduct(new("","", "",DateOnly.MinValue));
+        f.LinePlcs[UnitKind.Pallet].Request=false;
+        var line=f.LinePlcs[UnitKind.Roll];
+        line.ProductCode="001234  ";
+        line.ApplyRequest=true;
+        await f.Start();
+        f.State.SetDatabase(true);
+        using var deadline=new CancellationTokenSource(5000);
+        try {while(line.Completions==0)await Task.Delay(20,deadline.Token);}
+        catch(OperationCanceledException) {
+            throw new TimeoutException(string.Join(Environment.NewLine,f.State.Snapshot().Journal.Select(entry=>entry.Message)));
+        }
+        Check(line.Preparations==1&&f.Plcs[MarkerId.Roll].Applications==1&&f.Printers[MarkerId.Roll].Calls==1&&
+            f.Repository.Jobs.Single().Stage==JobStage.Applied,
+            "Requests asserted before startup did not print and then apply exactly once.");
+        Check(f.State.Snapshot().BatchChanges?.Length==0,"The restored batch still prompted for confirmation.");
+    }
+    public static async Task ConfirmationRequiresActiveLineRequest() {
+        var f=new Context();
+        f.Require();
+        var active=f.State.Snapshot().BatchChanges!.Single();
+        f.Feed(rollRequested:false);
+        Check(f.State.Snapshot().BatchChanges!.Length==0,"The prompt remained after the line withdrew its request.");
+        var canceled=await f.Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:active),default);
+        Check(!canceled.Accepted,"The withdrawn request still allowed batch lookup.");
+        f.Feed();
+        f.Require();
+        Check((await f.Lookup()).Accepted,"The active line request could not open a batch change again.");
     }
     public static async Task DisabledRequestCompletesWithoutHardware() {
         await using var f=new Fixture(includeLines:true);f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Pallet,false);
@@ -87,7 +125,7 @@ internal static class BatchPolicyChecks {
     }
     public static async Task PalletFinishesAcrossShiftBoundary() {
         var article=ArticleChecks.Example("100241");var product=article.Product();var clock=new Clock();
-        await using var f=new Fixture(includeLines:true,clock:clock,repositoryFactory:inner=>new BatchUnits(inner,product));
+        await using var f=new Fixture(includeLines:true,clock:clock,repositoryFactory:(inner,_,_)=>new BatchUnits(inner,product));
         f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Pallet,false);
         f.LinePlcs[UnitKind.Roll].Request=false;f.LinePlcs[UnitKind.Pallet].Request=false;
         f.LinePlcs[UnitKind.Pallet].Second!.Request=false;
@@ -96,14 +134,14 @@ internal static class BatchPolicyChecks {
         var change=new BatchChangeRequest("PalletLine",UnitKind.Pallet,1,product.Code,"",batches.Current.Key);
         var stamp=batches.CreateConfirmation(change,article,product,false);
         var selected=article with{LocalFields=article.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(stamp)).SetItem(BatchCoordinator.ActiveKey,"1")};
-        batches.ObserveSelection(selected);f.State.SetProduct(product);f.State.SetMarking(UnitKind.Pallet,true);
+        batches.ObserveSelection(selected);f.State.SetProduct(product);f.State.SetMarking(UnitKind.Pallet,true);f.State.SetRunning(true);
         var line=f.LinePlcs[UnitKind.Pallet];line.ApplyRequest=true;line.Request=true;
         using var deadline=new CancellationTokenSource(7000);
         async Task Until(Func<bool> test){while(!test())await Task.Delay(20,deadline.Token);}
         await Until(()=>line.Completions==1&&f.State.Snapshot().Marking!.PalletCanChange);
         clock.Utc=new(2026,11,10,8,0,0,TimeSpan.Zero);
         await Until(()=>f.State.Snapshot().Plcs.All(p=>p.CanCommand));
-        f.State.SetMarking(UnitKind.Pallet,false);f.State.SetMarking(UnitKind.Pallet,true);
+        f.State.SetMarking(UnitKind.Pallet,false);f.State.SetMarking(UnitKind.Pallet,true);f.State.SetRunning(true);
         Check(!f.State.AutomaticEnabled(UnitKind.Pallet),"A new shift silently renewed the old batch.");
         line.Second!.ApplyRequest=true;line.Second.ApplySequence=11;line.Second.Request=true;
         await Until(()=>line.Second.Completions==1);
@@ -155,13 +193,17 @@ internal static class BatchPolicyChecks {
             Repository=new(new SimulationRepository(),Store,Remote,Options,State,Clock);Commands=new(State,Repository,[],options:Options);
             if(rearm)Rearm();
         }
-        public void Feed(){foreach(var p in Options.Plcs)State.Plc(p.Id,new(7,p.Role==PlcRole.RollLine,true,false,false,123,0,0,true,++_heartbeat,1,ProductCode:"001234"),new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.Utc,null));}
+        public void Feed(bool rollRequested=true) {
+            foreach(var p in Options.Plcs)State.Plc(p.Id,new(7,rollRequested&&p.Role==PlcRole.RollLine,true,false,false,123,0,0,true,++_heartbeat,1,ProductCode:"001234"),new(PlcExecutionState.Running,Clock.GetTimestamp(),Clock.Utc,null));
+            foreach(var printer in DeviceAvailabilityWorker.Targets(Options).Where(t=>t.Kind==NetworkDeviceKind.Printer))
+                State.Availability(printer,new(DeviceProbeStatus.Reachable,"TCP"));
+        }
         public void MoveTo(DateTimeOffset value) {
             // A test clock jump also trips the existing watchdog. Rearm that unrelated
             // hold explicitly; the persisted batch/shift guard must remain blocked.
             Clock.Utc=value;Feed();Rearm();
         }
-        public void Rearm(){foreach(var kind in Enum.GetValues<UnitKind>()){State.SetMarking(kind,false);State.SetMarking(kind,true);}}
+        public void Rearm(){foreach(var marker in Enum.GetValues<MarkerId>())State.ResetCycleHold(marker);}
         public void Require()=>State.RequireBatchChange(PlcRole.RollLine.ToString(),UnitKind.Roll,7,"001234");
         public Task<UiReply> Lookup()=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:State.Snapshot().BatchChanges!.Single()),default);
         public Task<UiReply> Confirm(BatchProductCandidate candidate,string? number=null,DateOnly? date=null)=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,BatchChange:candidate.Request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),default);

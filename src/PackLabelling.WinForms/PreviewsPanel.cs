@@ -26,8 +26,7 @@ internal sealed class PreviewsPanel : UserControl {
         _client=client;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="PreviewsPage";
         _heading.Font=Theme.Font(20);_heading.AutoEllipsis=true;
         _article.AutoEllipsis=true;
-        foreach(var button in new[]{_back,_openMxl,_openPrn,_print,_source,_editCodes,_bindings,_rotate})button.Font=Theme.Font(18);
-        _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";_fill.Font=Theme.Font(18);
+        _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";
         _notes.Font=Theme.Font(16);
         _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
         Controls.AddRange([.._gallery,_focused,_actions]);
@@ -221,12 +220,6 @@ internal sealed class PreviewsPanel : UserControl {
             if(screenshots is not null)await bindings.SaveScreenshotsAsync(screenshots);
             _bindingProfile=bindings.ProfileJson;_data=bindings.PreviewData;await RenderMxlCoreAsync();CheckSidebarSizes();
         }
-        var profileTest=Directory.CreateTempSubdirectory("PackLabelling-profiles-");
-        try {
-            await File.WriteAllBytesAsync(Path.Combine(profileTest.FullName,"test.mxl"),_mxl);
-            using var profiles=new MxlDataProfilesForm(new PackLabelling.Core.EquipmentOptions{MxlDataProfiles=new(){["Общий"]=new MxlDataProfile().Json()}},[],profileTest.FullName,_client);
-            profiles.CheckLayoutSizes();profiles.CheckEditing();
-        } finally {profileTest.Delete(recursive:true);}
         var image=_selected??throw new InvalidOperationException("Filled preview missing.");
         if(_data.Product.Code!="000101"||image.Info.ProductCode!=_data.Product.Code||image.Info.PngSha256==original||!_article.Text.Contains("000101",StringComparison.Ordinal))throw new InvalidOperationException("Choosing preview data did not update its image and product caption.");
         var descriptions=MxlCodePreview.Describe(_mxl,_data);

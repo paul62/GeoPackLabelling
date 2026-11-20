@@ -11,7 +11,7 @@ internal static class EquipmentSettingsChecks {
     public static EquipmentOptions Options(bool simulation=true) {
         var options=new EquipmentOptions{Simulation=simulation,StationId="settings-check",LineNumber=3,ConnectionString="private-remote-credentials"};
         foreach(var role in Enum.GetValues<PlcRole>().Where(r=>r!=PlcRole.PalletSide2Line))options.Plcs.Add(new(){Id=role.ToString(),Role=role,EndpointUrl=$"s7://192.168.1.{10+(int)role}:102",S7=new(){DbNumber=100+(int)role}});
-        foreach(var marker in Enum.GetValues<MarkerId>())options.Markers.Add(new(){Id=marker,Host=$"192.168.2.{10+(int)marker}",Port=9100,ApplicatorPlcId=(marker==MarkerId.Roll?PlcRole.RollApplicator:marker==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator).ToString()});
+        foreach(var marker in Enum.GetValues<MarkerId>())options.Markers.Add(new(){Id=marker,Transport="Tcp",Host=$"192.168.2.{10+(int)marker}",Port=9100,ApplicatorPlcId=(marker==MarkerId.Roll?PlcRole.RollApplicator:marker==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator).ToString()});
         return options;
     }
     public static EquipmentConnectionSettings Values(EquipmentOptions options,int line=17)=>EquipmentConnections.Normalize(options,
@@ -32,9 +32,9 @@ internal static class EquipmentSettingsChecks {
             "Windows print queue changes incorrectly rewrote network addresses.");
         bool denied=false;
         try{EquipmentConnections.Normalize(options,changed with{Devices=changed.Devices.Select(d=>
-            d.Kind==NetworkDeviceKind.WindowsPrinter?d with{IpAddress="  ",Port=0}:d).ToArray()});}
+            d.Kind==NetworkDeviceKind.WindowsPrinter?d with{IpAddress="PM43 - Roll",Port=9100}:d).ToArray()});}
         catch(ArgumentException){denied=true;}
-        Check(denied,"Empty Windows print queue accepted.");
+        Check(denied,"A Windows queue accepted a TCP port.");
         // An existing local DB may still contain a legacy TCP/FTP printer address.
         // When the operator changes transport, preserve the queue declared in config.
         var restart=Options();restart.Markers[0].Transport="WindowsDriver";

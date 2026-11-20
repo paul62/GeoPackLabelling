@@ -12,6 +12,8 @@ namespace PackLabelling.Infrastructure;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsRegistrySettings {
     public const string KeyPath=@"SOFTWARE\PackLabelling\Configuration";
+    public static string MarkingKey(string station) => @"SOFTWARE\PackLabelling\MarkingMode\"+
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(station)));
     private readonly string _path;
     public WindowsRegistrySettings(string path=KeyPath) {
         if(path!=KeyPath&&!path.StartsWith(@"SOFTWARE\PackLabelling.Tests\",StringComparison.Ordinal))throw new ArgumentException("Invalid configuration key.");
@@ -77,6 +79,18 @@ public sealed class WindowsRegistrySettings {
             if(valueName=="Active"&&_path==KeyPath) {
                 using var metadata=root.OpenSubKey(@"SOFTWARE\PackLabelling",true)??throw new IOException("Не удалось сохранить имя канала приложения.");
                 metadata.SetValue("PipeName",settings.Application.PipeName,RegistryValueKind.String);metadata.Flush();
+                using var mode=root.CreateSubKey(MarkingKey(settings.Application.StationId),true)
+                    ??throw new IOException("Не удалось создать раздел режима маркировки.");
+                var modeAcl=new RegistrySecurity();
+                modeAcl.SetAccessRuleProtection(true,false);
+                foreach(var sid in new[]{WellKnownSidType.LocalSystemSid,WellKnownSidType.BuiltinAdministratorsSid})
+                    modeAcl.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(sid,null),RegistryRights.FullControl,
+                        InheritanceFlags.None,PropagationFlags.None,AccessControlType.Allow));
+                using var service=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PackLabelling.Equipment");
+                if(service?.GetValue("ObjectName") is string account&&account.Length>0&&account is not ("LocalSystem" or @"NT AUTHORITY\SYSTEM"))
+                    modeAcl.AddAccessRule(new RegistryAccessRule((SecurityIdentifier)new NTAccount(account).Translate(typeof(SecurityIdentifier)),
+                        RegistryRights.ReadKey|RegistryRights.SetValue,InheritanceFlags.None,PropagationFlags.None,AccessControlType.Allow));
+                mode.SetAccessControl(modeAcl);
             }
         } finally {CryptographicOperations.ZeroMemory(plain);}
     }

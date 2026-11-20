@@ -1,8 +1,18 @@
 namespace PackLabelling.Contracts;
 
 public sealed record ArticleField(string Name,string Caption,string Type,int Length=0,bool Required=false);
-public sealed record ManualArticleDraft(Dictionary<string,string?> Fields);
-public sealed record ArticleEditView(string ProductCode,string Version,Dictionary<string,string?> Fields);
+public sealed record ArticleTemplateSelection(string? RollMxl=null,string? PalletMxl=null,
+    string? RollProfile=null,string? PalletProfile=null,string? AutoRollMxl=null,string? AutoPalletMxl=null,
+    string? AutoRollProfile=null,string? AutoPalletProfile=null) {
+    public (string? Template,string? Profile) For(MarkerId marker,bool local) =>
+        (marker==MarkerId.Roll,local) switch {
+            (true,true)=>(RollMxl,RollProfile), (false,true)=>(PalletMxl,PalletProfile),
+            (true,false)=>(AutoRollMxl,AutoRollProfile), _=>(AutoPalletMxl,AutoPalletProfile)
+        };
+}
+public sealed record ArticleTemplateChoices(string[] Roll,string[] Pallet,string[]? Profiles=null);
+public sealed record ManualArticleDraft(Dictionary<string,string?> Fields,ArticleTemplateSelection? Templates=null);
+public sealed record ArticleEditView(string ProductCode,string Version,Dictionary<string,string?> Fields,ArticleTemplateSelection? Templates=null);
 public static class ArticleFields {
     public const int EknMaxLength=8;
     public const string ManualOriginKey="__packlabelling_manual";

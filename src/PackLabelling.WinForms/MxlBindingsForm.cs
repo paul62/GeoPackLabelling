@@ -11,7 +11,7 @@ internal sealed partial class MxlBindingsForm:Form {
     private byte[] _bytes;
     private readonly EquipmentClient _client;
     private readonly MarkerId _marker;
-    private readonly bool _preview,_shared;
+    private readonly bool _preview,_shared,_requireNamedProfile;
     private ArticlePreviewData? _data;
     private readonly CancellationTokenSource _stop=new();
     private bool _refreshing,_rendering,_renderAgain;
@@ -19,7 +19,8 @@ internal sealed partial class MxlBindingsForm:Form {
     private readonly ComboBox _targets=Choice(),_source=Choice(),_type=Choice(),_qrLevel=Choice(),_qrSource=Choice();
     private readonly ComboBox _templates=Choice(),_profiles=Choice(),_articles=Choice();
     private readonly NumericUpDown _qrMargin=new(){Dock=DockStyle.Fill,Minimum=0,Maximum=16,Value=4,Font=Theme.Font(16)};
-    private readonly Button _remove=Small("Убрать привязку"),_apply=Small("Применить"),_cancel=Small("Закрыть"),_manage=Small("Профили…"),_rotate=Small("Повернуть ↻");
+    private readonly Button _remove=Small("Убрать привязку"),_apply=Small("Применить"),_cancel=Small("Закрыть"),_newProfile=Small("Новый"),_rotate=Small("Повернуть ↻");
+    private readonly TextBox _newProfileName=new(){Dock=DockStyle.Fill,Font=Theme.ActionFont,Visible=false,MaxLength=128,PlaceholderText="Имя профиля"};
     private readonly Label _status=Theme.Label("",14);
     private readonly ComputedFieldsPanel _computed=new();
     private readonly DataGridView _table=new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(15),RowTemplate={Height=40},ColumnHeadersHeight=38,ScrollBars=ScrollBars.Vertical};
@@ -32,10 +33,10 @@ internal sealed partial class MxlBindingsForm:Form {
     internal string? TemplateFile=>_templateFile;
     internal EquipmentOptions? CatalogResult=>_catalog?.Build();
     private static ComboBox Choice()=>new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(16),IntegralHeight=false,DropDownHeight=280};
-    private static Button Small(string text){var button=Theme.Button(text);button.Font=Theme.Font(15);button.Size=new(144,36);return button;}
+    private static Button Small(string text){var button=Theme.Button(text);button.Size=new(144,36);return button;}
     private static Label Caption(string text){var label=Theme.Label(text,15);label.Dock=DockStyle.Fill;return label;}
     internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null) {
-        _bytes=mxl.ToArray();_model=new(_bytes,profileJson,shared);_client=client;_marker=marker;_preview=preview;_shared=shared;_data=data;_templateFile=templateFile??(Path.GetExtension(caption).Equals(".mxl",StringComparison.OrdinalIgnoreCase)?caption:null);
+        _bytes=mxl.ToArray();_model=new(_bytes,profileJson,shared);_client=client;_marker=marker;_preview=preview;_shared=shared;_requireNamedProfile=options is not null;_data=data;_templateFile=templateFile??(Path.GetExtension(caption).Equals(".mxl",StringComparison.OrdinalIgnoreCase)?caption:null);
         Text="Редактор привязок MXL";AutoScaleMode=AutoScaleMode.None;ClientSize=new(1280,880);MinimumSize=new(1000,780);StartPosition=FormStartPosition.CenterParent;BackColor=Theme.Canvas;
         _layout.ColumnStyles.Add(new(SizeType.Percent,47));_layout.ColumnStyles.Add(new(SizeType.Percent,53));_layout.RowStyles.Add(new(SizeType.Absolute,52));_layout.RowStyles.Add(new(SizeType.Percent,100));_layout.RowStyles.Add(new(SizeType.Absolute,56));
         var header=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Header,Padding=new(16,0,16,0),Margin=new(0,0,0,8)};var title=Theme.Label("Редактор привязок MXL",20,true);title.Dock=DockStyle.Fill;title.ForeColor=Color.White;header.Controls.Add(title);_layout.Controls.Add(header,0,0);_layout.SetColumnSpan(header,2);
@@ -43,9 +44,9 @@ internal sealed partial class MxlBindingsForm:Form {
         foreach(int height in new[]{40,-1,24,38,24,38,24,40,32})left.RowStyles.Add(new(height<0?SizeType.Percent:SizeType.Absolute,height<0?100:height));
         var toolbar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};toolbar.ColumnStyles.Add(new(SizeType.Percent,100));toolbar.ColumnStyles.Add(new(SizeType.Absolute,144));toolbar.Controls.Add(Caption("Предпросмотр"),0,0);_rotate.Dock=DockStyle.Fill;toolbar.Controls.Add(_rotate,1,0);
         left.Controls.Add(toolbar,0,0);left.Controls.Add(_canvas,0,1);left.Controls.Add(Caption("Макет"),0,2);left.Controls.Add(_templates,0,3);left.Controls.Add(Caption("EKN"),0,4);left.Controls.Add(_articles,0,5);left.Controls.Add(Caption("Профиль подстановки"),0,6);
-        var profileRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};profileRow.ColumnStyles.Add(new(SizeType.Percent,100));profileRow.ColumnStyles.Add(new(SizeType.Absolute,110));profileRow.Controls.Add(_profiles,0,0);_manage.Dock=DockStyle.Fill;profileRow.Controls.Add(_manage,1,0);left.Controls.Add(profileRow,0,7);
+        var profileRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};profileRow.ColumnStyles.Add(new(SizeType.Percent,100));profileRow.ColumnStyles.Add(new(SizeType.Absolute,110));var profileInput=new Panel{Dock=DockStyle.Fill};profileInput.Controls.AddRange([_profiles,_newProfileName]);_newProfileName.BringToFront();profileRow.Controls.Add(profileInput,0,0);_newProfile.Dock=DockStyle.Fill;profileRow.Controls.Add(_newProfile,1,0);left.Controls.Add(profileRow,0,7);
         _status.Dock=DockStyle.Fill;_status.ForeColor=Theme.Red;left.Controls.Add(_status,0,8);_layout.Controls.Add(left,0,1);
-        var tabs=new TabControl{Dock=DockStyle.Fill,Font=Theme.Font(16)};var bindings=new TabPage("Привязки"){BackColor=Theme.Canvas};var custom=new TabPage("Параметры подстановки"){BackColor=Theme.Canvas};tabs.TabPages.AddRange([bindings,custom]);custom.Controls.Add(_computed);
+        var tabs=new TabControl{Dock=DockStyle.Fill,Font=Theme.ActionFont};var bindings=new TabPage("Привязки"){BackColor=Theme.Canvas};var custom=new TabPage("Параметры подстановки"){BackColor=Theme.Canvas};tabs.TabPages.AddRange([bindings,custom]);custom.Controls.Add(_computed);
         var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new(8)};right.RowStyles.Add(new(SizeType.Absolute,338));right.RowStyles.Add(new(SizeType.Absolute,30));right.RowStyles.Add(new(SizeType.Percent,100));
         var settings=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=10,Padding=new(8),BackColor=Theme.Widget};settings.ColumnStyles.Add(new(SizeType.Percent,50));settings.ColumnStyles.Add(new(SizeType.Percent,50));
         foreach(int height in new[]{24,36,24,36,24,36,24,36,24,42})settings.RowStyles.Add(new(SizeType.Absolute,height));
@@ -53,12 +54,12 @@ internal sealed partial class MxlBindingsForm:Form {
         Full(Caption("Тип привязки"),0);Full(_type,1);Full(Caption("Параметр / область макета"),2);Full(_targets,3);Full(Caption("Источник значения"),4);Full(_source,5);
         settings.Controls.Add(Caption("Избыточность QR"),0,6);settings.Controls.Add(Caption("Отступ QR, модулей"),1,6);settings.Controls.Add(_qrLevel,0,7);settings.Controls.Add(_qrMargin,1,7);
         Full(Caption("Избыточность из ERP"),8);
-        var last=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};last.ColumnStyles.Add(new(SizeType.Percent,100));last.ColumnStyles.Add(new(SizeType.Absolute,150));_qrSource.AccessibleName="Поле ERP для избыточности QR";last.Controls.Add(_qrSource,0,0);_remove.Dock=DockStyle.Fill;last.Controls.Add(_remove,1,0);Full(last,9);
+        var last=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};last.ColumnStyles.Add(new(SizeType.Percent,100));last.ColumnStyles.Add(new(SizeType.Absolute,168));_qrSource.AccessibleName="Поле ERP для избыточности QR";last.Controls.Add(_qrSource,0,0);_remove.Dock=DockStyle.Fill;last.Controls.Add(_remove,1,0);Full(last,9);
         right.Controls.Add(settings,0,0);right.Controls.Add(Caption("Настроенные привязки"),0,1);right.Controls.Add(_table,0,2);bindings.Controls.Add(right);_layout.Controls.Add(tabs,1,1);
         _table.Columns.Add("target","Параметр макета");_table.Columns.Add("source","Источник");_table.Columns.Add("value","Значение артикула");
         var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,Padding=new(0,8,0,0)};footer.Controls.AddRange([_cancel,_apply]);_layout.Controls.Add(footer,0,2);_layout.SetColumnSpan(footer,2);Controls.Add(_layout);
         _type.Items.AddRange(["Текст","QR","EAN-13","Code 128"]);_qrLevel.Items.AddRange(["L · 7%","M · 15%","Q · 25%","H · 30%"]);
-        InitializeCatalog(options,templateRoot);Populate();
+        InitializeCatalog(options,templateRoot);Populate();UpdateApplyButton();
         _targets.SelectedIndexChanged+=(_,_)=>SelectTarget();_source.SelectedIndexChanged+=async(_,_)=>await BindSelectedAsync();
         _type.SelectedIndexChanged+=async(_,_)=>{if(_refreshing)return;int type=_type.SelectedIndex;var target=Selected;if(target is null||(type==0)!=(target.Kind!=MxlBindingKind.Barcode)){var next=_model.Targets.FirstOrDefault(t=>(t.Kind==MxlBindingKind.Barcode)==(type>0));if(next is null){SelectTarget();return;}ChooseTarget(next);_refreshing=true;try{_type.SelectedIndex=type;}finally{_refreshing=false;}target=next;}if(_model.IsBound(target))await BindSelectedAsync();};
         _canvas.TargetSelected+=target=>{ChooseTarget(target);_canvas.Selected=target;_canvas.Invalidate();};
@@ -66,7 +67,8 @@ internal sealed partial class MxlBindingsForm:Form {
         _remove.Click+=async(_,_)=>{if(Selected is not {} target)return;_model.Remove(target);RefreshTargets();await RenderAsync();};
         _qrLevel.SelectedIndexChanged+=async(_,_)=>await ChangeQrAsync();_qrMargin.ValueChanged+=async(_,_)=>await ChangeQrAsync();_qrSource.SelectedIndexChanged+=async(_,_)=>await ChangeQrAsync();
         _computed.Changed+=async()=>{try{_model.ConfigureComputedFields(_computed.Definitions);PopulateSources();RebuildTable();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}};
-        _templates.SelectedIndexChanged+=async(_,_)=>await ChangeTemplateAsync();_profiles.SelectedIndexChanged+=async(_,_)=>await ChangeProfileAsync();_articles.SelectedIndexChanged+=async(_,_)=>await ChooseArticleAsync();_manage.Click+=(_,_)=>ManageProfiles();
+        _templates.SelectedIndexChanged+=async(_,_)=>await ChangeTemplateAsync();_profiles.SelectedIndexChanged+=async(_,_)=>await ChangeProfileAsync();_articles.SelectedIndexChanged+=async(_,_)=>await ChooseArticleAsync();_newProfile.Click+=async(_,_)=>await CreateProfileAsync();
+        _newProfileName.KeyDown+=async(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;await CreateProfileAsync();}};
         _rotate.Click+=(_,_)=>_canvas.Rotate();
         _cancel.Click+=(_,_)=>Close();CancelButton=_cancel;
         _apply.Click+=(_,_)=>ApplyChanges();
@@ -135,28 +137,33 @@ internal sealed partial class MxlBindingsForm:Form {
                 catch(OperationCanceledException) when(ct.IsCancellationRequested){return;}
                 catch(Exception ex){if(!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
             }while(_renderAgain&&!IsDisposed);
-        }finally{_rendering=false;if(!IsDisposed)_apply.Enabled=_articleLoads==0;}
+        }finally{_rendering=false;UpdateApplyButton();}
     }
     private void ApplyChanges() {
+        if(!HasChanges())return;
         try {
+            if(_requireNamedProfile&&_profileName is null&&HasLooseChanges())
+                throw new InvalidOperationException("Выберите или создайте профиль.");
             _computed.ValidateDefinitions();
             _model.ConfigureComputedFields(_computed.Definitions);
             if(!_preview)_model.ValidateForPrinting();
             SaveDraft();
+            SaveProfiles();
             Applied=new(ProfileJson,PreviewData,TemplateBytes,TemplateFile,CatalogResult);
-            _status.Text="";
+            _status.Text="";UpdateApplyButton();
         } catch(Exception ex){_status.Text=ex.Message;}
     }
     internal async Task CheckEditorAsync() {
-        await RenderAsync();foreach(var size in new[]{new Size(1000,780),new Size(1280,880),new Size(1600,1000)}){ClientSize=size;PerformLayout();_layout.PerformLayout();LayoutAudit.Check(_layout);_canvas.CheckTargetSelection();}
+        await RenderAsync();if(_apply.Enabled)throw new InvalidOperationException("A clean profile can be applied.");foreach(var size in new[]{new Size(1000,780),new Size(1280,880),new Size(1600,1000)}){ClientSize=size;PerformLayout();_layout.PerformLayout();LayoutAudit.Check(_layout);_canvas.CheckTargetSelection();}
         var target=_model.Targets.First(t=>t.Kind==MxlBindingKind.Parameter);ChooseTarget(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().Single(f=>f.Name=="PRODUCT_NAME");await BindSelectedAsync();
         if(_model.Source(target)!="PRODUCT_NAME"||_source.DropDownStyle!=ComboBoxStyle.DropDownList||!_table.ReadOnly)throw new InvalidOperationException("Visual dropdown did not commit a unique binding.");
         if(_data is not null){_model.ConfigureComputedFields(new Dictionary<string,string>{{"ОписаниеДляПревью","{ProductCategory}, линия 12"}});_computed.LoadDefinitions(_model.ComputedFields,_data.Fields);PopulateSources();ChooseTarget(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().Single(f=>f.Name=="ОписаниеДляПревью");await BindSelectedAsync();if(_model.Source(target)!="ОписаниеДляПревью"||PreviewData?.Product!=_data.Product)throw new InvalidOperationException("Computed source or article selection was lost.");}
         using(var custom=new CustomFieldsForm(_model.ComputedFields,_data?.Fields))custom.CheckEditing();
         await LoadArticlesAsync();if(_client.IsFormTest&&_articles.Items.Count<235)throw new InvalidOperationException("Article dropdown omitted catalog pages.");
         if(_client.IsFormTest){_articles.SelectedItem=_articles.Items.Cast<ArticleChoice>().First(a=>a.Ekn=="000101");await ChooseArticleAsync();if(_data?.Product.Code!="000101")throw new InvalidOperationException("Article dropdown did not read selected facts.");}
+        if(!_apply.Enabled)throw new InvalidOperationException("Profile changes did not enable Apply.");
         ApplyChanges();
-        if(Applied?.PreviewData?.Fields.GetValueOrDefault("ProductEKN")!="000101"||DialogResult!=DialogResult.None||IsDisposed)
+        if(_apply.Enabled||Applied?.PreviewData?.Fields.GetValueOrDefault("ProductEKN")!="000101"||DialogResult!=DialogResult.None||IsDisposed)
             throw new InvalidOperationException("Apply did not retain the selected article and leave the editor open.");
     }
     internal async Task SaveScreenshotsAsync(string directory) {

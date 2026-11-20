@@ -9,17 +9,25 @@ internal static class CheckboxControlChecks {
         state.SetDatabase(true);Feed(state,"roll");Feed(state,"pallet");return state;
     }
     private static void Feed(RuntimeState state,string id,uint epoch=1)=>state.Plc(id,new(0,false,true,false,false,0,0,0,true,1,epoch),new(PlcExecutionState.Running,state.Clock.GetTimestamp(),state.Clock.GetUtcNow(),null));
-    private static void Rearm(RuntimeState state,UnitKind kind){state.SetMarking(kind,false);state.SetMarking(kind,true);}
+    private static void Rearm(RuntimeState state,UnitKind kind){
+        foreach(var marker in Enum.GetValues<MarkerId>().Where(m=>(m==MarkerId.Roll)==(kind==UnitKind.Roll)))state.ResetCycleHold(marker);
+    }
     public static async Task IndependentAdmissionAndRecovery() {
         var state=State();var commands=new OperatorCommands(state,new SimulationRepository(),[]);
         Check(!state.Running,"Service startup resumed from saved enabled modes.");
         foreach(var kind in new[]{CommandKind.Start,CommandKind.Pause})Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),kind),default)).Accepted,"Legacy global command was still accepted.");
         foreach(bool enabled in new[]{false,true})Check((await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SetMarking,UnitKind:UnitKind.Roll,Enabled:enabled),default)).Accepted,"Checkbox command was rejected.");
+        Check(!state.AutomaticEnabled(UnitKind.Roll),"Checkbox cleared a startup hold.");
+        Rearm(state,UnitKind.Roll);
         Check(state.AutomaticEnabled(UnitKind.Roll)&&!state.AutomaticEnabled(UnitKind.Pallet),"Roll enabled an unrelated group.");
         Rearm(state,UnitKind.Pallet);state.Plc("roll",null);
         Check(!state.AutomaticEnabled(UnitKind.Roll)&&state.AutomaticEnabled(UnitKind.Pallet),"Roll disconnection stopped the healthy pallet group.");
-        Feed(state,"roll",2);Check(!state.AutomaticEnabled(UnitKind.Roll),"Reconnection resumed automatically.");
-        state.SetMarking(UnitKind.Roll,true);Check(!state.AutomaticEnabled(UnitKind.Roll),"An unchanged checkbox bypassed off/on confirmation.");
+        Feed(state,"roll",2);Check(state.AutomaticEnabled(UnitKind.Roll),"An idle link did not return to automatic admission.");
+        using(state.TryBeginLine(UnitKind.Roll,MarkerId.Roll,automatic:true)??throw new Exception("The cycle did not start.")){
+            state.Plc("roll",null);Feed(state,"roll",3);
+        }
+        Check(!state.AutomaticEnabled(UnitKind.Roll),"An interrupted cycle resumed without reconciliation.");
+        state.SetMarking(UnitKind.Roll,true);Check(!state.AutomaticEnabled(UnitKind.Roll),"An unchanged checkbox bypassed cycle reconciliation.");
         Rearm(state,UnitKind.Roll);Check(state.AutomaticEnabled(UnitKind.Roll),"Checked recovery could not rearm.");
         state.SetDatabase(false);state.SetDatabase(true);
         Check(!state.Running,"SQL recovery resumed both groups without operator confirmation.");
@@ -38,7 +46,7 @@ internal static class CheckboxControlChecks {
             denied=false;try{state.SetMarking(UnitKind.Pallet,true);}catch(InvalidOperationException){denied=true;}
             Check(denied&&!state.Running,"A configuration lease allowed checkbox admission.");
         }
-        Feed(state,"roll");Rearm(state,UnitKind.Roll);
+        Feed(state,"roll");state.SetMarking(UnitKind.Roll,true);Rearm(state,UnitKind.Roll);
         denied=false;try{using var change=state.BeginConfigurationChange();}catch(InvalidOperationException){denied=true;}
         Check(denied,"Settings changed while roll marking was enabled.");
         var station=new RuntimeState(new(){Simulation=true,Plcs=[
@@ -54,7 +62,11 @@ internal static class CheckboxControlChecks {
               blocker.Contains("нет связи")&&!blocker.Contains("winder")&&
               station.Snapshot().Plcs.Single(p=>p.Id=="roll-app").Error?.Contains("PcHeartbeatHealthy=FALSE")==true,
             "A readable but unqualified applicator was not identified as the checkbox blocker.");
-        Feed(station,"roll-app");station.SetMarking(UnitKind.Roll,true);
+        station.Plc("roll-app",new(0,false,true,false,false,0,0,0,true,3,1){ServiceModeActive=true},
+            new(PlcExecutionState.Running,station.Clock.GetTimestamp(),station.Clock.GetUtcNow(),null));
+        station.SetMarking(UnitKind.Roll,true);
+        Check(station.PcStatus(PlcRole.RollApplicator,3,1).MarkingEnabled,"A service frame prevented switching to auto.");
+        Feed(station,"roll-app");Rearm(station,UnitKind.Roll);
         Check(station.AutomaticEnabled(UnitKind.Roll),"Qualifying the named applicator did not allow rearming.");
         return Task.CompletedTask;
     }

@@ -75,10 +75,13 @@ internal sealed class FormDemoData {
                                 var product=ProductFor(article);
                                 return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,request.Offset+index==0);
                             }).ToArray()));
+                    case CommandKind.ListArticleTemplates:
+                        return new(request.Id,true,"",SnapshotCore(),ArticleTemplates:new(["roll.mxl"],["pallet.mxl"]));
                     case CommandKind.ReadArticleForEdit:
                         var editable=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
                         return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(Field(editable,"ProductEKN")!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
-                            ArticleFields.All.ToDictionary(f=>f.Name,f=>editable[Array.IndexOf(ArticleColumns,f.Name)],StringComparer.Ordinal)));
+                            ArticleFields.All.ToDictionary(f=>f.Name,f=>editable[Array.IndexOf(ArticleColumns,f.Name)],StringComparer.Ordinal)),
+                            ArticleTemplates:new(["roll.mxl"],["pallet.mxl"]));
                     case CommandKind.UpdateLocalArticle:
                         var edited=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
                         if(request.ExpectedArticleVersion!=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(edited,WireJson.Options)))throw new InvalidOperationException("Тестовая версия артикула устарела.");

@@ -4,7 +4,7 @@ namespace PackLabelling.WinForms;
 
 internal sealed class LineSignalsPanel : BorderPanel {
     private static readonly string[] SignalNames=["Запрос","Готов","Этикетка готова","Запрос нанесения",
-        "Печать завершена","Авария"];
+        "Авария"];
     private readonly Label _title,_connection=Theme.Label("НЕТ СВЯЗИ",14,true),_selected=Theme.Label("Артикул ПК: —",14);
     private readonly Label[] _codes=[Theme.Label("",14),Theme.Label("",14)];
     private readonly SignalLamp[][] _signals=[CreateSignals(),CreateSignals()];
@@ -21,8 +21,8 @@ internal sealed class LineSignalsPanel : BorderPanel {
         Controls.AddRange([_title,_connection,_selected,_cpu,.._codes,.._signals[0],.._signals[1]]);
         SetArea(1,null,false,false);
     }
-    private static SignalLamp[] CreateSignals()=>SignalNames.Select((name,i)=>
-        new SignalLamp{Text=name,Alarm=i==5,Font=Theme.Font(14)}).ToArray();
+    private static SignalLamp[] CreateSignals()=>SignalNames.Select(name=>
+        new SignalLamp{Text=name,Alarm=name=="Авария",Font=Theme.Font(14)}).ToArray();
 
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
     internal void SetView(PlcView? plc,PlcView? second,bool online,string selectedProduct,DateTimeOffset now) {

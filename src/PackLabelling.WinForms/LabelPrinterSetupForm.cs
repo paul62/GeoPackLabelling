@@ -18,7 +18,6 @@ internal sealed class LabelPrinterSetupForm : Form {
     internal LabelPrinterSetupForm(bool fixture=false) {
         _fixture=fixture;Text="PackLabelling — настройка принтеров этикеток";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new(1000,740);MinimumSize=new(900,650);
-        foreach(var button in new[]{_driver,_shared,_refresh,_close})button.Font=Theme.Font(18);
         Controls.AddRange([_title,_intro,_printerLabel,_printer,_paperLabel,_papers,_notes,_driver,_shared,_refresh,_close]);
         _printer.SelectedIndexChanged+=async(_,_)=>{if(!_populating&&!_fixture)await ReadDriverAsync();};
         _papers.SelectedIndexChanged+=(_,_)=>RenderNotes();

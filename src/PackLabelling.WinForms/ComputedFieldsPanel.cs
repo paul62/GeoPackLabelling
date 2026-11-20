@@ -19,7 +19,7 @@ internal sealed class ComputedFieldsPanel:UserControl {
         _list.Columns.Add("name","Название");_list.Columns.Add("expression","Выражение");_list.Columns.Add("value","Значение");layout.Controls.Add(_list,0,0);
         var actions=new FlowLayoutPanel{Dock=DockStyle.Fill};Button add=Small("Добавить"),remove=Small("Удалить");actions.Controls.AddRange([add,remove]);layout.Controls.Add(actions,0,1);
         layout.Controls.Add(Title("Название параметра"),0,2);layout.Controls.Add(_name,0,3);layout.Controls.Add(Title("Выражение"),0,4);layout.Controls.Add(_expression,0,5);
-        var insert=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};insert.ColumnStyles.Add(new(SizeType.Percent,100));insert.ColumnStyles.Add(new(SizeType.Absolute,144));
+        var insert=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};insert.ColumnStyles.Add(new(SizeType.Percent,100));insert.ColumnStyles.Add(new(SizeType.Absolute,156));
         var button=Small("Вставить {поле}");button.Dock=DockStyle.Fill;insert.Controls.Add(_fields,0,0);insert.Controls.Add(button,1,0);layout.Controls.Add(insert,0,6);
         _result.Dock=_error.Dock=DockStyle.Fill;_error.ForeColor=Theme.Red;layout.Controls.Add(_result,0,7);layout.Controls.Add(_error,0,8);Controls.Add(layout);
         _list.CurrentCellChanged+=(_,_)=>{if(!_loading&&_list.CurrentRow?.Tag is string name)SelectDefinition(name);};
@@ -29,7 +29,7 @@ internal sealed class ComputedFieldsPanel:UserControl {
         remove.Click+=(_,_)=>{if(_selected is null)return;var copy=Definitions;copy.Remove(_selected);try{SubstitutionFields.Validate(copy);_definitions=copy;RefreshRows(null);Changed?.Invoke();}catch(Exception ex){_error.Text=ex.Message;}};
     }
     private static Label Title(string text){var label=Theme.Label(text,15);label.Dock=DockStyle.Fill;return label;}
-    private static Button Small(string text){var button=Theme.Button(text);button.Font=Theme.Font(15);button.Size=new(112,34);return button;}
+    private static Button Small(string text){var button=Theme.Button(text);button.Size=new(112,34);return button;}
     internal void LoadDefinitions(IReadOnlyDictionary<string,string> definitions,IReadOnlyDictionary<string,string>? data=null){_definitions=new(definitions,StringComparer.Ordinal);_data=data??new Dictionary<string,string>();RefreshRows(_selected);}
     internal void SetData(IReadOnlyDictionary<string,string>? data){_data=data??new Dictionary<string,string>();RefreshRows(_selected);}
     private void RefreshRows(string? selected) {

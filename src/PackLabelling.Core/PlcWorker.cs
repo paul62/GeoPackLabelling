@@ -79,8 +79,10 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                             try {
                                 using var linked=CancellationTokenSource.CreateLinkedTokenSource(stoppingToken,item.Token);
                                 if(item.OutputName is {} output) {
-                                    if(!state.ServiceWriteValid(Id,item.Permit.Generation,item.Permit.Frame.RunEpoch))
-                                        throw new InvalidOperationException("Сервисный режим ПЛК отключён до команды.");
+                                    if(!state.ServiceWriteValid(Id,item.Permit.Generation,item.Permit.Frame.RunEpoch)) {
+                                        item.Completion.TrySetException(new InvalidOperationException("Сервисный режим ПЛК отключён до команды."));
+                                        continue;
+                                    }
                                     await IoAsync(ct=>transport.SetServiceOutputAsync(output,item.OutputState,ct),transport,linked.Token);
                                 } else await IoAsync(ct=>transport.WriteAsync(item.Command!,ct),transport,linked.Token);
                                 state.RequirePlc(LogicalId(item.Command?.Area??0),item.Permit.Generation,item.Permit.Frame.RunEpoch);

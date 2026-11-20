@@ -6,7 +6,7 @@ internal static class ApplicatorCycleChecks {
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
     private static async Task Eventually(Func<bool> condition,int ms=4000){using var timeout=new CancellationTokenSource(ms);while(!condition())await Task.Delay(20,timeout.Token);}
     private static ApplicatorCycle Printing(){var c=new ApplicatorCycle(new());c.Scan(Home,0,new(PlcCommandCode.AnnouncePrint,42));c.Scan(Home,100);return c;}
-    private static ApplicatorCycle Prepared(){var c=Printing();c.Scan(Home with{Label=true,PrintFinished=true},20);return c;}
+    private static ApplicatorCycle Prepared(){var c=Printing();c.Scan(Home with{Label=true},20);c.Scan(Home with{Label=true},100);return c;}
     private static ApplicatorCycle Forward(){var c=Prepared();c.Scan(Home with{Label=true},0,new(PlcCommandCode.Apply,42));return c;}
     private static ApplicatorCycle Returning(){var c=Forward();c.Scan(new(false,true,true),20);return c;}
     public static Task Nominal() {
@@ -14,8 +14,11 @@ internal static class ApplicatorCycleChecks {
         Check(lead.Blow&&lead.PrintPermitSequence==0&&lead.Step==ApplicatorStep.AirAssist,"Printing was permitted before the air-assist lead time.");
         lead.Scan(Home,99);Check(lead.PrintPermitSequence==0,"Air-assist lead time was shortened.");
         var c=Printing();Check(c.Blow&&!c.Vacuum&&!c.ForwardValve&&c.PrintPermitSequence==42,"Air assist was not established before printing.");
-        c.Scan(Home with{Label=true},20);Check(c.Step==ApplicatorStep.Printing&&c.PrintedSequence==0,"Label sensor alone was treated as EndOfPrint.");
-        c.Scan(Home with{Label=true,PrintFinished=true},20);
+        c.Scan(Home with{Label=true},20);
+        Check(c.Step==ApplicatorStep.VacuumOverlap&&c.Blow&&c.Vacuum&&c.PrintedSequence==0,"The label sensor did not start the air and vacuum overlap.");
+        c.Scan(Home with{Label=true},99);
+        Check(c.Blow&&c.Vacuum&&!c.LabelReady,"The overlap ended too soon.");
+        c.Scan(Home with{Label=true},1);
         Check(c.Step==ApplicatorStep.AwaitingApply&&c.Vacuum&&!c.Blow&&c.PrintedSequence==42,"Print completion did not switch air assist to vacuum.");
         c.Scan(Home with{Label=true},1000);Check(!c.ForwardValve&&!c.SuccessPulse,"Preparation moved the applicator without an apply request.");
         c.Scan(Home with{Label=true},0,new(PlcCommandCode.Apply,41));Check(!c.ForwardValve,"Stale job moved the applicator.");
@@ -31,38 +34,37 @@ internal static class ApplicatorCycleChecks {
             (ApplicatorFault.LabelBeforePrint,()=>{var c=new ApplicatorCycle(new());c.Scan(Home with{Label=true},0,new(PlcCommandCode.AnnouncePrint,1));return c;}),
             (ApplicatorFault.PadBeforePrint,()=>{var c=new ApplicatorCycle(new());c.Scan(Home with{PadContact=true},0,new(PlcCommandCode.AnnouncePrint,1));return c;}),
             (ApplicatorFault.NotHome,()=>{var c=new ApplicatorCycle(new());c.Scan(Home with{Home=false},0,new(PlcCommandCode.AnnouncePrint,1));return c;}),
-            (ApplicatorFault.PrintFinishedStuck,()=>{var c=new ApplicatorCycle(new());c.Scan(Home with{PrintFinished=true},0,new(PlcCommandCode.AnnouncePrint,1));return c;}),
-            (ApplicatorFault.PrintTimeout,()=>{var c=Printing();c.Scan(Home,15000);return c;}),
-            (ApplicatorFault.NoLabelAfterPrint,()=>{var c=Printing();c.Scan(Home with{PrintFinished=true},20);c.Scan(Home,1000);return c;}),
+            (ApplicatorFault.NoLabelAfterPrint,()=>{var c=Printing();c.Scan(Home,15000);return c;}),
             (ApplicatorFault.LabelLost,()=>{var c=Prepared();c.Scan(Home,20);return c;}),
-            (ApplicatorFault.LowerLimit,()=>{var c=Forward();c.Scan(new(false,true,true,true),20);return c;}),
+            (ApplicatorFault.NoMarkingObject,()=>{var c=Forward();c.Scan(new(false,true,false,true),20);return c;}),
+            (ApplicatorFault.SensorConflict,()=>{var c=Forward();c.Scan(new(true,true,false,true),20);return c;}),
             (ApplicatorFault.SensorConflict,()=>{var c=Forward();c.Scan(new(true,true,true),20);return c;}),
             (ApplicatorFault.ForwardTimeout,()=>{var c=Forward();c.Scan(new(false,true),5000);return c;}),
             (ApplicatorFault.LabelNotReleased,()=>{var c=Returning();c.Scan(new(false,true),300);return c;}),
             (ApplicatorFault.SensorConflict,()=>{var c=Returning();c.Scan(new(true,false,true),300);return c;}),
             (ApplicatorFault.ReturnTimeout,()=>{var c=Returning();c.Scan(new(false,false),5000);return c;}),
-            (ApplicatorFault.PermissionLost,()=>{var c=Forward();c.Scan(Home with{Label=true,Permit=false},20);return c;}),
+            (ApplicatorFault.PermissionLost,()=>{var c=Forward();c.Scan(Home with{Label=true,Enable=false},20);return c;}),
             (ApplicatorFault.InvalidParameters,()=>{var c=new ApplicatorCycle(new(){LabelReleaseDelayMs=5000});c.Scan(Home,0);return c;})
         };
         foreach(var(expected,make) in cases) {
             var c=make();Check(c.Step==ApplicatorStep.Fault&&c.Fault==expected,"Wrong alarm: expected "+expected+", got "+c.Fault);
-            Check(!c.Blow&&!c.Vacuum&&!c.ForwardValve&&c.BackValve(Home with{Permit=false})&&!c.BackValve(Home with{Enable=false})&&
+            Check(!c.Blow&&!c.Vacuum&&!c.ForwardValve&&c.BackValve(Home)&&!c.BackValve(Home with{Enable=false})&&
                 !c.SuccessPulse&&c.AppliedSequence==0,"Fault allowed a process output or changed the upward hold: "+expected);
         }
         var restarted=Forward();
-        restarted.Scan(Home with{Permit=false},20);
+        restarted.Scan(Home with{Enable=false},20);
         restarted.Scan(Home,0,new(PlcCommandCode.Apply,42),firstScan:true);
-        Check(restarted.Step==ApplicatorStep.Idle&&restarted.Fault==ApplicatorFault.None&&!restarted.Ready&&
+        Check(restarted.Step==ApplicatorStep.Idle&&restarted.Fault==ApplicatorFault.None&&restarted.Ready&&
             !restarted.Blow&&!restarted.ForwardValve&&restarted.BackValve(Home)&&!restarted.SuccessPulse&&restarted.PrintPermitSequence==0,
             "Restart must clear the old fault and keep only the enabled upward hold.");
         restarted.Scan(Home,20,new(PlcCommandCode.AnnouncePrint,42));
         Check(restarted.Ready&&!restarted.Blow,"Restart replayed the interrupted job.");
         var reset=Returning();reset.Scan(new(false,false),5000);
-        var unsafeInputs=new ApplicatorInputs(Home:false,Label:true,Permit:false,Enable:false);
+        var unsafeInputs=new ApplicatorInputs(Home:false,Label:true,Enable:false);
         reset.Scan(unsafeInputs,0,new(PlcCommandCode.Reset,100));
-        Check(reset.Step==ApplicatorStep.Idle&&reset.Fault==ApplicatorFault.None&&!reset.Ready&&!reset.SuccessPulse&&reset.AppliedSequence==0,"Reset failed to acknowledge or fabricated application success.");
+        Check(reset.Step==ApplicatorStep.Idle&&reset.Fault==ApplicatorFault.None&&reset.Ready&&!reset.SuccessPulse&&reset.AppliedSequence==0,"Reset failed to acknowledge or fabricated application success.");
         reset.Scan(unsafeInputs,20,new(PlcCommandCode.AnnouncePrint,100));
-        Check(!reset.Ready&&!reset.Vacuum&&!reset.Blow&&!reset.ForwardValve&&!reset.BackValve(unsafeInputs),"Reset bypassed the physical conditions.");
+        Check(reset.Ready&&!reset.Vacuum&&!reset.Blow&&!reset.ForwardValve&&!reset.BackValve(unsafeInputs),"Reset bypassed the physical conditions.");
         reset.Scan(Home,20);
         Check(reset.Ready,"Clean home did not release the reset hold.");
         foreach(bool contact in new[]{false,true}) {
@@ -72,6 +74,11 @@ internal static class ApplicatorCycleChecks {
             lost.Scan(Home,20);
             Check(lost.Fault==ApplicatorFault.LabelLost&&lost.AppliedSequence==0&&!lost.SuccessPulse,"Label loss was not latched at home or was recorded as an application.");
         }
+        var contactAtLimit=Forward();
+        var lowerPosition=new ApplicatorInputs(Home:false,Label:true,PadContact:true,LowerLimit:true);
+        contactAtLimit.Scan(lowerPosition,20);
+        Check(contactAtLimit.Step==ApplicatorStep.Returning&&contactAtLimit.BackValve(lowerPosition)&&contactAtLimit.Fault==ApplicatorFault.None,
+            "Pad contact at the lower limit must start a normal return.");
         return Task.CompletedTask;
     }
     public static async Task ProductMismatch() {
@@ -110,10 +117,10 @@ internal static class ApplicatorCycleChecks {
         foreach(bool printing in new[]{false,true}) {
             await using var f=new Fixture(includeLines:true);
             var line=f.LinePlcs[UnitKind.Roll];var app=f.Plcs[MarkerId.Roll];
-            line.Ready=false;line.ApplyRequest=!printing;app.Ready=printing;app.ConfirmPrint=false;
-            f.Settings.ApplyTimeoutMs=900;f.Settings.PrintedTimeoutMs=5000;
+            line.Ready=false;line.ApplyRequest=!printing;app.IssuePrintPermit=printing;app.ConfirmPrint=false;
+            f.Settings.ApplyTimeoutMs=900;f.Settings.PrintedTimeoutMs=5000;f.Settings.PrepareAckTimeoutMs=5000;
             await f.Start();f.State.SetMarking(UnitKind.Pallet,false);f.State.SetDatabase(true);
-            f.State.SetMarking(UnitKind.Roll,false);f.State.SetMarking(UnitKind.Roll,true);
+            f.State.ResetCycleHold(MarkerId.Roll);
             if(printing) {
                 await Eventually(()=>f.Printers[MarkerId.Roll].Calls==1);
                 line.ApplyRequest=true;
@@ -163,32 +170,21 @@ internal static class ApplicatorCycleChecks {
         Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"A stale apply sequence moved the applicator.");
     }
     public static async Task MissingPrintPermit() {
-        await using var f=new Fixture();f.Settings.PrepareAckTimeoutMs=100;f.Settings.Markers[0].MaxPrintAttempts=3;f.Plcs[MarkerId.Roll].IssuePrintPermit=false;await f.Start();
+        await using var f=new Fixture();f.Settings.PrepareAckTimeoutMs=100;f.Plcs[MarkerId.Roll].IssuePrintPermit=false;await f.Start();
         Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"no-permit",f.Roll,out var done),"Queue rejected.");
         try{await done;throw new Exception("Missing permit accepted.");}catch(TimeoutException){}
         Check(f.Printers[MarkerId.Roll].Calls==0,"Printer was sent data before the PLC air-assist permit.");
     }
-    public static async Task PrintRetries() {
-        await using(var f=new Fixture()) {
-            // This checks retry eligibility/counts, not sub-second scheduler latency on a loaded Windows runner.
-            f.Settings.PrepareAckTimeoutMs=1000;f.Settings.PrintedTimeoutMs=1000;f.Settings.ApplyTimeoutMs=1500;
-            f.Settings.Markers[0].MaxPrintAttempts=2;f.Settings.Markers[0].PrintRetryDelayMs=100;f.Plcs[MarkerId.Roll].NoLabelFailures=1;await f.Start();
-            Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"retry",f.Roll,out var done),"Queue rejected.");await done.WaitAsync(TimeSpan.FromSeconds(4));
-            Check(f.Printers[MarkerId.Roll].Calls==2&&f.Repository.Jobs.Count(j=>j.Stage==JobStage.Uncertain)==1&&f.Repository.Jobs.Count(j=>j.Stage==JobStage.Applied)==1,"Retry did not preserve a separate audit of both physical print attempts.");
-        }
-        await using(var f=new Fixture()) {
-            f.Settings.PrepareAckTimeoutMs=1000;f.Settings.PrintedTimeoutMs=1000;f.Settings.ApplyTimeoutMs=1500;
-            f.Settings.Markers[0].MaxPrintAttempts=2;f.Printers[MarkerId.Roll].Fail=true;await f.Start();
-            f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"network",f.Roll,out var done);
-            try{await done;throw new Exception("Network failure accepted.");}catch(PrintDeliveryException){}
-            Check(f.Printers[MarkerId.Roll].Calls==1,"Uncertain transport result triggered automatic reprint.");
-        }
-        await using(var f=new Fixture()) {
-            f.Settings.PrepareAckTimeoutMs=1000;f.Settings.PrintedTimeoutMs=1000;f.Settings.ApplyTimeoutMs=1500;
-            f.Settings.Markers[0].MaxPrintAttempts=2;f.Settings.Markers[0].PrintRetryDelayMs=100;f.Plcs[MarkerId.Roll].NoLabelFailures=5;await f.Start();
-            f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"exhausted",f.Roll,out var done);
-            try{await done;throw new Exception("Retry limit ignored.");}catch(PlcFaultException){}
-            Check(f.Printers[MarkerId.Roll].Calls==2,"Print attempt limit was exceeded.");
-        }
+    public static async Task MissingLabelRejectsLine() {
+        await using var f=new Fixture(includeLines:true);
+        f.Plcs[MarkerId.Roll].NoLabelFailures=1;
+        f.LinePlcs[UnitKind.Roll].ApplyRequest=true;
+        await f.Start();
+        f.State.SetMarking(UnitKind.Pallet,false);f.State.SetDatabase(true);f.State.SetRunning(true);
+        await Eventually(()=>f.LinePlcs[UnitKind.Roll].Rejections==1);
+        string key=$"{f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine).Id}/{f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine).SequenceEpoch}/1";
+        Check((await f.Repository.AcceptRequestAsync(key,default)).Stage==RequestStage.Faulted,"The rejection was not stored for delivery after reconnect.");
+        Check(f.Printers[MarkerId.Roll].Calls==1&&f.Repository.Jobs.Single().Stage==JobStage.Uncertain,"A missing label caused an automatic second print.");
+        Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"A missing label was treated as successful application.");
     }
 }

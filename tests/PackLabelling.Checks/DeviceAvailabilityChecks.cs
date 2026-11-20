@@ -56,7 +56,12 @@ internal static class DeviceAvailabilityChecks {
         Check(state.Snapshot().Plcs.All(p=>!p.CanCommand)&&!state.MarkingEnabled(UnitKind.Roll),"Diagnostic polling enabled production.");
         probe.Gate.SetResult(new(DeviceProbeStatus.Reachable,"ICMP"));
         options.Simulation=true;int count=probe.Calls.Values.Sum();await worker.PollOnceAsync(default);Check(count==probe.Calls.Values.Sum(),"Simulation probed physical endpoints.");
-        options.Simulation=false;options.Availability.Enabled=false;await worker.PollOnceAsync(default);Check(count==probe.Calls.Values.Sum(),"Disabled monitor still probed devices.");
+        var before=probe.Calls.ToDictionary();
+        options.Simulation=false;options.Availability.Enabled=false;await worker.PollOnceAsync(default);
+        foreach(var target in DeviceAvailabilityWorker.Targets(options)) {
+            int expected=before[target.Id]+(target.Kind==NetworkDeviceKind.Printer?1:0);
+            Check(probe.Calls[target.Id]==expected,"Disabling diagnostic probes must leave only printer readiness polling.");
+        }
     }
     public static async Task TcpFallbackIsReadOnly() {
         var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();

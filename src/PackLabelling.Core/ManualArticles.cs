@@ -11,12 +11,53 @@ public interface IEditableArticleCatalog {
     Task UpdateLocalArticleAsync(string code,string expectedVersion,ManualArticleDraft draft,CancellationToken ct);
     Task DeleteLocalArticleAsync(string code,string expectedVersion,CancellationToken ct)=>throw new NotSupportedException("Удаление артикулов не поддерживается.");
 }
+public interface IArticleTemplateCatalog {
+    ArticleTemplateChoices List(CancellationToken ct);
+    void Validate(ArticleTemplateSelection templates,CancellationToken ct);
+    ArticleTemplateSelection ForEditor(ArticleEditView article)=>article.Templates??new();
+}
 public static class ManualArticles {
+    private const string ManualRollMxl="__packlabelling_roll_mxl";
+    private const string ManualPalletMxl="__packlabelling_pallet_mxl";
+    private const string TemplateSelectionKey="__packlabelling_article_templates";
+    public static string FrozenProfile(MarkerId marker)=>"__packlabelling_profile_"+marker;
+    public static string FrozenAutoMxl(MarkerId marker)=>"__packlabelling_auto_template_"+marker;
+    public static string FrozenMxl(MarkerId marker)=>"__packlabelling_template_"+marker;
+    public static ArticleTemplateSelection Templates(IReadOnlyDictionary<string,string> local) =>
+        local.TryGetValue(TemplateSelectionKey,out var saved)
+            ?System.Text.Json.JsonSerializer.Deserialize<ArticleTemplateSelection>(saved,WireJson.Options)??new()
+            :new(local.GetValueOrDefault(ManualRollMxl),local.GetValueOrDefault(ManualPalletMxl));
+    public static ArticleTemplateSelection Normalize(ArticleTemplateSelection templates) {
+        string? PathValue(string? file) {
+            if(string.IsNullOrEmpty(file))return null;
+            string path=file.Replace('\\','/');
+            if(path.Length>260||path.Any(char.IsControl)||path.Contains(':')||path.Split('/').Any(p=>p is "" or "." or "..")||
+                !Path.GetExtension(path).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Выберите макет MXL из списка.");
+            return path;
+        }
+        string? Profile(string? name) {
+            if(string.IsNullOrWhiteSpace(name))return null;
+            if(name.Length>128||name.Any(char.IsControl))throw new ArgumentException("Выберите профиль из списка.");
+            return name;
+        }
+        return new(PathValue(templates.RollMxl),PathValue(templates.PalletMxl),
+            Profile(templates.RollProfile),Profile(templates.PalletProfile),
+            PathValue(templates.AutoRollMxl),PathValue(templates.AutoPalletMxl),
+            Profile(templates.AutoRollProfile),Profile(templates.AutoPalletProfile));
+    }
+    public static ImmutableSortedDictionary<string,string> WithTemplates(ImmutableSortedDictionary<string,string> local,ArticleTemplateSelection? value) {
+        if(value is null)return local;
+        var normalized=Normalize(value);
+        local=local.Remove(ManualRollMxl).Remove(ManualPalletMxl);
+        return normalized==new ArticleTemplateSelection()?local.Remove(TemplateSelectionKey):
+            local.SetItem(TemplateSelectionKey,System.Text.Json.JsonSerializer.Serialize(normalized,WireJson.Options));
+    }
     public static string Version(ArticleRecord article)=>LabelIdentity.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
         article with{Fields=article.Fields.Remove("BatchNumber").Remove("BatchDate"),
             LocalFields=article.LocalFields.Remove(BatchCoordinator.MetadataKey).Remove(BatchCoordinator.ActiveKey)},WireJson.Options));
     public static ArticleEditView ForEdit(ArticleRecord article)=>new(CatalogKey(article),Version(article),
-        ArticleFields.All.ToDictionary(field=>field.Name,field=>article.Value(field.Name),StringComparer.Ordinal));
+        ArticleFields.All.ToDictionary(field=>field.Name,field=>article.Value(field.Name),StringComparer.Ordinal),Templates(article.LocalFields));
     public const string LegacyKeyPrefix="legacy:";
     public static string CatalogKey(ArticleRecord article)=>article.Ekn??LegacyKeyPrefix+article.Code;
     public static ArticleRecord Validate(ManualArticleDraft draft) {
@@ -40,7 +81,8 @@ public static class ManualArticles {
             result[field.Name]=text;
         }
         ArticleProductionRepository.RequireEkn(result["ProductEKN"]!);
-        var article=new ArticleRecord(result.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add(ArticleFields.ManualOriginKey,"1"),DateTimeOffset.UtcNow);
+        var local=ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal).Add(ArticleFields.ManualOriginKey,"1");
+        var article=new ArticleRecord(result.ToImmutable(),WithTemplates(local,draft.Templates),DateTimeOffset.UtcNow);
         _=article.Product(requireBatch:false);return article;
     }
     private static bool ValidEan(string value) {

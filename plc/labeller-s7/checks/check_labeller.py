@@ -17,9 +17,8 @@ def printing():
 
 def holding():
     p = printing()
-    p.set('PrintFinished', True)
     p.set('LabelPresent', True)
-    p.scan()
+    p.wait(120)
     assert p.status.CycleState == 20 and p.status.PrintedSequence == 1
     return p
 
@@ -46,7 +45,6 @@ def set_marking(p, enabled):
 
 
 def request_service(p):
-    p.set('ServicePermit', True)
     set_marking(p, False)
 
 
@@ -94,11 +92,8 @@ class LabellerChecks(unittest.TestCase):
         p.set('PadContact', False)
         p.scan()
         self.assertTrue(p.status.BackActive)
-        p.set('ApplyPermit', False)
-        p.scan()
-        self.assertTrue(p.status.BackActive)
-        p.set('MachinePermit', False)
-        self.fault(p.scan(), 11)
+        p.set('LabelPresent', True)
+        self.fault(p.command(1), 1)
         self.assertTrue(p.status.BackActive)
         p.set('Enable', False)
         p.scan()
@@ -119,26 +114,18 @@ class LabellerChecks(unittest.TestCase):
         self.assertFalse(p.get('ForwardValve'))
         self.assertEqual(p.status.AppliedSequence, 0)
 
-    def test_windows_job_needs_a_label_and_preserves_blow_vacuum_overlap(self):
-        p=started()
-        p.set('PrinterReady',False)
-        p.set('HMI_CMD.PcPrinterManaged',True)
-        p.set('HMI_CMD.PcPrinterReady',True)
-        p.publish_pc().scan()
-        self.assertTrue(p.status.Ready)
+    def test_label_sensor_starts_blow_delay_and_preserves_vacuum_overlap(self):
+        p = started()
         p.set('HMI_CMD.RequestSequence',200)
         p.command(1).wait(120)
         self.assertTrue(p.get('Blow'))
-        p.set('LabelPresent',True)
+        self.assertTrue(p.status.Ready)
         p.wait(50)
         self.assertFalse(p.get('Vacuum'))
-        p.command(7,job=2)
-        p.wait(30)
+        p.set('LabelPresent', True)
+        p.wait(150)
         self.assertFalse(p.get('Vacuum'))
-        p.command(7)
-        p.wait(40)
-        self.assertFalse(p.get('Vacuum'))
-        p.wait(90)
+        p.wait(50)
         self.assertTrue(p.get('Blow'))
         self.assertTrue(p.get('Vacuum'))
         self.assertFalse(p.status.LabelReady)
@@ -154,9 +141,8 @@ class LabellerChecks(unittest.TestCase):
         p.get('HMI_SET').SetRevision = 4
         p.get('HMI_SET').AwaitApplyTimeout_ms = 1000
         p.scan().command(1).wait(120)
-        p.set('PrintFinished', True)
         p.set('LabelPresent', True)
-        p.scan()
+        p.wait(120)
         self.fault(p.wait(1050), 18)
         self.assertEqual(p.status.AppliedSequence, 0)
 
@@ -167,7 +153,7 @@ class LabellerChecks(unittest.TestCase):
         p.set('Home', True)
         self.fault(p.scan(), 7)
         count = p.diag.FaultCount
-        p.set('MachinePermit', False)
+        p.set('Enable', False)
         p.wait(50)
         self.fault(p, 7)
         self.assertEqual(p.diag.FaultCount, count)
@@ -177,16 +163,15 @@ class LabellerChecks(unittest.TestCase):
         p.get('HMI_SET').SetRevision = 4
         p.get('HMI_SET').AwaitApplyTimeout_ms = 1000
         p.scan().command(1).wait(120)
-        p.set('PrintFinished', True)
         p.set('LabelPresent', True)
-        p.scan().scan()
+        p.wait(120).scan()
         p.now += 1050
         self.fault(p.command(2), 18)
         self.assertEqual(p.diag.CommandResult, 25)
 
     def test_prepare_sensor_interlocks(self):
         for field, value, code in [('LabelPresent', True, 1), ('PadContact', True, 2),
-            ('Home', False, 3), ('LowerLimit', True, 4), ('PrintFinished', True, 13), ('PrinterReady', False, 17)]:
+            ('Home', False, 3), ('LowerLimit', True, 4)]:
             with self.subTest(field=field):
                 p = started()
                 p.set(field, value)
@@ -204,33 +189,45 @@ class LabellerChecks(unittest.TestCase):
         p.wait(60)
         self.assertEqual(p.status.PrintPermitSequence, 1)
 
-    def test_print_finished_high_during_air_is_fault(self):
+    def test_label_during_air_assist_rejects_before_printing(self):
         p = started().command(1)
-        p.set('PrintFinished', True)
-        self.fault(p.scan(), 13)
-
-    def test_label_without_endofprint_is_not_print_confirmation(self):
-        p = printing()
         p.set('LabelPresent', True)
-        self.fault(p.wait(15050), 5)
-        self.assertEqual(p.status.PrintedSequence, 0)
+        self.fault(p.scan(), 1)
+        self.assertEqual(p.status.PrintPermitSequence, 0)
 
-    def test_endofprint_without_label_times_out(self):
-        p = printing()
-        p.set('PrintFinished', True)
-        self.fault(p.wait(1050), 6)
+    def test_label_deadline_faults_without_printer_feedback(self):
+        p = started()
+        p.get('HMI_SET').SetRevision = 4
+        p.get('HMI_SET').PrintTimeout_ms = 500
+        p.scan().command(1).wait(120)
+        self.fault(p.wait(550), 6)
+        self.assertFalse(p.status.Ready)
+        p.set('LabelPresent', True)
+        p.scan()
         self.assertEqual(p.status.PrintedSequence, 0)
+        self.assertFalse(p.get('ForwardValve'))
 
     def test_label_lost_while_holding(self):
         p = holding()
         p.set('LabelPresent', False)
         self.fault(p.scan(), 7)
 
-    def test_lower_limit_stops_forward_motion(self):
+    def test_full_automatic_stroke_without_pad_contact_faults_and_retracts(self):
         p = moving()
         p.set('LowerLimit', True)
-        self.fault(p.scan(), 4)
+        self.fault(p.scan(), 24)
+        self.assertFalse(p.get('ForwardValve'))
+        self.assertTrue(p.get('BackValve'))
         self.assertEqual(p.status.AppliedSequence, 0)
+
+    def test_pad_contact_at_lower_limit_retracts_in_automatic_mode(self):
+        p = moving()
+        p.set('LowerLimit', True)
+        p.set('PadContact', True)
+        p.scan()
+        self.assertEqual(p.status.CycleState, 40)
+        self.assertFalse(p.get('ForwardValve'))
+        self.assertTrue(p.get('BackValve'))
 
     def test_label_loss_during_forward_retracts_then_latches_fault(self):
         for contact in (False, True):
@@ -251,15 +248,15 @@ class LabellerChecks(unittest.TestCase):
                 self.assertEqual(p.status.AppliedSequence, 0)
                 self.assertEqual(p.diag.CompletedCount, 0)
 
-    def test_label_loss_return_still_checks_timeout_and_motion_permit(self):
+    def test_label_loss_return_still_checks_timeout_and_enable(self):
         p = moving()
         p.set('LabelPresent', False)
         self.fault(p.scan().wait(5050), 10)
         p = moving()
         p.set('LabelPresent', False)
         p.scan()
-        p.set('ApplyPermit', False)
-        self.fault(p.scan(), 19)
+        p.set('Enable', False)
+        self.fault(p.scan(), 11)
 
     def test_forward_timeout(self):
         self.fault(moving().wait(5050), 8)
@@ -288,36 +285,25 @@ class LabellerChecks(unittest.TestCase):
         p.wait(320)
         self.assertEqual(p.status.AppliedSequence, 1)
 
-    def test_apply_with_wrong_job_or_no_machine_apply_permit(self):
+    def test_apply_with_wrong_job_is_rejected(self):
         p = holding().command(2, job=2)
         self.assertEqual(p.status.CycleState, 20)
         self.assertEqual(p.diag.CommandResult, 22)
-        p.set('ApplyPermit', False)
-        p.command(2)
-        self.assertEqual(p.status.CycleState, 20)
-        self.assertEqual(p.diag.CommandResult, 23)
+        self.assertFalse(p.get('ForwardValve'))
 
-    def test_machine_and_enable_loss(self):
-        p = moving()
-        p.set('MachinePermit', False)
-        self.fault(p.scan(), 11)
-        q = holding()
-        q.set('Enable', False)
-        self.fault(q.scan(), 11)
-
-    def test_apply_permit_must_remain_true_while_moving(self):
-        p = moving()
-        p.set('ApplyPermit', False)
-        self.fault(p.scan(), 19)
+    def test_enable_loss_aborts_a_prepared_label_and_motion(self):
+        for p in (moving(), holding()):
+            p.set('Enable', False)
+            self.fault(p.scan(), 11)
 
     def test_old_and_duplicate_jobs_cannot_reprint(self):
         p = printing().command(1)
         self.assertEqual(p.diag.CommandResult, 2)
         self.assertEqual(p.status.CycleState, 10)
         p = started().command(1, job=5)
-        p.set('MachinePermit', False)
+        p.set('Enable', False)
         p.scan()
-        p.set('MachinePermit', True)
+        p.set('Enable', True)
         p.command(3)
         p.command(1, job=4)
         self.assertEqual(p.diag.CommandResult, 21)
@@ -367,16 +353,17 @@ class LabellerChecks(unittest.TestCase):
         new.set('FirstScan', False)
         new.pc_auto = True
         new.wait(220)
-        new.command(1, job=2)
-        self.assertEqual(new.diag.CommandResult, 20)
+        self.assertTrue(new.status.Ready)
+        self.fault(new.command(1, job=2), 1)
+        self.assertEqual(new.diag.CommandResult, 25)
         self.assertFalse(new.status.Ready)
         self.assertFalse(new.get('ForwardValve'))
         self.assertTrue(new.get('BackValve'))
         new.set('Home', True)
         new.set('LabelPresent', False)
-        new.set('PrintFinished', False)
         new.command(1, epoch=1)
         self.assertEqual(new.diag.CommandResult, 12)
+        new.command(3, job=3).scan()
         self.assertEqual(new.status.CycleState, 0)
         self.assertTrue(new.status.Ready)
         new.command(1)
@@ -387,11 +374,11 @@ class LabellerChecks(unittest.TestCase):
 
     def test_first_scan_clears_the_old_fault_and_waits_for_fresh_heartbeat(self):
         p = started()
-        p.set('MachinePermit', False)
+        p.set('Enable', False)
         self.fault(p.scan(), 11)
         faults = p.diag.FaultCount
         p.set('FirstScan', True)
-        p.set('MachinePermit', True)
+        p.set('Enable', True)
         p.pc_auto = False
         p.scan()
         self.assertEqual(p.status.FaultCode, 0)
@@ -473,21 +460,14 @@ class LabellerChecks(unittest.TestCase):
         request_service(p)
         self.fault(p.scan(), 22)
 
-    def test_service_follows_pc_marking_and_respects_local_permission(self):
+    def test_service_follows_the_marking_checkbox(self):
         p = started()
-        p.set('ServicePermit', True)
-        p.scan()
         self.assertTrue(p.status.Ready)
         self.assertFalse(p.status.ServiceModeActive)
-        p.set('ServicePermit', False)
         set_marking(p, False)
         p.scan()
-        self.assertFalse(p.status.Ready)
-        self.assertFalse(p.status.ServiceModeActive)
-        p.set('ServicePermit', True)
-        p.scan()
+        self.assertTrue(p.status.Ready)
         self.assertTrue(p.status.ServiceModeActive)
-        self.assertFalse(p.get('Vacuum'))
         p.set('HMI_CMD.ManualVacuum', True)
         p.scan()
         self.assertTrue(p.get('Vacuum'))
@@ -517,7 +497,7 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertTrue(p.get('Vacuum'))
         self.assertTrue(p.status.VacuumActive)
-        p.set('ServicePermit', False)
+        set_marking(p, True)
         p.scan()
         self.assertFalse(p.status.VacuumActive)
 
@@ -575,6 +555,38 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertTrue(p.get('BackValve'))
 
+    def test_service_lower_limit_holds_until_back_contact_or_auto(self):
+        for trigger in ('ManualBack', 'PadContact', 'Auto'):
+            with self.subTest(trigger=trigger):
+                p = started()
+                request_service(p)
+                p.scan()
+                p.set('HMI_CMD.ManualForward', True)
+                p.scan()
+                p.set('Home', False)
+                p.set('LowerLimit', True)
+                p.wait(6000)
+                self.assertTrue(p.status.ServiceModeActive)
+                self.assertTrue(p.status.ForwardActive)
+                self.assertFalse(p.status.BackActive)
+                if trigger == 'Auto':
+                    set_marking(p, True)
+                elif trigger == 'ManualBack':
+                    p.set('HMI_CMD.ManualBack', True)
+                else:
+                    p.set('PadContact', True)
+                p.scan()
+                self.assertFalse(p.status.Fault)
+                self.assertFalse(p.status.ForwardActive)
+                self.assertTrue(p.status.BackActive)
+                p.set('LowerLimit', False)
+                p.set('PadContact', False)
+                p.set('Home', True)
+                p.wait(6000)
+                self.assertFalse(p.status.Fault)
+                self.assertFalse(p.status.ForwardActive)
+                self.assertTrue(p.status.BackActive)
+
     def test_service_holds_at_top_and_retracts_when_descent_is_released(self):
         p = started()
         request_service(p)
@@ -601,7 +613,7 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertTrue(p.status.BackActive)
 
-    def test_manual_mutual_exclusion_timeout_and_key_removal(self):
+    def test_manual_mutual_exclusion_timeout_and_marking_enabled(self):
         for fields, code in [(['ManualForward', 'ManualBack'], 20), (['ManualBlow', 'ManualVacuum'], 20)]:
             with self.subTest(fields=fields):
                 p = started()
@@ -620,11 +632,11 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         p.get('HMI_CMD').ManualVacuum = True
         p.scan()
-        p.set('ServicePermit', False)
+        set_marking(p, True)
         p.scan()
         self.assertFalse(p.get('Vacuum'))
 
-    def test_pc_watchdog_requires_two_changes_then_faults_on_loss(self):
+    def test_pc_watchdog_clears_transient_loss_after_two_fresh_changes(self):
         p = started()
         p.pc_auto = False
         p.get('HMI_SET').SetRevision = 4
@@ -636,33 +648,75 @@ class LabellerChecks(unittest.TestCase):
         self.assertFalse(p.diag.PcHeartbeatHealthy)
         p.publish_pc().scan()
         self.assertTrue(p.diag.PcHeartbeatHealthy)
-        p.command(3)
+        self.assertFalse(p.status.Fault)
         self.assertEqual(p.status.CycleState, 0)
         self.fault(p.wait(3050), 16)
 
-    def test_reset_clears_fault_without_enabling_unsafe_motion(self):
+    def test_third_confirmed_loss_latches_unstable_link_until_manual_reset(self):
         p = started()
-        p.set('MachinePermit', False)
-        p.scan()
+        p.pc_auto = False
+        for code in (16, 16, 25):
+            self.fault(p.wait(3050), code)
+            p.publish_pc().scan().publish_pc().scan()
+        self.assertTrue(p.diag.PcHeartbeatHealthy)
+        self.assertTrue(p.diag.PcCommunicationFault)
+        self.fault(p, 25)
+        p.command(3)
+        self.assertFalse(p.status.Fault)
+        self.assertFalse(p.diag.PcCommunicationFault)
+        self.fault(p.wait(3050), 16)
+
+    def test_expired_losses_do_not_contribute_to_the_sliding_window(self):
+        p = started()
+        p.pc_auto = False
+        self.fault(p.wait(3050), 16)
+        p.publish_pc().scan().publish_pc().scan()
+        p.pc_auto = True
+        p.scan(57000)
+        p.pc_auto = False
+        for _ in range(2):
+            self.fault(p.wait(3050), 16)
+            p.publish_pc().scan().publish_pc().scan()
+        self.assertFalse(p.status.Fault)
+
+    def test_pc_reconnect_does_not_restart_interrupted_motion_or_clear_other_faults(self):
+        p = moving()
+        p.pc_auto = False
+        self.fault(p.wait(3050), 16)
+        p.publish_pc().scan().publish_pc().scan()
+        self.assertFalse(p.status.Fault)
+        self.assertFalse(p.get('ForwardValve'))
+        self.assertTrue(p.get('BackValve'))
+        self.assertEqual(p.status.AppliedSequence, 0)
+        p.set('Home', True)
+        p.set('LabelPresent', False)
+        p.scan().command(1)
+        self.assertEqual(p.status.CycleState, 0)
+        self.assertFalse(p.get('Blow'))
         p.set('Enable', False)
+        self.fault(p.scan(), 11)
+        p.set('Enable', True)
+        p.wait(3050).publish_pc().scan().publish_pc().scan()
+        self.fault(p, 11)
+
+    def test_reset_reports_healthy_and_a_request_still_checks_sensors(self):
+        p = started()
+        p.set('Enable', False)
+        self.fault(p.scan(), 11)
         p.set('Home', False)
         p.set('LabelPresent', True)
         p.command(3)
         self.assertEqual(p.diag.CommandResult, 1)
         self.assertFalse(p.status.Fault)
-        self.assertFalse(p.status.Ready)
-        p.wait(300)
-        self.assertFalse(p.status.Fault)
-        p.set('MachinePermit', True)
+        self.assertTrue(p.status.Ready)
+        self.assertFalse(p.get('ForwardValve'))
         p.set('Enable', True)
-        p.command(1)
-        self.assertEqual(p.diag.CommandResult, 20)
-        self.assertFalse(p.status.Ready)
+        self.fault(p.command(1), 1)
         self.assertFalse(p.get('ForwardValve'))
         self.assertTrue(p.get('BackValve'))
         p.set('Home', True)
         p.set('LabelPresent', False)
-        p.scan()
+        p.command(3, job=2).scan()
         self.assertTrue(p.status.Ready)
         self.assertEqual(p.status.AppliedSequence, 0)
 
