@@ -389,6 +389,11 @@ internal sealed class MainForm : Form {
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
         var side=s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2;
+        if(s.Pallet is {} pallet) {
+            string hash=LabelIdentity.UnitHash(pallet);
+            var latest=(s.Previews??[]).Where(p=>p.Marker!=MarkerId.Roll&&p.UnitSha256==hash).MaxBy(p=>p.CreatedUtc);
+            if(latest is not null)side=latest.Marker;
+        }
         RenderPreview(_palletPreview,s,side,s.Pallet);
         UpdateJournal();
         if(!_history.SequenceEqual(s.History)) {

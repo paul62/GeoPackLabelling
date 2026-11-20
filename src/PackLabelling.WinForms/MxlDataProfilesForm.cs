@@ -57,7 +57,7 @@ internal sealed class MxlDataProfilesForm:Form {
         _templates.Columns.Add(new DataGridViewComboBoxColumn{Name="profile",HeaderText="Общий профиль данных"});
         _templates.Columns.Add(new DataGridViewTextBoxColumn{Name="blowMs",HeaderText="Поддув после датчика, мс",ValueType=typeof(string)});
         _templates.CellValidating+=(_,e)=>{
-            if(!_loading&&e.ColumnIndex==2&&e.RowIndex>=0&&(!int.TryParse(Convert.ToString(e.FormattedValue),out int ms)||ms is <0 or >10000)){
+            if(!_loading&&e.ColumnIndex==2&&e.RowIndex>=0&&!TryBlowDuration(e.FormattedValue,out _)){
                 e.Cancel=true;_status.Text="Поддув: укажите 0–10 000 мс.";
             }
         };
@@ -94,11 +94,18 @@ internal sealed class MxlDataProfilesForm:Form {
     private void ApplyChanges() {
         SaveRules();
         if(!_templates.EndEdit())throw new InvalidOperationException("Проверьте назначение профиля.");
-        foreach(DataGridViewRow row in _templates.Rows)
-            _catalog.SetBlowAfterSensorMs(Convert.ToString(row.Cells[0].Value)??throw new InvalidDataException("Не выбран макет."),int.Parse(Convert.ToString(row.Cells[2].Value)??"0"));
+        foreach(DataGridViewRow row in _templates.Rows) {
+            if(!TryBlowDuration(row.Cells[2].Value,out int ms))throw new InvalidDataException("Поддув: укажите 0–10 000 мс.");
+            _catalog.SetBlowAfterSensorMs(Convert.ToString(row.Cells[0].Value)??throw new InvalidDataException("Не выбран макет."),ms);
+        }
         ValidateTemplates();
         Applied=_catalog.Build();
         _status.Text="";
+    }
+    private static bool TryBlowDuration(object? value,out int ms) {
+        ms=0;
+        string? text=Convert.ToString(value);
+        return string.IsNullOrWhiteSpace(text)||int.TryParse(text,out ms)&&ms is >=0 and <=10000;
     }
     private static DataGridView Grid()=>new(){Dock=DockStyle.Fill,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(17),RowTemplate={Height=36},ColumnHeadersHeight=44,RowHeadersVisible=true};
     private void Run(Action action){try{action();}catch(Exception ex){_status.Text=ex.Message;}}
@@ -210,6 +217,11 @@ internal sealed class MxlDataProfilesForm:Form {
         ApplyChanges();
         if(Applied is not {} saved||DialogResult!=DialogResult.None||IsDisposed)
             throw new InvalidOperationException("Apply did not keep the profile editor open.");
+        if(MxlDataProfiles.BlowAfterSensorMs(saved,"test.mxl")!=0)throw new InvalidOperationException("An empty blow duration did not use zero.");
+        _templates.Rows[row].Cells[2].Value="250";
+        ApplyChanges();
+        if(Applied is null||MxlDataProfiles.BlowAfterSensorMs(Applied,"test.mxl")!=250)
+            throw new InvalidOperationException("The template lost its blow duration.");
         var data=MxlDataProfile.Read(saved.MxlDataProfiles["Общий переименованный"]);
         if(saved.MxlTemplateProfiles["test.mxl"]!="Общий переименованный"||data.QrErrorCorrection!="H"||data.QrErrorCorrectionField!="QRErrorCorrection"||data.QrQuietZoneModules!=1||data.JobBindings["Номенклатура"]!="PRODUCT_NAME"||!data.Barcodes.ContainsKey("QRкод1"))
             throw new InvalidOperationException("Shared profile editor lost rules, QR protection or renamed assignments.");
