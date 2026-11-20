@@ -16,6 +16,8 @@ internal sealed partial class MxlBindingsForm {
     private readonly Dictionary<string,string> _savedLoose=new(StringComparer.OrdinalIgnoreCase);
     private int _templateVersion;
     private bool _templateLoading;
+    private Dictionary<string,int> _savedBlowDurations=new(StringComparer.OrdinalIgnoreCase);
+    private bool _blowDurationsChanged;
     private string? _templateFile,_profileName;
     private readonly Dictionary<string,(byte[] Bytes,string Profile)> _loose=new(StringComparer.OrdinalIgnoreCase);
     private bool _articlesLoaded;
@@ -27,6 +29,7 @@ internal sealed partial class MxlBindingsForm {
         foreach(string name in MxlProfileFiles.Names(options??new(),_templateRoot))
             _catalog.Save(name,MxlProfileFiles.Read(options??new(),_templateRoot,name));
         foreach(string name in _catalog.Names)_savedProfiles[name]=_catalog.Read(name);
+        if(options is not null)_savedBlowDurations=new(options.MxlTemplateBlowAfterSensorMs,StringComparer.OrdinalIgnoreCase);
         _savedLoose[_templateFile??"Макет"]=ProfileJson;
         _loose[_templateFile??"Макет"]=(_bytes.ToArray(),ProfileJson);
         _refreshing=true;try {
@@ -38,7 +41,7 @@ internal sealed partial class MxlBindingsForm {
         }finally{_refreshing=false;}
     }
     private void PopulateProfiles() {
-        bool previous=_refreshing;_refreshing=true;try{_profiles.Items.Clear();_profiles.Items.Add(new ProfileChoice(null));_profiles.Items.AddRange((_catalog?.Names??[]).Select(n=>new ProfileChoice(n)).Cast<object>().ToArray());_profiles.SelectedItem=_profiles.Items.Cast<ProfileChoice>().FirstOrDefault(p=>p.Name==_profileName)??_profiles.Items[0];}finally{_refreshing=previous;}
+        bool previous=_refreshing;_refreshing=true;try{_profiles.Items.Clear();_profiles.Items.Add(new ProfileChoice(null));_profiles.Items.AddRange((_catalog?.Names??[]).Select(n=>new ProfileChoice(n)).Cast<object>().ToArray());_profiles.SelectedItem=_profiles.Items.Cast<ProfileChoice>().FirstOrDefault(p=>p.Name==_profileName)??_profiles.Items[0];if(_saveBlowDurations is not null&&_templateFile is not null)_blowDuration.Value=_catalog!.BlowAfterSensorMs(_templateFile);}finally{_refreshing=previous;}
     }
     private void SaveDraft() {
         if(_profileName is not null) {
@@ -107,8 +110,25 @@ internal sealed partial class MxlBindingsForm {
         _changedProfiles.Clear();
         if(_profileName is null)_savedLoose[_templateFile??"Макет"]=ProfileJson;
     }
+    private void ChangeBlowDuration() {
+        if(_refreshing||_saveBlowDurations is null||_templateFile is null)return;
+        _catalog!.SetBlowAfterSensorMs(_templateFile,(int)_blowDuration.Value);
+        var timings=_catalog.Build().MxlTemplateBlowAfterSensorMs;
+        _blowDurationsChanged=timings.Count!=_savedBlowDurations.Count||
+            timings.Any(item=>_savedBlowDurations.GetValueOrDefault(item.Key)!=item.Value);
+        UpdateApplyButton();
+    }
+
+    private void SaveBlowDurations() {
+        if(!_blowDurationsChanged||_saveBlowDurations is null)return;
+        var timings=_catalog!.Build().MxlTemplateBlowAfterSensorMs;
+        _saveBlowDurations(timings);
+        _savedBlowDurations=new(timings,StringComparer.OrdinalIgnoreCase);
+        _blowDurationsChanged=false;
+    }
+
     private bool HasChanges() {
-        if(_changedProfiles.Any(change=>change.Key!=_profileName))return true;
+        if(_blowDurationsChanged||_changedProfiles.Any(change=>change.Key!=_profileName))return true;
         if(_profileName is {} name)return _savedProfiles.GetValueOrDefault(name)!=MxlDataProfile.Read(ProfileJson).Json();
         return HasLooseChanges();
     }

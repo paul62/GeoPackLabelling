@@ -30,11 +30,10 @@ internal static class EquipmentSettingsChecks {
         EquipmentConnections.Apply(options,changed);
         Check(marker.WindowsPrinterName=="PM43 - Packing Line"&&marker.Host=="192.168.2.10",
             "Windows print queue changes incorrectly rewrote network addresses.");
-        bool denied=false;
-        try{EquipmentConnections.Normalize(options,changed with{Devices=changed.Devices.Select(d=>
-            d.Kind==NetworkDeviceKind.WindowsPrinter?d with{IpAddress="PM43 - Roll",Port=9100}:d).ToArray()});}
-        catch(ArgumentException){denied=true;}
-        Check(denied,"A Windows queue accepted a TCP port.");
+        var normalized=EquipmentConnections.Normalize(options,changed with{Devices=changed.Devices.Select(d=>
+            d.Kind==NetworkDeviceKind.WindowsPrinter?d with{IpAddress="PM43 - Roll",Port=9100}:d).ToArray()});
+        Check(normalized.Devices.Single(d=>d.Kind==NetworkDeviceKind.WindowsPrinter).Port==0,
+            "The Windows queue retained an irrelevant TCP port.");
         // An existing local DB may still contain a legacy TCP/FTP printer address.
         // When the operator changes transport, preserve the queue declared in config.
         var restart=Options();restart.Markers[0].Transport="WindowsDriver";

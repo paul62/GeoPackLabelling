@@ -204,7 +204,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
             var info=new FileInfo(Path.Combine(root,file));
             if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
             using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
-                shared:true,preview:true,templateFile:file,options:options,templateRoot:root);
+                shared:true,preview:true,templateFile:file,options:options,templateRoot:root,saveBlowDurations:_model.ImportBlowDurations);
             editor.ShowDialog(this);
         } catch(Exception ex){Notice(ex.Message,true);}
     }

@@ -78,6 +78,8 @@ public sealed class ApplicationSettingsEditor {
         var value=JsonSerializer.Deserialize<LabelProfile>(json,WireJson.Options)??throw new InvalidDataException("Пустой профиль.");value.Validate();
         ((JsonObject)_root["profiles"]!)[name]=JsonSerializer.SerializeToNode(value,WireJson.Options);
     }
+    public void ImportBlowDurations(IReadOnlyDictionary<string,int> values) =>
+        _root["application"]!["mxlTemplateBlowAfterSensorMs"]=JsonSerializer.SerializeToNode(values,WireJson.Options);
     public void ImportDataProfiles(EquipmentOptions options) {
         MxlDataProfiles.Validate(options);
         _root["application"]!["mxlDataProfiles"]=JsonSerializer.SerializeToNode(options.MxlDataProfiles,WireJson.Options);

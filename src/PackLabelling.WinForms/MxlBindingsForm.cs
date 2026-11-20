@@ -20,6 +20,8 @@ internal sealed partial class MxlBindingsForm:Form {
     private readonly ComboBox _templates=Choice(),_profiles=Choice(),_articles=Choice();
     private readonly NumericUpDown _qrMargin=new(){Dock=DockStyle.Fill,Minimum=0,Maximum=16,Value=4,Font=Theme.Font(16)};
     private readonly Button _remove=Small("Убрать привязку"),_apply=Small("Применить"),_cancel=Small("Закрыть"),_newProfile=Small("Новый"),_rotate=Small("Повернуть ↻");
+    private readonly NumericUpDown _blowDuration=new(){Dock=DockStyle.Fill,Minimum=0,Maximum=10000,Increment=10,Font=Theme.ActionFont};
+    private readonly Action<IReadOnlyDictionary<string,int>>? _saveBlowDurations;
     private readonly TextBox _newProfileName=new(){Dock=DockStyle.Fill,Font=Theme.ActionFont,Visible=false,MaxLength=128,PlaceholderText="Имя профиля"};
     private readonly Label _status=Theme.Label("",14);
     private readonly ComputedFieldsPanel _computed=new();
@@ -35,17 +37,26 @@ internal sealed partial class MxlBindingsForm:Form {
     private static ComboBox Choice()=>new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(16),IntegralHeight=false,DropDownHeight=280};
     private static Button Small(string text){var button=Theme.Button(text);button.Size=new(144,36);return button;}
     private static Label Caption(string text){var label=Theme.Label(text,15);label.Dock=DockStyle.Fill;return label;}
-    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null) {
+    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null) {
+        _saveBlowDurations=saveBlowDurations;
         _bytes=mxl.ToArray();_model=new(_bytes,profileJson,shared);_client=client;_marker=marker;_preview=preview;_shared=shared;_requireNamedProfile=options is not null;_data=data;_templateFile=templateFile??(Path.GetExtension(caption).Equals(".mxl",StringComparison.OrdinalIgnoreCase)?caption:null);
         Text="Редактор привязок MXL";AutoScaleMode=AutoScaleMode.None;ClientSize=new(1280,880);MinimumSize=new(1000,780);StartPosition=FormStartPosition.CenterParent;BackColor=Theme.Canvas;
         _layout.ColumnStyles.Add(new(SizeType.Percent,47));_layout.ColumnStyles.Add(new(SizeType.Percent,53));_layout.RowStyles.Add(new(SizeType.Absolute,52));_layout.RowStyles.Add(new(SizeType.Percent,100));_layout.RowStyles.Add(new(SizeType.Absolute,56));
         var header=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Header,Padding=new(16,0,16,0),Margin=new(0,0,0,8)};var title=Theme.Label("Редактор привязок MXL",20,true);title.Dock=DockStyle.Fill;title.ForeColor=Color.White;header.Controls.Add(title);_layout.Controls.Add(header,0,0);_layout.SetColumnSpan(header,2);
-        var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=9,Padding=new(0,0,12,0)};
-        foreach(int height in new[]{40,-1,24,38,24,38,24,40,32})left.RowStyles.Add(new(height<0?SizeType.Percent:SizeType.Absolute,height<0?100:height));
+        var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=10,Padding=new(0,0,12,0)};
+        foreach(int height in new[]{40,-1,24,38,24,38,24,40,_saveBlowDurations is null?0:36,32})left.RowStyles.Add(new(height<0?SizeType.Percent:SizeType.Absolute,height<0?100:height));
         var toolbar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};toolbar.ColumnStyles.Add(new(SizeType.Percent,100));toolbar.ColumnStyles.Add(new(SizeType.Absolute,144));toolbar.Controls.Add(Caption("Предпросмотр"),0,0);_rotate.Dock=DockStyle.Fill;toolbar.Controls.Add(_rotate,1,0);
         left.Controls.Add(toolbar,0,0);left.Controls.Add(_canvas,0,1);left.Controls.Add(Caption("Макет"),0,2);left.Controls.Add(_templates,0,3);left.Controls.Add(Caption("EKN"),0,4);left.Controls.Add(_articles,0,5);left.Controls.Add(Caption("Профиль подстановки"),0,6);
         var profileRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};profileRow.ColumnStyles.Add(new(SizeType.Percent,100));profileRow.ColumnStyles.Add(new(SizeType.Absolute,110));var profileInput=new Panel{Dock=DockStyle.Fill};profileInput.Controls.AddRange([_profiles,_newProfileName]);_newProfileName.BringToFront();profileRow.Controls.Add(profileInput,0,0);_newProfile.Dock=DockStyle.Fill;profileRow.Controls.Add(_newProfile,1,0);left.Controls.Add(profileRow,0,7);
-        _status.Dock=DockStyle.Fill;_status.ForeColor=Theme.Red;left.Controls.Add(_status,0,8);_layout.Controls.Add(left,0,1);
+        if(_saveBlowDurations is not null) {
+            var timing=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
+            timing.ColumnStyles.Add(new(SizeType.Percent,100));
+            timing.ColumnStyles.Add(new(SizeType.Absolute,120));
+            timing.Controls.Add(Caption("Поддув после датчика, мс"),0,0);
+            timing.Controls.Add(_blowDuration,1,0);
+            left.Controls.Add(timing,0,8);
+        }
+        _status.Dock=DockStyle.Fill;_status.ForeColor=Theme.Red;left.Controls.Add(_status,0,9);_layout.Controls.Add(left,0,1);
         var tabs=new TabControl{Dock=DockStyle.Fill,Font=Theme.ActionFont};var bindings=new TabPage("Привязки"){BackColor=Theme.Canvas};var custom=new TabPage("Параметры подстановки"){BackColor=Theme.Canvas};tabs.TabPages.AddRange([bindings,custom]);custom.Controls.Add(_computed);
         var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new(8)};right.RowStyles.Add(new(SizeType.Absolute,338));right.RowStyles.Add(new(SizeType.Absolute,30));right.RowStyles.Add(new(SizeType.Percent,100));
         var settings=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=10,Padding=new(8),BackColor=Theme.Widget};settings.ColumnStyles.Add(new(SizeType.Percent,50));settings.ColumnStyles.Add(new(SizeType.Percent,50));
@@ -69,6 +80,7 @@ internal sealed partial class MxlBindingsForm:Form {
         _computed.Changed+=async()=>{try{_model.ConfigureComputedFields(_computed.Definitions);PopulateSources();RebuildTable();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}};
         _templates.SelectedIndexChanged+=async(_,_)=>await ChangeTemplateAsync();_profiles.SelectedIndexChanged+=async(_,_)=>await ChangeProfileAsync();_articles.SelectedIndexChanged+=async(_,_)=>await ChooseArticleAsync();_newProfile.Click+=async(_,_)=>await CreateProfileAsync();
         _newProfileName.KeyDown+=async(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;await CreateProfileAsync();}};
+        _blowDuration.ValueChanged+=(_,_)=>ChangeBlowDuration();
         _rotate.Click+=(_,_)=>_canvas.Rotate();
         _cancel.Click+=(_,_)=>Close();CancelButton=_cancel;
         _apply.Click+=(_,_)=>ApplyChanges();
@@ -149,6 +161,7 @@ internal sealed partial class MxlBindingsForm:Form {
             if(!_preview)_model.ValidateForPrinting();
             SaveDraft();
             SaveProfiles();
+            SaveBlowDurations();
             Applied=new(ProfileJson,PreviewData,TemplateBytes,TemplateFile,CatalogResult);
             _status.Text="";UpdateApplyButton();
         } catch(Exception ex){_status.Text=ex.Message;}
