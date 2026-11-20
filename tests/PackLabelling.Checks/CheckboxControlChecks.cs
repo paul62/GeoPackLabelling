@@ -51,7 +51,8 @@ internal static class CheckboxControlChecks {
         string? blocker=null;
         try{station.SetMarking(UnitKind.Roll,true);}catch(InvalidOperationException failure){blocker=failure.Message;}
         Check(!station.MarkingEnabled(UnitKind.Roll)&&blocker?.Contains("roll-app")==true&&
-              blocker.Contains("PcHeartbeatHealthy=FALSE")&&!blocker.Contains("winder"),
+              blocker.Contains("нет связи")&&!blocker.Contains("winder")&&
+              station.Snapshot().Plcs.Single(p=>p.Id=="roll-app").Error?.Contains("PcHeartbeatHealthy=FALSE")==true,
             "A readable but unqualified applicator was not identified as the checkbox blocker.");
         Feed(station,"roll-app");station.SetMarking(UnitKind.Roll,true);
         Check(station.AutomaticEnabled(UnitKind.Roll),"Qualifying the named applicator did not allow rearming.");

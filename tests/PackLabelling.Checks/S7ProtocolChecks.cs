@@ -10,9 +10,9 @@ internal static class S7ProtocolChecks {
         var memory=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),memory);await plc.ConnectAsync(default);
         bool changed=false;var shape=S7NativeCodec.Shape("HMI_STS");
         memory.ReadOverride=(offset,count)=>{
-            if(changed||offset!=shape.Offset||count!=shape.Size+S7NativeCodec.Shape("HMI_DIAG").Size)return null;
+            if(changed||offset!=0||count!=S7NativeCodec.Shape("HMI_DIAG").Offset+S7NativeCodec.Shape("HMI_DIAG").Size)return null;
             changed=true;byte[] torn=memory.Data.AsSpan(offset,count).ToArray();
-            int str=shape.Fields.Single(f=>f.Name=="ProductCode").Offset;torn[str+1]=63;
+            int str=shape.Offset+shape.Fields.Single(f=>f.Name=="ProductCode").Offset;torn[str+1]=63;
             memory.Set(memory.Value("HMI_STS").With(("ReadRevision",4u)));
             memory.Set(memory.Value("HMI_DIAG").With(("ReadRevision",4u)));return torn;
         };

@@ -157,7 +157,7 @@ public sealed class RuntimeState {
         var plcs=_plcs.Values.Where(p=>MarkerFor(p.Role)==marker).ToArray();
         if(plcs.Length==0)return "ПЛК для этой группы маркировки не настроены.";
         if(plcs.FirstOrDefault(p=>!p.CanCommand) is {} unavailable) {
-            return $"{DeviceAvailabilityText.Role(unavailable.Role)} · нет связи.";
+            return $"{DeviceAvailabilityText.Role(unavailable.Role)} ({unavailable.Id}) · нет связи.";
         }
         foreach(var plc in plcs) {
             if(!_frames.TryGetValue(plc.Id,out var frame))continue;
