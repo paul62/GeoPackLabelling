@@ -41,20 +41,24 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 await CheckPendingAsync(stoppingToken);
                 if(!_queue.Reader.TryRead(out var work)){await Task.Delay(50,stoppingToken);continue;}
                 using var operation=CancellationTokenSource.CreateLinkedTokenSource(stoppingToken,work.PreparationToken);
+                Exception? failure=null;
+                bool canceled=false;
                 try { await ProcessAsync(work,operation.Token); }
                 catch(OperationCanceledException) when(work.PreparationToken.IsCancellationRequested) {
-                    work.Completion.TrySetCanceled(work.PreparationToken);
+                    canceled=true;
                 }
                 catch(Exception ex) {
                     if(ex is not ApplicationRecoveryRequiredException)state.HoldAutomatic(Id,ex.Message);
                     state.Marker(Id,v=>v with {Phase="Ошибка",Error=ex.Message});
                     state.LogApplicatorWork(Id,Zone,ex.Message,"Ошибка");
-                    work.Completion.TrySetException(ex);
+                    failure=ex;
                 } finally {
-                    Interlocked.Exchange(ref _reserved,0);
                     state.Marker(Id,v=>v with {Busy=false});
+                    Interlocked.Exchange(ref _reserved,0);
                 }
-                work.Completion.TrySetResult();
+                if(canceled)work.Completion.TrySetCanceled(work.PreparationToken);
+                else if(failure is not null)work.Completion.TrySetException(failure);
+                else work.Completion.TrySetResult();
             }
         } catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested) { }
         finally {
