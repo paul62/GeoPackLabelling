@@ -21,7 +21,7 @@ internal sealed class CpuIndicators : Panel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);
         if(_mode is null)return;
-        int modeWidth=Width*3/5;
+        int modeWidth=Width/2;
         _mode.SetBounds(0,0,modeWidth,Height);
         _error.SetBounds(modeWidth,0,Width-modeWidth,Height);
     }

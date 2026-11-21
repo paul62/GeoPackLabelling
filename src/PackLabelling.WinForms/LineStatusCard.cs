@@ -56,19 +56,22 @@ internal sealed class LineStatusCard : BorderPanel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
         const int inset=8,gap=6;
-        int width=Math.Max(1,ClientSize.Width-2*inset),half=(width-gap)/2,right=inset+half+gap;
+        int width=Math.Max(1,ClientSize.Width-2*inset),half=width/2,right=inset+half;
         int connectionWidth=Math.Min(110,half),eknLeft=inset+connectionWidth+gap;
         _title.SetBounds(inset,2,width,16);
         _connection.SetBounds(inset,19,connectionWidth,18);
         _ekn.SetBounds(eknLeft,19,width-connectionWidth-gap,18);
-        _cpu.SetBounds(inset,37,CpuIndicators.PreferredWidth,16);
-        _prepare.SetBounds(inset,53,half,18);
-        _apply.SetBounds(right,53,width-half-gap,18);
+        _cpu.SetBounds(inset,37,width,16);
+        _prepare.SetBounds(inset,53,half-gap,18);
+        _apply.SetBounds(right,53,width-half,18);
     }
 
     internal void CheckLayout() {
         LayoutAudit.Check(this);
         LayoutAudit.Check(_cpu);
+        var columns=_cpu.Controls.OfType<SignalLamp>().Select(lamp=>_cpu.Left+lamp.Left);
+        if(!columns.SequenceEqual(new[]{_prepare.Left,_apply.Left}))
+            throw new InvalidOperationException("CPU and request indicators do not share the same columns.");
     }
 
     internal static void CheckRequestDisplay() {
