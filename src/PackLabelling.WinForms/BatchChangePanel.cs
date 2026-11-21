@@ -3,14 +3,15 @@ using System.ComponentModel;
 namespace PackLabelling.WinForms;
 
 internal sealed class BatchChangePanel : UserControl {
+    internal const int PanelHeight=344;
     private readonly EquipmentClient _client;
     private readonly CancellationToken _stop;
     private readonly TextBox _message=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,Font=Theme.Font(20),BackColor=Theme.Widget};
     private readonly DataGridView _row=new();
     private readonly Button _yes=Theme.Button("ДА"),_no=Theme.Button("НЕТ");
-    private readonly Label _batchCaption=Theme.Label("ПАРТИЯ (АВТОНОМНО)",17),_dateCaption=Theme.Label("ДАТА ПАРТИИ",17);
-    private readonly TextBox _batchNumber=new(){Font=Theme.Font(20),MaxLength=10};
-    private readonly DateTimePicker _batchDate=new(){Font=Theme.Font(20),Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
+    private readonly Label _batchCaption=Theme.Label("ПАРТИЯ",17),_dateCaption=Theme.Label("ДАТА ПАРТИИ",17);
+    private readonly TextBox _batchNumber=new(){Font=Theme.ActionFont,MaxLength=10};
+    private readonly DateTimePicker _batchDate=new(){Font=Theme.ActionFont,Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
     private BatchProductCandidate? _candidate;
     private bool _busy;
     private long _version;
@@ -52,25 +53,48 @@ internal sealed class BatchChangePanel : UserControl {
             if(confirming){Clear();Confirmed?.Invoke();return;}
             var candidate=reply.BatchProduct??throw new InvalidDataException("Служба не вернула строку ERP.");
             if(candidate.Request!=request||candidate.Product.Code!=request.LineProductCode)throw new InvalidDataException("Строка ERP не соответствует коду линии.");
-            _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate==DateOnly.MinValue?"":candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
-            ShowOfflineFields(candidate.Offline);_batchNumber.Text=candidate.Product.Batch;_batchDate.Value=candidate.Product.BatchDate==DateOnly.MinValue?DateTime.Today:candidate.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
-            _batchNumber.ReadOnly=!candidate.CanEditBatch;_batchDate.Enabled=candidate.CanEditBatch;
-            _message.Text=candidate.Offline?(candidate.CanEditBatch?"ERP недоступна. Проверьте локальную продукцию и введите партию для автономной работы.":"ERP недоступна. Ручной ввод партии отключён администратором; новую партию нужно получить из ERP.")+(candidate.NewBatchRequired?" Для новой смены нужна другая партия или дата.":""):
-                candidate.NewBatchRequired?"Началась новая смена. Подтвердите новую партию из ERP; прежняя партия не будет принята.":"Подтвердите выбор партии. Данные будут зафиксированы локально.";
-            _yes.Text="ВЫБРАТЬ";_no.Text="ОТМЕНА";
+            ShowCandidate(candidate);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
           catch(Exception ex){if(!IsDisposed&&version==_version){_candidate=null;_row.Rows.Clear();_row.Visible=false;ShowOfflineFields(false);_message.Text=ex.Message;_yes.Text="ПОВТОРИТЬ";_no.Text="ОТМЕНА";}}
         finally{if(!IsDisposed&&version==_version){_busy=false;_yes.Enabled=true;_no.Enabled=true;}}
+    }
+    private void ShowCandidate(BatchProductCandidate candidate) {
+        _candidate=candidate;_row.Rows.Clear();_row.Rows.Add(candidate.Product.Code,candidate.Product.Name,candidate.Product.Batch,candidate.Product.BatchDate==DateOnly.MinValue?"":candidate.Product.BatchDate.ToString("dd.MM.yyyy"));_row.Visible=true;
+        ShowOfflineFields(candidate.Offline);_batchNumber.Text=candidate.Product.Batch;_batchDate.Value=candidate.Product.BatchDate==DateOnly.MinValue?DateTime.Today:candidate.Product.BatchDate.ToDateTime(TimeOnly.MinValue);
+        _batchNumber.ReadOnly=!candidate.CanEditBatch;_batchDate.Enabled=candidate.CanEditBatch;
+        _message.Text=candidate.Offline?(candidate.CanEditBatch?"ERP недоступна. Проверьте локальную продукцию и введите партию для автономной работы.":"ERP недоступна. Ручной ввод партии отключён администратором; новую партию нужно получить из ERP.")+(candidate.NewBatchRequired?" Для новой смены нужна другая партия или дата.":""):
+            candidate.NewBatchRequired?"Началась новая смена. Подтвердите новую партию из ERP; прежняя партия не будет принята.":"Подтвердите выбор партии. Данные будут зафиксированы локально.";
+        _yes.Text="ВЫБРАТЬ";_no.Text="ОТМЕНА";
     }
     private void ShowOfflineFields(bool visible){foreach(var c in new Control[]{_batchCaption,_dateCaption,_batchNumber,_batchDate})c.Visible=visible;}
     private void Clear(){++_version;Request=null;_candidate=null;_busy=false;ShowOfflineFields(false);Visible=false;}
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_message is null)return;
-        _message.SetBounds(12,8,Math.Max(1,Width-24),96);
-        _row.SetBounds(12,106,Math.Max(1,Width-24),94);
-        _batchCaption.SetBounds(12,202,270,24);_batchNumber.SetBounds(12,228,270,34);
-        _dateCaption.SetBounds(300,202,270,24);_batchDate.SetBounds(300,228,270,34);
-        _yes.SetBounds(Math.Max(12,Width-492),272,234,56);_no.SetBounds(Math.Max(258,Width-246),272,234,56);
+        const int inset=12,gap=12,buttonHeight=56;
+        int contentWidth=Math.Max(1,ClientSize.Width-2*inset),half=Math.Max(1,(contentWidth-gap)/2);
+        int buttonTop=ClientSize.Height-inset-buttonHeight,buttonWidth=Math.Min(234,half);
+        int fieldTop=buttonTop-gap-34,fieldWidth=Math.Min(176,half),dateLeft=inset+fieldWidth+gap;
+        _message.SetBounds(inset,8,contentWidth,96);
+        _row.SetBounds(inset,106,contentWidth,94);
+        _batchCaption.SetBounds(inset,fieldTop-24,fieldWidth,24);_batchNumber.SetBounds(inset,fieldTop,fieldWidth,34);
+        _dateCaption.SetBounds(dateLeft,fieldTop-24,fieldWidth,24);_batchDate.SetBounds(dateLeft,fieldTop,fieldWidth,34);
+        int cancelLeft=ClientSize.Width-inset-buttonWidth;
+        _yes.SetBounds(cancelLeft-gap-buttonWidth,buttonTop,buttonWidth,buttonHeight);
+        _no.SetBounds(cancelLeft,buttonTop,buttonWidth,buttonHeight);
     }
     internal void CheckLayout()=>LayoutAudit.Check(this);
+    internal void CheckConfirmationLayouts(string screenshot) {
+        var request=Request??throw new InvalidOperationException("Batch request is missing.");
+        var candidate=new BatchProductCandidate(Guid.NewGuid(),request,new(request.LineProductCode,"Тестовый продукт","123456",new DateOnly(2026,11,21)));
+        Theme.Apply(this);
+        foreach(bool offline in new[]{false,true}) {
+            ShowCandidate(candidate with {Offline=offline,CanEditBatch=offline});
+            CheckLayout();
+            if(!_yes.Visible||!_no.Visible||_yes.Bottom!=ClientSize.Height-12||_yes.Size!=_no.Size)
+                throw new InvalidOperationException("Batch confirmation buttons do not fit in their footer.");
+            using var image=new Bitmap(Width,Height);
+            DrawToBitmap(image,ClientRectangle);
+            image.Save(screenshot+(offline?".batch-offline.png":".batch-online.png"),System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
 }

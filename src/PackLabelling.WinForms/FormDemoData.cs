@@ -36,7 +36,9 @@ internal sealed class FormDemoData {
         _roll=new(UnitKind.Roll,"034827",_product,850,1);_pallet=new(UnitKind.Pallet,"001527",_product,0,24);
         var roles=new[]{("roll-line",PlcRole.RollLine),("pallet-line",PlcRole.PalletLine),("roll-app",PlcRole.RollApplicator),("pallet-app-1",PlcRole.PalletSide1Applicator),("pallet-app-2",PlcRole.PalletSide2Applicator)};
         _plcs=roles.Select(p=>new PlcView(p.Item1,p.Item2,true,DateTimeOffset.UtcNow,null,PlcExecutionState.Running,10,1,1,Exchange:new(20,DateTimeOffset.UtcNow,true,false,
-            [new("Запрос",false),new("Готов",true),new("Этикетка готова",false),new("Запрос нанесения",false),new("Печать завершена",false),new("Авария",false)],true,p.Item2 is PlcRole.RollLine or PlcRole.PalletLine?_product.Code:null))).ToArray();
+            [new("Запрос",p.Item2==PlcRole.RollLine),new("Готов",true),new("Этикетка готова",false),
+                new("Запрос нанесения",p.Item2==PlcRole.PalletLine),new("Печать завершена",false),new("Авария",false)],
+            true,p.Item2 is PlcRole.RollLine or PlcRole.PalletLine?_product.Code:null))).ToArray();
         _io=_plcs.Skip(2).Select(p=>new PlcServiceIoView(p.Id,true,[new("Дома",true),new("Этикетка",false),new("Подушка",false),new("Нижнее положение",false)],
             [new("Поддув",false),new("Вакуум",false),new("Вперёд",false),new("Назад",false)])).ToArray();
         _settings=new(1,[.._plcs.Select((p,i)=>new DeviceAddress(NetworkDeviceKind.Plc,p.Id,"192.0.2."+(10+i),102)),

@@ -1,5 +1,6 @@
 {
-  "tag": "v0.3.28",
-  "title": "PackLabelling v0.3.28 — профили MXL и управление аппликаторами",
-  "prerelease": false
+  "tag": "v0.3.29",
+  "title": "PackLabelling v0.3.29 — главная форма и смена партии",
+  "prerelease": false,
+  "visualReview": true
 }

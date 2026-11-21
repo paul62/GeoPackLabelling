@@ -185,7 +185,8 @@ internal sealed class ArticlesPanel : UserControl {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
-        int top=_batch?.Visible==true?344:0;_batch?.SetBounds(12,0,Math.Max(1,Width-24),336);
+        int top=_batch?.Visible==true?BatchChangePanel.PanelHeight+8:0;
+        _batch?.SetBounds(12,0,Math.Max(1,Width-24),BatchChangePanel.PanelHeight);
         _heading.SetBounds(16,top+8,Math.Max(1,Width-32),36);
         Button[] buttons=_batch is null?[_edit,_copy,_delete,_add,_refresh]:[_chooseBatch,_edit,_copy,_delete,_add,_refresh];
         int buttonWidth=174,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
@@ -224,8 +225,9 @@ internal sealed class ArticlesPanel : UserControl {
         if(fresh._grid.RowCount!=1||fresh.Row(0)?[0]!="00000001")throw new InvalidOperationException("An obsolete article response replaced a refreshed catalog.");
     }
     internal void CheckLayout() {
+        PerformLayout();
         if(_batch?.Visible==true)_batch.CheckLayout();
-        PerformLayout();var controls=Controls.Cast<Control>().Where(c=>c.Visible&&c!=_editor).ToArray();
+        var controls=Controls.Cast<Control>().Where(c=>c.Visible&&c!=_editor).ToArray();
         foreach(var control in controls)if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Article control clipped: "+control.GetType().Name);
         for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Article controls overlap: "+controls[i].GetType().Name+" / "+controls[j].GetType().Name);
         if(new[]{_edit,_add,_refresh}.Append(_chooseBatch).Where(b=>b.Visible).Any(b=>b.Size!=_refresh.Size))throw new InvalidOperationException("Neighboring article buttons have different sizes.");
@@ -248,10 +250,11 @@ internal sealed class ArticlesPanel : UserControl {
         } finally{_administrator=savedPermission;UpdateButtons();}
         CheckLayout();
     }
-    internal static void CheckCompactBatchLayout(EquipmentClient client) {
+    internal static void CheckCompactBatchLayout(EquipmentClient client,string screenshot) {
         using var batch=new BatchChangePanel(client,default);
         using var page=new ArticlesPanel(client,default,batch){Size=new(1500,580)};
         page.CreateControl();batch.ShowRequest(new("roll-line",UnitKind.Roll,1,"00000001","00000001"));page.CheckLayout();
+        batch.CheckConfirmationLayouts(screenshot);
     }
     protected override void Dispose(bool disposing){if(disposing){++_generation;_read?.Cancel();_read?.Dispose();}base.Dispose(disposing);}
 }

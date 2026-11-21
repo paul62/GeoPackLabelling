@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -70,7 +70,17 @@ if($LASTEXITCODE -eq 0) {
 $editorShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-bindings-form.png'
 $fieldsShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-custom-fields.png'
 if(!(Test-Path $editorShot) -or !(Test-Path $fieldsShot)){throw 'Actual Windows editor screenshots are missing.'}
-& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $sclArchive.FullName $editorShot $fieldsShot --repo $repo --clobber
+$reviewShots=@()
+if($spec.visualReview) {
+    $reviewShots=@('form-demo-printer-dropdown.png.1600x900.png',
+        'form-demo-printer-dropdown.png.batch-online.png','form-demo-printer-dropdown.png.batch-offline.png',
+        'form-demo-printer-dropdown.png.tab-5.png') | ForEach-Object {
+        $path=Join-Path 'artifacts/Labels' $_
+        if(!(Test-Path $path)){throw ('Windows review screenshot missing: '+$path)}
+        (Resolve-Path $path).Path
+    }
+}
+& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $sclArchive.FullName $editorShot $fieldsShot @reviewShots --repo $repo --clobber
 if($LASTEXITCODE -ne 0){throw 'Connection ZIP upload failed; draft preserved.'}
 $verify=Join-Path (Get-Location) 'verify-connection-release'
 & gh release download $tag --repo $repo --dir $verify
@@ -88,6 +98,10 @@ foreach($entry in $entries) {
 if(@(Get-ChildItem $unpacked -File -Recurse).Count -ne $entries.Count+1){throw 'Unlisted package files.'}
 Write-Host 'PASS: downloaded connection ZIP and every internal file checksum verified.'
 Assert-CurrentSource
+if($spec.visualReview) {
+    Write-Host "Checked release draft ready for visual review: https://github.com/$repo/releases"
+    exit 0
+}
 & gh release edit $tag --repo $repo --draft=false --prerelease=false --latest=true
 if($LASTEXITCODE -ne 0){throw 'Publication failed; draft preserved.'}
 Write-Host "Published https://github.com/$repo/releases/tag/$tag"

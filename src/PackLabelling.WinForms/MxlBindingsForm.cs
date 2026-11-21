@@ -18,7 +18,7 @@ internal sealed partial class MxlBindingsForm:Form {
     private readonly MxlBindingCanvas _canvas=new(){Dock=DockStyle.Fill};
     private readonly ComboBox _targets=Choice(),_source=Choice(),_type=Choice(),_qrLevel=Choice(),_qrSource=Choice();
     private readonly ComboBox _templates=Choice(),_profiles=Choice(),_articles=Choice();
-    private readonly NumericUpDown _qrMargin=new(){Dock=DockStyle.Fill,Minimum=0,Maximum=16,Value=4,Font=Theme.Font(16)};
+    private readonly NumericUpDown _qrMargin=new(){Dock=DockStyle.Fill,Minimum=0,Maximum=16,Value=4,Font=Theme.ActionFont};
     private readonly Button _remove=Small("Убрать привязку"),_apply=Small("Применить"),_cancel=Small("Закрыть"),_newProfile=Small("Новый"),_rotate=Small("Повернуть ↻");
     private readonly NumericUpDown _blowDuration=new(){Dock=DockStyle.Fill,Minimum=0,Maximum=10000,Increment=10,Font=Theme.ActionFont};
     private readonly Action<IReadOnlyDictionary<string,int>>? _saveBlowDurations;
@@ -34,7 +34,7 @@ internal sealed partial class MxlBindingsForm:Form {
     internal byte[] TemplateBytes=>_bytes.ToArray();
     internal string? TemplateFile=>_templateFile;
     internal EquipmentOptions? CatalogResult=>_catalog?.Build();
-    private static ComboBox Choice()=>new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(16),IntegralHeight=false,DropDownHeight=280};
+    private static ComboBox Choice()=>new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.ActionFont,IntegralHeight=false,DropDownHeight=280};
     private static Button Small(string text){var button=Theme.Button(text);button.Size=new(144,36);return button;}
     private static Label Caption(string text){var label=Theme.Label(text,15);label.Dock=DockStyle.Fill;return label;}
     internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null) {
@@ -68,7 +68,7 @@ internal sealed partial class MxlBindingsForm:Form {
         var last=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};last.ColumnStyles.Add(new(SizeType.Percent,100));last.ColumnStyles.Add(new(SizeType.Absolute,168));_qrSource.AccessibleName="Поле ERP для избыточности QR";last.Controls.Add(_qrSource,0,0);_remove.Dock=DockStyle.Fill;last.Controls.Add(_remove,1,0);Full(last,9);
         right.Controls.Add(settings,0,0);right.Controls.Add(Caption("Настроенные привязки"),0,1);right.Controls.Add(_table,0,2);bindings.Controls.Add(right);_layout.Controls.Add(tabs,1,1);
         _table.Columns.Add("target","Параметр макета");_table.Columns.Add("source","Источник");_table.Columns.Add("value","Значение артикула");
-        var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,Padding=new(0,8,0,0)};footer.Controls.AddRange([_cancel,_apply]);_layout.Controls.Add(footer,0,2);_layout.SetColumnSpan(footer,2);Controls.Add(_layout);
+        var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,WrapContents=false,Padding=new(0,8,0,0)};footer.Controls.AddRange([_cancel,_apply]);_layout.Controls.Add(footer,0,2);_layout.SetColumnSpan(footer,2);Controls.Add(_layout);
         _type.Items.AddRange(["Текст","QR","EAN-13","Code 128"]);_qrLevel.Items.AddRange(["L · 7%","M · 15%","Q · 25%","H · 30%"]);
         InitializeCatalog(options,templateRoot);Populate();UpdateApplyButton();
         _targets.SelectedIndexChanged+=(_,_)=>SelectTarget();_source.SelectedIndexChanged+=async(_,_)=>await BindSelectedAsync();

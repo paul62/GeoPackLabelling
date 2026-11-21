@@ -2,14 +2,15 @@ using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
 internal sealed class ServiceEquipmentCard : BorderPanel {
+    private static readonly Font SignalFont=Theme.Font(14);
     private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",14,true),
         _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
     private readonly CpuIndicators _cpu=new();
     private readonly CheckBox _manual=new(){Text="Включить управление",Font=Theme.ActionFont,Enabled=false};
-    private readonly SignalLamp _mode=new(){Text="СЕРВИС",Font=Theme.Font(14)};
+    private readonly SignalLamp _mode=new(){Text="СЕРВИС",Font=SignalFont};
     private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
-    private readonly SignalLamp[] _exchange=Enumerable.Range(0,6).Select(i=>new SignalLamp{Alarm=i==4,Font=Theme.Font(14)}).ToArray();
+    private readonly SignalLamp[] _exchange=Enumerable.Range(0,6).Select(i=>new SignalLamp{Alarm=i==4,Font=SignalFont}).ToArray();
     private readonly List<(SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
@@ -72,9 +73,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
             foreach(var input in _inputs)input.Dispose();
             foreach(var output in _outputs){output.State.Dispose();output.Command.Dispose();}
             _inputs.Clear();_outputs.Clear();_inputNames=inputs;_outputNames=outputs;
-            foreach(string name in inputs){var label=new SignalLamp{Text=name,Font=Theme.Font(14)};_inputs.Add(label);Controls.Add(label);}
+            foreach(string name in inputs){var label=new SignalLamp{Text=name,Font=SignalFont};_inputs.Add(label);Controls.Add(label);}
             foreach(string name in outputs) {
-                var state=new SignalLamp{Text=name,Font=Theme.Font(15),AccessibleName=name};
+                var state=new SignalLamp{Text=name,Font=SignalFont,AccessibleName=name};
                 var command=Theme.Button("ВКЛЮЧИТЬ");command.AccessibleName=name;command.Enabled=false;
                 string captured=name;
                 command.Click+=async(_,_)=> {

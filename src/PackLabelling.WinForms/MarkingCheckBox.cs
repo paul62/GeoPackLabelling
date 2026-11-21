@@ -1,6 +1,7 @@
 namespace PackLabelling.WinForms;
 
 internal sealed class MarkingCheckBox : CheckBox {
+    private static readonly Font CaptionFont=Theme.Font(14);
     private bool? _requestedChecked;
     private bool _disablePending;
     internal bool Pending=>_requestedChecked.HasValue||_disablePending;
@@ -25,17 +26,22 @@ internal sealed class MarkingCheckBox : CheckBox {
         Invalidate();
     }
     public MarkingCheckBox() {
-        Text="Без\nмаркировки";AutoCheck=false;AutoSize=false;Font=Theme.Font(16);
+        Text="Без\nмаркировки";AutoCheck=false;AutoSize=false;Font=CaptionFont;
         Cursor=Cursors.Hand;ForeColor=Theme.Ink;BackColor=Theme.Widget;
         AccessibleRole=AccessibleRole.CheckButton;
         SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
     }
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.Clear(BackColor);
-        var box=new Rectangle((Width-28)/2,4,28,28);
+        string caption=_disablePending?"После\nцикла":Pending?"Ждём\nответ":Text;
+        const int inset=3,gap=3;
+        int textHeight=TextRenderer.MeasureText(e.Graphics,caption,Font,new Size(Width,int.MaxValue),TextFormatFlags.NoPadding).Height;
+        int glyph=Math.Clamp(Height-2*inset-gap-textHeight,12,28);
+        var box=new Rectangle((Width-glyph)/2,inset,glyph,glyph);
         var state=Checked?ButtonState.Checked:ButtonState.Normal;if(!Enabled||Pending)state|=ButtonState.Inactive;
         ControlPaint.DrawCheckBox(e.Graphics,box,state);
-        TextRenderer.DrawText(e.Graphics,_disablePending?"После\nцикла":Pending?"Ждём\nответ":Text,Font,new Rectangle(0,36,Width,Height-36),Enabled?ForeColor:Theme.Muted,
+        int captionTop=box.Bottom+gap;
+        TextRenderer.DrawText(e.Graphics,caption,Font,new Rectangle(0,captionTop,Width,Math.Max(1,Height-captionTop-inset)),Enabled?ForeColor:Theme.Muted,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-1,-1));
     }

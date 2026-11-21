@@ -2,8 +2,8 @@ using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 internal sealed class MarkerControl : BorderPanel {
     private readonly MarkerId _id;
-    private readonly Label _title=Theme.Label("",20),_phase=Theme.Label("Ожидание",18),
-        _printer=Theme.Label("● ПРИНТЕР: НЕТ СВЯЗИ",18),_applicator=Theme.Label("● АППЛИКАТОР: НЕТ СВЯЗИ",18);
+    private readonly Label _title=Theme.Label("",20),_phase=Theme.Label("",18),
+        _printer=Theme.Label("",18),_applicator=Theme.Label("",18);
     private readonly Button _print=Theme.Button("ПЕЧАТЬ"),_apply=Theme.Button("НАНЕСЕНИЕ"),_reset=Theme.Button("СБРОС");
     private readonly CpuIndicators _cpu=new();
     private readonly ToolTip _notes=new();
@@ -19,43 +19,55 @@ internal sealed class MarkerControl : BorderPanel {
     }
     public void SetView(MarkerView? v,bool manual,bool hasUnit,bool serviceOnline,PlcView? plc,bool markingEnabled=true,bool productMatches=true) {
         _cpu.SetView(plc,serviceOnline,DateTimeOffset.UtcNow);
-        _phase.Text=!serviceOnline?"Нет связи":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
-        _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
         var availability=serviceOnline?v?.Availability:null;
         string printer=!serviceOnline?"Нет связи":availability is null?v?.Printer??"Нет связи":
             availability.Method=="Очередь Windows"&&availability.Status==DeviceProbeStatus.Reachable?"Очередь доступна":DeviceAvailabilityText.Status(availability.Status);
         string applicator=serviceOnline?v?.Applicator??"Нет связи":"Нет связи";
-        _printer.Text="● ПРИНТЕР: "+printer.ToUpperInvariant();_applicator.Text="● АППЛИКАТОР: "+applicator.ToUpperInvariant();
+        string phase=!serviceOnline?"Нет связи со службой":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
+        _phase.Text=serviceOnline&&(SameStatus(phase,printer)||SameStatus(phase,applicator))?"":phase;
+        _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
+        _printer.Text=serviceOnline?"● ПРИНТЕР: "+printer.ToUpperInvariant():"";
+        _applicator.Text=serviceOnline?"● АППЛИКАТОР: "+applicator.ToUpperInvariant():"";
         _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Status is DeviceProbeStatus.Unreachable or DeviceProbeStatus.ProbeError?Theme.Red:
             availability?.Status==DeviceProbeStatus.Reachable?Theme.Green:Color.DarkOrange;
         _notes.SetToolTip(_printer,DeviceAvailabilityText.Details(availability)+"\nДоступность сети/очереди не подтверждает готовность к печати.\nСостояние цикла: "+v?.Printer);
         bool plcRunning=serviceOnline&&plc?.CanCommand==true;
-        bool applicatorError=serviceOnline&&(applicator=="Ошибка"||plc?.Communication is
+        bool applicatorError=serviceOnline&&(SameStatus(applicator,"Ошибка")||plc?.Communication is
             PlcCommunicationState.ProtocolError or PlcCommunicationState.ProbeError or PlcCommunicationState.HeartbeatLost or PlcCommunicationState.Stopped);
         _applicator.ForeColor=applicatorError?Color.DarkOrange:plcRunning?Theme.Green:Theme.Red;
-        _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??v?.Phase);
+        _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");_notes.SetToolTip(_phase,v?.Error??phase);
+        _notes.SetToolTip(_applicator,applicator);
         bool enabled=markingEnabled&&manual&&serviceOnline&&plcRunning&&v is {Busy:false}&&applicator!="Нет связи";
         _print.Enabled=enabled&&productMatches&&hasUnit&&v is {CanApply:false,Error:null}&&applicator=="Готов";
         _apply.Enabled=enabled&&v?.CanApply==true;_reset.Enabled=true;
     }
+    private static bool SameStatus(string first,string second)=>string.Equals(first,second,StringComparison.OrdinalIgnoreCase);
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
-        _title.SetBounds(12,12,Math.Max(1,Width-204),24);_phase.SetBounds(Math.Max(12,Width-186),12,174,24);
-        _printer.SetBounds(12,42,Math.Max(1,Width/2-18),24);
-        _applicator.SetBounds(Width/2+6,42,Math.Max(1,Width/2-18),24);
-        _cpu.SetBounds(12,70,CpuIndicators.PreferredWidth,22);
-        int column=Math.Max(1,(Width-24)/3);
-        _print.SetBounds(6,100,column,56);_apply.SetBounds(12+column,100,column,56);_reset.SetBounds(18+2*column,100,column,56);
+        const int inset=12,gap=8,cpuWidth=CpuIndicators.PreferredWidth,buttonHeight=56;
+        int width=ClientSize.Width;
+        int phaseWidth=Math.Min(184,width/3);
+        int phaseLeft=width-inset-phaseWidth;
+        _title.SetBounds(inset,8,Math.Max(1,phaseLeft-inset-gap),24);
+        _phase.SetBounds(phaseLeft,8,phaseWidth,24);
+        _printer.SetBounds(inset,36,Math.Max(1,width-2*inset),24);
+        int cpuLeft=width-inset-cpuWidth;
+        _applicator.SetBounds(inset,64,Math.Max(1,cpuLeft-inset-gap),24);
+        _cpu.SetBounds(cpuLeft,64,cpuWidth,24);
+        int column=Math.Max(1,(width-4*gap)/3),top=ClientSize.Height-buttonHeight-gap;
+        _print.SetBounds(gap,top,column,buttonHeight);
+        _apply.SetBounds(2*gap+column,top,column,buttonHeight);
+        _reset.SetBounds(3*gap+2*column,top,column,buttonHeight);
     }
     internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds,b.Enabled}).ToArray()};
     internal void CheckLayout() {
         LayoutAudit.Check(this);
         LayoutAudit.Check(_cpu);
         var buttons=new[]{_print,_apply,_reset};
-        if(_title.Left!=12||_title.Top!=12||_printer.Left!=12||_apply.Top<=_applicator.Bottom)
+        if(_title.Left!=12||_printer.Left!=12||_apply.Top<=_applicator.Bottom)
             throw new InvalidOperationException("Marker captions must have 12px insets and remain clear of the buttons.");
-        if(buttons.Any(b=>b.Height!=56||b.Width!=buttons[0].Width||!ClientRectangle.Contains(b.Bounds))||
+        if(buttons.Any(b=>b.Height!=56||b.Width!=buttons[0].Width||!b.Font.Equals(buttons[0].Font)||!ClientRectangle.Contains(b.Bounds))||
             !buttons.Select(b=>b.Text).SequenceEqual(new[]{"ПЕЧАТЬ","НАНЕСЕНИЕ","СБРОС"}))throw new InvalidOperationException("Marker control geometry differs.");
     }
     protected override void Dispose(bool disposing){if(disposing)_notes.Dispose();base.Dispose(disposing);}
