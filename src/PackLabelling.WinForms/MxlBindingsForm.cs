@@ -44,10 +44,20 @@ internal sealed partial class MxlBindingsForm:Form {
         _layout.ColumnStyles.Add(new(SizeType.Percent,47));_layout.ColumnStyles.Add(new(SizeType.Percent,53));_layout.RowStyles.Add(new(SizeType.Absolute,52));_layout.RowStyles.Add(new(SizeType.Percent,100));_layout.RowStyles.Add(new(SizeType.Absolute,56));
         var header=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Header,Padding=new(16,0,16,0),Margin=new(0,0,0,8)};var title=Theme.Label("Редактор привязок MXL",20,true);title.Dock=DockStyle.Fill;title.ForeColor=Color.White;header.Controls.Add(title);_layout.Controls.Add(header,0,0);_layout.SetColumnSpan(header,2);
         var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=10,Padding=new(0,0,12,0)};
-        foreach(int height in new[]{40,-1,24,38,24,38,24,40,_saveBlowDurations is null?0:36,32})left.RowStyles.Add(new(height<0?SizeType.Percent:SizeType.Absolute,height<0?100:height));
-        var toolbar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};toolbar.ColumnStyles.Add(new(SizeType.Percent,100));toolbar.ColumnStyles.Add(new(SizeType.Absolute,144));toolbar.Controls.Add(Caption("Предпросмотр"),0,0);_rotate.Dock=DockStyle.Fill;toolbar.Controls.Add(_rotate,1,0);
+        foreach(int height in new[]{44,-1,24,38,24,38,24,44,_saveBlowDurations is null?0:36,32})left.RowStyles.Add(new(height<0?SizeType.Percent:SizeType.Absolute,height<0?100:height));
+        var toolbar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};toolbar.ColumnStyles.Add(new(SizeType.Percent,100));toolbar.ColumnStyles.Add(new(SizeType.Absolute,144));toolbar.RowStyles.Add(new(SizeType.Percent,100));toolbar.Controls.Add(Caption("Предпросмотр"),0,0);_rotate.Dock=DockStyle.Fill;toolbar.Controls.Add(_rotate,1,0);
         left.Controls.Add(toolbar,0,0);left.Controls.Add(_canvas,0,1);left.Controls.Add(Caption("Макет"),0,2);left.Controls.Add(_templates,0,3);left.Controls.Add(Caption("EKN"),0,4);left.Controls.Add(_articles,0,5);left.Controls.Add(Caption("Профиль подстановки"),0,6);
-        var profileRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};profileRow.ColumnStyles.Add(new(SizeType.Percent,100));profileRow.ColumnStyles.Add(new(SizeType.Absolute,110));var profileInput=new Panel{Dock=DockStyle.Fill};profileInput.Controls.AddRange([_profiles,_newProfileName]);_newProfileName.BringToFront();profileRow.Controls.Add(profileInput,0,0);_newProfile.Dock=DockStyle.Fill;profileRow.Controls.Add(_newProfile,1,0);left.Controls.Add(profileRow,0,7);
+        var profileRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+        profileRow.ColumnStyles.Add(new(SizeType.Percent,100));
+        profileRow.ColumnStyles.Add(new(SizeType.Absolute,110));
+        profileRow.RowStyles.Add(new(SizeType.Percent,100));
+        var profileInput=new Panel{Dock=DockStyle.Fill};
+        profileInput.Controls.AddRange([_profiles,_newProfileName]);
+        _newProfileName.BringToFront();
+        profileRow.Controls.Add(profileInput,0,0);
+        _newProfile.Dock=DockStyle.Fill;
+        profileRow.Controls.Add(_newProfile,1,0);
+        left.Controls.Add(profileRow,0,7);
         if(_saveBlowDurations is not null) {
             var timing=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
             timing.ColumnStyles.Add(new(SizeType.Percent,100));
@@ -184,7 +194,13 @@ internal sealed partial class MxlBindingsForm:Form {
     internal async Task SaveScreenshotsAsync(string directory) {
         Show();await RenderAsync();using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         while(_rendering||_articleLoads>0)await Task.Delay(20,deadline.Token);
-        Theme.Apply(this);_layout.Dock=DockStyle.None;_layout.SetBounds(0,0,1280,880);_layout.PerformLayout();Refresh();Directory.CreateDirectory(directory);
+        Theme.Apply(this);
+        ClientSize=new(1280,880);
+        _layout.Dock=DockStyle.None;_layout.SetBounds(0,0,1280,880);_layout.PerformLayout();Refresh();Directory.CreateDirectory(directory);
+        foreach(var button in new[]{_rotate,_newProfile}) {
+            LayoutAudit.Check(button.Parent!);
+            if(button.Height<36)throw new InvalidOperationException("MXL editor toolbar action is clipped.");
+        }
         void Save(string name){using var bitmap=new Bitmap(_layout.Width,_layout.Height);_layout.DrawToBitmap(bitmap,new Rectangle(Point.Empty,_layout.Size));bitmap.Save(Path.Combine(directory,name),System.Drawing.Imaging.ImageFormat.Png);}
         Save("mxl-bindings-form.png");if(_layout.GetControlFromPosition(1,1) is TabControl tabs){tabs.SelectedIndex=1;Refresh();Save("mxl-custom-fields.png");tabs.SelectedIndex=0;}_layout.Dock=DockStyle.Fill;Hide();
     }

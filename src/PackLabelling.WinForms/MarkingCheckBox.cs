@@ -35,7 +35,7 @@ internal sealed class MarkingCheckBox : CheckBox {
         e.Graphics.Clear(BackColor);
         string caption=_disablePending?"После\nцикла":Pending?"Ждём\nответ":Text;
         const int inset=3,gap=3;
-        int textHeight=TextRenderer.MeasureText(e.Graphics,caption,Font,new Size(Width,int.MaxValue),TextFormatFlags.NoPadding).Height;
+        int textHeight=Font.Height*(caption.Contains('\n')?2:1);
         int glyph=Math.Clamp(Height-2*inset-gap-textHeight,12,28);
         var box=new Rectangle((Width-glyph)/2,inset,glyph,glyph);
         var state=Checked?ButtonState.Checked:ButtonState.Normal;if(!Enabled||Pending)state|=ButtonState.Inactive;

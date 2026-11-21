@@ -105,9 +105,10 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         for(int i=0;i<_exchange.Length;i++)
             Place(_exchange[i],i%2*right,y+i/2*lampHeight,half,lampHeight);
         y+=(_exchange.Length+1)/2*lampHeight+3;
-        Place(_alarm,0,y,half,21);
-        Place(_manual,right,y,full-right,21);
-        y+=23;
+        Place(_alarm,0,y,full,21);
+        y+=22;
+        Place(_manual,0,y,full,24);
+        y+=25;
         int inputWidth=(full-gap)*2/5,outputsLeft=inputWidth+gap;
         int outputWidth=(full-outputsLeft-gap)/2;
         Place(_inputsTitle,0,y,inputWidth,20);

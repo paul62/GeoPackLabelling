@@ -29,12 +29,12 @@ internal sealed class MainForm : Form {
     private readonly Label[] _rollValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("1")];
     private readonly Label[] _palletLabels=[Theme.Label("НОМЕР",16),Theme.Label("РУЛОНОВ",16),Theme.Label("КОПИЙ",16)];
     private readonly Label[] _palletValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("2")];
-    private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",AccessibleName="Рулон: без маркировки"},_palletSide1Disabled=new(){Name="PalletSide1MarkingDisabled",Text="Сторона 1",AccessibleName="Поддон: сторона 1 без маркировки"},_palletSide2Disabled=new(){Name="PalletSide2MarkingDisabled",Text="Сторона 2",AccessibleName="Поддон: сторона 2 без маркировки"};
+    private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",AccessibleName="Рулон: без маркировки"},_palletSide1Disabled=new(){Name="PalletSide1MarkingDisabled",Text="Стор. 1",AccessibleName="Поддон: сторона 1 без маркировки"},_palletSide2Disabled=new(){Name="PalletSide2MarkingDisabled",Text="Стор. 2",AccessibleName="Поддон: сторона 2 без маркировки"};
     private readonly Label _palletBypassLabel=Theme.Label("Без маркировки",14),_palletTemplateLabel=Theme.Label("Локальный макет",14);
     private readonly MarkingCheckBox[] _templateModes=[
         new(){Name="RollManualTemplate",Text="Локальный\nмакет",AccessibleName="Рулон: локальный макет"},
-        new(){Name="PalletSide1ManualTemplate",Text="Сторона 1",AccessibleName="Поддон: локальный макет стороны 1"},
-        new(){Name="PalletSide2ManualTemplate",Text="Сторона 2",AccessibleName="Поддон: локальный макет стороны 2"}];
+        new(){Name="PalletSide1ManualTemplate",Text="Стор. 1",AccessibleName="Поддон: локальный макет стороны 1"},
+        new(){Name="PalletSide2ManualTemplate",Text="Стор. 2",AccessibleName="Поддон: локальный макет стороны 2"}];
     private readonly LabelPreview _rollPreview=new(UnitKind.Roll){Compact=true},_palletPreview=new(UnitKind.Pallet){Compact=true};
     private readonly MarkerControl[] _markers=[new(MarkerId.Roll),new(MarkerId.PalletSide1),new(MarkerId.PalletSide2)];
     private readonly Panel _markerRow=new(){BackColor=Theme.Canvas};
@@ -566,7 +566,7 @@ internal sealed class MainForm : Form {
         var bitmap=new Bitmap(ClientSize.Width,ClientSize.Height);
         try {
             using var graphics=Graphics.FromImage(bitmap);graphics.Clear(BackColor);
-            foreach(Control control in Controls) {
+            foreach(var control in Controls.Cast<Control>().Reverse()) {
                 if(!control.Visible||control.Width<1||control.Height<1)continue;
                 using var part=new Bitmap(control.Width,control.Height);
                 control.DrawToBitmap(part,new Rectangle(Point.Empty,control.Size));
@@ -628,6 +628,7 @@ internal sealed class MainForm : Form {
         return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletSide1Disabled,_palletSide2Disabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
+        var requestedSize=ClientSize;
         LabelPrinterSetupForm.CheckLayoutSizes();
         ServiceEquipmentCard.CheckResponsiveLayout();
         MarkingCheckBox.CheckPendingDisplay();
@@ -638,7 +639,7 @@ internal sealed class MainForm : Form {
         int windows=Application.OpenForms.Count;
         try {
             for(int tab=0;tab<_tabs.Length;tab++) {
-                await OpenTabAsync(tab);await Task.Delay(100);PerformLayout();
+                await OpenTabAsync(tab);await Task.Delay(100);ClientSize=requestedSize;PerformLayout();
                 if(Application.OpenForms.Count!=windows||Controls.Cast<Control>().SelectMany(Descendants).Any(c=>c is Form))
                     throw new InvalidOperationException("A navigation section opened another window.");
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
@@ -667,7 +668,10 @@ internal sealed class MainForm : Form {
                         UpdateService(serviceSnapshot);
                     }
                 }
-                using var image=RenderLayout();image.Save(screenshot+".tab-"+tab+".png",System.Drawing.Imaging.ImageFormat.Png);
+                ClientSize=requestedSize;
+                using var image=RenderLayout();
+                if(image.Size!=requestedSize)throw new InvalidOperationException("Tab screenshot has the wrong client size.");
+                image.Save(screenshot+".tab-"+tab+".png",System.Drawing.Imaging.ImageFormat.Png);
             }
             await ArticlesPanel.CheckVirtualCatalogAsync();
             ArticlesPanel.CheckCompactBatchLayout(_client,screenshot);
