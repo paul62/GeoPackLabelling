@@ -103,11 +103,18 @@ internal sealed class NavigationTab : Button {
         path.AddLine(Width-1,8,Width-1,Height);path.CloseFigure();
         using var fill=new SolidBrush(_selected?Theme.Canvas:_hover?Theme.ButtonHover:Theme.InactiveTab);
         e.Graphics.FillPath(fill,path);
-        if(_selected){using var accent=new SolidBrush(Theme.Blue);e.Graphics.FillRectangle(accent,8,0,Width-16,3);}
-        var textBounds=ClientRectangle;if(!_selected)textBounds.Offset(0,-3);
-        TextRenderer.DrawText(e.Graphics,Text,Font,textBounds,!Enabled?Color.Silver:_selected?Theme.Ink:Color.White,
+        TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,!Enabled?Color.Silver:_selected?Theme.Ink:Color.White,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-8,-8));
+    }
+    internal void CheckTopCorners() {
+        using var bitmap=new Bitmap(Width,Height);
+        DrawToBitmap(bitmap,ClientRectangle);
+        int background=(Parent?.BackColor??Theme.Header).ToArgb();
+        int fill=bitmap.GetPixel(Width/2,3).ToArgb();
+        if(fill==background||bitmap.GetPixel(0,0).ToArgb()!=background||bitmap.GetPixel(Width-1,0).ToArgb()!=background||
+            bitmap.GetPixel(2,Height-3).ToArgb()!=fill||bitmap.GetPixel(Width-3,Height-3).ToArgb()!=fill)
+            throw new InvalidOperationException("Tab corners must be rounded at the top and square at the bottom.");
     }
 }
 

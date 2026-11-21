@@ -17,6 +17,7 @@ internal sealed class MainForm : Form {
     private readonly HashSet<BatchChangeRequest> _batchPrompts=[];
     private readonly Panel _toolbar=new(){BackColor=Theme.Header},_status=new(){BackColor=Theme.Widget};
     private readonly NavigationTab[] _tabs=[new("МАРКИРОВКА"),new("ПРОДУКЦИЯ"),new("АРТИКУЛЫ"),new("ПРОСМОТР"),new("НАСТРОЙКИ"),new("СЕРВИС")];
+    private readonly BorderPanel _lineStatus=new(){Name="LinePlcStatus",AccessibleName="ПЛК линий"};
     private readonly LineStatusCard _rollPlcGroup=new("WinderPlcStatus","ПЛК НАМОТЧИКА"),_palletPlcGroup=new("PalletizerPlcStatus","ПЛК ПАЛЛЕТАЙЗЕРА");
     private readonly ToolTip _deviceNotes=new();
     private readonly BorderPanel _product=new(),_roll=new(),_pallet=new(),_journal=new();
@@ -94,7 +95,7 @@ internal sealed class MainForm : Form {
         Text="PackLabelling — маркировка продукции";
         AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;MinimumSize=new(1600,900);
         StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;DoubleBuffered=true;
-        Controls.AddRange([_toolbar,_product,_roll,_pallet,_journal,_status,_tabSurface,_notice]);
+        Controls.AddRange([_toolbar,_product,_roll,_pallet,_lineStatus,_journal,_status,_tabSurface,_notice]);
         _tabSurface.Controls.AddRange([_articles,_previews,_historyPage,_settings,_servicePage]);
         _batches=new(_client,_stop.Token){Visible=false};
         _historyPage.Controls.AddRange([_historyHeading,_historyGrid,_historyOpen,_batchView,_batches]);
@@ -135,7 +136,8 @@ internal sealed class MainForm : Form {
         _historyGrid.SelectionChanged+=(_,_)=>UpdateHistoryButton();
         _historyOpen.Click+=async(_,_)=>await OpenHistoryPreviewAsync();
         _historyGrid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await OpenHistoryPreviewAsync();};
-        _toolbar.Controls.AddRange([.._tabs,_rollPlcGroup,_palletPlcGroup]);
+        _toolbar.Controls.AddRange(_tabs);
+        _lineStatus.Controls.AddRange([_rollPlcGroup,_palletPlcGroup]);
         _eknAlert.Visible=false;_eknAlert.ForeColor=Theme.Red;_eknAlert.AutoEllipsis=true;
         var batchFont=Theme.Font(20);
         _productValues[1].Font=_productValues[2].Font=batchFont;
@@ -197,7 +199,7 @@ internal sealed class MainForm : Form {
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
-        foreach(var control in new Control[]{_product,_roll,_pallet,_markerRow})control.Visible=selected==0;
+        foreach(var control in new Control[]{_product,_roll,_pallet,_lineStatus,_markerRow})control.Visible=selected==0;
         UpdateJournalVisibility();
         _tabSurface.Visible=selected!=0;
         var pages=new Control[]{_historyPage,_articles,_previews,_settings,_servicePage};
@@ -249,18 +251,14 @@ internal sealed class MainForm : Form {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(!_ready)return;
-        const int gap=6,margin=9;int w=ClientSize.Width,h=ClientSize.Height;
+        const int gap=6,margin=9,headerHeight=60,tabGap=8,productHeight=74;
+        int w=ClientSize.Width,h=ClientSize.Height,contentTop=headerHeight+gap;
         int column=Math.Max(1,(w-2*margin-2*gap)/3),usable=column*3+2*gap;
-        _toolbar.SetBounds(0,0,w,80);
-        const int plcWidth=LineStatusCard.CardWidth,plcHeight=LineStatusCard.CardHeight,tabGap=8;
-        _palletPlcGroup.SetBounds(w-margin-plcWidth,4,plcWidth,plcHeight);
-        _rollPlcGroup.SetBounds(_palletPlcGroup.Left-gap-plcWidth,4,plcWidth,plcHeight);
-        int tabWidth=Math.Clamp((_rollPlcGroup.Left-gap-margin-(_tabs.Length-1)*tabGap)/_tabs.Length,1,175);
-        for(int i=0;i<_tabs.Length;i++){
-            bool active=i==_selectedTab;
-            _tabs[i].SetBounds(margin+i*(tabWidth+tabGap),active?16:22,tabWidth,active?64:58);
-        }
-        _product.SetBounds(margin,86,usable,74);
+        _toolbar.SetBounds(0,0,w,headerHeight);
+        int tabWidth=Math.Max(1,(usable-(_tabs.Length-1)*tabGap)/_tabs.Length);
+        for(int i=0;i<_tabs.Length;i++)
+            _tabs[i].SetBounds(margin+i*(tabWidth+tabGap),0,tabWidth,headerHeight);
+        _product.SetBounds(margin,contentTop,usable,productHeight);
         const int batchWidth=176,batchHeight=34,nameLeft=202;
         int dateLeft=usable-gap-batchWidth,batchLeft=dateLeft-gap-batchWidth;
         int nameWidth=Math.Max(1,batchLeft-gap-nameLeft);
@@ -273,15 +271,21 @@ internal sealed class MainForm : Form {
         _productName.SetBounds(202,28,nameWidth,_eknAlert.Visible?24:40);
         _eknAlert.SetBounds(208,52,nameWidth-6,18);
         int statusTop=h-40,journalTop=statusTop-gap-130;
-        int mainTop=166,mainHeight=Math.Max(350,journalTop-gap-mainTop);
+        int mainTop=_product.Bottom+gap,mainHeight=Math.Max(350,journalTop-gap-mainTop);
         int markerWidth=(usable-6*gap)/3,rollWidth=markerWidth+2*gap;
-        _roll.SetBounds(margin,mainTop,rollWidth,mainHeight);_pallet.SetBounds(margin+rollWidth+gap,mainTop,usable-rollWidth-gap,mainHeight);
         const int inset=12,dataWidth=124,markerHeight=164;
+        const int lineWidth=LineStatusCard.CardWidth+2*inset,lineHeight=2*LineStatusCard.CardHeight+gap+2*inset;
+        _roll.SetBounds(margin,mainTop,rollWidth,mainHeight);
+        _pallet.SetBounds(_roll.Right+gap,mainTop,Math.Max(1,usable-rollWidth-lineWidth-2*gap),mainHeight);
+        _lineStatus.SetBounds(_pallet.Right+gap,mainTop,lineWidth,lineHeight);
+        _rollPlcGroup.SetBounds(inset,inset,LineStatusCard.CardWidth,LineStatusCard.CardHeight);
+        _palletPlcGroup.SetBounds(inset,_rollPlcGroup.Bottom+gap,LineStatusCard.CardWidth,LineStatusCard.CardHeight);
         int markerTop=mainHeight-gap-markerHeight,previewLeft=inset+dataWidth+inset;
         int rw=Math.Min(Math.Min(474,_roll.Width-previewLeft-inset),(markerTop-inset-gap)*4/3),rh=(int)Math.Round(rw*.75);
-        int ph=Math.Min(492,markerTop-inset-gap),pwPreview=(int)Math.Round(ph*1.5);
+        int palletPreviewWidth=Math.Min(738,Math.Min(_pallet.Width-previewLeft-inset,(markerTop-inset-gap)*3/2));
+        int palletPreviewHeight=(int)Math.Round(palletPreviewWidth*2d/3);
         _rollPreview.SetBounds(previewLeft,inset,rw,rh);
-        _palletPreview.SetBounds(previewLeft,inset,pwPreview,ph);
+        _palletPreview.SetBounds(previewLeft,inset,palletPreviewWidth,palletPreviewHeight);
         int modeOffset=Math.Max(0,336-markerTop);
         int dataStep=Math.Max(36,48-(modeOffset+2)/3);
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
@@ -310,7 +314,7 @@ internal sealed class MainForm : Form {
         _manualApplied.SetBounds(24+(usable-36)/2,64,Math.Max(150,(usable-36)/2),56);
         _status.SetBounds(0,statusTop,w,40);
         int noticeHeight=_notice.Visible&&_selectedTab!=0?142:0;
-        _tabSurface.SetBounds(margin,86,usable,Math.Max(1,statusTop-92-noticeHeight));
+        _tabSurface.SetBounds(margin,contentTop,usable,Math.Max(1,statusTop-contentTop-gap-noticeHeight));
         var page=_tabSurface.ClientRectangle;
         foreach(var view in new Control[]{_historyPage,_articles,_previews,_settings,_servicePage})view.SetBounds(0,0,page.Width,page.Height);
         _historyHeading.SetBounds(12,8,Math.Max(1,page.Width-536),48);
@@ -322,9 +326,9 @@ internal sealed class MainForm : Form {
         _applicatorJournals.SetBounds(page.Width-630,6,240,40);
         _plcExchange.SetBounds(page.Width-378,6,202,40);
         _plcDb.SetBounds(page.Width-164,6,152,40);
-        int lineWidth=(page.Width-24)/2;
-        _winderService.SetBounds(9,52,lineWidth,LineSignalsPanel.ContentHeight);
-        _palletizerService.SetBounds(15+lineWidth,52,lineWidth,LineSignalsPanel.ContentHeight);
+        int serviceLineWidth=(page.Width-24)/2;
+        _winderService.SetBounds(9,52,serviceLineWidth,LineSignalsPanel.ContentHeight);
+        _palletizerService.SetBounds(15+serviceLineWidth,52,serviceLineWidth,LineSignalsPanel.ContentHeight);
         _serviceList.SetBounds(6,58+LineSignalsPanel.ContentHeight,Math.Max(1,page.Width-12),ServiceEquipmentCard.ContentHeight+6);
         if(_notice.Visible){_notice.SetBounds(margin,_selectedTab==0?journalTop:statusTop-136,usable,130);_noticeText.SetBounds(12,10,Math.Max(1,usable-268),108);_dismissNotice.SetBounds(usable-244,62,228,56);}
         for(int i=0;i<_statusIcons.Length;i++)_statusIcons[i].SetBounds(12+i*48,0,40,40);
@@ -605,12 +609,19 @@ internal sealed class MainForm : Form {
             throw new InvalidOperationException("Status bar placement differs.");
         if(_tabs.Select(t=>t.Width).Distinct().Count()!=1)throw new InvalidOperationException("Navigation tabs must have equal widths.");
         for(int i=0;i<_tabs.Length;i++) {
-            if(_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
-                throw new InvalidOperationException("Tabs must join the page with 8px gaps.");
+            if(_tabs[i].Top!=0||_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
+                throw new InvalidOperationException("Tabs must share the top edge and join the page with 8px gaps.");
         }
-        if(_tabs[^1].Right>_rollPlcGroup.Left-6)throw new InvalidOperationException("Navigation overlaps PLC indicators.");
+        if(_toolbar.Controls.Count!=_tabs.Length)throw new InvalidOperationException("The toolbar must only contain the navigation tabs.");
+        _tabs[_selectedTab].CheckTopCorners();
+        _tabs[(_selectedTab+1)%_tabs.Length].CheckTopCorners();
+        if(_lineStatus.Left!=_pallet.Right+6||_lineStatus.Top!=_pallet.Top||_lineStatus.Right!=_product.Right||
+            _lineStatus.Bottom>_markerRow.Top-6||_palletPlcGroup.Top!=_rollPlcGroup.Bottom+6)
+            throw new InvalidOperationException("Line PLC status must occupy its own panel to the right of the pallet.");
+        LayoutAudit.Check(_lineStatus);
         foreach(var group in new[]{_rollPlcGroup,_palletPlcGroup}) {
-            if(!_toolbar.ClientRectangle.Contains(group.Bounds))throw new InvalidOperationException("PLC status frame leaves the toolbar.");
+            if(group.Parent!=_lineStatus||!_lineStatus.ClientRectangle.Contains(group.Bounds))
+                throw new InvalidOperationException("Line PLC status is outside its panel.");
             group.CheckLayout();
         }
         LayoutAudit.Check(_product);LayoutAudit.Check(_journal);LayoutAudit.Check(_rollRecoveryPanel);
@@ -625,7 +636,10 @@ internal sealed class MainForm : Form {
         }
         if(_roll.BackColor!=_pallet.BackColor||_roll.BackColor!=_journal.BackColor||_markers.Any(m=>m.BackColor.GetBrightness()<=_roll.BackColor.GetBrightness()))
             throw new InvalidOperationException("Widget levels must share colors and marker cards must be lighter.");
-        return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),markingCheckboxes=new[]{_rollDisabled,_palletSide1Disabled,_palletSide2Disabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},new JsonSerializerOptions{WriteIndented=true});
+        return JsonSerializer.Serialize(new{ClientSize,tabs=_tabs.Select(t=>new{t.Text,t.Bounds,t.Selected}),roll=_rollPreview.Bounds,pallet=_palletPreview.Bounds,
+            lineStatus=_lineStatus.Bounds,markers=_markers.Select(m=>m.LayoutDescription()),
+            markingCheckboxes=new[]{_rollDisabled,_palletSide1Disabled,_palletSide2Disabled}.Select(c=>new{c.Name,c.Bounds,c.Checked,c.Enabled}),status=_status.Bounds},
+            new JsonSerializerOptions{WriteIndented=true});
     }
     internal async Task CheckTabPagesAsync(string screenshot) {
         var requestedSize=ClientSize;
