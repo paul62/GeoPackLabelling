@@ -170,6 +170,18 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 Check(await local.ReadArticleAsync(renamed,default) is null&&retained is {BatchNumber:42,Active:false},"Deleting the catalog row deleted or activated production history.");
 
             }),
+            ("Registering a batch imports its article once and preserves the active party",async()=> {
+                var article=ArticleChecks.Example("BA0001");
+                var activeBefore=(await local.ReadActiveArticleAsync(default))?.Product();
+                var date=new DateOnly(2026,11,23);
+                await local.AddBatchAsync(article.Code,837,date,article,default);
+                await local.AddBatchAsync(article.Code,837,date,null,default);
+                var rows=(await local.ListBatchesAsync(0,200,default)).Rows;
+                Check(rows.Single(r=>r.ProductEkn==article.Code) is {BatchNumber:837,Active:false} saved&&saved.BatchDate==date,
+                    "Registering the batch duplicated or activated the record.");
+                Check((await local.ReadActiveArticleAsync(default))?.Product()==activeBefore,
+                    "Registering a batch changed the active party.");
+            }),
             ("Real SQL remains connected with an empty catalog and never supplies a sample product",async()=> {
                 var options=new EquipmentOptions{Simulation=false,StationId="ci-station",InitialProductCode="not-in-cache"};
                 var state=new RuntimeState(options);

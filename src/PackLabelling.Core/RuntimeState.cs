@@ -255,9 +255,11 @@ public sealed class RuntimeState {
     private bool CanChangeMarking(UnitKind kind)=>!ConfigurationBlocked&&_lineOperations[kind]==0&&MarkersFor(kind).All(CanChangeMarker);
     private bool CanChangeMarker(MarkerId marker)=>!ConfigurationBlocked&&!_lineMarkers.Contains(marker)&&!_markers[marker].Busy&&!_markers[marker].CanApply;
     public bool ConfigurationBlocked {get{lock(_gate)return _configurationChanging||_configurationRestartRequired;}}
-    public IDisposable BeginConfigurationChange() {lock(_gate) {
-        if(!MarkingStopped||_configurationChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))
-            throw new InvalidOperationException("Для изменения настроек отключите маркировку рулона и поддона и завершите все задания и подготовленные отпечатки.");
+    public IDisposable BeginConfigurationChange(bool requireMarkingStopped=true) {lock(_gate) {
+        if((requireMarkingStopped&&!MarkingStopped)||_configurationChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))
+            throw new InvalidOperationException(requireMarkingStopped?
+                "Для изменения настроек отключите маркировку рулона и поддона и завершите все задания и подготовленные отпечатки.":
+                "Завершите маркировку перед перезапуском службы.");
         _configurationChanging=true;_revision++;return new ConfigurationLease(this);
     }}
     private sealed class ConfigurationLease(RuntimeState owner):IDisposable {
@@ -624,6 +626,8 @@ public sealed class RuntimeState {
         var alarm=_currentAlarms.GetValueOrDefault(marker.Id);
         return marker with {
             Applicator=applicator,
+            ManualLabelReady=marker.ManualLabelReady&&marker.CanApply&&_frames.GetValueOrDefault(id) is
+                {Fault:false,LabelReady:true,LabelPresent:true,Cycle:ApplicatorStep.AwaitingApply},
             Availability=AvailabilityView(NetworkDeviceKind.Printer,marker.Id.ToString()),
             ManualTemplateFile=ArticleTemplate(marker.Id),UseManualTemplate=_manualTemplateMode.Contains(marker.Id),
             CanChangeTemplate=CanChangeTemplate(marker.Id),

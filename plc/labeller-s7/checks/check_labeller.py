@@ -613,15 +613,40 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertTrue(p.status.BackActive)
 
-    def test_manual_mutual_exclusion_timeout_and_marking_enabled(self):
-        for fields, code in [(['ManualForward', 'ManualBack'], 20), (['ManualBlow', 'ManualVacuum'], 20)]:
-            with self.subTest(fields=fields):
-                p = started()
-                request_service(p)
-                p.scan()
-                for field in fields:
-                    setattr(p.get('HMI_CMD'), field, True)
-                self.fault(p.scan(), code)
+    def test_service_direction_interlocks_do_not_raise_a_conflict(self):
+        p = started()
+        request_service(p)
+        p.scan()
+        for name in ('ManualBlow', 'ManualVacuum'):
+            p.set('HMI_CMD.' + name, True)
+        p.scan()
+        self.assertTrue(p.status.BlowActive)
+        self.assertTrue(p.status.VacuumActive)
+        p.set('HMI_CMD.ManualForward', True)
+        p.scan()
+        self.assertTrue(p.status.ForwardActive)
+        self.assertFalse(p.status.BlowActive)
+        self.assertTrue(p.status.VacuumActive)
+        p.set('Home', False)
+        p.set('HMI_CMD.ManualBack', True)
+        p.scan()
+        self.assertFalse(p.status.Fault)
+        self.assertTrue(p.status.BackActive)
+        self.assertFalse(p.status.ForwardActive)
+        self.assertFalse(p.status.VacuumActive)
+        p.set('Home', True)
+        p.set('HMI_CMD.ManualBack', False)
+        p.scan()
+        self.assertFalse(p.status.ForwardActive)
+        self.assertFalse(p.status.BlowActive)
+        self.assertFalse(p.status.VacuumActive)
+        p.set('HMI_CMD.ManualVacuum', False)
+        p.scan()
+        p.set('HMI_CMD.ManualVacuum', True)
+        p.scan()
+        self.assertTrue(p.status.VacuumActive)
+
+    def test_manual_timeout_and_marking_enabled(self):
         p = started()
         request_service(p)
         p.scan()

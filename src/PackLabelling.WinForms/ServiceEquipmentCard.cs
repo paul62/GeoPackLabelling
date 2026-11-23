@@ -7,7 +7,8 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
     private readonly CpuIndicators _cpu=new();
-    private readonly CheckBox _manual=new(){Text="Включить управление",Font=Theme.ActionFont,Enabled=false};
+    private readonly CheckBox _manual=new(){Text="Включить управление",Font=Theme.ActionFont,AutoEllipsis=true,Enabled=false};
+    private readonly Button _reset=Theme.Button("СБРОС АВАРИЙ");
     private readonly SignalLamp _mode=new(){Text="СЕРВИС",Font=SignalFont};
     private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
     private readonly SignalLamp[] _exchange=Enumerable.Range(0,6).Select(i=>new SignalLamp{Alarm=i==4,Font=SignalFont}).ToArray();
@@ -15,14 +16,17 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
     private bool _canWrite;
-    internal const int ContentHeight=315;
+    internal const int ContentHeight=338;
     private readonly ToolTip _notes=new();
     public Func<string,string,bool,Task>? OutputRequested;
+    public Func<Task>? ResetRequested;
     public ServiceEquipmentCard(string title) {
         _title=Theme.Label(title,16,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
-        Controls.AddRange([_title,_status,_cpu,.._exchange,_alarm,_mode,_manual,_inputsTitle,_outputsTitle,_empty]);
+        _reset.Enabled=false;
+        Controls.AddRange([_title,_status,_cpu,.._exchange,_alarm,_mode,_manual,_reset,_inputsTitle,_outputsTitle,_empty]);
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _manual.CheckedChanged+=(_,_)=>UpdateCommands();
+        _reset.Click+=async(_,_)=>{if(ResetRequested is {} reset)await reset();};
         _empty.Visible=false;
     }
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
@@ -33,11 +37,12 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         _alarm.ForeColor=!known?Theme.Muted:code is null?Theme.Green:Theme.Red;
         _notes.SetToolTip(_alarm,_alarm.Text);
     }
-    public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite,bool markingDisabled=false) {
+    public void SetView(PlcView? plc,PlcServiceIoView? io,bool online,bool canWrite,bool markingDisabled=false,bool canReset=false) {
         string[] inputNames=(io?.Inputs??[]).Select(x=>x.Name).ToArray(),outputNames=(io?.Outputs??[]).Select(x=>x.Name).ToArray();
         bool retainNames=(!online||plc?.CanCommand!=true)&&inputNames.Length==0&&outputNames.Length==0;
         if(!retainNames&&(!_inputNames.SequenceEqual(inputNames)||!_outputNames.SequenceEqual(outputNames)))Rebuild(inputNames,outputNames);
         _view=io;_canWrite=canWrite;
+        _reset.Enabled=online&&plc?.CanCommand==true&&canReset;
         _manual.Enabled=online&&markingDisabled;
         if(!_manual.Enabled||plc?.CanCommand!=true)_manual.Checked=false;
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
@@ -97,18 +102,20 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
             control.SetBounds(inset+x,row,Math.Max(1,width),height);
         int cpuWidth=CpuIndicators.PreferredWidth;
         Place(_title,0,y,full-cpuWidth-gap,23);
-        Place(_cpu,full-cpuWidth,y,cpuWidth,23);
+        Place(_cpu,full-cpuWidth,y,cpuWidth,CpuIndicators.PreferredHeight);
         y+=24;
         Place(_status,0,y,half,20);
-        Place(_mode,right,y,full-right,20);
+        Place(_mode,right,y,full-cpuWidth-right-gap,20);
         y+=21;
         for(int i=0;i<_exchange.Length;i++)
             Place(_exchange[i],i%2*right,y+i/2*lampHeight,half,lampHeight);
         y+=(_exchange.Length+1)/2*lampHeight+3;
-        Place(_alarm,0,y,full,21);
-        y+=22;
-        Place(_manual,0,y,full,24);
-        y+=25;
+        const int resetWidth=158,resetHeight=34;
+        Place(_alarm,0,y,full-resetWidth-gap,resetHeight);
+        Place(_reset,full-resetWidth,y,resetWidth,resetHeight);
+        y+=resetHeight+3;
+        Place(_manual,0,y,full,30);
+        y+=32;
         int inputWidth=(full-gap)*2/5,outputsLeft=inputWidth+gap;
         int outputWidth=(full-outputsLeft-gap)/2;
         Place(_inputsTitle,0,y,inputWidth,20);
@@ -127,7 +134,9 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     internal void CheckLayout() {
         PerformLayout();
         LayoutAudit.Check(this);
-        LayoutAudit.Check(_cpu);
+        _cpu.CheckLayout();
+        if(_manual.Height<_manual.PreferredSize.Height||_manual.Width<_manual.PreferredSize.Width)
+            throw new InvalidOperationException("Manual control checkbox caption is clipped.");
         if (_outputs.Any(row=>row.Command.Height<44)) throw new InvalidOperationException("Service touch controls are too small.");
         if (AutoScroll||HorizontalScroll.Visible||VerticalScroll.Visible) throw new InvalidOperationException("Service equipment must fit without scrolling.");
     }

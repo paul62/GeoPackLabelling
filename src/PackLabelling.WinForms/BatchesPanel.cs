@@ -7,14 +7,21 @@ internal sealed class BatchesPanel : UserControl {
     private readonly EquipmentClient _client;
     private readonly CancellationToken _stop;
     private readonly Button _previous=Theme.Button("НАЗАД"),_next=Theme.Button("ДАЛЕЕ"),_refresh=Theme.Button("ОБНОВИТЬ");
+    private readonly Button _add=Theme.Button("ДОБАВИТЬ ПАРТИЮ");
+    private readonly BorderPanel _erp=new(){Name="CurrentErpBatch"};
+    private readonly Label _erpTitle=Theme.Label("ТЕКУЩАЯ ПАРТИЯ · УДАЛЁННАЯ БД",16,true),_erpBatch=Theme.Label("—",18);
+    private readonly System.Windows.Forms.Timer _erpTimer=new(){Interval=10000};
     private readonly Label _status=Theme.Label("",16);
     private readonly DataGridView _grid=new() {
-        Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,
+        ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,
+        ColumnHeadersHeight=48,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
         RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
         SelectionMode=DataGridViewSelectionMode.FullRowSelect,Font=Theme.Font(18),RowTemplate={Height=36}
     };
     private int _offset;
     private bool _loading;
+    private bool _readingErp;
+    private ProductData? _currentErpBatch;
 
     public BatchesPanel(EquipmentClient client,CancellationToken stop) {
         _client=client;_stop=stop;
@@ -24,23 +31,90 @@ internal sealed class BatchesPanel : UserControl {
         _grid.Columns.Add("Active","Активная");
         foreach(DataGridViewColumn column in _grid.Columns)column.SortMode=DataGridViewColumnSortMode.NotSortable;
 
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};
-        layout.RowStyles.Add(new(SizeType.Percent,100));
-        layout.RowStyles.Add(new(SizeType.Absolute,52));
-        var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1};
-        footer.ColumnStyles.Add(new(SizeType.Absolute,164));
-        footer.ColumnStyles.Add(new(SizeType.Absolute,164));
-        footer.ColumnStyles.Add(new(SizeType.Percent,100));
-        footer.ColumnStyles.Add(new(SizeType.Absolute,164));
-        _previous.Dock=_next.Dock=_status.Dock=_refresh.Dock=DockStyle.Fill;
-        footer.Controls.Add(_previous,0,0);footer.Controls.Add(_next,1,0);
-        footer.Controls.Add(_status,2,0);footer.Controls.Add(_refresh,3,0);
-        layout.Controls.Add(_grid,0,0);layout.Controls.Add(footer,0,1);
-        Controls.Add(layout);
+        _erp.Controls.AddRange([_erpTitle,_erpBatch]);
+        Controls.AddRange([_erp,_grid,_previous,_next,_status,_refresh,_add]);
         _previous.Click+=async(_,_)=>await LoadAsync(Math.Max(0,_offset-PageSize));
         _next.Click+=async(_,_)=>await LoadAsync(_offset+PageSize);
-        _refresh.Click+=async(_,_)=>await RefreshAsync();
+        _refresh.Click+=async(_,_)=>await Task.WhenAll(RefreshAsync(),RefreshErpAsync());
+        _add.Click+=(_,_)=>AddBatch();
+        _erpTimer.Tick+=async(_,_)=>await RefreshErpAsync();
         _previous.Enabled=_next.Enabled=false;
+    }
+
+    protected override void OnLayout(LayoutEventArgs e) {
+        base.OnLayout(e);if(_grid is null)return;
+        const int gap=8,buttonHeight=44;
+        const int erpHeight=78;
+        int buttonWidth=Math.Clamp((ClientSize.Width-5*gap)/4,1,156);
+        int footerTop=ClientSize.Height-buttonHeight-gap;
+        int nextLeft=buttonWidth+gap,refreshLeft=ClientSize.Width-buttonWidth;
+        int addWidth=Math.Min(222,Math.Max(buttonWidth,ClientSize.Width/4)),addLeft=refreshLeft-addWidth-gap;
+        int statusLeft=nextLeft+buttonWidth+gap;
+        _erp.SetBounds(0,0,ClientSize.Width,erpHeight);
+        _erpTitle.SetBounds(12,6,Math.Max(1,ClientSize.Width-24),24);
+        _erpBatch.SetBounds(12,32,Math.Max(1,ClientSize.Width-24),38);
+        _grid.SetBounds(0,erpHeight+gap,ClientSize.Width,Math.Max(1,footerTop-erpHeight-2*gap));
+        _previous.SetBounds(0,footerTop,buttonWidth,buttonHeight);
+        _next.SetBounds(nextLeft,footerTop,buttonWidth,buttonHeight);
+        _status.SetBounds(statusLeft,footerTop,Math.Max(1,addLeft-statusLeft-gap),buttonHeight);
+        _add.SetBounds(addLeft,footerTop,addWidth,buttonHeight);
+        _refresh.SetBounds(refreshLeft,footerTop,buttonWidth,buttonHeight);
+    }
+    internal void SetProductionActive(bool active) {
+        if(_erpTimer.Enabled==active)return;
+        _erpTimer.Enabled=active;
+        if(active)_=RefreshErpAsync();
+    }
+    private async Task RefreshErpAsync() {
+        if(_readingErp||!_erpTimer.Enabled||_stop.IsCancellationRequested||IsDisposed)return;
+        _readingErp=true;
+        try {
+            var batch=await _client.ReadCurrentErpBatchAsync(_stop);
+            if(IsDisposed||!_erpTimer.Enabled)return;
+            _currentErpBatch=batch;
+            _erpBatch.ForeColor=Theme.Ink;
+            _erpBatch.Text=batch is null?"Текущей партии нет.":
+                $"EKN {batch.Code}  ·  {batch.Name}  ·  Партия {(string.IsNullOrEmpty(batch.Batch)?"—":batch.Batch)}  ·  {(batch.BatchDate==DateOnly.MinValue?"—":batch.BatchDate.ToString("dd.MM.yyyy"))}";
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
+        catch(Exception ex) {
+            if(IsDisposed||!_erpTimer.Enabled)return;
+            _currentErpBatch=null;
+            _erpBatch.ForeColor=Theme.Red;
+            _erpBatch.Text=ex is OperationCanceledException?"Удалённая БД не ответила.":ex.Message;
+        } finally {_readingErp=false;}
+    }
+
+    private void AddBatch() {
+        using var form=new Form{Text="Добавить партию",ClientSize=new(430,228),StartPosition=FormStartPosition.CenterParent,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,BackColor=Theme.Canvas};
+        var ekn=new TextBox{Font=Theme.ActionFont,MaxLength=ArticleFields.EknMaxLength,Text=_currentErpBatch?.Code??Convert.ToString(_grid.CurrentRow?.Cells[0].Value)??""};
+        var number=new NumericUpDown{Font=Theme.ActionFont,Minimum=1,Maximum=int.MaxValue,
+            Value=int.TryParse(_currentErpBatch?.Batch,out int initial)&&initial>0?initial:1};
+        var date=new DateTimePicker{Font=Theme.ActionFont,Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
+        if(_currentErpBatch is {BatchDate:var initialDate}&&initialDate.ToDateTime(TimeOnly.MinValue) is var dateValue&&dateValue>=date.MinDate&&dateValue<=date.MaxDate)
+            date.Value=dateValue;
+        void Field(string title,Control input,int y) {
+            var caption=Theme.Label(title,16);caption.SetBounds(12,y,146,30);
+            input.SetBounds(160,y,258,30);
+            form.Controls.AddRange([caption,input]);
+        }
+        Field("EKN",ekn,12);Field("Номер партии",number,50);Field("Дата партии",date,88);
+        var error=Theme.Label("",14);error.ForeColor=Theme.Red;error.SetBounds(12,123,406,43);
+        var save=Theme.Button("Добавить");save.SetBounds(12,172,198,44);
+        var cancel=Theme.Button("Отмена");cancel.DialogResult=DialogResult.Cancel;cancel.SetBounds(220,172,198,44);
+        form.Controls.AddRange([error,save,cancel]);form.AcceptButton=save;form.CancelButton=cancel;
+        save.Click+=async(_,_)=>{
+            save.Enabled=cancel.Enabled=false;
+            try {
+                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.AddLocalBatch,ProductEkn:ekn.Text.Trim(),
+                    BatchNumber:number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:DateOnly.FromDateTime(date.Value)),_stop);
+                if(form.IsDisposed)return;
+                if(!reply.Accepted)throw new InvalidDataException(reply.Message);
+                form.DialogResult=DialogResult.OK;
+            } catch(Exception ex) when(!form.IsDisposed&&!_stop.IsCancellationRequested){error.Text=ex.Message;}
+            finally {if(!form.IsDisposed)save.Enabled=cancel.Enabled=true;}
+        };
+        if(form.ShowDialog(this)==DialogResult.OK)_=RefreshAsync();
     }
 
     internal Task RefreshAsync()=>LoadAsync(0);
@@ -70,6 +144,13 @@ internal sealed class BatchesPanel : UserControl {
     }
 
     internal async Task CheckAsync() {
+        LayoutAudit.Check(this);
+        LayoutAudit.Check(_erp);
+        if(!_erpTimer.Enabled||_erpTimer.Interval!=10000||_currentErpBatch is null||
+            !_erpBatch.Text.Contains(_currentErpBatch.Code,StringComparison.Ordinal)||!_add.Visible)
+            throw new InvalidOperationException("The current ERP batch or its registration button is missing.");
+        if(_grid.ColumnHeadersHeight<TextRenderer.MeasureText("Номер партии",_grid.Font).Height+8)
+            throw new InvalidOperationException("Batch table headers are clipped.");
         await RefreshAsync();
         if(_grid.Rows.Count!=100||!_next.Enabled||_grid.Rows[0].Cells[0].Value as string!="000001")
             throw new InvalidOperationException("The batch list did not display EKN entries.");
@@ -77,4 +158,5 @@ internal sealed class BatchesPanel : UserControl {
         if(_grid.Rows.Count!=35||_next.Enabled||!_previous.Enabled)
             throw new InvalidOperationException("The batch list did not page the complete catalog.");
     }
+    protected override void Dispose(bool disposing){if(disposing)_erpTimer.Dispose();base.Dispose(disposing);}
 }

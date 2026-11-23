@@ -1,6 +1,6 @@
 ﻿FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.8
+VERSION : 4.9
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -70,6 +70,8 @@ VERSION : 4.8
       ManualArmed : Bool;
       ManualReturning : Bool;
       ManualForwardBlocked : Bool;
+      ManualBlowBlocked : Bool;
+      ManualVacuumBlocked : Bool;
       PreviousService : Bool;
       BlowTimer : TON_TIME;
       PrintTimer : TON_TIME;
@@ -247,9 +249,12 @@ BEGIN
    IF NOT #Service OR NOT #PreviousService THEN #ManualArmed := FALSE; END_IF;
    IF NOT #Service THEN #ManualReturning := FALSE; END_IF;
    IF NOT #Service OR NOT #HMI_CMD.ManualForward THEN #ManualForwardBlocked := FALSE; END_IF;
+   IF NOT #Service OR NOT #HMI_CMD.ManualBlow THEN #ManualBlowBlocked := FALSE; END_IF;
+   IF NOT #Service OR NOT #HMI_CMD.ManualVacuum THEN #ManualVacuumBlocked := FALSE; END_IF;
    IF #Service AND NOT #AnyManual THEN #ManualArmed := TRUE; END_IF;
    #ManualTimer(IN := #Service AND #ManualArmed AND NOT #ManualReturning AND
-      (#HMI_CMD.ManualBlow OR #HMI_CMD.ManualVacuum OR (#HMI_CMD.ManualBack AND NOT #Home) OR
+      ((#HMI_CMD.ManualBlow AND NOT #ManualBlowBlocked) OR
+       (#HMI_CMD.ManualVacuum AND NOT #ManualVacuumBlocked) OR (#HMI_CMD.ManualBack AND NOT #Home) OR
        (#HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND NOT #LowerLimit)),
       PT := DINT_TO_TIME(#ActiveSet.ManualMaxOn_ms));
 
@@ -378,10 +383,10 @@ BEGIN
                         #ManualReturning := NOT #Home;
                         #ManualForwardBlocked := #HMI_CMD.ManualForward;
                      END_IF;
+                  ELSIF #HMI_CMD.ManualBack AND #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked THEN
+                     #ManualForwardBlocked := TRUE;
                   ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #Home AND #LowerLimit THEN #Alarm := UINT#14;
                   ELSIF #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND #PadContact THEN #Alarm := UINT#2;
-                  ELSIF ((#HMI_CMD.ManualForward AND NOT #ManualForwardBlocked) AND #HMI_CMD.ManualBack) OR
-                     (#HMI_CMD.ManualBlow AND #HMI_CMD.ManualVacuum) THEN #Alarm := UINT#20;
                   ELSIF #ManualTimer.Q THEN #Alarm := UINT#21;
                   END_IF;
                END_IF;
@@ -477,10 +482,16 @@ BEGIN
    #Blow := (#Step = USINT#5) OR (#Step = USINT#10) OR (#Step = USINT#12) OR (#Step = USINT#15);
    #Vacuum := (#Step = USINT#15) OR (#Step = USINT#20) OR (#Step = USINT#30);
    #ForwardValve := #Enable AND (#Step = USINT#30);
-   IF #Service AND #ManualArmed AND (#Step = USINT#0) AND NOT #ManualReturning THEN
-      #Blow := #HMI_CMD.ManualBlow;
-      #Vacuum := #HMI_CMD.ManualVacuum;
-      #ForwardValve := #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked;
+   IF #Service AND #ManualArmed AND (#Step = USINT#0) THEN
+      #ForwardValve := #HMI_CMD.ManualForward AND NOT #ManualForwardBlocked AND NOT #HMI_CMD.ManualBack AND NOT #ManualReturning;
+      IF #ForwardValve AND #HMI_CMD.ManualBlow THEN #ManualBlowBlocked := TRUE; END_IF;
+      IF NOT #ForwardValve AND (#ManualReturning OR #HMI_CMD.ManualBack OR NOT #Home) AND #HMI_CMD.ManualVacuum THEN
+         #ManualVacuumBlocked := TRUE;
+      END_IF;
+      IF NOT #ManualReturning THEN
+         #Blow := #HMI_CMD.ManualBlow AND NOT #ManualBlowBlocked;
+         #Vacuum := #HMI_CMD.ManualVacuum AND NOT #ManualVacuumBlocked;
+      END_IF;
    END_IF;
    // Default to upward hold, including during a latched process fault.
    #BackValve := #Enable AND NOT #ForwardValve;

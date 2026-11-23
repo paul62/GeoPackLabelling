@@ -5,7 +5,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public enum MarkerAction { PrintOnly, PrintAndApply, ApplyLast, Reset, RetryApplication }
-public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null,CancellationToken PreparationToken=default);
+public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null,CancellationToken PreparationToken=default,bool LineOwned=false);
 
 public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings,RuntimeState state,
     IProductionRepository repository,IPrintRenderer renderer,PrintWorker printer,PlcBus bus,IRollRecoveryStore? recovery=null) : BackgroundService {
@@ -13,6 +13,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     private readonly Channel<MarkerWork> _queue=Channel.CreateBounded<MarkerWork>(new BoundedChannelOptions(1) {SingleReader=true});
     private int _reserved;
     private PrintJob? _lastPrinted;
+    private bool _lastPrintedForManualApply;
     private string? _pendingInvalidation;
     public void InvalidatePending(string reason) {
         Interlocked.Exchange(ref _pendingInvalidation,reason);
@@ -30,7 +31,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
         if(!state.TryReserveMarker(Id,lineOwned,requiresMarking:action!=MarkerAction.Reset,continuePrepared:action==MarkerAction.ApplyLast)){Interlocked.Exchange(ref _reserved,0);return false;}
-        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob,preparationToken)))return true;
+        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob,preparationToken,lineOwned)))return true;
         Interlocked.Exchange(ref _reserved,0);
         state.Marker(Id,v=>v with {Busy=false});
         return false;
@@ -105,6 +106,8 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         }
         if(work.Action==MarkerAction.ApplyLast) {
             var pending=_lastPrinted??throw new InvalidOperationException("Нет подтверждённого отпечатка для нанесения.");
+            if(work.LineOwned==_lastPrintedForManualApply)
+                throw new InvalidOperationException("Этикетка подготовлена для другого режима.");
             await ApplyAsync(pending,_lastPrintedPermit??throw new IOException("Нет разрешения текущего запуска ПЛК."),ct);
             return;
         }
@@ -136,7 +139,8 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             Phase("Ожидание этикетки","Данные переданы");
             await _preparation.WaitForLabelAsync(job,permit,ct);
             var printed=await RememberPrintedAsync(job,permit,ct);
-            state.Marker(Id,v=>v with {Phase="Ожидание запроса",Printer="Готов",CanApply=true,Error=null});
+            _lastPrintedForManualApply=work.Action==MarkerAction.PrintOnly&&!work.LineOwned;
+            state.Marker(Id,v=>v with {Phase="Ожидание запроса",Printer="Готов",CanApply=true,ManualLabelReady=_lastPrintedForManualApply,Error=null});
             state.LogApplicatorWork(Id,Zone,unit.Number+" — этикетка готова.","Подготовлено");
             if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(printed,permit,ct);
         } catch(Exception ex) {

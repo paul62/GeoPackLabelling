@@ -216,9 +216,19 @@ internal sealed class S7Protocol(PlcOptions options,
                 if(!status.Get<bool>("ServiceModeActive")||!status.Get<bool>("ProgramRunning")||status.Get<bool>("Busy"))
                     throw new InvalidOperationException("Включение выхода требует сервисного режима и простоя ПЛК.");
             }
-            var address=S7NativeCodec.Address("HMI_CMD","Manual"+target.Field);
-            await writeBit(address.Byte,address.Bit,active,ct);
+            if(active&&target.Field=="Forward") {
+                await WriteManualBitAsync("Blow",false,ct);
+                await WriteManualBitAsync("Back",false,ct);
+            } else if(active&&target.Field=="Back") {
+                await WriteManualBitAsync("Vacuum",false,ct);
+                await WriteManualBitAsync("Forward",false,ct);
+            }
+            await WriteManualBitAsync(target.Field,active,ct);
         } finally {_gate.Release();}
+    }
+    private Task WriteManualBitAsync(string field,bool active,CancellationToken ct) {
+        var address=S7NativeCodec.Address("HMI_CMD","Manual"+field);
+        return writeBit(address.Byte,address.Bit,active,ct);
     }
 }
 

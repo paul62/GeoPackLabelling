@@ -53,12 +53,13 @@ internal sealed class LineSignalsPanel : BorderPanel {
         base.OnLayout(e);if(_title is null)return;
         const int inset=10,gap=8;
         int width=Math.Max(1,ClientSize.Width-2*inset);
-        int cpuWidth=CpuIndicators.PreferredWidth;
-        _title.SetBounds(inset,5,Math.Max(1,width-cpuWidth-gap),22);
-        _cpu.SetBounds(inset+width-cpuWidth,5,cpuWidth,22);
+        int cpuLeft=inset+width-CpuIndicators.PreferredWidth;
+        _title.SetBounds(inset,5,Math.Max(1,cpuLeft-inset-gap),22);
+        _cpu.SetBounds(cpuLeft,5,CpuIndicators.PreferredWidth,CpuIndicators.PreferredHeight);
         int half=(width-gap)/2;
         _connection.SetBounds(inset,27,half,19);
-        _selected.SetBounds(inset+half+gap,27,width-half-gap,19);
+        int selectedLeft=inset+half+gap;
+        _selected.SetBounds(selectedLeft,27,Math.Max(1,cpuLeft-selectedLeft-gap),19);
         int areaWidth=_hasSecond?half:width;
         for(int area=0;area<(_hasSecond?2:1);area++) {
             int left=inset+area*(areaWidth+gap);
@@ -70,7 +71,7 @@ internal sealed class LineSignalsPanel : BorderPanel {
     }
     internal void CheckLayout() {
         LayoutAudit.Check(this);
-        LayoutAudit.Check(_cpu);
+        _cpu.CheckLayout();
     }
     internal void CheckUnknown(PlcView? plc,PlcView? second) {
         SetView(plc,second,false,"test",DateTimeOffset.UtcNow);

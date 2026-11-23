@@ -28,6 +28,7 @@ public interface ILocalArticleCatalog {
 }
 public interface ILocalBatchCatalog {
     Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct);
+    Task AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct);
 }
 public interface IArticleStore {
     Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);
@@ -64,6 +65,23 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     }
     public static void RequireStoredEkn(string ekn) {
         if(ekn.Length is <1 or >ArticleFields.EknMaxLength)throw new ArgumentException("Некорректный EKN сохранённого артикула.");
+    }
+    public async Task<ProductData?> ReadCurrentErpBatchAsync(CancellationToken ct) {
+        if(!options.ErpArticles.Enabled||remote is not ICurrentErpArticleSource current)
+            throw new InvalidOperationException("Удалённая БД не настроена.");
+        var article=await current.ReadCurrentArticleAsync(ct);
+        return article?.Product(requireBatch:false);
+    }
+    public async Task AddLocalBatchAsync(string ekn,int number,DateOnly date,CancellationToken ct) {
+        RequireEkn(ekn);
+        if(number<1||date==DateOnly.MinValue)throw new ArgumentException("Укажите номер и дату партии.");
+        if(local is not ILocalBatchCatalog batches)throw new InvalidOperationException("Таблица партий недоступна.");
+        try {
+            await batches.AddBatchAsync(ekn,number,date,null,ct);
+        } catch(KeyNotFoundException) when(options.ErpArticles.Enabled) {
+            var article=await remote.ReadArticleAsync(ekn,ct)??throw new KeyNotFoundException("Артикул с EKN "+ekn+" не найден.");
+            await batches.AddBatchAsync(ekn,number,date,article,ct);
+        }
     }
     // Batch changes always query ERP. Reading a candidate never changes the selected article.
     public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {

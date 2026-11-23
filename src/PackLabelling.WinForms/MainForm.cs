@@ -30,8 +30,8 @@ internal sealed class MainForm : Form {
     private readonly Label[] _rollValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("1")];
     private readonly Label[] _palletLabels=[Theme.Label("НОМЕР",16),Theme.Label("РУЛОНОВ",16),Theme.Label("КОПИЙ",16)];
     private readonly Label[] _palletValues=[Theme.Value("—"),Theme.Value("—"),Theme.Value("2")];
-    private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",AccessibleName="Рулон: без маркировки"},_palletSide1Disabled=new(){Name="PalletSide1MarkingDisabled",Text="Стор. 1",AccessibleName="Поддон: сторона 1 без маркировки"},_palletSide2Disabled=new(){Name="PalletSide2MarkingDisabled",Text="Стор. 2",AccessibleName="Поддон: сторона 2 без маркировки"};
-    private readonly Label _palletBypassLabel=Theme.Label("Без маркировки",14),_palletTemplateLabel=Theme.Label("Локальный макет",14);
+    private readonly MarkingCheckBox _rollDisabled=new(){Name="RollMarkingDisabled",Text="",AccessibleName="Рулон: без маркировки"},_palletSide1Disabled=new(){Name="PalletSide1MarkingDisabled",Text="Стор. 1",AccessibleName="Поддон: сторона 1 без маркировки"},_palletSide2Disabled=new(){Name="PalletSide2MarkingDisabled",Text="Стор. 2",AccessibleName="Поддон: сторона 2 без маркировки"};
+    private readonly Label _rollBypassLabel=Theme.Label("Без маркировки",14),_palletBypassLabel=Theme.Label("Без маркировки",14),_palletTemplateLabel=Theme.Label("Локальный макет",14);
     private readonly MarkingCheckBox[] _templateModes=[
         new(){Name="RollManualTemplate",Text="Локальный\nмакет",AccessibleName="Рулон: локальный макет"},
         new(){Name="PalletSide1ManualTemplate",Text="Стор. 1",AccessibleName="Поддон: локальный макет стороны 1"},
@@ -79,9 +79,9 @@ internal sealed class MainForm : Form {
     private readonly Panel _notice=new(){BackColor=Theme.Widget,Visible=false};
     private readonly TextBox _noticeText=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(20),BackColor=Theme.Widget,BorderStyle=BorderStyle.None};
     private readonly Button _dismissNotice=Theme.Button("ЗАКРЫТЬ");
-    private readonly System.Windows.Forms.Timer _clock=new(){Interval=500};
+    private readonly System.Windows.Forms.Timer _clock=new(){Interval=50};
     private bool _cpuAlarmDimmed;
-    public MainForm(string pipeName,bool formTest=false,bool openSettings=false) {
+    public MainForm(string pipeName,bool formTest=false,bool openSettings=false,bool serviceAction=false) {
         _client=new(pipeName,formTest);
         _batch=new BatchChangePanel(_client,_stop.Token);
         _previews=new PreviewsPanel(_client);
@@ -123,12 +123,15 @@ internal sealed class MainForm : Form {
             _serviceList.ColumnStyles.Add(new(SizeType.Percent,100f/3));
             var card=_serviceCards[i];card.Dock=DockStyle.Fill;card.Margin=new(3);_serviceList.Controls.Add(card,i,0);
             card.OutputRequested=(plc,output,active)=>SendAsync(CommandKind.SetServiceOutput,plcId:plc,outputName:output,outputState:active);
+            var marker=(MarkerId)i;
+            card.ResetRequested=()=>SendAsync(CommandKind.Reset,marker);
         }
         _notice.Controls.AddRange([_noticeText,_dismissNotice]);
         _dismissNotice.Click+=(_,_)=>{_notice.Visible=false;UpdateJournalVisibility();PerformLayout();};
         _historyGrid.ReadOnly=true;_historyGrid.AllowUserToAddRows=false;_historyGrid.RowHeadersVisible=false;
         _historyGrid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;_historyGrid.BackgroundColor=Theme.Widget;
         _historyGrid.Name="PrintHistory";_historyGrid.Font=Theme.Font(18);_historyGrid.RowTemplate.Height=44;_historyGrid.ColumnHeadersHeight=48;
+        _historyGrid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         _historyGrid.VirtualMode=true;_historyGrid.AllowUserToDeleteRows=false;_historyGrid.MultiSelect=false;_historyGrid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
         foreach(var name in new[]{"Время","Маркиратор","Изделие","Этап","Синхронизация"})_historyGrid.Columns.Add(name,name);
         _historyGrid.CellValueNeeded+=(_,e)=>{if(e.RowIndex>=_history.Length)return;var row=_history[e.RowIndex];
@@ -142,11 +145,12 @@ internal sealed class MainForm : Form {
         var batchFont=Theme.Font(20);
         _productValues[1].Font=_productValues[2].Font=batchFont;
         _product.Controls.AddRange([_productCaption,_productName,_eknAlert,.._productLabels,.._productValues]);
-        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollDisabled,_templateModes[0]]);
+        _roll.Controls.AddRange([_rollTitle,.._rollLabels,.._rollValues,_rollPreview,_rollBypassLabel,_rollDisabled,_templateModes[0]]);
         _pallet.Controls.AddRange([_palletTitle,.._palletLabels,.._palletValues,_palletPreview,_palletBypassLabel,_palletSide1Disabled,_palletSide2Disabled,_palletTemplateLabel,_templateModes[1],_templateModes[2]]);
         _markerRow.Controls.AddRange(_markers);Controls.Add(_markerRow);_markerRow.BringToFront();
         _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _status.Controls.AddRange(_statusIcons);
+        _statusIcons[0].DoubleClick+=async(_,_)=>await StartOrRestartServiceAsync(pipeName);
         for(int i=0;i<4;i++)_statusLabels[i].Visible=false;
         _statusLabels[6].TextAlign=ContentAlignment.MiddleRight;
         _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_retryApplication,_manualApplied]);
@@ -183,22 +187,30 @@ internal sealed class MainForm : Form {
         _client.ConnectionChanged+=online=>OnUi(()=>{if(!online||!_online)_snapshotRevision=-1;_online=online;Render();});
         _client.PreviewReceived+=()=>OnUi(Render);
         _clock.Tick+=(_,_)=>{
-            _cpuAlarmDimmed=!_cpuAlarmDimmed;
+            bool dimmed=(Environment.TickCount64/500)%2==0;
+            if(_cpuAlarmDimmed==dimmed)return;
+            _cpuAlarmDimmed=dimmed;
             _rollPlcGroup.SetCpuBlinkPhase(_cpuAlarmDimmed);
             _palletPlcGroup.SetCpuBlinkPhase(_cpuAlarmDimmed);
             _winderService.SetCpuBlinkPhase(_cpuAlarmDimmed);
             _palletizerService.SetCpuBlinkPhase(_cpuAlarmDimmed);
-            foreach(var marker in _markers)marker.SetCpuBlinkPhase(_cpuAlarmDimmed);
+            foreach(var marker in _markers)marker.SetBlinkPhase(_cpuAlarmDimmed);
             foreach(var card in _serviceCards)card.SetCpuBlinkPhase(_cpuAlarmDimmed);
             if(_cpuAlarmDimmed)return;
             _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");UpdateExchangeAge();
         };
-        Shown+=async(_,_)=>{_ = Task.Run(()=>_client.PollAsync(_stop.Token));_clock.Start();Render();if(openSettings)await OpenTabAsync(4);};
+        Shown+=async(_,_)=>{
+            _ = Task.Run(()=>_client.PollAsync(_stop.Token));
+            _clock.Start();Render();
+            if(openSettings)await OpenTabAsync(4);
+            if(serviceAction){await StartOrRestartServiceAsync(pipeName,standalone:true);Close();}
+        };
         foreach(var label in new[]{_rollTitle,_palletTitle}.Concat(_rollLabels).Concat(_palletLabels))label.TextAlign=ContentAlignment.MiddleCenter;
         _ready=true;SetTab(0);PerformLayout();
     }
     private void SetTab(int selected) {
         _selectedTab=selected;
+        _batches.SetProductionActive(selected==ProductionTab);
         foreach(var control in new Control[]{_product,_roll,_pallet,_lineStatus,_markerRow})control.Visible=selected==0;
         UpdateJournalVisibility();
         _tabSurface.Visible=selected!=0;
@@ -229,6 +241,26 @@ internal sealed class MainForm : Form {
         _batches.Visible=visible;
     }
     private void ShowImage(LabelPreviewImage image){_previews.ShowImage(image);SetTab(PreviewTab);}
+    private async Task StartOrRestartServiceAsync(string pipeName,bool standalone=false) {
+        try {
+            if(!_client.IsFormTest&&!WindowsRegistrySettings.IsAdministrator) {
+                var start=new ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){
+                    UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory
+                };
+                start.ArgumentList.Add("--service-action");
+                start.ArgumentList.Add("--pipe");
+                start.ArgumentList.Add(pipeName);
+                using var process=Process.Start(start);
+                return;
+            }
+            string result=await _settings.StartOrRestartServiceAsync();
+            if(!standalone)ShowNotice(result);
+        } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) {}
+        catch(Exception ex) when(!_stop.IsCancellationRequested) {
+            if(standalone)MessageBox.Show(this,ex.Message,"Служба PackLabelling",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            else ShowNotice(ex.Message);
+        }
+    }
     private void UpdateJournalVisibility() {
         bool recovery=_snapshot?.RollRecoveries?.Length>0;
         _journal.Visible=_selectedTab==0&&!_notice.Visible;
@@ -258,18 +290,18 @@ internal sealed class MainForm : Form {
         int tabWidth=Math.Max(1,(usable-(_tabs.Length-1)*tabGap)/_tabs.Length);
         for(int i=0;i<_tabs.Length;i++)
             _tabs[i].SetBounds(margin+i*(tabWidth+tabGap),0,tabWidth,headerHeight);
-        _product.SetBounds(margin,contentTop,usable,productHeight);
-        const int batchWidth=176,batchHeight=34,nameLeft=202;
+        _product.SetBounds(margin,contentTop,usable,productHeight+(_eknAlert.Visible?20:0));
+        const int batchWidth=176,valueTop=28,valueHeight=40,nameLeft=202;
         int dateLeft=usable-gap-batchWidth,batchLeft=dateLeft-gap-batchWidth;
         int nameWidth=Math.Max(1,batchLeft-gap-nameLeft);
         int[] px=[gap,batchLeft,dateLeft];int[] pw=[190,batchWidth,batchWidth];
         for(int i=0;i<3;i++) {
             _productLabels[i].SetBounds(px[i]+6,4,pw[i]-6,24);
-            _productValues[i].SetBounds(px[i],i==0?28:31,pw[i],i==0?40:batchHeight);
+            _productValues[i].SetBounds(px[i],valueTop,pw[i],valueHeight);
         }
         _productCaption.SetBounds(208,4,nameWidth-6,24);
-        _productName.SetBounds(202,28,nameWidth,_eknAlert.Visible?24:40);
-        _eknAlert.SetBounds(208,52,nameWidth-6,18);
+        _productName.SetBounds(nameLeft,valueTop,nameWidth,valueHeight);
+        _eknAlert.SetBounds(nameLeft+6,_productName.Bottom+2,nameWidth-6,18);
         int statusTop=h-40,journalTop=statusTop-gap-130;
         int mainTop=_product.Bottom+gap,mainHeight=Math.Max(350,journalTop-gap-mainTop);
         int markerWidth=(usable-6*gap)/3,rollWidth=markerWidth+2*gap;
@@ -295,9 +327,10 @@ internal sealed class MainForm : Form {
                 pair.Item3[i].SetBounds(inset,66+i*dataStep,dataWidth,dataStep-16);
             }
         }
-        _rollDisabled.SetBounds(inset,196-modeOffset,dataWidth,70);
+        _rollBypassLabel.TextAlign=_palletBypassLabel.TextAlign=_palletTemplateLabel.TextAlign=ContentAlignment.MiddleCenter;
+        _rollBypassLabel.SetBounds(inset,194-modeOffset,dataWidth,16);
+        _rollDisabled.SetBounds(inset,210-modeOffset,dataWidth,52);
         _templateModes[0].SetBounds(inset,268-modeOffset,dataWidth,62);
-        _palletBypassLabel.TextAlign=_palletTemplateLabel.TextAlign=ContentAlignment.MiddleCenter;
         _palletBypassLabel.SetBounds(inset,194-modeOffset,dataWidth,16);
         _palletSide1Disabled.SetBounds(inset,210-modeOffset,dataWidth/2,52);_palletSide2Disabled.SetBounds(inset+dataWidth/2,210-modeOffset,dataWidth/2,52);
         _palletTemplateLabel.SetBounds(inset,262-modeOffset,dataWidth,16);
@@ -323,9 +356,10 @@ internal sealed class MainForm : Form {
         _historyGrid.SetBounds(12,76,Math.Max(1,page.Width-24),Math.Max(1,page.Height-88));
         _batches.Bounds=_historyGrid.Bounds;
         _serviceState.SetBounds(12,6,Math.Max(1,page.Width-654),40);
-        _applicatorJournals.SetBounds(page.Width-630,6,240,40);
-        _plcExchange.SetBounds(page.Width-378,6,202,40);
-        _plcDb.SetBounds(page.Width-164,6,152,40);
+        int serviceToolbarTop=page.Height-52;
+        _applicatorJournals.SetBounds(page.Width-630,serviceToolbarTop,240,40);
+        _plcExchange.SetBounds(page.Width-378,serviceToolbarTop,202,40);
+        _plcDb.SetBounds(page.Width-164,serviceToolbarTop,152,40);
         int serviceLineWidth=(page.Width-24)/2;
         _winderService.SetBounds(9,52,serviceLineWidth,LineSignalsPanel.ContentHeight);
         _palletizerService.SetBounds(15+serviceLineWidth,52,serviceLineWidth,LineSignalsPanel.ContentHeight);
@@ -362,7 +396,7 @@ internal sealed class MainForm : Form {
                 s.Plcs.Any(p=>p.Role==(pending.Marker==MarkerId.Roll?PlcRole.RollApplicator:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator)&&p.CanCommand);
             _retryApplication.Enabled=_manualApplied.Enabled;
         }
-        _statusLabels[0].Text=_client.IsFormTest?"● ТЕСТ ФОРМЫ":"● Служба: "+(_online?"на связи":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
+        _statusLabels[0].Text=_client.IsFormTest?"● ТЕСТ ФОРМЫ":"● Служба: "+(_online?"запущена":"нет связи");_statusLabels[0].ForeColor=_online?Theme.Green:Theme.Red;
         _statusLabels[1].Text="Авто: "+(!_online?"НЕИЗВЕСТНО":s?.Marking is {RollAutomaticReady:true,PalletAutomaticReady:true}?"ОБА УЗЛА":s?.Marking?.RollAutomaticReady==true?"РУЛОН":s?.Marking?.PalletAutomaticReady==true?"ПОДДОН":"ОЖИДАНИЕ");
         _statusLabels[2].Text=s?.Simulation==true?"Express: имитация":"Express: "+(_online&&s?.DatabaseConnected==true?"готова":"не готова");
         _statusLabels[2].ForeColor=_online&&s?.DatabaseConnected==true?Theme.Green:Theme.Red;
@@ -372,7 +406,7 @@ internal sealed class MainForm : Form {
         _statusLabels[5].Text=s?.Simulation==true?"Синхронизация: имитация":s?.Databases?.Error is not null?"Синхронизация: ошибка":s?.Databases?.RemoteConnected!=true?"Синхронизация: ожидание":s.Databases.PendingRecords>0?"Синхронизация: передача":"Синхронизация: завершена";
         _statusLabels[5].ForeColor=s?.Simulation!=true&&s?.Databases?.Error is not null?Theme.Red:Theme.Ink;
         _statusLabels[6].Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
-        _statusIcons[0].ShowState(_statusLabels[0].Text,_statusLabels[0].ForeColor);
+        _statusIcons[0].ShowState(_statusLabels[0].Text+" · Двойной щелчок — запуск или перезапуск",_statusLabels[0].ForeColor);
         bool automatic=s?.Marking is {RollAutomaticReady:true} or {PalletAutomaticReady:true};
         _statusIcons[1].ShowState(s?.Configuration?.RestartRequired==true?"Требуется перезапуск службы":_statusLabels[1].Text,
             !_online?Theme.Red:s?.Configuration?.Blocked==true?Color.DarkOrange:automatic?Theme.Green:Theme.Muted);
@@ -387,15 +421,13 @@ internal sealed class MainForm : Form {
             var id=Array.IndexOf(_markers,marker) switch{0=>MarkerId.Roll,1=>MarkerId.PalletSide1,_=>MarkerId.PalletSide2};
             var role=id switch{MarkerId.Roll=>PlcRole.RollApplicator,MarkerId.PalletSide1=>PlcRole.PalletSide1Applicator,_=>PlcRole.PalletSide2Applicator};
             var view=s?.Markers.Single(m=>m.Id==id);
-            bool manual=_online&&!_sending&&s is {DatabaseConnected:true}&&s.Configuration?.Blocked!=true&&
-                !(id==MarkerId.Roll?s.Marking?.RollAutomaticBusy==true:s.Marking?.PalletAutomaticBusy==true);
+            bool automaticCycle=id==MarkerId.Roll?s?.Marking?.RollAutomaticBusy==true:s?.Marking?.PalletAutomaticBusy==true;
+            bool manual=_online&&!_sending&&s is {DatabaseConnected:true}&&s.Configuration?.Blocked!=true&&!automaticCycle;
             var template=_templateModes[(int)id];
             template.Checked=_online&&view?.UseManualTemplate==true;
             template.Enabled=manual&&view is {ManualTemplateFile:not null,CanChangeTemplate:true};
             _deviceNotes.SetToolTip(template,view?.ManualTemplateFile);
-            marker.SetView(view,manual,id==MarkerId.Roll?s?.Roll is not null:s?.Pallet is not null,
-                _online,s?.Plcs.FirstOrDefault(p=>p.Role==role),s?.Marking?.IsEnabled(id)!=false,
-                s?.BatchChanges?.Any(c=>c.Kind==(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))!=true);
+            marker.SetView(view,manual,_online,s?.Plcs.FirstOrDefault(p=>p.Role==role),s?.Marking?.IsEnabled(id)!=false,automaticCycle,_sending);
         }
         var rollLine=s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
         var palletLine=s?.Plcs.SingleOrDefault(p=>p.Role==PlcRole.PalletLine);
@@ -463,7 +495,8 @@ internal sealed class MainForm : Form {
                 (roll?s.Marking?.RollAutomaticBusy!=true:s.Marking?.PalletAutomaticBusy!=true);
             bool canWrite=_online&&!_sending&&s.Marking?.IsEnabled(marker)==false&&plc?.CanCommand==true&&
                 io?.ServiceModeActive==true&&idle&&s.Configuration?.Blocked!=true;
-            _serviceCards[i].SetView(plc,io,_online,canWrite,s.Marking?.IsEnabled(marker)==false);
+            _serviceCards[i].SetView(plc,io,_online,canWrite,s.Marking?.IsEnabled(marker)==false,
+                canReset:!_sending&&s.Configuration?.Blocked!=true);
             _serviceCards[i].SetAlarm(s.ApplicatorAlarms?.FirstOrDefault(a=>a.Marker==(MarkerId)i),_online);
         }
     }
@@ -537,11 +570,14 @@ internal sealed class MainForm : Form {
 
     }
     private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null,Guid? jobId=null) {
-        if(!_online) {if(kind==CommandKind.Reset)ShowNotice("Нет связи со службой оборудования. Команда сброса не отправлена.");return;}
+        if(!_online) {if(kind is CommandKind.Reset or CommandKind.Print)ShowNotice("Нет связи со службой оборудования.");return;}
         if(_sending) {if(kind==CommandKind.Reset)ShowNotice("Выполняется предыдущая команда. Повторите сброс после её завершения.");return;}
         _sending=true;Render();
         try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState,JobId:jobId),_stop.Token);
-            if(!reply.Accepted&&!IsDisposed)ShowNotice(reply.Message);}
+            if(!IsDisposed) {
+                ObserveSnapshot(reply.Snapshot);
+                if(!reply.Accepted)ShowNotice(reply.Message);
+            }}
         catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }
         catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)ShowNotice("Связь со службой прервана. Проверьте журнал перед повтором команды.");}
         finally{if(!IsDisposed){_sending=false;Render();}}
@@ -627,6 +663,8 @@ internal sealed class MainForm : Form {
         LayoutAudit.Check(_product);LayoutAudit.Check(_journal);LayoutAudit.Check(_rollRecoveryPanel);
         if(_productValues[1].Size!=_productValues[2].Size||!_productValues[1].Font.Equals(_productValues[2].Font))
             throw new InvalidOperationException("Batch number and date must have the same size and font.");
+        if(_productValues.Any(value=>value.Top!=_productName.Top||value.Height!=_productName.Height))
+            throw new InvalidOperationException("Product and batch values must share one baseline and height.");
         foreach(var pair in new[]{(_rollTitle,_rollLabels,_rollValues),(_palletTitle,_palletLabels,_palletValues)}) {
             if(pair.Item1.Left+pair.Item1.Width/2!=pair.Item3[0].Left+pair.Item3[0].Width/2||
                 TextRenderer.MeasureText(pair.Item1.Text,pair.Item1.Font).Width>pair.Item1.Width||pair.Item1.TextAlign!=ContentAlignment.MiddleCenter)
@@ -657,8 +695,13 @@ internal sealed class MainForm : Form {
                 if(Application.OpenForms.Count!=windows||Controls.Cast<Control>().SelectMany(Descendants).Any(c=>c is Form))
                     throw new InvalidOperationException("A navigation section opened another window.");
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
-                if(tab==ProductionTab&&_client.IsFormTest){
-                    ShowBatches(true);await _batches.CheckAsync();ShowBatches(false);
+                if(tab==ProductionTab){
+                    LayoutAudit.Check(_historyPage);
+                    if(_client.IsFormTest){
+                        ShowBatches(true);await _batches.CheckAsync();LayoutAudit.Check(_historyPage);
+                        using(var batchesImage=RenderLayout())batchesImage.Save(screenshot+".batches.png",System.Drawing.Imaging.ImageFormat.Png);
+                        ShowBatches(false);
+                    }
                 }
                 if(tab==ArticlesTab){await _articles.CheckEditingAsync();_articles.CheckLayout();}
                 if(tab==4)_settings.CheckLayout();

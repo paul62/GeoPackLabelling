@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -72,9 +72,11 @@ $fieldsShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-custom-fields.png'
 if(!(Test-Path $editorShot) -or !(Test-Path $fieldsShot)){throw 'Actual Windows editor screenshots are missing.'}
 $reviewShots=@()
 if($spec.visualReview) {
-    $reviewShots=@('form-demo-printer-dropdown.png.1600x900.png',
+    $reviewNames=@('form-demo-printer-dropdown.png.1600x900.png',
         'form-demo-printer-dropdown.png.batch-online.png','form-demo-printer-dropdown.png.batch-offline.png',
-        'form-demo-printer-dropdown.png.tab-5.png') | ForEach-Object {
+        'form-demo-printer-dropdown.png.tab-5.png')
+    if($tag -eq 'v0.3.31'){$reviewNames+='form-demo-printer-dropdown.png.batches.png'}
+    $reviewShots=$reviewNames | ForEach-Object {
         $path=Join-Path 'artifacts/Labels' $_
         if(!(Test-Path $path)){throw ('Windows review screenshot missing: '+$path)}
         (Resolve-Path $path).Path

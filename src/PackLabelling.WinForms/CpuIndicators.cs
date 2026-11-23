@@ -2,14 +2,13 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class CpuIndicators : Panel {
-    internal const int PreferredWidth=184;
+internal sealed class CpuIndicators : BorderPanel {
+    internal const int PreferredWidth=106,RowHeight=18,Inset=3,PreferredHeight=2*RowHeight+2*Inset;
     private readonly SignalLamp _mode=new(){Text="RUN/STOP",Font=Theme.Font(14)};
     private readonly SignalLamp _error=new(){Text="ERROR",Alarm=true,Font=Theme.Font(14)};
     private readonly ToolTip _details=new();
 
     internal CpuIndicators() {
-        BackColor=Color.Transparent;
         Controls.AddRange([_mode,_error]);
     }
     internal void SetView(PlcView? plc,bool online,DateTimeOffset now) {
@@ -21,9 +20,16 @@ internal sealed class CpuIndicators : Panel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);
         if(_mode is null)return;
-        int modeWidth=Width/2;
-        _mode.SetBounds(0,0,modeWidth,Height);
-        _error.SetBounds(modeWidth,0,Width-modeWidth,Height);
+        const int sideInset=5;
+        int width=Math.Max(1,ClientSize.Width-2*sideInset);
+        _mode.SetBounds(sideInset,Inset,width,RowHeight);
+        _error.SetBounds(sideInset,_mode.Bottom,width,RowHeight);
+    }
+    internal void CheckLayout() {
+        LayoutAudit.Check(this);
+        if(_mode.Left!=_error.Left||_mode.Bottom!=_error.Top||
+            _error.Bottom>ClientSize.Height-Inset||Region is null||Region.IsVisible(0,0))
+            throw new InvalidOperationException("CPU indicators must be stacked inside a rounded panel.");
     }
     protected override void Dispose(bool disposing) {
         if(disposing)_details.Dispose();

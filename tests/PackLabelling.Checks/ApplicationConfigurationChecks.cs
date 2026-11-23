@@ -61,16 +61,28 @@ internal static class ApplicationConfigurationChecks {
         editor.Delete(binding);Check(editor.Build().Application.ErpArticles.UnitBindings.Count==0,"Deleted dictionary binding survived.");
         return Task.CompletedTask;
     }
-    public static Task ProfileCompatibility() {
+    public static Task PrinterSettingsWithoutTemplate() {
         var options=EquipmentSettingsChecks.Options(simulation:false);options.ConnectionString="";options.LocalSqlConnectionString="Server=localhost;Database=PackLabelling;User Id=app;Password=fixture-only;TrustServerCertificate=True";
         foreach(var marker in options.Markers){marker.TemplateFile="label.prn";marker.Transport="Tcp";}
-        var roll=options.Markers.Single(m=>m.Id==MarkerId.Roll);roll.Transport="WindowsDriver";roll.WindowsPrinterName="PM43";roll.WindowsDpi=300;roll.TemplateFile="roll.mxl";roll.MxlProfileFile="roll.json";
-        var value=RegisteredApplicationSettings.From(options);options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=203,Language="WindowsDriver"},WireJson.Options);
-        bool rejected=false;try{value.Validate();}catch(InvalidDataException){rejected=true;}Check(rejected,"A Windows queue and MXL profile with different DPI were saved.");
-        options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=300,Language="Fingerprint"},WireJson.Options);
-        rejected=false;try{value.Validate();}catch(InvalidDataException){rejected=true;}Check(rejected,"A raw printer language was saved for WindowsDriver.");
-        options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=300,Language="WindowsDriver"},WireJson.Options);value.Validate();
-        Check(options.MxlProfiles.Count==1,"Validated profiles were lost.");return Task.CompletedTask;
+        var roll=options.Markers.Single(m=>m.Id==MarkerId.Roll);roll.Transport="WindowsDriver";roll.WindowsPrinterName="PM43";roll.WindowsDpi=300;
+        var value=RegisteredApplicationSettings.From(options);
+        value.Validate(); // Legacy PRN on the marker does not determine the chosen article's layout.
+        roll.TemplateFile="";roll.MxlProfileFile="";
+        options.MxlProfiles["roll.json"]=JsonSerializer.Serialize(new LabelProfile{Dpi=203,Language="Fingerprint"},WireJson.Options);
+        value.Validate();
+        Check(roll.WindowsPrinterName=="PM43"&&options.MxlProfiles.Count==1,"Saving hardware settings lost queues or article profiles.");
+        return Task.CompletedTask;
+    }
+    public static async Task RestartServiceRequiresIdle() {
+        var state=new RuntimeState(new EquipmentOptions{Simulation=true});
+        var commands=new OperatorCommands(state,new SimulationRepository(),[]);
+        Task<UiReply> Restart()=>commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.RestartEquipmentService),default);
+        Check(ApplicationConfigurationPolicy.RequiresAdministrator(CommandKind.RestartEquipmentService),"Service restart lost its administrative permission check.");
+        Check(state.TryReserveMarker(MarkerId.Roll),"Could not simulate a running marking job.");
+        Check(!(await Restart()).Accepted&&!state.ConfigurationBlocked,"An active marker allowed service shutdown.");
+        state.Marker(MarkerId.Roll,view=>view with {Busy=false});
+        Check(state.MarkingEnabled(MarkerId.Roll),"The test must restart while marking is enabled and idle.");
+        Check((await Restart()).Accepted&&state.ConfigurationBlocked,"An idle service could not be restarted.");
     }
 
 }

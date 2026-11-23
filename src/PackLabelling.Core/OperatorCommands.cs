@@ -18,6 +18,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.ReadSelectedTemplatePreview)return ReadSelectedTemplateAsync(request,ct);
         if(request.Kind==CommandKind.ReadArticlePreview)return ReadArticlePreviewAsync(request,ct);
         if(request.Kind==CommandKind.ListLocalBatches)return ListBatchesAsync(request,ct);
+        if(request.Kind==CommandKind.ReadCurrentErpBatch)return ReadCurrentErpBatchAsync(request,ct);
+        if(request.Kind==CommandKind.AddLocalBatch)return AddLocalBatchAsync(request,ct);
         if(request.Kind==CommandKind.ReadPlcTrace)
             return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot(),
                 PlcTrace:state.PlcTrace.Read(request.PlcId,request.TraceSession,request.TraceAfter)));
@@ -51,6 +53,22 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             return new(request.Id,true,"",state.Snapshot(),Batches:page);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
+    private async Task<UiReply> ReadCurrentErpBatchAsync(UiRequest request,CancellationToken ct) {
+        try {
+            if(repository is not ArticleProductionRepository articles)throw new InvalidOperationException("Удалённая БД не настроена.");
+            var product=await articles.ReadCurrentErpBatchAsync(ct);
+            return new(request.Id,true,"",state.Snapshot(),CurrentErpBatch:product);
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
+    }
+    private async Task<UiReply> AddLocalBatchAsync(UiRequest request,CancellationToken ct) {
+        try {
+            if(repository is not ArticleProductionRepository articles)throw new InvalidOperationException("Таблица партий недоступна.");
+            if(!int.TryParse(request.BatchNumber,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int number)||
+                request.BatchDate is not {} date)throw new ArgumentException("Укажите номер и дату партии.");
+            await articles.AddLocalBatchAsync(request.ProductEkn?.Trim()??"",number,date,ct);
+            return new(request.Id,true,"Партия добавлена.",state.Snapshot());
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
+    }
     private async Task<UiReply> ReadWindowsPrintersAsync(UiRequest request,CancellationToken ct) {
         try {
             if(windowsPrinters is null)throw new InvalidOperationException("Служба не предоставляет список принтеров Windows.");
@@ -78,9 +96,12 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind==CommandKind.StopForSettings) {
-                using var change=state.BeginConfigurationChange();state.ConfigurationSaved();
-                state.Log("Настройки","Служба останавливается для сохранения параметров администратором.","Останов");
+            if(r.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService) {
+                bool settingsStop=r.Kind==CommandKind.StopForSettings;
+                using var change=state.BeginConfigurationChange(requireMarkingStopped:settingsStop);
+                state.ConfigurationSaved();
+                state.Log("Настройки",settingsStop?"Служба останавливается для сохранения параметров администратором.":
+                    "Служба останавливается для перезапуска.","Останов");
             } else if(r.Kind==CommandKind.SaveApplicationSettings) {
                 if(applicationConfiguration is null)throw new InvalidOperationException("Полные настройки не поддерживаются этой службой.");
                 using var change=state.BeginConfigurationChange();
@@ -221,9 +242,10 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
-                if(r.Kind is CommandKind.Print or CommandKind.Apply) {
-                    if(r.Kind==CommandKind.Print&&state.Batches?.AdmissionReason(snapshot.Product) is {} batchReason)throw new InvalidOperationException(batchReason);
-                    options?.Validate();
+                if(r.Kind==CommandKind.Print) {
+                    if(snapshot.Markers.Single(m=>m.Id==id).CanApply)
+                        throw new InvalidOperationException("Сначала снимите или нанесите этикетку с подушки.");
+                    if(state.Batches?.AdmissionReason(snapshot.Product) is {} batchReason)throw new InvalidOperationException(batchReason);
                     var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
                     if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&offered.ProductCode.Trim()!=snapshot.Product.Code.Trim()) {
@@ -231,14 +253,12 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                         throw new InvalidOperationException("Смените партию: код продукта линии не совпадает с выбранным.");
                     }
                     if(snapshot.BatchChanges?.Any(x=>x.Kind==kind)==true)throw new InvalidOperationException("Смените партию перед печатью.");
-                    if(snapshot.Plcs.Where(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine)||kind==UnitKind.Pallet&&p.Role==PlcRole.PalletSide2Line)
-                        .Any(p=>state.Frame(p.Id) is {Request:true}))throw new InvalidOperationException("Линия запрашивает автоматическую маркировку. Ручная печать и нанесение заблокированы.");
                 }
                 if(r.Kind==CommandKind.Reset&&snapshot.Markers.Single(m=>m.Id==id).CanApply)throw new InvalidOperationException("Завершите нанесение или снимите и проверьте подготовленную этикетку перед сбросом.");
-                if(r.Kind==CommandKind.Apply&&!snapshot.Markers.Single(m=>m.Id==id).CanApply)throw new InvalidOperationException("Нет разрешённого отпечатка для нанесения.");
-                var role=id==MarkerId.Roll?PlcRole.RollApplicator:id==MarkerId.PalletSide1?PlcRole.PalletSide1Applicator:PlcRole.PalletSide2Applicator;
-                state.RequirePlc(snapshot.Plcs.Single(p=>p.Role==role).Id);
+                if(r.Kind==CommandKind.Apply&&!snapshot.Markers.Single(m=>m.Id==id).ManualLabelReady)
+                    throw new InvalidOperationException("На подушке нет этикетки ручной печати.");
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
+                if(r.Kind==CommandKind.Print&&unit is null)throw new InvalidOperationException("Нет данных изделия.");
                 if(unit is not null&&r.Kind is (CommandKind.Print or CommandKind.Apply)) {
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(unit.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
                     if(line is not null&&state.Frame(line.Id) is {Request:true} offered) {
@@ -249,8 +269,16 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 }
                 if(r.Kind!=CommandKind.Reset&&unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
                 if(r.Kind==CommandKind.Print&&unit is not null) {
+                    var fields=unit.LabelFields?.ToBuilder()??System.Collections.Immutable.ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
+                    string? qrEnabled=fields.GetValueOrDefault("QREnabled");
+                    if(qrEnabled=="1"||string.Equals(qrEnabled,"true",StringComparison.OrdinalIgnoreCase)) {
+                        fields["УникКод"]=OfflineQrCode.Generate(fields.GetValueOrDefault("QRSiteAddress"),fields.GetValueOrDefault("QRManufacturer"),
+                            state.Clock.GetUtcNow(),options?.ErpArticles.OfflineQr??new());
+                        QrRules.BindVariablePart(fields);
+                    }
                     unit=unit with{LabelFields=state.FreezeArticleLayout(id,unit.Product.Code,
-                        unit.LabelFields??System.Collections.Immutable.ImmutableSortedDictionary<string,string>.Empty)};
+                        fields.ToImmutable())};
+                    _markers[id].ValidateTemplate(unit);
                 }
                 var action=r.Kind switch {
                     CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,

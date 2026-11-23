@@ -14,6 +14,22 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
     private readonly Dictionary<Guid,DateTimeOffset> _retry=new();
     public event Action? PreviewReceived;
     public LabelPreviewImage? CachedPreview(Guid id)=>_images.GetValueOrDefault(id);
+    internal async Task<ProductData?> ReadCurrentErpBatchAsync(CancellationToken ct) {
+        var request=new UiRequest(Guid.NewGuid(),CommandKind.ReadCurrentErpBatch);
+        UiReply reply;
+        if(_formTest is not null)reply=_formTest.Handle(request);
+        else {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(4500);
+            using var pipe=new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
+            await pipe.ConnectAsync(timeout.Token);
+            await PipeWire.WriteAsync(pipe,request,timeout.Token);
+            reply=await PipeWire.ReadAsync<UiReply>(pipe,timeout.Token);
+            if(reply.Id!=request.Id)throw new InvalidDataException("Ответ службы не соответствует запросу.");
+        }
+        if(!reply.Accepted)throw new InvalidDataException(reply.Message);
+        return reply.CurrentErpBatch;
+    }
     public async Task<LabelPreviewImage> GetPreviewAsync(Guid id,CancellationToken ct) {
         if(_images.TryGetValue(id,out var cached))return cached;
         var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Preview,JobId:id),ct);
@@ -35,7 +51,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         await _gate.WaitAsync(ct);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(request.Kind==CommandKind.ListWindowsPrinters?5000:request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings or CommandKind.ListLocalArticles or CommandKind.ListArticleTemplates or CommandKind.CreateManualArticle or CommandKind.ReadArticleForEdit or CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle or CommandKind.SaveApplicationSettings?15000:
-            request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct?10000:3000);
+            request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct or CommandKind.AddLocalBatch?10000:3000);
         try {
             if(_pipe is null||!_pipe.IsConnected) {
                 _pipe?.Dispose();_pipe=new(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);

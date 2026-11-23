@@ -28,7 +28,7 @@ internal static class Theme {
     };
     public static Label Value(string text)=>new RoundedValue{Text=text,Font=Font(24),ForeColor=Color.White,BackColor=Blue,
         AutoEllipsis=true,TextAlign=ContentAlignment.MiddleCenter};
-    public static Button Button(string text)=>new RoundedButton {
+    public static RoundedButton Button(string text)=>new() {
         Text=text,Font=ActionFont,ForeColor=Color.White,BackColor=Blue,FlatStyle=FlatStyle.Flat,Height=56,
         Cursor=Cursors.Hand,UseVisualStyleBackColor=false,FlatAppearance={BorderSize=0}
     };
@@ -38,6 +38,7 @@ internal static class Theme {
         path.AddArc(bounds.X,bounds.Y,d,d,180,90);path.AddArc(bounds.Right-d,bounds.Y,d,d,270,90);
         path.AddArc(bounds.Right-d,bounds.Bottom-d,d,d,0,90);path.AddArc(bounds.X,bounds.Bottom-d,d,d,90,90);path.CloseFigure();return path;
     }
+    internal static Color NavigationFill(bool selected,bool hovered=false)=>selected?Canvas:hovered?ButtonHover:InactiveTab;
     public static void Round(Control control) {
         if(control.Width<2||control.Height<2)return;
         using var path=Outline(new(0,0,control.Width,control.Height));var previous=control.Region;
@@ -46,6 +47,11 @@ internal static class Theme {
 }
 internal sealed class RoundedButton : Button {
     private bool _hover;
+    private Color? _activityColor;
+    internal void ShowActivity(Color? color) {
+        if(_activityColor==color)return;
+        _activityColor=color;Invalidate();
+    }
     public RoundedButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     protected override void OnMouseEnter(EventArgs e){_hover=true;Invalidate();base.OnMouseEnter(e);}
@@ -53,9 +59,9 @@ internal sealed class RoundedButton : Button {
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Theme.Outline(new(0,0,Width-1,Height-1));
-        using var fill=new SolidBrush(!Enabled?Theme.Edge:_hover?Theme.ButtonHover:BackColor);
+        using var fill=new SolidBrush(_activityColor??(!Enabled?Theme.Edge:_hover?Theme.ButtonHover:BackColor));
         using var edge=new Pen(Theme.Edge);e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(edge,path);
-        TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(ClientRectangle,-4,-2),Enabled?ForeColor:Color.FromArgb(105,105,105),
+        TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(ClientRectangle,-4,-2),Enabled||_activityColor.HasValue?ForeColor:Color.FromArgb(105,105,105),
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|(Text.Contains('\n')?TextFormatFlags.WordBreak:TextFormatFlags.SingleLine));
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-6,-6));
     }
@@ -101,7 +107,7 @@ internal sealed class NavigationTab : Button {
         path.AddLine(0,Height,0,8);path.AddArc(0,0,16,16,180,90);
         path.AddLine(8,0,Width-9,0);path.AddArc(Width-17,0,16,16,270,90);
         path.AddLine(Width-1,8,Width-1,Height);path.CloseFigure();
-        using var fill=new SolidBrush(_selected?Theme.Canvas:_hover?Theme.ButtonHover:Theme.InactiveTab);
+        using var fill=new SolidBrush(Theme.NavigationFill(_selected,_hover));
         e.Graphics.FillPath(fill,path);
         TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,!Enabled?Color.Silver:_selected?Theme.Ink:Color.White,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);

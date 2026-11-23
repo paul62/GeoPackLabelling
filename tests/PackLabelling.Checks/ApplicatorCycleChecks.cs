@@ -101,6 +101,7 @@ internal static class ApplicatorCycleChecks {
         f.LinePlcs[UnitKind.Roll].Ready=false;f.LinePlcs[UnitKind.Roll].ProductCode="100241  ";
         await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);
+        Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).ManualLabelReady,"An automatic label appeared eligible for manual application.");
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Preparations==1);
         await Task.Delay(150);Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Preparation automatically applied the label.");
         f.State.SetRunning(false);
@@ -112,6 +113,31 @@ internal static class ApplicatorCycleChecks {
         f.LinePlcs[UnitKind.Roll].ApplyRequest=true;
         await Eventually(()=>f.LinePlcs[UnitKind.Roll].Completions==1);
         Check(f.Plcs[MarkerId.Roll].Applications==1&&f.Repository.Jobs.Single().Stage==JobStage.Applied,"Matching apply request did not complete exactly once.");
+    }
+    public static async Task ManualPrintAndApply() {
+        await using var f=new Fixture();await f.Start();
+        f.State.SetDatabase(true);
+        var fields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>()
+            .Add("QREnabled","1").Add("QRSiteAddress","01").Add("QRManufacturer","02");
+        f.State.SetProduct(f.Roll.Product);
+        f.State.SetUnit(f.Roll with{LabelFields=fields});
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
+        Task<UiReply> Send(CommandKind kind)=>commands.ExecuteAsync(new(Guid.NewGuid(),kind,MarkerId.Roll),default);
+        bool Ready()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll) is {Busy:false,ManualLabelReady:true};
+        Check(!(await Send(CommandKind.Apply)).Accepted,"Manual apply started without a label.");
+        for(int i=0;i<2;i++) {
+            var print=await Send(CommandKind.Print);
+            Check(print.Accepted,"Manual print was rejected: "+print.Message);
+            await Eventually(Ready);
+            if(i==0) {
+                Check((await Send(CommandKind.Apply)).Accepted,"A confirmed manual label could not be applied.");
+                await Eventually(()=>!f.State.AnyBusy&&f.Repository.Jobs.Single().Stage==JobStage.Applied);
+            }
+        }
+        Check(f.Repository.Jobs.Select(job=>job.Unit.LabelFields!["УникКод"]).Distinct().Count()==2,"Manual reprint reused a QR.");
+        f.Plcs[MarkerId.Roll].ClearLabel();
+        await Eventually(()=>!Ready());
+        Check(!(await Send(CommandKind.Apply)).Accepted,"Manual apply started after losing the label.");
     }
     public static async Task EarlyApplyTimeout() {
         foreach(bool printing in new[]{false,true}) {

@@ -94,10 +94,6 @@ public sealed class EquipmentOptions {
             if (!Simulation && m.Transport == "Ftp" && (string.IsNullOrWhiteSpace(m.RemotePath) || m.RemotePath.Contains("REPLACE") || string.IsNullOrWhiteSpace(m.UserEnvironment) || string.IsNullOrWhiteSpace(m.PasswordEnvironment)))
                 throw new ArgumentException($"Configure FTP path and credential environment names for {m.Id}.");
             if (m.Transport is not ("Ftp" or "Tcp" or "WindowsDriver")) throw new ArgumentException("Transport must be Ftp, Tcp or WindowsDriver.");
-            if(m.Transport=="WindowsDriver"&&!string.IsNullOrWhiteSpace(m.TemplateFile)&&!Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Для печати через драйвер Windows требуется .mxl макет.");
-            if(!Simulation && Path.GetExtension(m.TemplateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(m.MxlProfileFile))
-                throw new ArgumentException("Configure MxlProfileFile for "+m.Id+".");
         }
     }
     public void ValidateStationIdentity() {

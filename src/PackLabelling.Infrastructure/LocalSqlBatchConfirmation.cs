@@ -33,6 +33,19 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         await tx.CommitAsync(ct);
         return new(total,offset,rows.ToArray());
     }
+    public async Task AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct) {
+        await using var c=await OpenAsync(ct);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await LockArticleCatalogAsync(c,tx,ct);
+        var article=await ReadArticleInTransactionAsync(c,tx,ekn,ct,locked:true);
+        if(article is null) {
+            if(articleToImport?.Ekn!=ekn)throw new KeyNotFoundException("Артикул с EKN "+ekn+" не найден.");
+            article=articleToImport;
+            await StoreArticleInTransactionAsync(c,tx,article,null,ct);
+        }
+        await StoreBatchAsync(c,tx,article,number,date,null,ct);
+        await tx.CommitAsync(ct);
+    }
     public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false) {
         if(confirmation.Version!=1||confirmation.StationId!=_stationId||confirmation.Product.Code!=expected.Code||
             (confirmation.ProductEkn is not null&&confirmation.ProductEkn!=expected.Ekn))

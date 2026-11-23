@@ -9,6 +9,10 @@ internal sealed class StatusIndicator:Control {
     private Color _color=Color.DarkOrange;
     internal StatusIndicator(StatusGlyph glyph) {
         _glyph=glyph;DoubleBuffered=true;AccessibleRole=AccessibleRole.Indicator;
+        if(glyph==StatusGlyph.Service) {
+            SetStyle(ControlStyles.StandardClick|ControlStyles.StandardDoubleClick,true);
+            Cursor=Cursors.Hand;
+        }
         AccessibleName=glyph switch{StatusGlyph.Service=>"Служба",StatusGlyph.Mode=>"Режим",StatusGlyph.LocalDatabase=>"Локальная база",_=>"ERP база"};
     }
     internal void ShowState(string description,Color color) {

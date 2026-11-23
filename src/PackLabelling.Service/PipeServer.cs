@@ -52,7 +52,7 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 } catch(UnauthorizedAccessException) { }
                 var reply=requiresAdmin&&!administrator?new UiReply(request.Id,false,"Эта операция доступна только администратору компьютера.",state.Snapshot()):await commands.ExecuteAsync(request,timeout.Token);
                 await PipeWire.WriteAsync(pipe,reply,timeout.Token);
-                if(request.Kind==CommandKind.StopForSettings&&reply.Accepted){ShutdownRequested?.Invoke();return;}
+                if(reply.Accepted&&request.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService){ShutdownRequested?.Invoke();return;}
             }
         } catch(Exception ex) when(ex is IOException or OperationCanceledException or System.Text.Json.JsonException or InvalidDataException){ }
         catch(Exception ex){state.Log("Интерфейс",ex.Message,"Ошибка");}

@@ -82,6 +82,17 @@ internal static class S7ProtocolChecks {
         var cleared=data.Value("HMI_CMD");
         Check(requests.All(name=>!cleared.Get<bool>(name))&&cleared.Get<byte>("CommandCode")==3,
             "Reset did not release latched manual output requests.");
+        data.Set(data.Value("HMI_STS").With(("ServiceModeActive",true)));
+        data.Set(cleared.With(("ManualBlow",true),("ManualVacuum",true),("ManualBack",true)));
+        await plc.SetServiceOutputAsync("Вперёд",true,default);
+        var down=data.Value("HMI_CMD");
+        Check(down.Get<bool>("ManualForward")&&!down.Get<bool>("ManualBack")&&!down.Get<bool>("ManualBlow")&&down.Get<bool>("ManualVacuum"),
+            "Service descent did not clear upward hold and air assist requests.");
+        data.Set(down.With(("ManualBlow",true)));
+        await plc.SetServiceOutputAsync("Назад",true,default);
+        var up=data.Value("HMI_CMD");
+        Check(up.Get<bool>("ManualBack")&&!up.Get<bool>("ManualForward")&&!up.Get<bool>("ManualVacuum")&&up.Get<bool>("ManualBlow"),
+            "Service return did not clear descent and vacuum requests.");
         foreach(string endpoint in new[]{"opc.tcp://127.0.0.1:4840","s7://127.0.0.1:102/path","s7://0.0.0.0:102"}) {
             var options=S7Checks.Options();options.EndpointUrl=endpoint;await Reject(()=>{options.ValidateConnection();return Task.CompletedTask;});
         }

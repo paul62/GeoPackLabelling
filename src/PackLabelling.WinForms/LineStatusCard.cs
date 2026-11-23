@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
 internal sealed class LineStatusCard : BorderPanel {
-    internal const int CardWidth=256,CardHeight=72;
+    internal const int CardWidth=256,CardHeight=84;
     private static readonly Font RequestFont=Theme.Font(14);
     private readonly Label _title;
     private readonly Label _connection=Theme.Label("НЕТ СВЯЗИ",14,true);
@@ -56,22 +56,21 @@ internal sealed class LineStatusCard : BorderPanel {
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_title is null)return;
         const int inset=8,gap=6;
-        int width=Math.Max(1,ClientSize.Width-2*inset),half=width/2,right=inset+half;
+        int width=Math.Max(1,ClientSize.Width-2*inset),half=width/2;
         int connectionWidth=Math.Min(110,half),eknLeft=inset+connectionWidth+gap;
         _title.SetBounds(inset,2,width,16);
         _connection.SetBounds(inset,19,connectionWidth,18);
         _ekn.SetBounds(eknLeft,19,width-connectionWidth-gap,18);
-        _cpu.SetBounds(inset,37,width,16);
-        _prepare.SetBounds(inset,53,half-gap,18);
-        _apply.SetBounds(right,53,width-half,18);
+        _cpu.SetBounds(inset,37,CpuIndicators.PreferredWidth,CpuIndicators.PreferredHeight);
+        int requestsLeft=_cpu.Right+gap;
+        int requestsWidth=ClientSize.Width-inset-requestsLeft;
+        _prepare.SetBounds(requestsLeft,_cpu.Top+CpuIndicators.Inset,requestsWidth,CpuIndicators.RowHeight);
+        _apply.SetBounds(requestsLeft,_prepare.Bottom,requestsWidth,CpuIndicators.RowHeight);
     }
 
     internal void CheckLayout() {
         LayoutAudit.Check(this);
-        LayoutAudit.Check(_cpu);
-        var columns=_cpu.Controls.OfType<SignalLamp>().Select(lamp=>_cpu.Left+lamp.Left);
-        if(!columns.SequenceEqual(new[]{_prepare.Left,_apply.Left}))
-            throw new InvalidOperationException("CPU and request indicators do not share the same columns.");
+        _cpu.CheckLayout();
     }
 
     internal static void CheckRequestDisplay() {
