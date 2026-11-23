@@ -97,7 +97,9 @@ internal static class EquipmentSettingsChecks {
         f.Store.BeforeSave=async()=>{started.SetResult();await finish.Task;};
         var saving=f.Manager.SaveAsync(Values(f.Options),0,default);await started.Task;
         Check(f.State.Snapshot().Configuration?.Changing==true&&!f.State.TryReserveMarker(MarkerId.Roll)&&f.State.TryBeginLine(UnitKind.Pallet) is null,"A DB write did not reserve configuration admission.");
-        await Fails<InvalidOperationException>(()=>{f.State.SetMarking(UnitKind.Roll,true);return Task.CompletedTask;});
+        f.State.SetMarking(UnitKind.Roll,true);
+        Check(f.State.MarkingEnabled(UnitKind.Roll)&&!f.State.TryReserveMarker(MarkerId.Roll),
+            "Changing the mode during configuration allowed printing.");
         finish.SetResult();var result=await saving;
         Check(result.RestartRequired&&f.State.Snapshot().Configuration is {Changing:false,RestartRequired:true},"The configuration write lease was not released into a safe pending state.");
     }

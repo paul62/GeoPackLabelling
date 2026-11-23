@@ -41,6 +41,7 @@ internal sealed class MainForm : Form {
     private readonly Panel _markerRow=new(){BackColor=Theme.Canvas};
     private readonly Label[] _statusLabels=Enumerable.Range(0,7).Select(_=>Theme.Label("—",18)).ToArray();
     private readonly StatusIndicator[] _statusIcons=Enum.GetValues<StatusGlyph>().Select(g=>new StatusIndicator(g)).ToArray();
+    private readonly ContextMenuStrip _localDatabaseActions=new();
     private readonly DataGridView _grid=new();
     private readonly Panel _rollRecoveryPanel=new(){BackColor=Theme.Widget};
     private Guid? _shownRecoveryPrompt;
@@ -151,6 +152,12 @@ internal sealed class MainForm : Form {
         _journal.Controls.AddRange([_journalTitle,_grid,_rollRecoveryPanel]);_status.Controls.AddRange(_statusLabels);
         _status.Controls.AddRange(_statusIcons);
         _statusIcons[0].DoubleClick+=async(_,_)=>await StartOrRestartServiceAsync(pipeName);
+        _statusIcons[2].ContextMenuStrip=_localDatabaseActions;
+        _localDatabaseActions.Opening+=(_,e)=>e.Cancel=_online||!(_client.IsFormTest||WindowsRegistrySettings.IsAdministrator);
+        _localDatabaseActions.Items.Add("Восстановить доступ к локальной базе",null,async(_,_)=>{
+            SetTab(4);
+            await _settings.RecoverLocalAccessAsync();
+        });
         for(int i=0;i<4;i++)_statusLabels[i].Visible=false;
         _statusLabels[6].TextAlign=ContentAlignment.MiddleRight;
         _rollRecoveryPanel.Controls.AddRange([_rollRecoveryTitle,_rollRecoveryMessage,_retryApplication,_manualApplied]);
@@ -477,7 +484,7 @@ internal sealed class MainForm : Form {
     }
     private void UpdateMarkingCheckBox(MarkingCheckBox box,MarkerId marker,UiSnapshot? snapshot) {
         box.ObserveMode(snapshot?.Marking?.IsEnabled(marker)!=false,snapshot?.Marking?.IsDisablePending(marker)==true);
-        box.Enabled=_online&&!_sending&&!box.Pending&&snapshot?.Marking is not null&&snapshot.Configuration?.Blocked!=true;
+        box.Enabled=_online&&!box.RequestInFlight;
     }
     private void UpdateService(UiSnapshot s) {
         if(_selectedTab!=5)return;
@@ -587,8 +594,8 @@ internal sealed class MainForm : Form {
         _snapshotRevision=snapshot.Revision;_snapshot=snapshot;Render();
     }
     private async Task ChangeMarkingAsync(MarkerId marker,MarkingCheckBox box) {
-        if(!_online||_sending||box.Pending)return;
-        bool enabled=box.BeginChange();_sending=true;Render();
+        if(!_online||box.RequestInFlight)return;
+        bool enabled=box.BeginChange();Render();
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SetMarking,Marker:marker,UnitKind:marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,Enabled:enabled),_stop.Token);
             if(IsDisposed)return;ObserveSnapshot(reply.Snapshot);
@@ -596,7 +603,7 @@ internal sealed class MainForm : Form {
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
           catch(Exception){if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Переключение не подтверждено: нет ответа службы. Проверьте состояние и журнал перед повтором.");}
         finally {
-            if(!IsDisposed){box.EndChange(_snapshot?.Marking?.IsEnabled(marker)!=false,_snapshot?.Marking?.IsDisablePending(marker)==true);_sending=false;Render();}
+            if(!IsDisposed){box.EndChange(_snapshot?.Marking?.IsEnabled(marker)!=false,_snapshot?.Marking?.IsDisablePending(marker)==true);Render();}
         }
     }
     // Render the actual child controls at their layout bounds. A CI desktop can clamp a top-level
@@ -751,7 +758,7 @@ internal sealed class MainForm : Form {
         }
     }
     protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_stop.Cancel();_clock.Stop();_client.Dispose();base.OnFormClosed(e);}
-    protected override void Dispose(bool disposing){if(disposing){_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_localDatabaseActions.Dispose();_clock.Dispose();_stop.Cancel();_client.Dispose();}base.Dispose(disposing);}
 }
 
 

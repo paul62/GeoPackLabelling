@@ -40,14 +40,15 @@ internal static class CheckboxControlChecks {
     public static Task ConfigurationAndEnableFailure() {
         var state=State();state.SetMarking(UnitKind.Roll,false);state.SetMarking(UnitKind.Pallet,false);
         state.Plc("roll",null);
-        bool denied=false;try{state.SetMarking(UnitKind.Roll,true);}catch(InvalidOperationException){denied=true;}
-        Check(denied&&!state.MarkingEnabled(UnitKind.Roll),"Rejected rearm published an enabled mode.");
+        state.SetMarking(UnitKind.Roll,true);
+        Check(state.MarkingEnabled(UnitKind.Roll)&&!state.AutomaticEnabled(UnitKind.Roll),"Unavailable PLC prevented setting the mode or allowed production.");
+        state.SetMarking(UnitKind.Roll,false);
         using(state.BeginConfigurationChange()) {
-            denied=false;try{state.SetMarking(UnitKind.Pallet,true);}catch(InvalidOperationException){denied=true;}
-            Check(denied&&!state.Running,"A configuration lease allowed checkbox admission.");
+            state.SetMarking(UnitKind.Pallet,true);
+            Check(state.MarkingEnabled(UnitKind.Pallet)&&!state.Running,"A configuration lease prevented setting the mode or admitted production.");
         }
         Feed(state,"roll");state.SetMarking(UnitKind.Roll,true);Rearm(state,UnitKind.Roll);
-        denied=false;try{using var change=state.BeginConfigurationChange();}catch(InvalidOperationException){denied=true;}
+        bool denied=false;try{using var change=state.BeginConfigurationChange();}catch(InvalidOperationException){denied=true;}
         Check(denied,"Settings changed while roll marking was enabled.");
         var station=new RuntimeState(new(){Simulation=true,Plcs=[
             new(){Id="winder",Role=PlcRole.RollLine},new(){Id="roll-app",Role=PlcRole.RollApplicator}
@@ -56,12 +57,10 @@ internal static class CheckboxControlChecks {
         Feed(station,"winder");
         station.Plc("roll-app",new(0,false,true,false,false,0,0,0,true,2,1),
             new(PlcExecutionState.AwaitingHeartbeat,station.Clock.GetTimestamp(),station.Clock.GetUtcNow(),"ФБ вернул PcHeartbeatHealthy=FALSE."));
-        string? blocker=null;
-        try{station.SetMarking(UnitKind.Roll,true);}catch(InvalidOperationException failure){blocker=failure.Message;}
-        Check(!station.MarkingEnabled(UnitKind.Roll)&&blocker?.Contains("roll-app")==true&&
-              blocker.Contains("нет связи")&&!blocker.Contains("winder")&&
+        station.SetMarking(UnitKind.Roll,true);
+        Check(station.MarkingEnabled(UnitKind.Roll)&&!station.AutomaticEnabled(UnitKind.Roll)&&
               station.Snapshot().Plcs.Single(p=>p.Id=="roll-app").Error?.Contains("PcHeartbeatHealthy=FALSE")==true,
-            "A readable but unqualified applicator was not identified as the checkbox blocker.");
+            "An unqualified applicator admitted production or lost its diagnostic.");
         station.Plc("roll-app",new(0,false,true,false,false,0,0,0,true,3,1){ServiceModeActive=true},
             new(PlcExecutionState.Running,station.Clock.GetTimestamp(),station.Clock.GetUtcNow(),null));
         station.SetMarking(UnitKind.Roll,true);

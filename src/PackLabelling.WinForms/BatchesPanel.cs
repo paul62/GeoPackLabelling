@@ -9,7 +9,7 @@ internal sealed class BatchesPanel : UserControl {
     private readonly Button _previous=Theme.Button("НАЗАД"),_next=Theme.Button("ДАЛЕЕ"),_refresh=Theme.Button("ОБНОВИТЬ");
     private readonly Button _add=Theme.Button("ДОБАВИТЬ ПАРТИЮ");
     private readonly BorderPanel _erp=new(){Name="CurrentErpBatch"};
-    private readonly Label _erpTitle=Theme.Label("ТЕКУЩАЯ ПАРТИЯ · УДАЛЁННАЯ БД",16,true),_erpBatch=Theme.Label("—",18);
+    private readonly Label _erpTitle=Theme.Label("Текущая партия в 1С",16,true),_erpBatch=Theme.Label("—",18);
     private readonly System.Windows.Forms.Timer _erpTimer=new(){Interval=10000};
     private readonly Label _status=Theme.Label("",16);
     private readonly DataGridView _grid=new() {

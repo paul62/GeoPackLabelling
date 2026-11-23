@@ -68,7 +68,7 @@ var cases=new (string,Func<Task>)[] {
     ("PC status failures abort and pallet DB areas remain isolated",PcStatusChecks.FailuresAndAreas),
     ("PC mode separates checkbox groups from automatic pause",PcStatusChecks.ModeProjection),
     ("Checkboxes independently control automatic admission and require explicit fault recovery",CheckboxControlChecks.IndependentAdmissionAndRecovery),
-    ("Checkbox rearm and configuration changes fail without publishing an enabled mode",CheckboxControlChecks.ConfigurationAndEnableFailure),
+    ("The checkbox changes mode without bypassing production readiness",CheckboxControlChecks.ConfigurationAndEnableFailure),
     ("An idle reset is executed while marking is disabled and never prints",CheckboxControlChecks.ResetWithMarkingDisabled),
     ("PRN preview reconstructs exact raster pixels and rejects unknown commands",FilePreviewChecks.PrnRoundTrip),
     ("Opening an MXL file preserves source bytes and renders without printing",FilePreviewChecks.MxlReadOnly),
@@ -190,13 +190,16 @@ static async Task MarkingSwitches() {
     Check(f.Printers.Values.All(p=>p.Calls==0),"Disabled pallet produced output.");
     Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"roll-enabled",f.Roll,out var printed),"Pallet disable blocked rolls.");
     await printed.WaitAsync(TimeSpan.FromSeconds(3));
-    Check(!(await Toggle(UnitKind.Roll,false)).Accepted,"Disable discarded a pending printed roll.");
-    Check(f.State.Snapshot().Marking is {RollEnabled:true,PalletEnabled:false},"Rejected change altered marking state.");
+    Check((await Toggle(UnitKind.Roll,false)).Accepted,"Disable was rejected while a label was held.");
+    Check(f.State.Snapshot().Marking is {RollEnabled:true,RollDisablePending:true,PalletEnabled:false},"Disable did not retain the held label.");
     await Eventually(()=>!f.State.AnyBusy);
     Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.ApplyLast,"finish-roll",null,out var applied),"Pending roll could not be completed.");
     await applied.WaitAsync(TimeSpan.FromSeconds(3));await Eventually(()=>!f.State.AnyBusy);
+    Check((await Toggle(UnitKind.Roll,true)).Accepted,"Roll re-enable was rejected.");
     using(var held=f.State.TryBeginLine(UnitKind.Roll)) {
-        Check(!(await Toggle(UnitKind.Roll,false)).Accepted,"Disable raced a line request before its markers were queued.");
+        Check(held is not null,"No line request was admitted.");
+        Check((await Toggle(UnitKind.Roll,false)).Accepted&&f.State.Snapshot().Marking is {RollDisablePending:true},
+            "Disable was not deferred for the admitted line request.");
         Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SelectProduct,ProductCode:"100241"),default)).Accepted,"Product changed while a line request was admitted before marker queuing.");
     }
     Check((await Toggle(UnitKind.Roll,false)).Accepted,"Idle roll disable rejected.");
@@ -205,8 +208,8 @@ static async Task MarkingSwitches() {
     await done.WaitAsync(TimeSpan.FromSeconds(3));
     Check(f.Printers[MarkerId.Roll].Calls==1&&f.Plcs[MarkerId.Roll].Applications==1,"Roll switch caused duplicate work.");
     var failure=new RuntimeState(new(),saveMarking:_=>throw new IOException("Injected save failure"));
-    try{failure.SetMarking(UnitKind.Roll,false);throw new Exception("Save failure was swallowed.");}catch(IOException){}
-    Check(failure.MarkingEnabled(UnitKind.Roll),"Unpersisted state was acknowledged.");
+    failure.SetMarking(UnitKind.Roll,false);
+    Check(!failure.MarkingEnabled(UnitKind.Roll),"A persistence failure prevented changing the live mode.");
     var restored=new RuntimeState(new(),marking:new(false,true));Check(!restored.MarkingEnabled(UnitKind.Roll)&&restored.MarkingEnabled(UnitKind.Pallet),"Saved modes did not restore independently.");
 }
 static async Task AutomaticMarkingSwitches() {

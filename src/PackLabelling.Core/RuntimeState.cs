@@ -253,7 +253,12 @@ public sealed class RuntimeState {
     }}
     private bool Enabled(UnitKind kind)=>MarkersFor(kind).Any(_marking.IsEnabled);
     private bool CanChangeMarking(UnitKind kind)=>!ConfigurationBlocked&&_lineOperations[kind]==0&&MarkersFor(kind).All(CanChangeMarker);
-    private bool CanChangeMarker(MarkerId marker)=>!ConfigurationBlocked&&!_lineMarkers.Contains(marker)&&!_markers[marker].Busy&&!_markers[marker].CanApply;
+    private bool CanChangeMarker(MarkerId marker)=>!ConfigurationBlocked&&!MarkerHasWork(marker);
+    private bool MarkerHasWork(MarkerId marker) {
+        var kind=KindFor(marker);
+        return _markers[marker].Busy||_markers[marker].CanApply||_lineMarkers.Contains(marker)||
+            (_lineOperations[kind]>0&&!_lineMarkers.Any(active=>KindFor(active)==kind));
+    }
     public bool ConfigurationBlocked {get{lock(_gate)return _configurationChanging||_configurationRestartRequired;}}
     public IDisposable BeginConfigurationChange(bool requireMarkingStopped=true) {lock(_gate) {
         if((requireMarkingStopped&&!MarkingStopped)||_configurationChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))
@@ -271,37 +276,26 @@ public sealed class RuntimeState {
     public void SetMarking(UnitKind kind,bool enabled,MarkerId? marker=null) {
         lock(_gate) {
             if(marker is {} selected&&KindFor(selected)!=kind)throw new ArgumentException("Маркиратор не относится к этому типу изделия.");
-            var affected=(marker is {} id?new[]{id}:MarkersFor(kind)).Where(id=>_marking.IsEnabled(id)!=enabled).ToArray();
+            var desired=PendingMarkingMode(_marking);
+            var affected=(marker is {} id?new[]{id}:MarkersFor(kind)).Where(id=>desired.IsEnabled(id)!=enabled).ToArray();
             if(affected.Length==0)return;
-            if(marker is {} waiting&&!enabled&&!ConfigurationBlocked&&!CanChangeMarker(waiting)) {
-                if(_pendingDisable.Contains(waiting))return;
-                _saveMarking?.Invoke(WithMarkerMode(PendingMarkingMode(_marking),waiting,false));
-                _pendingDisable.Add(waiting);
-                _revision++;
-                Log(MarkingSource(waiting),"Маркировка отключится после завершения текущего задания.","Ожидание");
-                return;
-            }
-            if(marker is {} single?!CanChangeMarker(single):!CanChangeMarking(kind))
-                throw new InvalidOperationException("Завершите задание и нанесение подготовленного отпечатка перед переключением маркировки.");
-            var next=_marking;
-            foreach(var side in affected)next=WithMarkerMode(next,side,enabled);
-            if(enabled) {
-                var previous=_marking;
-                try {
-                    _marking=next;ExpirePlcs();
-                    foreach(var side in affected.Where(side=>marker.HasValue||_plcs.Values.Any(p=>MarkerFor(p.Role)==side)))
-                        if(AutomaticBlockReason(side,ignoreHold:true,ignoreBatch:Batches is not null,leavingService:true) is {} reason)throw new InvalidOperationException(reason);
-                } finally {_marking=previous;}
-            }
-            _saveMarking?.Invoke(PendingMarkingMode(next));
-            _marking=next;
+            foreach(var side in affected)desired=WithMarkerMode(desired,side,enabled);
             foreach(var side in affected) {
+                if(!enabled&&MarkerHasWork(side)) {
+                    _pendingDisable.Add(side);
+                    Log(MarkingSource(side),"Маркировка отключится после текущего задания.","Ожидание");
+                    continue;
+                }
+                _marking=WithMarkerMode(_marking,side,enabled);
                 if(!enabled)ClearMarkerBatchChanges(side);
                 _pendingDisable.Remove(side);
+                Log(MarkingSource(side),enabled?"Маркировка включена.":"Маркировка отключена.",enabled?"Включено":"Отключено");
             }
             _revision++;
-            string source=marker switch {MarkerId.PalletSide1=>"Поддон · сторона 1",MarkerId.PalletSide2=>"Поддон · сторона 2",_=>kind==UnitKind.Roll?"Рулон":"Поддон"};
-            Log(source,enabled?"Маркировка включена.":"Маркировка отключена. Новые необработанные запросы линии будут подтверждены без печати и нанесения.",enabled?"Включено":"Отключено");
+            try{_saveMarking?.Invoke(desired);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) {
+                Log("Маркировка","Режим действует до перезапуска службы. "+ex.Message,"Настройки");
+            }
         }
     }
     private static MarkingMode WithMarkerMode(MarkingMode mode,MarkerId marker,bool enabled) {
@@ -322,7 +316,7 @@ public sealed class RuntimeState {
             _batchChanges.Remove(line);
     }
     private void ApplyPendingDisable(MarkerId marker) {
-        if(!_pendingDisable.Contains(marker)||!CanChangeMarker(marker))return;
+        if(!_pendingDisable.Contains(marker)||MarkerHasWork(marker))return;
         _pendingDisable.Remove(marker);
         _marking=WithMarkerMode(_marking,marker,false);
         ClearMarkerBatchChanges(marker);
@@ -350,7 +344,11 @@ public sealed class RuntimeState {
     }
     private sealed class LineLease(RuntimeState owner,UnitKind kind,MarkerId? marker):IDisposable {
         private int _disposed;
-        public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._lineOperations[kind]--;if(marker is {} id){owner._lineMarkers.Remove(id);owner.ApplyPendingDisable(id);}owner._revision++;}}
+        public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._lineOperations[kind]--;
+            if(marker is {} id)owner._lineMarkers.Remove(id);
+            foreach(var side in MarkersFor(kind))owner.ApplyPendingDisable(side);
+            owner._revision++;
+        }}
     }
     public bool Running {get{lock(_gate){ExpirePlcs();return AutomaticBlockReason(UnitKind.Roll) is null||AutomaticBlockReason(UnitKind.Pallet) is null;}}}
     public void SetDatabase(bool value) { lock (_gate) { if (_database != value) { if(_database&&!value)foreach(var marker in Enum.GetValues<MarkerId>())HoldAutomatic(marker,"Нет связи с SQL. После восстановления нажмите «Сброс».");_database=value; _revision++; } } }
