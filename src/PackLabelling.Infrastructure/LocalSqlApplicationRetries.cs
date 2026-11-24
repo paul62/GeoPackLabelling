@@ -27,6 +27,14 @@ FROM marking.print_jobs p WITH(UPDLOCK,HOLDLOCK) WHERE id=@id AND stage=6 AND ap
             if(Convert.ToInt32(await q.ExecuteScalarAsync(ct))!=0)throw new InvalidOperationException("Повтор уже создан или изделие промаркировано.");
         }
         Guid id=Guid.NewGuid();string key="retry/"+root.ToString("N")+"/"+attempt;
+        var unit=JsonSerializer.Deserialize<UnitData>(frozen,WireJson.Options)??throw new InvalidDataException("Повреждены данные этикетки.");
+        await using(var reserve=Command(c,"EXEC marking.reserve_print_qr @id,@station,@key,@unit",tx)) {
+            reserve.Parameters.AddWithValue("id",id);
+            reserve.Parameters.AddWithValue("station",_stationId);
+            reserve.Parameters.AddWithValue("key",key);
+            reserve.Parameters.AddWithValue("unit",frozen);
+            await SqlPrintQr.ExecuteAsync(reserve,unit.Number,ct);
+        }
         await using var insert=Command(c,@"DECLARE @seq bigint=NEXT VALUE FOR marking.job_sequence;
 INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,created_utc,updated_utc,retry_root,application_attempt)
 VALUES(@id,@station,@key,@marker,@unit,@seq,0,SYSUTCDATETIME(),SYSUTCDATETIME(),@root,@attempt);
@@ -34,6 +42,6 @@ SELECT @seq;",tx);
         insert.Parameters.AddWithValue("id",id);insert.Parameters.AddWithValue("station",_stationId);insert.Parameters.AddWithValue("key",key);
         insert.Parameters.AddWithValue("marker",(int)marker);insert.Parameters.AddWithValue("unit",frozen);insert.Parameters.AddWithValue("root",root);insert.Parameters.AddWithValue("attempt",attempt);
         uint seq=checked((uint)Convert.ToInt64(await insert.ExecuteScalarAsync(ct)));await tx.CommitAsync(ct);
-        return new(id,key,marker,JsonSerializer.Deserialize<UnitData>(frozen,WireJson.Options)!,seq,JobStage.Queued,DateTimeOffset.UtcNow,root,attempt,originalKey);
+        return new(id,key,marker,unit,seq,JobStage.Queued,DateTimeOffset.UtcNow,root,attempt,originalKey);
     }
 }
