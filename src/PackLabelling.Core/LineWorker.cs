@@ -47,7 +47,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             await SendRejectAsync(frame,permit,ct);return;
         }
         if(request.Stage!=RequestStage.Queued) {
-            if(_reported.Add(key))state.Log(options.Id,"Запрос требует проверки результата; автоматический пропуск и повтор запрещены: "+key,"Проверить результат");return;
+            if(_reported.Add(key))state.Log(options.Id,$"Проверьте запрос № {frame.RequestSequence}.","Проверить результат");return;
         }
         if(!state.MarkingEnabled(Marker)) {
             if(frame.Fault)return;
@@ -110,8 +110,11 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             return;
         }
         string number=frame.UnitNumber.ToString(options.NumberFormat,CultureInfo.InvariantCulture);
-        if(frozen is null&&Marker==MarkerId.PalletSide2&&state.MarkingEnabled(MarkerId.PalletSide1))
-            throw new ReferenceDataUnavailableException("Первая сторона этого поддона ещё не подтверждена.");
+        if(frozen is null&&Marker==MarkerId.PalletSide2&&state.MarkingEnabled(MarkerId.PalletSide1)) {
+            operation.Dispose();
+            await Task.Delay(500,ct);
+            return;
+        }
         var unit=frozen??await repository.GetUnitAsync(kind,number,ct);
         if(unit.Product.Code!=state.Snapshot().Product.Code)throw new ReferenceDataUnavailableException("Код продукта изделия отличается от выбранного.");
         if(state.Batches is not null&&(unit.Product.Batch!=state.Snapshot().Product.Batch||unit.Product.BatchDate!=state.Snapshot().Product.BatchDate))throw new ReferenceDataUnavailableException("Первая сторона этого поддона относится к другой партии.");
@@ -133,7 +136,6 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         bool applying=false,completed=false;
         try {
             state.SetUnit(unit);
-            state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — запрос маркировки от ПЛК.","Принято");
             using var preparationStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
             var tasks=new List<Task>();
             foreach(var marker in _markers) {
@@ -154,7 +156,6 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             _applyPreparation=null;
             RequireAllPrepared();
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Prepared,frame.RequestSequence,frame.RequestSequence),ct,permit);
-            state.Log(kind==UnitKind.Roll?"Рулон":"Поддон",number+" — подготовлено. Ожидание запроса наклеивания.","Подготовлено");
             await WaitForApplyAsync(frame,permit,ct);
             applying=true;
             tasks.Clear();
@@ -171,7 +172,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         } catch(Exception ex) {
             _applyPreparation=null;
             if(ex is not ApplicationRecoveryRequiredException)state.HoldAutomatic(Marker,ex.Message);
-            if(ex is LabelPreparationTimeoutException)state.LogApplicatorWork(Marker,"Рулон",ex.Message,"Ошибка");
+            if(ex is LabelPreparationTimeoutException)state.LogApplicatorWork(Marker,"Рулон",ex.Message,"Ошибка",showInMainJournal:false);
             if(!completed) {
                 state.ReportLineFailure(options.Id,frame.RequestSequence,ex.Message);
                 foreach(var marker in _markers)marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
@@ -230,7 +231,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             state.Marker(Marker,v=>!v.Busy&&!v.CanApply?v with{Phase="Ошибка",Error=message}:v);
         }
         state.Log(options.Id,message,"Ошибка");
-        state.LogApplicatorWork(Marker,Marker==MarkerId.Roll?"Рулон":"Поддон",message,"Ошибка");
+        state.LogApplicatorWork(Marker,Marker==MarkerId.Roll?"Рулон":"Поддон",message,"Ошибка",showInMainJournal:false);
         _applyPreparation=null;
         await SendRejectAsync(frame,permit,ct);
     }
