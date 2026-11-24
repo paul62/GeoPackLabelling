@@ -188,6 +188,59 @@ BEGIN
  CREATE UNIQUE INDEX ux_batches_ekn ON marking.batches(product_ekn,batch_date,batch_number) WHERE product_ekn IS NOT NULL;
  CREATE UNIQUE INDEX ux_batches_legacy ON marking.batches(product_code,batch_date,batch_number) WHERE product_ekn IS NULL;
 END;
+-- Reserve frozen QR codes before a job can be printed or replicated.
+EXEC(N'CREATE OR ALTER FUNCTION marking.print_qr_owner(@id uniqueidentifier,@station nvarchar(64),@key nvarchar(200),@unit nvarchar(max))
+RETURNS binary(32)
+AS
+BEGIN
+ DECLARE @kind nvarchar(4000)=JSON_VALUE(@unit,N''$.kind'');
+ IF @kind=N''Pallet''
+ BEGIN
+  DECLARE @number nvarchar(64)=JSON_VALUE(@unit,N''$.number''),
+          @ekn nvarchar(64)=JSON_VALUE(@unit,N''$.product.code''),
+          @batch nvarchar(64)=JSON_VALUE(@unit,N''$.product.batch''),
+          @date nvarchar(10)=JSON_VALUE(@unit,N''$.product.batchDate'');
+  RETURN HASHBYTES(''SHA2_256'',CONVERT(varbinary(max),CONCAT(N''P:'',DATALENGTH(@station),N'':'',@station,
+      N'':'',DATALENGTH(@number),N'':'',@number,N'':'',DATALENGTH(@ekn),N'':'',@ekn,
+      N'':'',DATALENGTH(@batch),N'':'',@batch,N'':'',@date)));
+ END;
+ DECLARE @root nvarchar(32)=REPLACE(CONVERT(nvarchar(36),@id),N''-'',N'''');
+ IF LEFT(@key,6)=N''retry/'' AND SUBSTRING(@key,39,1)=N''/'' AND TRY_CONVERT(binary(16),SUBSTRING(@key,7,32),2) IS NOT NULL
+  SET @root=SUBSTRING(@key,7,32);
+ RETURN HASHBYTES(''SHA2_256'',CONVERT(varbinary(max),CONCAT(N''R:'',DATALENGTH(@station),N'':'',@station,N'':'',LOWER(@root))));
+END');
+IF OBJECT_ID(N'marking.print_qr_reservations',N'U') IS NULL
+BEGIN
+ CREATE TABLE marking.print_qr_reservations(qr_hash binary(32) NOT NULL PRIMARY KEY,owner_hash binary(32) NULL);
+ -- A historical QR with several owners is retained and blocked for new work.
+ EXEC(N';WITH history AS (
+ SELECT CONVERT(binary(32),HASHBYTES(''SHA2_256'',CONVERT(varbinary(max),q.qr))) AS qr_hash,
+        CONVERT(char(64),marking.print_qr_owner(p.id,p.station_id,p.request_key,p.unit_json),2) AS owner_hex
+ FROM marking.print_jobs p
+ CROSS APPLY (SELECT COALESCE(NULLIF(p.qr_code,N''''),JSON_VALUE(p.unit_json,N''$.labelFields."УникКод"'')) AS qr) q
+ WHERE q.qr IS NOT NULL AND DATALENGTH(q.qr)>0
+)
+INSERT marking.print_qr_reservations(qr_hash,owner_hash)
+SELECT qr_hash,CASE WHEN MIN(owner_hex)=MAX(owner_hex) THEN CONVERT(binary(32),MIN(owner_hex),2) END
+FROM history GROUP BY qr_hash;');
+END;
+EXEC(N'CREATE OR ALTER PROCEDURE marking.reserve_print_qr @id uniqueidentifier,@station nvarchar(64),@key nvarchar(200),@unit nvarchar(max)
+AS
+BEGIN
+ SET NOCOUNT ON;
+ DECLARE @qr nvarchar(4000)=JSON_VALUE(@unit,N''$.labelFields."УникКод"'');
+ IF @qr IS NULL OR DATALENGTH(@qr)=0 RETURN;
+ IF DATALENGTH(@qr)>4096 THROW 51043,''QR code exceeds storage size.'',1;
+ DECLARE @hash binary(32)=HASHBYTES(''SHA2_256'',CONVERT(varbinary(max),@qr)),
+         @owner binary(32)=marking.print_qr_owner(@id,@station,@key,@unit);
+ IF EXISTS(SELECT 1 FROM marking.print_qr_reservations WITH(UPDLOCK,HOLDLOCK) WHERE qr_hash=@hash)
+ BEGIN
+  IF NOT EXISTS(SELECT 1 FROM marking.print_qr_reservations WHERE qr_hash=@hash AND owner_hash=@owner)
+   THROW 51042,''QR code already belongs to a different print job or historical records.'',1;
+ END
+ ELSE
+  INSERT marking.print_qr_reservations(qr_hash,owner_hash) VALUES(@hash,@owner);
+END');
 IF DATABASE_PRINCIPAL_ID(N'packlabelling_runtime') IS NULL CREATE ROLE packlabelling_runtime AUTHORIZATION dbo;
 GRANT SELECT,INSERT,UPDATE ON SCHEMA::marking TO packlabelling_runtime;
 DENY DELETE ON SCHEMA::marking TO packlabelling_runtime;
@@ -202,6 +255,8 @@ BEGIN
  ELSE DELETE FROM dbo.LabelData WHERE ProductEKN IS NULL AND ProductCode=@legacy;
 END');
 GRANT EXECUTE ON OBJECT::marking.delete_article TO packlabelling_runtime;
+GRANT EXECUTE ON OBJECT::marking.reserve_print_qr TO packlabelling_runtime;
+DENY INSERT,UPDATE,DELETE ON OBJECT::marking.print_qr_reservations TO packlabelling_runtime;
 -- Sequence NEXT VALUE FOR requires UPDATE; schema-level grant above covers it.
 COMMIT;
 
