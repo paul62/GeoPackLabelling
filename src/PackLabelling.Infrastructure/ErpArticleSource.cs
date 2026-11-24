@@ -25,7 +25,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
             // Older ERP installations need not add the optional QR field immediately.
-            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token);
+            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token,includeBatchTimestamp:true);
             using var q=new SqlCommand("SELECT TOP(2) "+columns+" FROM "+_table+(code is null?"":" WHERE ProductEKN COLLATE Latin1_General_100_BIN2=@code"),c){CommandTimeout=2};
             if(code is not null)q.Parameters.Add("@code",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=code;
             var fetched=DateTimeOffset.UtcNow;
@@ -43,10 +43,11 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             }
             if(fields.GetValueOrDefault("QRErrorCorrection") is {Length:>0} level&&level is not ("L" or "M" or "Q" or "H"))
                 throw new InvalidDataException("ERP QRErrorCorrection: допустимы L, M, Q или H.");
-            if(await r.ReadAsync(deadline.Token))throw new InvalidDataException(code is null?"В ERP несколько текущих строк. Уточните текущую продукцию в 1С или выберите локальный артикул.":"В ERP несколько строк с EKN="+code+". Нужен однозначный артикул.");
+            DateTime? timestamp=r.IsDBNull(ErpArticleColumns.All.Length)?null:r.GetDateTime(ErpArticleColumns.All.Length);
+            if(await r.ReadAsync(deadline.Token))throw new InvalidDataException(code is null?"В 1С несколько текущих строк. Создайте или смените партию в 1С.":"В ERP несколько строк с EKN="+code+". Нужен однозначный артикул.");
             if(fields.GetValueOrDefault("ProductEKN") is not {} eknValue)throw new InvalidDataException("В ERP не заполнен EKN.");
             ArticleProductionRepository.RequireEkn(eknValue);
-            return new(fields.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),fetched);
+            return new(fields.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),fetched){BatchTimeLocal=timestamp};
         } catch(OperationCanceledException ex) when(!ct.IsCancellationRequested){throw new ErpUnavailableException("ERP не ответила вовремя.",ex);}
           catch(SqlException ex) when(ex.Errors.Cast<SqlError>().Any(e=>e.Number is -2 or 2 or 53 or 64 or 121 or 233 or 258 or 10053 or 10054 or 10060 or 11001 or 40197 or 40501 or 40613) || (!connected && ex.Number is 0 or -1)) {
             throw new ErpUnavailableException("Нет связи с ERP.",ex);

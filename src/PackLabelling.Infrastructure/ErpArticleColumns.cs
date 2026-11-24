@@ -39,13 +39,18 @@ internal static class ErpArticleColumns {
     internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
     internal static readonly (string Name,string Type,int Length)[] Local=All.Where(c=>c.Name is not ("BatchNumber" or "BatchDate")).ToArray();
     internal static string LocalList=>string.Join(",",Local.Select(c=>"["+c.Name+"]"));
-    internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct) {
-        using var metadata=new SqlCommand("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name IN(N'QRErrorCorrection',N'ProductCode')",connection){CommandTimeout=2};
+    internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct,bool includeBatchTimestamp=false) {
+        using var metadata=new SqlCommand("SELECT name,TYPE_NAME(system_type_id) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name IN(N'QRErrorCorrection',N'ProductCode',N'BatchDate',N'BatchTimestamp')",connection){CommandTimeout=2};
         metadata.Parameters.AddWithValue("@table",table);
-        var optional=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var types=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         await using var reader=await metadata.ExecuteReaderAsync(ct);
-        while(await reader.ReadAsync(ct))optional.Add(reader.GetString(0));
-        return string.Join(",",All.Select(c=>(c.Name is "QRErrorCorrection" or "ProductCode")&&!optional.Contains(c.Name)
+        while(await reader.ReadAsync(ct))types[reader.GetString(0)]=reader.GetString(1);
+        string columns=string.Join(",",All.Select(c=>(c.Name is "QRErrorCorrection" or "ProductCode")&&!types.ContainsKey(c.Name)
             ?$"CAST(NULL AS {c.Type}({c.Length})) AS [{c.Name}]":$"[{c.Name}]"));
+        if(!includeBatchTimestamp)return columns;
+        static bool HasTime(string? type)=>type is "datetime" or "datetime2" or "smalldatetime";
+        string timestamp=HasTime(types.GetValueOrDefault("BatchTimestamp"))?"[BatchTimestamp]":
+            HasTime(types.GetValueOrDefault("BatchDate"))?"[BatchDate]":"NULL";
+        return columns+",CAST("+timestamp+" AS datetime2) AS [BatchTimestamp]";
     }
 }

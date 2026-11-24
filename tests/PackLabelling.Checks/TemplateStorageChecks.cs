@@ -3,6 +3,35 @@ using PackLabelling.Infrastructure;
 
 internal static class TemplateStorageChecks {
     private static void Check(bool value,string message){if(!value)throw new Exception(message);}
+    public static Task ImportPreservesName() {
+        string root=Path.Combine(Path.GetTempPath(),"TemplateImport-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try {
+            string source=Path.Combine(root,"Макет рулона.MXL");
+            string storage=Path.Combine(root,"Templates");
+            string relative=Path.Combine("Imported",Path.GetFileName(source));
+            string destination=Path.Combine(storage,relative);
+            File.WriteAllText(source,"original 1C bytes");
+            string? imported=TemplateStorage.Import(storage,source,_=>throw new Exception("A new name prompted for replacement."));
+            Check(imported==relative&&File.ReadAllText(destination)=="original 1C bytes","Import changed the name or data.");
+
+            File.WriteAllText(source,"updated 1C bytes");
+            int prompts=0;
+            bool Confirm(string path,bool answer) {
+                Check(path==relative,"Replacement prompt identified a different file.");
+                prompts++;
+                return answer;
+            }
+            Check(TemplateStorage.Import(storage,source,path=>Confirm(path,false)) is null&&File.ReadAllText(destination)=="original 1C bytes",
+                "Cancelling the prompt modified the existing layout.");
+            Check(TemplateStorage.Import(storage,source,path=>Confirm(path,true))==relative&&File.ReadAllText(destination)=="updated 1C bytes",
+                "Confirmed replacement did not update the same layout.");
+            Check(prompts==2&&Directory.GetFiles(Path.GetDirectoryName(destination)!).Length==1&&File.ReadAllText(source)=="updated 1C bytes",
+                "Import created a second layout, left a temporary file or modified the source.");
+        } finally {Directory.Delete(root,true);}
+        return Task.CompletedTask;
+    }
+
     public static Task SharedMigration() {
         string root=Path.Combine(Path.GetTempPath(),"TemplateStorage-"+Guid.NewGuid().ToString("N"));
         try {

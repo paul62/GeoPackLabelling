@@ -346,10 +346,16 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         if(_model is null||!Administrator)return;if(_client.IsFormTest){Notice("Проверка формы: файлы не копируются.");return;}
         using var dialog=new OpenFileDialog{Filter="Макеты (*.mxl;*.prn)|*.mxl;*.prn",CheckFileExists=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         try {
-            if(new FileInfo(dialog.FileName).Length>20*1024*1024)throw new InvalidDataException("Макет превышает 20 МБ.");
-            string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);string folder=Path.Combine(root,"Imported");Directory.CreateDirectory(folder);
-            string name=Path.GetFileNameWithoutExtension(dialog.FileName)+"-"+Guid.NewGuid().ToString("N")[..8]+Path.GetExtension(dialog.FileName);File.Copy(dialog.FileName,Path.Combine(folder,name),false);
-            DiscoverTemplates();_model.TemplateNames=_templates;PopulateRows();Notice("Макет добавлен. Назначьте его артикулу.");
+            string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);
+            bool replaced=false;
+            string? imported=TemplateStorage.Import(root,dialog.FileName,name=>{
+                replaced=MessageBox.Show(this,$"Перезаписать макет «{name}»?","Импорт макета",
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                return replaced;
+            });
+            if(imported is null)return;
+            DiscoverTemplates();_model.TemplateNames=_templates;PopulateRows();
+            Notice(replaced?"Макет обновлён.":"Макет добавлен. Назначьте его артикулу.");
         } catch(Exception ex){Notice(ex.Message,true);}
     }
     protected override void OnLayout(LayoutEventArgs e) {

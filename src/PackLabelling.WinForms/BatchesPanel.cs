@@ -8,6 +8,7 @@ internal sealed class BatchesPanel : UserControl {
     private readonly CancellationToken _stop;
     private readonly Button _previous=Theme.Button("НАЗАД"),_next=Theme.Button("ДАЛЕЕ"),_refresh=Theme.Button("ОБНОВИТЬ");
     private readonly Button _add=Theme.Button("ДОБАВИТЬ ПАРТИЮ");
+    private readonly Button _checkBatch=Theme.Button("ПРОВЕРИТЬ ПАРТИЮ В 1С");
     private readonly BorderPanel _erp=new(){Name="CurrentErpBatch"};
     private readonly Label _erpTitle=Theme.Label("Текущая партия в 1С",16,true),_erpBatch=Theme.Label("—",18);
     private readonly System.Windows.Forms.Timer _erpTimer=new(){Interval=10000};
@@ -21,7 +22,9 @@ internal sealed class BatchesPanel : UserControl {
     private int _offset;
     private bool _loading;
     private bool _readingErp;
+    private bool _batchActionVisible;
     private ProductData? _currentErpBatch;
+    public event Func<Task>? BatchCheckRequested;
 
     public BatchesPanel(EquipmentClient client,CancellationToken stop) {
         _client=client;_stop=stop;
@@ -31,12 +34,14 @@ internal sealed class BatchesPanel : UserControl {
         _grid.Columns.Add("Active","Активная");
         foreach(DataGridViewColumn column in _grid.Columns)column.SortMode=DataGridViewColumnSortMode.NotSortable;
 
-        _erp.Controls.AddRange([_erpTitle,_erpBatch]);
+        _erp.Controls.AddRange([_erpTitle,_erpBatch,_checkBatch]);
         Controls.AddRange([_erp,_grid,_previous,_next,_status,_refresh,_add]);
         _previous.Click+=async(_,_)=>await LoadAsync(Math.Max(0,_offset-PageSize));
         _next.Click+=async(_,_)=>await LoadAsync(_offset+PageSize);
         _refresh.Click+=async(_,_)=>await Task.WhenAll(RefreshAsync(),RefreshErpAsync());
         _add.Click+=(_,_)=>AddBatch();
+        _checkBatch.Visible=false;
+        _checkBatch.Click+=async(_,_)=>{if(BatchCheckRequested is {} check)await check();};
         _erpTimer.Tick+=async(_,_)=>await RefreshErpAsync();
         _previous.Enabled=_next.Enabled=false;
     }
@@ -51,14 +56,23 @@ internal sealed class BatchesPanel : UserControl {
         int addWidth=Math.Min(222,Math.Max(buttonWidth,ClientSize.Width/4)),addLeft=refreshLeft-addWidth-gap;
         int statusLeft=nextLeft+buttonWidth+gap;
         _erp.SetBounds(0,0,ClientSize.Width,erpHeight);
-        _erpTitle.SetBounds(12,6,Math.Max(1,ClientSize.Width-24),24);
-        _erpBatch.SetBounds(12,32,Math.Max(1,ClientSize.Width-24),38);
+        int erpTextWidth=Math.Max(1,ClientSize.Width-(_batchActionVisible?308:24));
+        _erpTitle.SetBounds(12,6,erpTextWidth,24);
+        _erpBatch.SetBounds(12,32,erpTextWidth,38);
+        _checkBatch.SetBounds(ClientSize.Width-284,17,272,44);
         _grid.SetBounds(0,erpHeight+gap,ClientSize.Width,Math.Max(1,footerTop-erpHeight-2*gap));
         _previous.SetBounds(0,footerTop,buttonWidth,buttonHeight);
         _next.SetBounds(nextLeft,footerTop,buttonWidth,buttonHeight);
         _status.SetBounds(statusLeft,footerTop,Math.Max(1,addLeft-statusLeft-gap),buttonHeight);
         _add.SetBounds(addLeft,footerTop,addWidth,buttonHeight);
         _refresh.SetBounds(refreshLeft,footerTop,buttonWidth,buttonHeight);
+    }
+    internal void ObserveBatchRequest(bool available,bool busy) {
+        _checkBatch.Enabled=available&&!busy;
+        if(_batchActionVisible==available)return;
+        _batchActionVisible=available;
+        _checkBatch.Visible=available;
+        PerformLayout();
     }
     internal void SetProductionActive(bool active) {
         if(_erpTimer.Enabled==active)return;

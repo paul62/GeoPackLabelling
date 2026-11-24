@@ -7,6 +7,7 @@ namespace PackLabelling.Core;
 
 public sealed record ArticleRecord(ImmutableSortedDictionary<string,string?> Fields,
     ImmutableSortedDictionary<string,string> LocalFields,DateTimeOffset CachedUtc) {
+    public DateTime? BatchTimeLocal {get;init;}
     public string Code=>Ekn??LegacyCode??throw new InvalidDataException("Не заполнен EKN.");
     public string? LegacyCode=>Fields.GetValueOrDefault("ProductCode");
     public string? Ekn=>Value("ProductEKN")?.Trim() is {Length:>0} ekn?ekn:null;
@@ -89,6 +90,21 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         var article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("В ERP нет текущей продукции с EKN "+code+". Создайте или смените партию в 1С и повторите чтение.");
         if(article.Ekn!=code)throw new InvalidDataException("ERP вернула другой EKN.");
         _=article.Product();return article;
+    }
+    public async Task<ArticleRecord> ReadCurrentBatchCandidateAsync(BatchChangeRequest request,CancellationToken ct) {
+        const string change="Создайте или смените партию в 1С.";
+        var source=options.ErpArticles.Enabled?remote as ICurrentErpArticleSource:null;
+        if(source is null)throw new InvalidOperationException("Источник 1С не настроен.");
+        var article=await source.ReadCurrentArticleAsync(ct);
+        if(article is null||article.Ekn!=request.LineProductCode||article.Batch() is not {Number:>0} batch)
+            throw new InvalidOperationException(change);
+        if(article.BatchTimeLocal is not {} timestamp||DateOnly.FromDateTime(timestamp)!=batch.Date)
+            throw new InvalidOperationException("В 1С нет времени партии. "+change);
+        var policy=options.BatchPolicy;
+        if(policy.ShiftAtLocal(timestamp).Key!=policy.Shift(state.Clock.GetUtcNow()).Key)
+            throw new InvalidOperationException("Партия вне смены. "+change);
+        var previous=await local.ReadArticleAsync(request.LineProductCode,ct);
+        return previous is null?article:article with{LocalFields=previous.LocalFields};
     }
     public async Task<(ArticleRecord Article,bool Offline)> ReadBatchCandidateAsync(string code,CancellationToken ct) {
         RequireEkn(code);

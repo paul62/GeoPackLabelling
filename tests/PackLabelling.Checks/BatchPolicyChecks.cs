@@ -15,6 +15,26 @@ internal static class BatchPolicyChecks {
         p.DayStart="07:30";p.NightStart="19:30";Check(p.Shift(At(10,7,30)).Name=="Дневная","Configured boundaries were ignored.");
         p.DayStart="25:00";bool failed=false;try{p.Validate();}catch(ArgumentException){failed=true;}Check(failed,"Invalid shift times were accepted.");return Task.CompletedTask;
     }
+    public static async Task CurrentErpBatchMustMatchShift() {
+        var f=new Context();
+        f.MoveTo(new(2026,11,10,0,15,0,TimeSpan.Zero));
+        f.Require();
+        var source=f.Remote.Article;
+        Check(!(await f.Lookup(currentErpOnly:true)).Accepted,"A date without a timestamp was accepted.");
+        f.Remote.Article=source with{Fields=source.Fields.SetItem("BatchDate","2026-11-09"),BatchTimeLocal=new(2026,11,9,19,59,0)};
+        Check((await f.Lookup(currentErpOnly:true)).Message.Contains("вне смены",StringComparison.Ordinal),"An earlier shift was accepted.");
+        var overnight=f.Remote.Article with{BatchTimeLocal=new(2026,11,9,20,0,0)};
+        f.Remote.Article=overnight with{Fields=overnight.Fields.SetItem("ProductEKN","001235")};
+        Check(!(await f.Lookup(currentErpOnly:true)).Accepted,"The current 1C row for a different EKN was accepted.");
+        f.Remote.Article=overnight;
+        var lookup=await f.Lookup(currentErpOnly:true);
+        Check(lookup.Accepted&&lookup.BatchProduct is {Offline:false},"A matching overnight batch was rejected: "+lookup.Message);
+        f.Remote.Article=overnight with{Fields=overnight.Fields.SetItem("BatchNumber","43")};
+        Check(!(await f.Confirm(lookup.BatchProduct!)).Accepted,"A stale 1C candidate could still be confirmed.");
+        lookup=await f.Lookup(currentErpOnly:true);
+        var confirmed=await f.Confirm(lookup.BatchProduct!);
+        Check(confirmed.Accepted&&confirmed.Snapshot.Product.Batch=="43","The confirmed current 1C batch was not saved: "+confirmed.Message);
+    }
     public static async Task FrozenRowAndRestart() {
         var f=new Context();await f.ConfirmRemote();
         Check(f.State.AutomaticEnabled(UnitKind.Roll),"An enabled marker did not resume after batch confirmation: "+f.State.Snapshot().Marking?.RollMessage+"; hash="+f.State.Batches!.Read(f.Store.Current!)?.SourceHash+" / "+BatchCoordinator.Fingerprint(f.Store.Current!));
@@ -179,9 +199,10 @@ internal static class BatchPolicyChecks {
             Current=BatchCoordinator.WithBatch(Current,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=Current.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(confirmation)).SetItem(BatchCoordinator.ActiveKey,"1")};return Task.FromResult(Current);
         }
     }
-    private sealed class Remote:IErpArticleSource {
+    private sealed class Remote:IErpArticleSource,ICurrentErpArticleSource {
         public ArticleRecord Article=ArticleChecks.Example();public bool Offline,Missing;public int Reads;
         public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct){Reads++;if(Offline)throw new ErpUnavailableException("ERP unavailable");return Task.FromResult(Missing?null:Article);}
+        public Task<ArticleRecord?> ReadCurrentArticleAsync(CancellationToken ct)=>ReadArticleAsync("",ct);
     }
     private sealed class Context {
         public readonly Store Store;public readonly Remote Remote=new();public readonly Clock Clock;public readonly EquipmentOptions Options;
@@ -205,7 +226,7 @@ internal static class BatchPolicyChecks {
         }
         public void Rearm(){foreach(var marker in Enum.GetValues<MarkerId>())State.ResetCycleHold(marker);}
         public void Require()=>State.RequireBatchChange(PlcRole.RollLine.ToString(),UnitKind.Roll,7,"001234");
-        public Task<UiReply> Lookup()=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:State.Snapshot().BatchChanges!.Single()),default);
+        public Task<UiReply> Lookup(bool currentErpOnly=false)=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.LookupBatchProduct,BatchChange:State.Snapshot().BatchChanges!.Single(),CurrentErpBatchOnly:currentErpOnly),default);
         public Task<UiReply> Confirm(BatchProductCandidate candidate,string? number=null,DateOnly? date=null)=>Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,BatchChange:candidate.Request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),default);
         public async Task ConfirmRemote(){Require();var lookup=await Lookup();Check(lookup.Accepted,"Initial lookup failed: "+lookup.Message);var done=await Confirm(lookup.BatchProduct!);Check(done.Accepted,"Initial confirmation failed: "+done.Message);}
     }

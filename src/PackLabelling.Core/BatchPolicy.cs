@@ -17,8 +17,8 @@ public sealed class BatchPolicyOptions {
         _=Zone();
     }
     public TimeZoneInfo Zone()=>TimeZoneId=="Local"?TimeZoneInfo.Local:TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
-    public ShiftIdentity Shift(DateTimeOffset utc) {
-        var local=TimeZoneInfo.ConvertTime(utc,Zone()).DateTime;
+    public ShiftIdentity Shift(DateTimeOffset utc)=>ShiftAtLocal(TimeZoneInfo.ConvertTime(utc,Zone()).DateTime);
+    public ShiftIdentity ShiftAtLocal(DateTime local) {
         var day=TimeOnly.ParseExact(DayStart,"HH:mm",CultureInfo.InvariantCulture);var night=TimeOnly.ParseExact(NightStart,"HH:mm",CultureInfo.InvariantCulture);
         DateTime start;string name;
         if(local.TimeOfDay>=night.ToTimeSpan()){start=local.Date+night.ToTimeSpan();name="Ночная";}

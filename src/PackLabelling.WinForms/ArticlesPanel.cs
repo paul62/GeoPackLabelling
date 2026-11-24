@@ -9,17 +9,13 @@ internal sealed class ArticlesPanel : UserControl {
     private readonly DataGridView _grid=new();
     private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
     private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_chooseBatch=Theme.Button("СМЕНА ПАРТИИ"),_copy=Theme.Button("КОПИРОВАТЬ"),_delete=Theme.Button("УДАЛИТЬ");
-    private bool _batchAvailable;
-    public event Action? BatchRequested;
-    public void ObserveBatchRequest(bool available){_batchAvailable=available;UpdateButtons();}
+    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_copy=Theme.Button("КОПИРОВАТЬ"),_delete=Theme.Button("УДАЛИТЬ");
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private EquipmentClient? _client;
     private bool _editing;
     private Func<bool> _administrator=()=>false;
     private bool Administrator=>_administrator();
-    private readonly BatchChangePanel? _batch;
     private readonly Dictionary<int,ArticleTablePage> _pages=[];
     private readonly HashSet<int> _pending=[],_failed=[];
     private string[] _columns=[];
@@ -28,18 +24,18 @@ internal sealed class ArticlesPanel : UserControl {
     private string? _loadError;
     private CancellationTokenSource? _read;
     private const int PageSize=100,MaximumCachedPages=16;
-    public ArticlesPanel(EquipmentClient client,CancellationToken stop,BatchChangePanel batch)
+    public ArticlesPanel(EquipmentClient client,CancellationToken stop)
         :this(async(offset,size,ct)=> {
             var reply=await client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:offset,PageSize:size),ct);
             return reply.Accepted&&reply.Articles is not null?reply.Articles:throw new InvalidDataException(reply.Message);
-        },stop,batch) {
+        },stop) {
         _create=draft=>client.SendAsync(new(Guid.NewGuid(),CommandKind.CreateManualArticle,ManualArticle:draft),stop);
         _client=client;
         _administrator=()=>client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
         UpdateButtons();
     }
-    private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop,BatchChangePanel? batch=null) {
-        _fetch=fetch;_stop=stop;_batch=batch;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="ArticlesPage";
+    private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop) {
+        _fetch=fetch;_stop=stop;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="ArticlesPage";
         _grid.Name="AllLocalArticles";_grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
         _grid.AllowUserToResizeRows=false;_grid.RowHeadersVisible=false;_grid.MultiSelect=false;_grid.SelectionMode=DataGridViewSelectionMode.CellSelect;
         _grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None;_grid.ScrollBars=ScrollBars.Both;_grid.ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
@@ -50,13 +46,11 @@ internal sealed class ArticlesPanel : UserControl {
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
         _refresh.Click+=async(_,_)=>await RefreshAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_chooseBatch,_copy,_delete]);
-        _chooseBatch.Visible=batch is not null;_chooseBatch.Click+=(_,_)=>BatchRequested?.Invoke();
+        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_copy,_delete]);
         _add.Click+=async(_,_)=>await NewArticleAsync();
         _edit.Click+=async(_,_)=>await EditAsync();
         _copy.Click+=async(_,_)=>await EditAsync(copy:true);
         _delete.Click+=async(_,_)=>await EditAsync(delete:true);
-        if(batch is not null){Controls.Add(batch);batch.VisibleChanged+=(_,_)=>PerformLayout();}
         UpdateButtons();
     }
     public async Task RefreshAsync() {
@@ -176,7 +170,6 @@ internal sealed class ArticlesPanel : UserControl {
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
-        _chooseBatch.Enabled=_batchAvailable&&!_stop.IsCancellationRequested;
         _add.Enabled=_create is not null&&!_editing&&_editor is null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
         bool selected=!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
         _edit.Enabled=_delete.Enabled=Administrator&&selected;
@@ -185,14 +178,12 @@ internal sealed class ArticlesPanel : UserControl {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);if(_grid is null)return;
-        int top=_batch?.Visible==true?BatchChangePanel.PanelHeight+8:0;
-        _batch?.SetBounds(12,0,Math.Max(1,Width-24),BatchChangePanel.PanelHeight);
-        _heading.SetBounds(16,top+8,Math.Max(1,Width-32),36);
-        Button[] buttons=_batch is null?[_edit,_copy,_delete,_add,_refresh]:[_chooseBatch,_edit,_copy,_delete,_add,_refresh];
+        _heading.SetBounds(16,8,Math.Max(1,Width-32),36);
+        Button[] buttons=[_edit,_copy,_delete,_add,_refresh];
         int buttonWidth=174,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
-        _count.SetBounds(16,top+54,Math.Max(1,x-24),44);
-        foreach(var button in buttons){button.SetBounds(x,top+48,buttonWidth,56);x+=buttonWidth+8;}
-        int gridTop=top+112,available=Math.Max(1,Height-gridTop-12);
+        _count.SetBounds(16,54,Math.Max(1,x-24),44);
+        foreach(var button in buttons){button.SetBounds(x,48,buttonWidth,56);x+=buttonWidth+8;}
+        int gridTop=112,available=Math.Max(1,Height-gridTop-12);
         int valueHeight=Math.Min(136,Math.Max(32,(available-52)/2));
         int gridHeight=Math.Max(1,available-valueHeight-44);
         _grid.SetBounds(12,gridTop,Math.Max(1,Width-24),gridHeight);
@@ -226,11 +217,10 @@ internal sealed class ArticlesPanel : UserControl {
     }
     internal void CheckLayout() {
         PerformLayout();
-        if(_batch?.Visible==true)_batch.CheckLayout();
         var controls=Controls.Cast<Control>().Where(c=>c.Visible&&c!=_editor).ToArray();
         foreach(var control in controls)if(!ClientRectangle.Contains(control.Bounds))throw new InvalidOperationException("Article control clipped: "+control.GetType().Name);
         for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)if(controls[i].Bounds.IntersectsWith(controls[j].Bounds))throw new InvalidOperationException("Article controls overlap: "+controls[i].GetType().Name+" / "+controls[j].GetType().Name);
-        if(new[]{_edit,_add,_refresh}.Append(_chooseBatch).Where(b=>b.Visible).Any(b=>b.Size!=_refresh.Size))throw new InvalidOperationException("Neighboring article buttons have different sizes.");
+        if(new[]{_edit,_add,_refresh}.Where(b=>b.Visible).Any(b=>b.Size!=_refresh.Size))throw new InvalidOperationException("Neighboring article buttons have different sizes.");
     }
     internal async Task CheckEditingAsync() {
         if(_client?.IsFormTest!=true)return;
@@ -249,12 +239,6 @@ internal sealed class ArticlesPanel : UserControl {
                 throw new InvalidOperationException("Article editing lost its change or altered active production.");
         } finally{_administrator=savedPermission;UpdateButtons();}
         CheckLayout();
-    }
-    internal static void CheckCompactBatchLayout(EquipmentClient client,string screenshot) {
-        using var batch=new BatchChangePanel(client,default);
-        using var page=new ArticlesPanel(client,default,batch){Size=new(1500,580)};
-        page.CreateControl();batch.ShowRequest(new("roll-line",UnitKind.Roll,1,"00000001","00000001"));page.CheckLayout();
-        batch.CheckConfirmationLayouts(screenshot);
     }
     protected override void Dispose(bool disposing){if(disposing){++_generation;_read?.Cancel();_read?.Dispose();}base.Dispose(disposing);}
 }

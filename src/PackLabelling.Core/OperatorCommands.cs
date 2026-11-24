@@ -6,7 +6,7 @@ namespace PackLabelling.Core;
 public sealed class OperatorCommands(RuntimeState state,IProductionRepository repository,IEnumerable<MarkerWorker> workers,IPrintArtifactStore? artifacts=null,EquipmentOptions? options=null,EquipmentSettingsManager? settings=null,ILocalArticleCatalog? catalog=null,PlcBus? plcBus=null,IRollRecoveryStore? rollRecovery=null,IWindowsPrinterCatalog? windowsPrinters=null,IApplicationConfigurationStore? applicationConfiguration=null,IArticlePreviewSource? articlePreview=null,IArticleTemplateCatalog? articleTemplates=null) {
     private readonly Dictionary<MarkerId,MarkerWorker> _markers=workers.ToDictionary(w=>w.Id);
     private readonly SemaphoreSlim _commands=new(1,1);
-    private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At)> _batchCandidates=[];
+    private readonly Dictionary<Guid,(BatchProductCandidate Candidate,ArticleRecord Article,PlcPermit Permit,long At,bool CurrentErpOnly)> _batchCandidates=[];
     public Task<UiReply> ExecuteAsync(UiRequest request,CancellationToken ct) {
         if(request.Kind==CommandKind.Snapshot)return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot()));
         if(request.Kind==CommandKind.Preview)return ReadPreviewAsync(request,ct);
@@ -206,7 +206,10 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Настройте подключение к ERP и ErpArticles.Enabled для поиска партии.");
                 var change=r.BatchChange??throw new ArgumentException("Запрос смены партии не указан.");
                 var permit=state.RequireBatchProduct(change);
-                var found=await articles.ReadBatchCandidateAsync(change.LineProductCode,ct);var article=found.Article;
+                var found=r.CurrentErpBatchOnly
+                    ?(Article:await articles.ReadCurrentBatchCandidateAsync(change,ct),Offline:false)
+                    :await articles.ReadBatchCandidateAsync(change.LineProductCode,ct);
+                var article=found.Article;
                 state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
                 var displayed=found.Offline&&state.Batches is {} batches?batches.ApplyStoredManualBatch(article):article;
                 bool canEdit=found.Offline&&state.Batches?.AllowOfflineEntry==true;
@@ -214,7 +217,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var candidate=new BatchProductCandidate(Guid.NewGuid(),change,product,found.Offline,product.BatchDate==DateOnly.MinValue||state.Batches?.RequiresNewBatch(article)==true,canEdit);
                 foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
                 if(_batchCandidates.Count>=8)_batchCandidates.Clear();
-                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp());
+                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp(),r.CurrentErpBatchOnly);
                 return new(r.Id,true,found.Offline?"ERP недоступна. Предложен сохранённый локальный артикул; подтвердите партию.":"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
             } else if(r.Kind==CommandKind.ConfirmBatchProduct) {
                 var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Источник ERP не настроен.");
@@ -222,6 +225,12 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     r.BatchChange!=selected.Candidate.Request || state.Clock.GetElapsedTime(selected.At)>TimeSpan.FromMinutes(2))
                     throw new InvalidOperationException("Результат поиска устарел. Повторите поиск партии.");
                 state.RequireBatchProduct(selected.Candidate.Request,selected.Permit.Generation,selected.Permit.Frame.RunEpoch);
+                if(selected.CurrentErpOnly) {
+                    var current=await articles.ReadCurrentBatchCandidateAsync(selected.Candidate.Request,ct);
+                    if(current.BatchTimeLocal!=selected.Article.BatchTimeLocal||BatchCoordinator.Fingerprint(current)!=BatchCoordinator.Fingerprint(selected.Article))
+                        throw new InvalidOperationException("Партия в 1С изменилась. Проверьте её повторно.");
+                    state.RequireBatchProduct(selected.Candidate.Request,selected.Permit.Generation,selected.Permit.Frame.RunEpoch);
+                }
                 if(state.AnyBusy||snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены партии завершите задания и нанесение всех подготовленных этикеток.");
                 await RequirePalletFinishedAsync(ct);
                 var cached=state.Batches is null?await articles.CacheRemoteArticleAsync(selected.Article,ct):await articles.ConfirmBatchAsync(selected.Candidate,selected.Article,r.BatchNumber,r.BatchDate,ct);

@@ -12,6 +12,29 @@ public static class TemplateStorage {
         options.TemplatesDirectory.Equals(DefaultDirectory,StringComparison.OrdinalIgnoreCase)?Path.GetFullPath(SharedDirectory):
         Path.GetFullPath(Path.Combine(serviceDirectory,Environment.ExpandEnvironmentVariables(options.TemplatesDirectory)));
 
+    public static string? Import(string root,string source,Func<string,bool> confirmReplace) {
+        const int maxBytes=20*1024*1024;
+        if(new FileInfo(source).Length>maxBytes)throw new InvalidDataException("Макет превышает 20 МБ.");
+
+        string name=Path.GetFileName(source);
+        string relative=Path.Combine("Imported",name);
+        string destination=Path.Combine(root,relative);
+        bool replace=File.Exists(destination);
+        if(replace&&!confirmReplace(relative))return null;
+
+        string folder=Path.GetDirectoryName(destination)!;
+        Directory.CreateDirectory(folder);
+        string temporary=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        try {
+            File.Copy(source,temporary);
+            if(new FileInfo(temporary).Length>maxBytes)throw new InvalidDataException("Макет превышает 20 МБ.");
+            File.Move(temporary,destination,overwrite:replace);
+        } finally {
+            if(File.Exists(temporary))File.Delete(temporary);
+        }
+        return relative;
+    }
+
     // Production startup and the administrator editor upgrade the old default only.
     // Explicit external paths remain authoritative. Nothing is removed from the old store.
     public static void PrepareShared(EquipmentOptions options,string serviceDirectory,string? sharedDirectory=null) {
