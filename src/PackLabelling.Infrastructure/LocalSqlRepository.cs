@@ -119,11 +119,15 @@ BEGIN
 DECLARE @sequence bigint=NEXT VALUE FOR marking.job_sequence;
 INSERT INTO marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,created_utc,updated_utc)
 VALUES(@id,@station,@key,@marker,@unit,@sequence,0,SYSUTCDATETIME(),SYSUTCDATETIME());
-END",tx)) {
+END;
+DECLARE @queuedId uniqueidentifier,@queuedUnit nvarchar(max);
+SELECT @queuedId=id,@queuedUnit=unit_json FROM marking.print_jobs WHERE request_key=@key AND marker=@marker AND stage=0;
+IF @queuedId IS NOT NULL
+ EXEC marking.reserve_print_qr @queuedId,@station,@key,@queuedUnit;",tx)) {
             insert.Parameters.AddWithValue("id",Guid.NewGuid());insert.Parameters.AddWithValue("station",_stationId);
             insert.Parameters.AddWithValue("key",key);insert.Parameters.AddWithValue("marker",(int)marker);
             insert.Parameters.AddWithValue("unit",JsonSerializer.Serialize(unit,WireJson.Options));
-            await insert.ExecuteNonQueryAsync(ct);
+            await SqlPrintQr.ExecuteAsync(insert,unit.Number,ct);
         }
         await using var q=Command(c,"SELECT id,unit_json,job_sequence,stage,created_utc FROM marking.print_jobs WHERE request_key=@key AND marker=@marker",tx);
         q.Parameters.AddWithValue("key",key);q.Parameters.AddWithValue("marker",(int)marker);
@@ -174,6 +178,7 @@ UPDATE marking.requests SET stage=4,updated_utc=SYSUTCDATETIME() WHERE stage=1;"
     public async Task<bool> PingAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var q=Command(c,@"SELECT CAST(CASE WHEN OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL
+AND OBJECT_ID(N'marking.reserve_print_qr',N'P') IS NOT NULL
 AND OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND OBJECT_ID(N'marking.product_cache',N'U') IS NOT NULL
 AND OBJECT_ID(N'marking.unit_cache',N'U') IS NOT NULL AND OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL
 AND OBJECT_ID(N'dbo.LabelData',N'U') IS NOT NULL AND OBJECT_ID(N'marking.batches',N'U') IS NOT NULL AND EXISTS(SELECT 1 FROM sys.sequences WHERE object_id=OBJECT_ID(N'marking.job_sequence'))
