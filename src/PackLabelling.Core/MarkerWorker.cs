@@ -94,7 +94,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await WaitResetAsync(permit,ct,requireSafeHome:false);
             state.Marker(Id,v=>v with {Phase="Ожидание",Error=null});
             state.ResetCycleHold(Id);
-            state.LogApplicatorWork(Id,Zone,"Команда сброса передана; неопределённые задания не повторяются.","Принято");
+            state.LogApplicatorWork(Id,Zone,"Сброс выполнен.","Готово",showInMainJournal:false);
             return;
         }
         if(work.Action==MarkerAction.RetryApplication) {
@@ -141,7 +141,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             var printed=await RememberPrintedAsync(job,permit,ct);
             _lastPrintedForManualApply=work.Action==MarkerAction.PrintOnly&&!work.LineOwned;
             state.Marker(Id,v=>v with {Phase="Ожидание запроса",Printer="Готов",CanApply=true,ManualLabelReady=_lastPrintedForManualApply,Error=null});
-            state.LogApplicatorWork(Id,Zone,unit.Number+" — этикетка готова.","Подготовлено");
+            state.LogApplicatorWork(Id,Zone,unit.Number+" — этикетка готова.","Подготовлено",showInMainJournal:false);
             if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(printed,permit,ct);
         } catch(Exception ex) {
             if(ex is PrintDeliveryException delivery)possiblyPrinted=delivery.PossiblyDelivered;
@@ -224,7 +224,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await repository.SetJobStageAsync(job.Id,JobStage.Applied,null,ct);
             _lastPrinted=null;_lastPrintedPermit=null;
             state.Marker(Id,v=>v with {Phase="Готов",Printer="Готов",CanApply=false,Error=null});
-            state.LogApplicatorWork(Id,Zone,job.Unit.Number+" — нанесение подтверждено, результат сохранён.","Готово");
+            state.LogApplicatorWork(Id,Zone,job.Unit.Number+" — нанесено.","Готово");
         } catch(Exception ex) {
             using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try{await repository.SetJobStageAsync(job.Id,JobStage.Uncertain,ex.Message,save.Token);}catch(Exception){state.SetDatabase(false);}
