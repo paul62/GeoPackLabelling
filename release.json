@@ -1,6 +1,6 @@
 {
-  "tag": "v0.3.33",
-  "title": "PackLabelling v0.3.33 — смена партии и уведомления",
+  "tag": "v0.3.34",
+  "title": "PackLabelling v0.3.34 — уникальные QR и короткий журнал",
   "prerelease": false,
-  "visualReview": true
+  "visualReview": false
 }
