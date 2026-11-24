@@ -61,7 +61,6 @@ public sealed class RuntimeState {
             code.Trim()!=_product.Code.Trim()?"EKN линии отличается от выбранного.":Batches?.AdmissionReason(_product));
         if(_batchChanges.TryGetValue(line,out var previous)&&previous==next)return;
         _batchChanges[line]=next;_revision++;
-        Log(kind==UnitKind.Roll?"Рулон":"Поддон",$"Смените партию: EKN линии {code}, выбран {_product.Code}.","Смена партии");
     }}
     public void Article(ArticleSelectionView value,ArticleTemplateSelection? templates=null) {lock(_gate){
         var selection=templates??new();
@@ -320,7 +319,7 @@ public sealed class RuntimeState {
         _pendingDisable.Remove(marker);
         _marking=WithMarkerMode(_marking,marker,false);
         ClearMarkerBatchChanges(marker);
-        Log(MarkingSource(marker),"Маркировка отключена. Новые запросы будут подтверждены без печати и нанесения.","Отключено");
+        Log(MarkingSource(marker),"Маркировка отключена.","Отключено");
     }
     public bool LineBusy(UnitKind kind){lock(_gate)return _lineOperations[kind]>0;}
     public bool TryReserveMarker(MarkerId id,bool lineOwned=false,bool requiresMarking=true,bool continuePrepared=false) {
@@ -491,14 +490,18 @@ public sealed class RuntimeState {
         }
     }
     private void ObserveInterruptedLink(string id,string reason,PlcFrame? previous) {
-        var marker=MarkerFor(_plcs[id].Role);
+        var plc=_plcs[id];
+        var marker=MarkerFor(plc.Role);
         var view=_markers[marker];
-        if(_lineOperations[KindFor(marker)]>0||view.Busy||view.CanApply||
-            previous is {LabelReady:true} or {Cycle:not (ApplicatorStep.Idle or ApplicatorStep.Fault)}) {
-            reason+=" Проверьте результат цикла.";
-            HoldAutomatic(marker,reason);
-        }
-        Log(id,reason,"Контроль ПЛК");
+        bool checkCycle=_lineOperations[KindFor(marker)]>0||view.Busy||view.CanApply||
+            previous is {LabelReady:true} or {Cycle:not (ApplicatorStep.Idle or ApplicatorStep.Fault)};
+        if(checkCycle)HoldAutomatic(marker,reason+" Проверьте результат цикла.");
+        string summary=plc.Execution switch {
+            PlcExecutionState.NoConnection=>"Нет связи",
+            PlcExecutionState.Running=>"Повторный запуск ПЛК",
+            _=>"Ошибка связи"
+        };
+        Log(id,checkCycle?summary+". Проверьте цикл.":summary,"Контроль ПЛК");
     }
     private static string ExecutionText(PlcExecutionState state)=>DeviceAvailabilityText.Execution(state);
     public void Marker(MarkerId id, Func<MarkerView,MarkerView> update) { lock(_gate) { var v=update(_markers[id]);_markers[id]=v with{Error=Limit(v.Error,500)};ApplyPendingDisable(id);_revision++; } }
@@ -509,16 +512,15 @@ public sealed class RuntimeState {
             _revision++;
         }
     }
-    public void LogApplicatorWork(MarkerId id, string zone, string message, string state) {
+    public void LogApplicatorWork(MarkerId id, string zone, string message, string state,bool showInMainJournal=true) {
         lock(_gate) {
-            Log(zone,message,state);
+            if(showInMainJournal)Log(zone,message,state);
             AddApplicatorEntry(_applicatorWork,id,state,message);
         }
     }
     public void ServiceOutputSent(string plcId, string output, bool active) {
         lock(_gate) {
             string command = output+" = "+(active?"ВКЛ":"ВЫКЛ");
-            Log(plcId,"Сервисная команда: "+command+". Проверьте фактическое состояние выхода.","Сервис");
             foreach(var marker in _options.Markers.Where(m=>m.ApplicatorPlcId==plcId))
                 AddApplicatorEntry(_applicatorWork,marker.Id,"Команда отправлена",command);
         }
