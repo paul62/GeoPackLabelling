@@ -217,7 +217,7 @@ BEGIN
  SELECT CONVERT(binary(32),HASHBYTES(''SHA2_256'',CONVERT(varbinary(max),q.qr))) AS qr_hash,
         CONVERT(char(64),marking.print_qr_owner(p.id,p.station_id,p.request_key,p.unit_json),2) AS owner_hex
  FROM marking.print_jobs p
- CROSS APPLY (SELECT COALESCE(NULLIF(p.qr_code,N''''),JSON_VALUE(p.unit_json,N''$.labelFields."УникКод"'')) AS qr) q
+ CROSS APPLY (SELECT COALESCE(NULLIF(p.qr_code,N'''') COLLATE Latin1_General_100_BIN2,JSON_VALUE(p.unit_json,N''$.labelFields."УникКод"'')) AS qr) q
  WHERE q.qr IS NOT NULL AND DATALENGTH(q.qr)>0
 )
 INSERT marking.print_qr_reservations(qr_hash,owner_hash)
