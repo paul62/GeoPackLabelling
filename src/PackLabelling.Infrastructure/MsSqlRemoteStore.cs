@@ -22,6 +22,7 @@ public sealed class MsSqlRemoteStore(string connectionString,bool readLabelField
     public async Task<bool> PingAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         using var q=Command(c,@"SELECT CASE WHEN OBJECT_ID(N'marking.StationPrintJobs',N'U') IS NOT NULL
+ AND OBJECT_ID(N'marking.reserve_print_qr',N'P') IS NOT NULL
 "+(erpArticles?" AND OBJECT_ID(@erpTable) IS NOT NULL":" AND OBJECT_ID(N'marking.Products',N'U') IS NOT NULL AND OBJECT_ID(N'marking.Units',N'U') IS NOT NULL")+
             (!erpArticles&&readLabelFields?" AND COL_LENGTH(N'marking.Units',N'LabelFieldsJson') IS NOT NULL":"")+" THEN 1 ELSE 0 END");
         if(erpArticles)q.Parameters.Add("@erpTable",SqlDbType.NVarChar,300).Value=_erpTable;
@@ -94,10 +95,13 @@ BEGIN
         WHERE Id=@id AND SourceRevision<@version;
 END
 ELSE
+BEGIN
+    EXEC marking.reserve_print_qr @id,@station,@key,@unit;
     INSERT marking.StationPrintJobs(Id,StationId,RequestKey,Marker,UnitJson,JobSequence,Stage,SourceRevision,
         CreatedUtc,UpdatedUtc,SentUtc,PrintedUtc,AppliedUtc,Error,QrCode,ManualApplied,ReplicatedUtc)
     VALUES(@id,@station,@key,@marker,@unit,@sequence,@stage,@version,
-        @created,@updated,@sent,@printed,@applied,@error,@qr,@manual,SYSUTCDATETIME());",tx);
+        @created,@updated,@sent,@printed,@applied,@error,@qr,@manual,SYSUTCDATETIME());
+END",tx);
             q.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=row.Job.Id;
             Text(q,"@station",row.StationId,64);Text(q,"@key",row.Job.RequestKey,200);
             q.Parameters.Add("@marker",SqlDbType.Int).Value=(int)row.Job.Marker;
@@ -112,7 +116,7 @@ ELSE
             string? qr=row.Job.Stage==JobStage.Applied&&row.Job.Unit.LabelFields?.TryGetValue("УникКод",out var value)==true?value:null;
             q.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=string.IsNullOrEmpty(qr)?DBNull.Value:qr;
             q.Parameters.Add("@manual",SqlDbType.Bit).Value=row.ManualApplied;
-            await q.ExecuteNonQueryAsync(ct);
+            await SqlPrintQr.ExecuteAsync(q,row.Job.Unit.Number,ct);
         }
         await tx.CommitAsync(ct);
     }
