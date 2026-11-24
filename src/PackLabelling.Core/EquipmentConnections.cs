@@ -98,7 +98,7 @@ public sealed class EquipmentSettingsManager(IEquipmentSettingsStore? store,Equi
         catch(Exception ex) when(ex is not EquipmentSettingsConflictException and not EquipmentSettingsSchemaException and not ArgumentException) {
             // A failed commit acknowledgement can still mean the transaction was committed.
             state.ConfigurationSaved(uncertain:true);
-            state.Log("Настройки","Сохранение адресов не подтверждено. Перезапустите службу для перечитывания локальной БД.","Проверить БД");
+            state.Log("Настройки","Проверьте сохранение адресов.","Проверить БД");
             throw;
         }
         state.ConfigurationSaved();
