@@ -37,6 +37,8 @@ try {
         [void]$command.ExecuteNonQuery()
         $command.CommandText=@'
 SELECT CASE WHEN OBJECT_ID(N'marking.batches',N'U') IS NOT NULL
+ AND OBJECT_ID(N'marking.print_qr_reservations',N'U') IS NOT NULL
+ AND OBJECT_ID(N'marking.reserve_print_qr',N'P') IS NOT NULL
  AND COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.LabelData',N'BatchDate') IS NULL
  THEN (SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1) ELSE NULL END
 '@
