@@ -266,6 +266,29 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 Check(newer.Version>older.Version&&newer.Job.Stage==JobStage.Sent,"Acknowledgement swallowed a newer local state.");
                 await remote.WriteJobsAsync([newer],default);await local.AcknowledgeAsync([newer],default);
             }),
+            ("SQL reserves a QR before printing and rejects a different owner on either database",async()=> {
+                var fields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>()
+                    .Add("УникКод","TEST-QR-RESERVE");
+                var unit=roll! with{LabelFields=fields};
+                var job=await local.GetOrCreateJobAsync("qr/reserved",MarkerId.Roll,unit,default);
+                await Fails<InvalidOperationException>(()=>local.GetOrCreateJobAsync("qr/collision",MarkerId.Roll,unit with{Number="002122"},default));
+                Check((await local.GetOrCreateJobAsync("qr/reserved",MarkerId.Roll,unit,default)).Id==job.Id,
+                    "A repeated request did not reuse its QR reservation.");
+                var row=await PendingAsync(local,job.Id);
+                await remote.WriteJobsAsync([row],default);
+                var duplicate=row with{StationId="second-station",Job=job with{
+                    Id=Guid.NewGuid(),RequestKey="other-qr",Unit=unit with{Number="002123"}
+                }};
+                await Fails<InvalidOperationException>(()=>remote.WriteJobsAsync([duplicate],default));
+                Check((await ReadRemoteAsync(ms,duplicate.Job.Id)).Count==0,"A conflicting QR reached the replica.");
+                await local.SetJobStageAsync(job.Id,JobStage.Printed,null,default);
+                await local.SetJobStageAsync(job.Id,JobStage.Uncertain,"Test retry",default);
+                var retry=await local.CreateApplicationRetryAsync(job.Id,default);
+                var retryRow=await PendingAsync(local,retry.Id);
+                var updated=await PendingAsync(local,job.Id);
+                await remote.WriteJobsAsync([updated,retryRow],default);
+                await local.AcknowledgeAsync([updated,retryRow],default);
+            }),
             ("QR sent flag changes only after applied result is committed remotely",async()=> {
                 var origin=await local.GetUnitAsync(UnitKind.Roll,"034827",default);
                 var labelFields=(origin.LabelFields??System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>())
