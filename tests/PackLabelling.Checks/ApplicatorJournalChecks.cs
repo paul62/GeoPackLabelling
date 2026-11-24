@@ -25,6 +25,8 @@ internal static class ApplicatorJournalChecks {
         Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:false,Code:null } &&
             state.ReadApplicatorJournal().Alarms is [{ Event:"Нет связи" }, { Event:"Возникла" }],
             "Watchdog expiry must log the loss and hide the stale alarm without clearing it.");
+        Check(state.Snapshot().Journal.Count(e=>e.Message=="Ошибка связи")==1&&state.Snapshot().Plcs.Single().Error!.Contains("heartbeat"),
+            "The operator journal must summarize the link fault once, with technical details available in diagnostics.");
         state.Plc("roll",null,error:"Connection closed");
         state.Plc("roll",frame,new(PlcExecutionState.AwaitingHeartbeat,0,default,null));
         Check(state.ReadApplicatorJournal().Alarms.Length==2,"A failed retry duplicated the loss or an unqualified frame restored the link.");
@@ -44,6 +46,12 @@ internal static class ApplicatorJournalChecks {
         Check(state.Snapshot().ApplicatorAlarms!.Single() is { Known:true,Code:null } &&
             journal.Alarms.Length==4 && journal.Alarms[0].Event=="Снята","Only a valid clear can end the current alarm.");
         Check(journal.Work.Count(row=>row.Message=="Печать")==1,"Repeated polls duplicated the same cycle stage.");
+        int operatorEntries=state.Snapshot().Journal.Length;
+        state.LogApplicatorWork(MarkerId.Roll,"Рулон","Этикетка готова.","Подготовлено",showInMainJournal:false);
+        state.ServiceOutputSent("roll","Vacuum",true);
+        Check(state.Snapshot().Journal.Length==operatorEntries&&
+            state.ReadApplicatorJournal().Work is [{ Event:"Команда отправлена" }, { Message:"Этикетка готова." }, ..],
+            "Routine work must remain visible in the service journal without duplicating it in the operator journal.");
         for(int i=0;i<205;i++)state.LogApplicatorWork(MarkerId.Roll,"Рулон",i.ToString(),"Работа");
         journal=state.ReadApplicatorJournal();
         Check(journal.Work.Length==200 && journal.Work[0].Message=="204" && journal.Alarms.Length==4,
