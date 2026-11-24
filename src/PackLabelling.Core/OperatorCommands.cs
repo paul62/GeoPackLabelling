@@ -238,7 +238,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 state.ConfirmBatchProduct(selected.Candidate.Request,selected.Permit,cached.Product(),()=>articles.SelectArticle(cached,selected.Candidate.Offline));
                 _batchCandidates.Remove(token);
                 await RefreshUnitsAsync(ct);
-                state.Log("Продукт","Партия выбрана по коду линии: "+selected.Candidate.Product.Code+".","Готово");
+                state.Log("Партия",$"{cached.Product().Batch} · EKN {selected.Candidate.Product.Code}","Подтверждена");
             } else if(r.Kind==CommandKind.SelectProduct) {
                 if(!state.MarkingStopped||state.AnyBusy||snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены продукта отключите маркировку рулона и поддона и завершите задания.");
                 var product=await repository.GetProductAsync(r.ProductCode??"",ct);
@@ -295,7 +295,6 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 };
                 if(!_markers[id].TryQueue(action,"manual/"+r.Id,unit,out var result))throw new InvalidOperationException("Маркиратор занят.");
                 _=result.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
-                state.Log(id.ToString(),"Ручная команда принята: "+r.Kind,"Принято");
             }
             return new(r.Id,true,"Команда принята",state.Snapshot());
         } catch(Exception ex) when(ex is not OperationCanceledException) {return new(r.Id,false,ex.Message,state.Snapshot());}
