@@ -84,7 +84,10 @@ internal sealed partial class MxlBindingsForm:Form {
         _targets.SelectedIndexChanged+=(_,_)=>SelectTarget();_source.SelectedIndexChanged+=async(_,_)=>await BindSelectedAsync();
         _type.SelectedIndexChanged+=async(_,_)=>{if(_refreshing)return;int type=_type.SelectedIndex;var target=Selected;if(target is null||(type==0)!=(target.Kind!=MxlBindingKind.Barcode)){var next=_model.Targets.FirstOrDefault(t=>(t.Kind==MxlBindingKind.Barcode)==(type>0));if(next is null){SelectTarget();return;}ChooseTarget(next);_refreshing=true;try{_type.SelectedIndex=type;}finally{_refreshing=false;}target=next;}if(_model.IsBound(target))await BindSelectedAsync();};
         _canvas.TargetSelected+=target=>{ChooseTarget(target);_canvas.Selected=target;_canvas.Invalidate();};
-        _table.CurrentCellChanged+=(_,_)=>{if(!_refreshing&&_table.CurrentRow?.Tag is MxlBindingTarget target)ChooseTarget(target);};
+        _table.CurrentCellChanged+=(_,_)=>{
+            if(!_refreshing&&_table.CurrentRow?.Tag is MxlBindingTarget target&&target!=Selected)
+                ChooseTarget(target,syncTableSelection:false);
+        };
         _remove.Click+=async(_,_)=>{if(Selected is not {} target)return;_model.Remove(target);RefreshTargets();await RenderAsync();};
         _qrLevel.SelectedIndexChanged+=async(_,_)=>await ChangeQrAsync();_qrMargin.ValueChanged+=async(_,_)=>await ChangeQrAsync();_qrSource.SelectedIndexChanged+=async(_,_)=>await ChangeQrAsync();
         _computed.Changed+=async()=>{try{_model.ConfigureComputedFields(_computed.Definitions);PopulateSources();RebuildTable();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}};
@@ -126,15 +129,26 @@ internal sealed partial class MxlBindingsForm:Form {
             _canvas.Targets=_model.Targets;RebuildTable();
         }finally{_refreshing=false;}SelectTarget();
     }
-    private void ChooseTarget(MxlBindingTarget target) {
-        _refreshing=true;try{_targets.Items.Clear();_targets.Items.AddRange(_model.Targets.DistinctBy(t=>(t.Kind,t.Name)).Where(t=>(t.Kind==MxlBindingKind.Barcode)==(target.Kind==MxlBindingKind.Barcode)).Cast<object>().ToArray());_targets.SelectedItem=_targets.Items.Cast<MxlBindingTarget>().FirstOrDefault(t=>t.Kind==target.Kind&&t.Name==target.Name);}finally{_refreshing=false;}SelectTarget();
+    private void ChooseTarget(MxlBindingTarget target,bool syncTableSelection=true) {
+        _refreshing=true;
+        try {
+            _targets.Items.Clear();
+            _targets.Items.AddRange(_model.Targets.DistinctBy(t=>(t.Kind,t.Name))
+                .Where(t=>(t.Kind==MxlBindingKind.Barcode)==(target.Kind==MxlBindingKind.Barcode)).Cast<object>().ToArray());
+            _targets.SelectedItem=_targets.Items.Cast<MxlBindingTarget>().FirstOrDefault(t=>t.Kind==target.Kind&&t.Name==target.Name);
+        } finally {_refreshing=false;}
+        SelectTarget(syncTableSelection);
     }
-    private void SelectTarget() {
+    private void SelectTarget(bool syncTableSelection=true) {
         if(_refreshing)return;_refreshing=true;try {
             var target=Selected;_canvas.Selected=target;_canvas.Invalidate();_remove.Enabled=target is not null&&_model.IsBound(target);
             string source=target is null||!_model.IsBound(target)?"":_model.Source(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().FirstOrDefault(f=>f.Name==source)??_source.Items[0];
             _type.SelectedIndex=target?.Kind!=MxlBindingKind.Barcode?0:!_model.IsBound(target)?Math.Max(1,_type.SelectedIndex):_model.Symbology(target) switch{"Ean13"=>2,"Code128"=>3,_=>1};
-            _table.ClearSelection();_table.CurrentCell=null;foreach(DataGridViewRow row in _table.Rows)if(row.Tag is MxlBindingTarget t&&t==target){_table.CurrentCell=row.Cells[0];break;}
+            if(syncTableSelection&&(_table.CurrentRow?.Tag as MxlBindingTarget)!=target) {
+                var row=_table.Rows.Cast<DataGridViewRow>().FirstOrDefault(row=>row.Tag is MxlBindingTarget bound&&bound==target);
+                _table.CurrentCell=row?.Cells[0];
+                if(row is null)_table.ClearSelection();
+            }
         }finally{_refreshing=false;}
     }
     private Dictionary<string,string> Values(){var values=_data is null?new Dictionary<string,string>():SubstitutionFields.Evaluate(_model.ComputedFields,_data.Fields,preview:true).Fields;QrRules.BindVariablePart(values);return values;}
@@ -180,6 +194,13 @@ internal sealed partial class MxlBindingsForm:Form {
         await RenderAsync();if(_apply.Enabled)throw new InvalidOperationException("A clean profile can be applied.");foreach(var size in new[]{new Size(1000,780),new Size(1280,880),new Size(1600,1000)}){ClientSize=size;PerformLayout();_layout.PerformLayout();LayoutAudit.Check(_layout);_canvas.CheckTargetSelection();}
         var target=_model.Targets.First(t=>t.Kind==MxlBindingKind.Parameter);ChooseTarget(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().Single(f=>f.Name=="PRODUCT_NAME");await BindSelectedAsync();
         if(_model.Source(target)!="PRODUCT_NAME"||_source.DropDownStyle!=ComboBoxStyle.DropDownList||!_table.ReadOnly)throw new InvalidOperationException("Visual dropdown did not commit a unique binding.");
+        var other=_model.Targets.First(t=>t.Kind!=target.Kind||t.Name!=target.Name);
+        ChooseTarget(other);
+        var clicked=_table.Rows.Cast<DataGridViewRow>().Single(row=>row.Tag is MxlBindingTarget bound&&bound==target).Cells[1];
+        string profile=ProfileJson;
+        _table.CurrentCell=clicked;
+        if(_table.CurrentCell!=clicked||Selected!=target||_canvas.Selected!=target||ProfileJson!=profile)
+            throw new InvalidOperationException("Selecting a binding row did not retain its cell, preview or binding data.");
         if(_data is not null){_model.ConfigureComputedFields(new Dictionary<string,string>{{"ОписаниеДляПревью","{ProductCategory}, линия 12"}});_computed.LoadDefinitions(_model.ComputedFields,_data.Fields);PopulateSources();ChooseTarget(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().Single(f=>f.Name=="ОписаниеДляПревью");await BindSelectedAsync();if(_model.Source(target)!="ОписаниеДляПревью"||PreviewData?.Product!=_data.Product)throw new InvalidOperationException("Computed source or article selection was lost.");}
         using(var custom=new CustomFieldsForm(_model.ComputedFields,_data?.Fields))custom.CheckEditing();
         await LoadArticlesAsync();if(_client.IsFormTest&&_articles.Items.Count<235)throw new InvalidOperationException("Article dropdown omitted catalog pages.");
