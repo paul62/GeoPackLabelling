@@ -13,6 +13,10 @@ public sealed class RuntimeState {
     private const string RecoveryHold="Подтвердите результат нанесения.";
     private const string StartupHold="Подтвердите партию для запуска маркировки.";
     private readonly Dictionary<MarkerId,string> _automaticHolds=[];
+    private PlcFrame? _rollResume;
+    public void ResumeRollAtApply(PlcFrame frame) {lock(_gate)_rollResume=frame;}
+    public PlcFrame? RollResume {get{lock(_gate)return _rollResume;}}
+    public void ClearRollResume(PlcFrame frame) {lock(_gate){if(_rollResume==frame)_rollResume=null;}}
     private int _serviceWrites;
     private bool _configurationChanging,_configurationRestartRequired;
     private string? _configurationError,_changingArticle;
@@ -608,11 +612,13 @@ public sealed class RuntimeState {
     private OperatorProblem[] ActiveProblems() {
         if(_options.Simulation)return [];
         var problems=_lineFailures.Values.ToList();
+        if(!_database)problems.Add(new("local-sql","Нет связи с локальной SQL-базой."));
         foreach(var line in _plcs.Values.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line)) {
             var marker=MarkerFor(line.Role);
             if(!_marking.IsEnabled(marker)||!_frames.TryGetValue(line.Id,out var request)||!request.Request)continue;
             string? reason=request.RequestSequence==0?"Запрос без номера.":!ArticleProductionRepository.ValidEkn(request.ProductCode.Trim())?"Неверный EKN.":
-                request.Fault?"Авария линии.":_batchChanges.ContainsKey(line.Id)?null:AutomaticBlockReason(marker);
+                request.Fault?(request.FaultCode==ApplicatorFault.None?"Авария линии.":ApplicatorAlarms.Text(request.FaultCode)):
+                !_database||_batchChanges.ContainsKey(line.Id)?null:AutomaticBlockReason(marker);
             if(reason is not null)problems.Add(new(line.Id,DeviceAvailabilityText.Role(line.Role)+" · "+reason));
         }
         foreach(var marker in _markers.Values.Where(m=>!m.Busy&&m.Error is not null))

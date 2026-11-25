@@ -23,6 +23,7 @@ public sealed class EquipmentOptions {
     public Dictionary<string,string> MxlProfiles {get;set;}=[];
     public Dictionary<string,string> MxlDataProfiles {get;set;}=[];
     public Dictionary<string,string> MxlTemplateProfiles {get;set;}=[];
+    public Dictionary<string,string> ArticleFieldAliases {get;set;}=[];
     public Dictionary<string,int> MxlTemplateBlowAfterSensorMs {get;set;}=[];
     public bool ReadLabelFields { get; set; }
     public ErpArticleOptions ErpArticles {get;set;}=new();
@@ -68,7 +69,7 @@ public sealed class EquipmentOptions {
             p.S7.ReadCpuModeCodes();
             if (!Simulation && (!allowUnconfiguredDevices || !string.IsNullOrWhiteSpace(p.EndpointUrl))) p.ValidateConnection();
         }
-        if (!Simulation && ErpArticles.Enabled && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("Для включённой ERP задайте подключение к удалённой SQL Server.");
+        if (!Simulation && ErpArticles.Enabled && string.IsNullOrWhiteSpace(ConnectionString)) throw new ArgumentException("Для включённой 1С задайте подключение к удалённой SQL Server.");
         if (!Simulation && string.IsNullOrWhiteSpace(LocalSqlConnectionString)) throw new ArgumentException("Local SQL Server Express connection string required.");
         if(!Simulation || !string.IsNullOrWhiteSpace(LocalSqlConnectionString))ValidateStationIdentity();
         if(SyncPollMs<500||SyncBatchSize is < 1 or > 1000||RemoteOperationTimeoutMs<1000||CacheRefreshMs<1000||

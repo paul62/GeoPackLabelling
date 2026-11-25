@@ -3,6 +3,8 @@ using PackLabelling.Labels;
 
 internal static class PreviewPrintChecks {
     public static Task HardwareMarginsAndWrongMedia() {
+        if(PreviewPrintGeometry.MediaMatches(101.6,75,96,75)||!PreviewPrintGeometry.MediaMatches(101.6,75,98,75))
+            throw new Exception("The 5 percent media tolerance was not applied independently of the printable area.");
         // Four-inch page, with the label's blank margin extending into the
         // driver's hardware margin. The actual printed content still fits.
         PreviewPrintGeometry.Validate(new(4,3),new(.1f,.1f,3.8f,2.8f),new(0,0,400,300),new(5,5,390,290));

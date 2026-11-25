@@ -5,7 +5,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public enum MarkerAction { PrintOnly, PrintAndApply, ApplyLast, Reset, RetryApplication }
-public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null,CancellationToken PreparationToken=default,bool LineOwned=false);
+public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null,CancellationToken PreparationToken=default,bool LineOwned=false,Action? VerifyApply=null);
 
 public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings,RuntimeState state,
     IProductionRepository repository,IPrintRenderer renderer,PrintWorker printer,PlcBus bus,IRollRecoveryStore? recovery=null) : BackgroundService {
@@ -24,14 +24,14 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     public void ValidateTemplate(UnitData unit) {
         if(renderer is IPrintTemplateValidator validator)validator.ValidateTemplate(unit,Id);
     }
-    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default) {
+    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default,Action? verifyApply=null) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;
         if(!lineOwned&&action is (MarkerAction.PrintOnly or MarkerAction.PrintAndApply)&&state.Batches?.AdmissionReason(state.Snapshot().Product) is not null)return false;
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
         if(!state.TryReserveMarker(Id,lineOwned,requiresMarking:action!=MarkerAction.Reset,continuePrepared:action==MarkerAction.ApplyLast)){Interlocked.Exchange(ref _reserved,0);return false;}
-        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob,preparationToken,lineOwned)))return true;
+        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob,preparationToken,lineOwned,verifyApply)))return true;
         Interlocked.Exchange(ref _reserved,0);
         state.Marker(Id,v=>v with {Busy=false});
         return false;
@@ -89,10 +89,16 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         ct.ThrowIfCancellationRequested();
         var permit=state.RequirePlc(options.ApplicatorPlcId,work.Permit.Generation,work.Permit.Frame.RunEpoch);
         if(work.Action==MarkerAction.Reset) {
+            Phase("Сброс","Ожидание");
+            Interlocked.Exchange(ref _pendingInvalidation,null);
             // Reset has no production job. S7 still requires a nonzero command argument.
             await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Reset,1),ct,permit);
-            await WaitResetAsync(permit,ct,requireSafeHome:false);
-            state.Marker(Id,v=>v with {Phase="Ожидание",Error=null});
+            await WaitResetAsync(permit,ct,requireSafeHome:permit.Frame.Cycle==ApplicatorStep.AwaitingApply||permit.Frame.LabelPresent);
+            if(_lastPrinted is {} discarded) {
+                await repository.SetJobStageAsync(discarded.Id,JobStage.Failed,"Сброс: этикетка снята с задания.",ct);
+                _lastPrinted=null;_lastPrintedPermit=null;_lastPrintedForManualApply=false;
+            }
+            state.Marker(Id,v=>v with {Phase="Ожидание",Printer="Готов",Error=null,CanApply=false,ManualLabelReady=false});
             state.ResetCycleHold(Id);
             state.LogApplicatorWork(Id,Zone,"Сброс выполнен.","Готово",showInMainJournal:false);
             return;
@@ -108,7 +114,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             var pending=_lastPrinted??throw new InvalidOperationException("Нет подтверждённого отпечатка для нанесения.");
             if(work.LineOwned==_lastPrintedForManualApply)
                 throw new InvalidOperationException("Этикетка подготовлена для другого режима.");
-            await ApplyAsync(pending,_lastPrintedPermit??throw new IOException("Нет разрешения текущего запуска ПЛК."),ct);
+            await ApplyAsync(pending,_lastPrintedPermit??throw new IOException("Нет разрешения текущего запуска ПЛК."),ct,work.VerifyApply);
             return;
         }
         await PrintNewAsync(work,permit,ct);
@@ -123,6 +129,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             throw new InvalidDataException("Для этого продукта обязателен QR. Алгоритм генерации не настроен; печать запрещена.");
         if(unit.LabelFields is {} labelFields&&labelFields.TryGetValue("УникКод",out var code)&&!string.IsNullOrWhiteSpace(code))QrRules.Validate(code);
         var frame=permit.Frame;
+        if(frame.LabelPresent)throw new InvalidOperationException("Этикетка на подушке перед печатью");
         if(frame.Fault)throw new PlcFaultException(options.ApplicatorPlcId,frame.FaultCode);
         if(frame.Cycle!=ApplicatorStep.Idle)throw new InvalidOperationException("Аппликатор занят.");
         var job=await repository.GetOrCreateJobAsync(work.RequestKey,Id,unit,ct);
@@ -156,16 +163,18 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     private async Task WaitResetAsync(PlcPermit permit,CancellationToken ct,bool requireSafeHome=true) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(settings.PrepareAckTimeoutMs);
         while(true) {
-            timeout.Token.ThrowIfCancellationRequested();
+            ct.ThrowIfCancellationRequested();
             var f=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
             if(!f.Fault&&f.Cycle==ApplicatorStep.Idle&&
                 (!requireSafeHome||f.Ready&&f.HomePosition&&!f.LabelPresent&&!f.PadContact&&!f.LowerPosition))return;
-            await Task.Delay(50,timeout.Token);
+            if(timeout.IsCancellationRequested)throw new TimeoutException(f.LabelPresent?
+                "Этикетка на подушке перед печатью":"Аппликатор не вернулся в исходное состояние.");
+            await Task.Delay(50,ct);
         }
     }
     private void Phase(string phase,string printerState)=>state.Marker(Id,v=>v with {Phase=phase,Printer=printerState,Error=null});
-    private async Task ApplyAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
-        try {await ApplyOnceAsync(job,permit,ct);}
+    private async Task ApplyAsync(PrintJob job,PlcPermit permit,CancellationToken ct,Action? verifyApply=null) {
+        try {await ApplyOnceAsync(job,permit,ct,verifyApply);}
         catch(Exception ex) when(recovery is not null) {
             state.HoldForApplicationRecovery(Id);
             using var read=new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -213,12 +222,13 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         _lastPrintedPermit=permit;
         return _lastPrinted;
     }
-    private async Task ApplyOnceAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
+    private async Task ApplyOnceAsync(PrintJob job,PlcPermit permit,CancellationToken ct,Action? verifyApply) {
         try {
             var frame=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
             if(frame.Fault || !frame.LabelReady || !frame.LabelPresent || !frame.HomePosition || frame.PadContact || frame.LowerPosition || frame.Cycle!=ApplicatorStep.AwaitingApply || frame.PrintedSequence!=job.Sequence)
                 throw new InvalidOperationException("ПЛК не подтверждает готовность текущего отпечатка.");
             Phase("Нанесение","Готов");
+            verifyApply?.Invoke();
             await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Apply,job.Sequence),ct,permit);
             await bus.WaitAsync(options.ApplicatorPlcId,f=>f.AppliedSequence==job.Sequence&&f.Cycle==ApplicatorStep.Idle&&f.HomePosition&&!f.LabelPresent,settings.ApplyTimeoutMs,ct,permit);
             await repository.SetJobStageAsync(job.Id,JobStage.Applied,null,ct);

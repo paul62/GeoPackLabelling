@@ -3,7 +3,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
 internal sealed class LineStatusCard : BorderPanel {
-    internal const int CardWidth=256,CardHeight=84;
+    internal const int CardWidth=256,CardHeight=90;
     private static readonly Font RequestFont=Theme.Font(14);
     private readonly Label _title;
     private readonly Label _connection=Theme.Label("НЕТ СВЯЗИ",14,true);
@@ -61,11 +61,10 @@ internal sealed class LineStatusCard : BorderPanel {
         _title.SetBounds(inset,2,width,16);
         _connection.SetBounds(inset,19,connectionWidth,18);
         _ekn.SetBounds(eknLeft,19,width-connectionWidth-gap,18);
-        _cpu.SetBounds(inset,37,CpuIndicators.PreferredWidth,CpuIndicators.PreferredHeight);
-        int requestsLeft=_cpu.Right+gap;
-        int requestsWidth=ClientSize.Width-inset-requestsLeft;
-        _prepare.SetBounds(requestsLeft,_cpu.Top+CpuIndicators.Inset,requestsWidth,CpuIndicators.RowHeight);
-        _apply.SetBounds(requestsLeft,_prepare.Bottom,requestsWidth,CpuIndicators.RowHeight);
+        _cpu.SetBounds(inset,37,width,CpuIndicators.PreferredHeight);
+        int requestWidth=(width-gap)/2;
+        _prepare.SetBounds(inset,_cpu.Bottom+2,requestWidth,CpuIndicators.RowHeight);
+        _apply.SetBounds(_prepare.Right+gap,_prepare.Top,width-requestWidth-gap,CpuIndicators.RowHeight);
     }
 
     internal void CheckLayout() {

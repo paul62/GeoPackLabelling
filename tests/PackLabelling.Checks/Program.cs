@@ -125,6 +125,7 @@ var cases=new (string,Func<Task>)[] {
     ("An accepted disable finishes the current cycle and bypasses the next request",CheckboxControlChecks.DisableAfterAdmittedCycle),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
+    ("Reset recovers the active second-position roll once",ApplicatorCycleChecks.ResetRecoversAtSecondPosition),
     ("Either pallet side can be bypassed while the other prints and applies",PalletPositionChecks.SelectiveBypass),
     ("Pallet positions prepare and apply independently",PalletPositionChecks.IndependentRequests),
     ("A failed pallet side never commands the other applicator",PalletPositionChecks.FailureIsolation),
@@ -374,8 +375,8 @@ sealed class FakePlc : IPlcTransport {
         if(c.Code==PlcCommandCode.Prepared)Interlocked.Increment(ref Preparations);
         // The line exchange FB accepts terminal results only for the current request and
         // never turns a repeated acknowledgement into another completed item.
-        if(c.Code==PlcCommandCode.Complete&&c.RequestSequence==OfferedSequence) {
-            Request=false;if(_completedRequests.Add((Epoch,c.RequestSequence)))Interlocked.Increment(ref Completions);
+        if(c.Code==PlcCommandCode.Complete&&(c.RequestSequence==OfferedSequence||ApplyRequest&&c.RequestSequence==ApplySequence)) {
+            Request=false;ApplyRequest=false;if(_completedRequests.Add((Epoch,c.RequestSequence)))Interlocked.Increment(ref Completions);
         }
         if(c.Code==PlcCommandCode.Reject){Interlocked.Increment(ref Rejections);Request=false;}
     }

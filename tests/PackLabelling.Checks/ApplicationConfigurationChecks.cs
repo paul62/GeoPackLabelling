@@ -30,7 +30,7 @@ internal static class ApplicationConfigurationChecks {
         editor.QrFields=new Dictionary<string,string>{{"QRSiteAddress","test.invalid"},{"QRManufacturer","00"}};
         var rows=editor.Rows();
         var line=rows.Single(r=>r.Path.SequenceEqual(new[]{"application","lineNumber"}));
-        Check(line.Group=="ERP и привязки","Line number is not grouped with ERP settings.");
+        Check(line.Group=="1С и привязки","Line number is not grouped with ERP settings.");
         editor.Set(line,"17");Check(editor.Build().Application.LineNumber==17,"Moving the line number changed its saved parameter.");
         var run=rows.First(r=>r.Path[^1]=="cpuRunCodes");
         var startup=rows.Single(r=>r.Group==run.Group&&r.Path[^1]=="cpuStartupCodes");

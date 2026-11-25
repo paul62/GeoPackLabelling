@@ -105,7 +105,7 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
         Place(_cpu,full-cpuWidth,y,cpuWidth,CpuIndicators.PreferredHeight);
         y+=24;
         Place(_status,0,y,half,20);
-        Place(_mode,right,y,full-cpuWidth-right-gap,20);
+        Place(_mode,right,y,half,20);
         y+=21;
         for(int i=0;i<_exchange.Length;i++)
             Place(_exchange[i],i%2*right,y+i/2*lampHeight,half,lampHeight);

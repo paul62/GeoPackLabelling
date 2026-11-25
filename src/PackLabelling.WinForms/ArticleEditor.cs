@@ -20,6 +20,8 @@ internal sealed class ArticleEditor : UserControl {
         foreach(var field in ArticleFields.All) {
             int row=_fields.Rows.Add(field.Caption+(field.Required?" *":""),article is null?(field.Type=="bool"?"0":""):copy&&field.Name=="ProductEKN"?null:article.Fields.GetValueOrDefault(field.Name));
             _fields.Rows[row].Tag=field.Name;
+            if(field.Type=="ean")
+                if(_fields.Rows[row].Cells[1] is DataGridViewTextBoxCell barcode)barcode.MaxInputLength=13;
             if(field.Name=="LabelTemplate") {
                 _fields.Rows[row].Cells[0].Value="Привязка 1С";
                 _fields.Rows[row].Cells[1].ReadOnly=true;

@@ -15,7 +15,7 @@ internal sealed class ArticlePreviewPicker : Form {
     public ArticlePreviewPicker(EquipmentClient client,MarkerId marker,string? templateFile=null) {
         _client=client;_marker=marker;_templateFile=templateFile;Text="Выбор данных для макета";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterParent;
         ClientSize=new(1100,650);MinimumSize=new(850,550);MaximizeBox=false;MinimizeBox=false;
-        _source.Items.AddRange(["Локальные артикулы","Текущая продукция ERP"]);_source.SelectedIndex=0;
+        _source.Items.AddRange(["Локальные артикулы","Текущая продукция 1С"]);_source.SelectedIndex=0;
         _grid.Columns.Add("EKN","EKN");
         _grid.Columns.Add(new DataGridViewTextBoxColumn{Name="Product",HeaderText="Продукт",FillWeight=300});
         _grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=40;
@@ -55,7 +55,7 @@ internal sealed class ArticlePreviewPicker : Form {
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,PreviewSource:PreviewArticleSource.ErpCurrent,PreviewTemplate:_templateFile),_stop.Token);
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
                 if(IsDisposed)return;_erp=reply.ArticlePreview;var p=_erp.Product;
-                _grid.Rows.Add(p.Code,p.Name);_total=1;_page.Text="ERP · 1 строка";
+                _grid.Rows.Add(p.Code,p.Name);_total=1;_page.Text="1С · 1 строка";
                 _status.Text="";
             }
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }

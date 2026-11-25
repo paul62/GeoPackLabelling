@@ -13,7 +13,7 @@ internal sealed class StatusIndicator:Control {
             SetStyle(ControlStyles.StandardClick|ControlStyles.StandardDoubleClick,true);
             Cursor=Cursors.Hand;
         }
-        AccessibleName=glyph switch{StatusGlyph.Service=>"Служба",StatusGlyph.Mode=>"Режим",StatusGlyph.LocalDatabase=>"Локальная база",_=>"ERP база"};
+        AccessibleName=glyph switch{StatusGlyph.Service=>"Служба",StatusGlyph.Mode=>"Режим",StatusGlyph.LocalDatabase=>"Локальная база",_=>"1С база"};
     }
     internal void ShowState(string description,Color color) {
         AccessibleDescription=description;_hint.SetToolTip(this,description);_color=color;Invalidate();

@@ -39,9 +39,9 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
             }
         } else if(source==PreviewArticleSource.ErpCurrent) {
-            if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к ERP не настроено.");
-            article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции ERP.")).ReadCurrentArticleAsync(ct)
-                ??throw new InvalidDataException("В ERP нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
+            if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к 1С не настроено.");
+            article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции 1С.")).ReadCurrentArticleAsync(ct)
+                ??throw new InvalidDataException("В 1С нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
             ArticleProductionRepository.RequireEkn(article.Ekn??"");
         } else throw new ArgumentException("Неизвестный источник артикула.");
         bool templateKnown=true;
@@ -146,6 +146,6 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");
         if(!templateKnown)warnings.Add("Открытый файл не найден в назначениях макетов. Используется контекст данных по умолчанию: "+marker+".");
         if(unit is null)warnings.Add("Нет данных текущего изделия. Номер изделия и новые QR/логистические коды для просмотра не создаются.");
-        return (new(product,marker,fields,json,warnings.ToArray(),source),templateFile);
+        return (new(product,marker,fields,json,warnings.ToArray(),source,templateFile,profileName),templateFile);
     }
 }

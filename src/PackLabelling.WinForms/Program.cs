@@ -28,7 +28,7 @@ internal static class Program {
 #endif
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         using var form=new MainForm(pipe,formTest,args.Contains("--open-settings",StringComparer.Ordinal),
-            args.Contains("--service-action",StringComparer.Ordinal));
+            args.Contains("--service-action",StringComparer.Ordinal),args.Contains("--start-service",StringComparer.Ordinal));
         int check=Array.IndexOf(args,"--check-layout");
         if(check>=0) {
             if(check+1>=args.Length)throw new ArgumentException("Supply a screenshot path.");

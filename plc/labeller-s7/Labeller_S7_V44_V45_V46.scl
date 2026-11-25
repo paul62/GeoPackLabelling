@@ -160,7 +160,7 @@ END_DATA_BLOCK
 
 FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.9
+VERSION : 4.10
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -450,7 +450,7 @@ BEGIN
       END_IF;
    END_IF;
 
-   #ResetFault := #NewCommand AND (#IncomingCode = USINT#3) AND (#Step = USINT#250);
+   #ResetFault := #NewCommand AND (#IncomingCode = USINT#3) AND ((#Step = USINT#250) OR (#Step = USINT#20) OR (#Step = USINT#0));
    #ResetPcFault := (#Step = USINT#250) AND (#ErrorCode = UINT#16) AND #PcHealthy AND NOT #PcLinkUnstable;
    IF #NewCommand AND (#IncomingCode = USINT#3) AND NOT #ResetFault THEN
       #CommandResult := UINT#2; // Acknowledge an already clear fault without stopping an active cycle.

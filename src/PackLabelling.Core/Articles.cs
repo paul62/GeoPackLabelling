@@ -87,8 +87,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     // Batch changes always query ERP. Reading a candidate never changes the selected article.
     public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {
         RequireEkn(code);
-        var article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("В ERP нет текущей продукции с EKN "+code+". Создайте или смените партию в 1С и повторите чтение.");
-        if(article.Ekn!=code)throw new InvalidDataException("ERP вернула другой EKN.");
+        var article=await remote.ReadArticleAsync(code,ct)??throw new KeyNotFoundException("В 1С нет текущей продукции с EKN "+code+". Создайте или смените партию в 1С и повторите чтение.");
+        if(article.Ekn!=code)throw new InvalidDataException("1С вернула другой EKN.");
         _=article.Product();return article;
     }
     public async Task<ArticleRecord> ReadCurrentBatchCandidateAsync(BatchChangeRequest request,CancellationToken ct) {
@@ -111,7 +111,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(state.Batches is null)return (currentRequest is null?await ReadRemoteArticleAsync(code,ct):await ReadCurrentBatchCandidateAsync(currentRequest,ct),false);
         if(local is IArticleBatchStore history&&await history.ReadActiveArticleAsync(ct) is {} lastActive)state.Batches.ObserveHistory(lastActive);
         try {
-            if(!options.ErpArticles.Enabled)throw new ErpUnavailableException("Работа без удалённой ERP.");
+            if(!options.ErpArticles.Enabled)throw new ErpUnavailableException("Работа без удалённой 1С.");
             if(currentRequest is not null)return (await ReadCurrentBatchCandidateAsync(currentRequest,ct),false);
             var article=await ReadRemoteArticleAsync(code,ct);
             var previous=await local.ReadArticleAsync(code,ct);
@@ -151,7 +151,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public void SelectArticle(ArticleRecord article,bool offline=false,bool snapshot=false) {
         state.Batches?.ObserveSelection(article);
         _selected=article;_offline=offline;state.Article(new(article.Code,offline,article.CachedUtc),ManualArticles.Templates(article.LocalFields));
-        state.Log("Артикул",snapshot?article.Code+" — восстановлен подтверждённый локальный снимок партии.":offline?article.Code+" — выбран из локальной базы.":article.Code+" — прочитан из ERP и обновлён локально.",snapshot?"Локальный снимок":offline?"Автономно":"ERP");
+        state.Log("Артикул",snapshot?article.Code+" — восстановлен подтверждённый локальный снимок партии.":offline?article.Code+" — выбран из локальной базы.":article.Code+" — прочитан из 1С и обновлён локально.",snapshot?"Локальный снимок":offline?"Автономно":"1С");
     }
     public async Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
         RequireEkn(code);
@@ -176,7 +176,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             article=await CacheRemoteArticleAsync(article,ct);
         } catch(ErpUnavailableException) {
             offline=true;
-            article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с ERP, а артикул ещё не сохранён локально: "+code);
+            article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с 1С, а артикул ещё не сохранён локально: "+code);
             RequireFresh(article);
             if(state.Batches is {} batches)article=batches.ApplyStoredManualBatch(article);
         }
@@ -186,7 +186,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     private void RequireFresh(ArticleRecord article) {
         if(article.IsManual)return;
         if(DateTimeOffset.UtcNow-article.CachedUtc>TimeSpan.FromHours(options.CacheMaxAgeHours))
-            throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из ERP: "+article.Code);
+            throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из 1С: "+article.Code);
     }
     public async Task TryRestoreConfirmedProductAsync(string code,CancellationToken ct) {
         var batches=state.Batches;

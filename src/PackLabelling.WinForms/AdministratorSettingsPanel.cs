@@ -30,6 +30,9 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     private readonly Button _visual=Theme.Button("РЕДАКТОР MXL");
     private readonly TextBox _key=new(){Font=Theme.Font(19),PlaceholderText="Имя новой привязки"};
     private readonly ComboBox _fixedKey=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(19),Visible=false};
+    private readonly ComboBox _blowTemplate=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill,Font=Theme.ActionFont};
+    private readonly NumericUpDown _blowDuration=new(){Dock=DockStyle.Fill,Font=Theme.ActionFont,Minimum=0,Maximum=10000,Increment=10};
+    private Panel? _blowHost;
     private string[] _templates=[];
     private bool Administrator=>_client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
     public AdministratorSettingsPanel(EquipmentClient client,CancellationToken stop,Func<UiSnapshot?> snapshot) {
@@ -37,6 +40,12 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _fields.ColumnStyles.Add(new(SizeType.Percent,31));
         _fields.ColumnStyles.Add(new(SizeType.Percent,69));
         _fieldHost.Controls.Add(_fields);
+        _blowHost=new(){Visible=false};
+        _blowTemplate.Dock=DockStyle.None;_blowDuration.Dock=DockStyle.None;
+        var timingCaption=Theme.Label("Длительность поддува, мс",17);
+        timingCaption.SetBounds(330,0,226,32);
+        _blowTemplate.SetBounds(0,0,318,32);_blowDuration.SetBounds(562,0,150,32);
+        _blowHost.Controls.AddRange([_blowTemplate,timingCaption,_blowDuration]);
         _settingsTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _sectionTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _settingsTabs.DrawItem+=DrawNavigationTab;
@@ -45,11 +54,24 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _sectionTabs.SelectedIndexChanged+=(_,_)=>PopulateRows();
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
         _template.Click+=(_,_)=>ImportTemplate();
+        _blowTemplate.SelectedIndexChanged+=(_,_)=>{
+            if(_model is not null&&_blowTemplate.SelectedItem is string file){
+                bool previous=_populating;_populating=true;
+                try{_blowDuration.Value=MxlDataProfiles.BlowAfterSensorMs(_model.Build().Application,file);}
+                finally{_populating=previous;}
+            }
+        };
+        _blowDuration.ValueChanged+=(_,_)=>{
+            if(_populating||_model is null||_blowTemplate.SelectedItem is not string file)return;
+            var durations=_model.Build().Application.MxlTemplateBlowAfterSensorMs;
+            durations[MxlDataProfiles.TemplateKey(file)]=(int)_blowDuration.Value;
+            _model.ImportBlowDurations(durations);
+        };
         _visual.Click+=(_,_)=>EditVisualBindings();
         _add.Click+=(_,_)=>{try{if(_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _fixedKey.Items.AddRange(["Roll","Pallet"]);_fixedKey.SelectedIndex=0;
-        Controls.AddRange([_title,_settingsTabs,_sectionTabs,_fieldHost,_message,_save,_reload,_template,_key,_fixedKey,_add,_remove,_visual]);UpdateEnabled();
+        Controls.AddRange([_title,_settingsTabs,_sectionTabs,_fieldHost,_message,_save,_reload,_template,_key,_fixedKey,_add,_remove,_visual,_blowHost]);UpdateEnabled();
     }
     private static void DrawNavigationTab(object? sender,DrawItemEventArgs e) {
         if(sender is not TabControl tabs||e.Index<0||e.Index>=tabs.TabCount)return;
@@ -140,7 +162,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
     }
     private static string Category(string group) => group switch {
         "Локальная SQL-база" or "Удалённая SQL-база"=>"Базы данных",
-        "ERP и привязки" or "Логистический код" or "Смена партии и смены"=>"1С",
+        "1С и привязки" or "Логистический код" or "Смена партии и смены"=>"1С",
         "Цикл аппликатора" or "Опрос устройств"=>"ПЛК",
         _ when group.StartsWith("ПЛК: ",StringComparison.Ordinal)=>"ПЛК",
         _ when group.StartsWith("Принтер: ",StringComparison.Ordinal)=>"Печать",
@@ -252,20 +274,44 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _add.Enabled=_remove.Enabled=!_busy&&Administrator;
         bool layouts=_settingsTabs.SelectedTab?.Text=="Макеты";
         _template.Visible=_visual.Visible=layouts;
+        if(_blowHost is not null)_blowHost.Visible=layouts;
+        if(layouts){
+            string? selected=_blowTemplate.SelectedItem as string;
+            var files=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).ToArray();
+            if(!_blowTemplate.Items.Cast<string>().SequenceEqual(files)){
+                _blowTemplate.Items.Clear();_blowTemplate.Items.AddRange(files);
+                if(files.Length>0)_blowTemplate.SelectedItem=files.Contains(selected)?selected:files[0];
+            }
+            _blowDuration.Enabled=Administrator&&!_busy&&files.Length>0;
+        }
+        PerformLayout();
     }
     private void EditVisualBindings() {
         if(!Administrator||_busy||_model is null||!CommitFields())return;
         try {
             var options=_model.Build().Application;
             string root=TemplateStorage.Resolve(options,_serviceDirectory);
-            string file=_templates.FirstOrDefault(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+            string file=_blowTemplate.SelectedItem as string??_templates.FirstOrDefault(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
                 ??throw new InvalidDataException("Добавьте макет MXL.");
             var info=new FileInfo(Path.Combine(root,file));
             if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
             using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
-                shared:true,preview:true,templateFile:file,options:options,templateRoot:root,saveBlowDurations:_model.ImportBlowDurations);
+                shared:true,preview:true,templateFile:file,options:options,templateRoot:root,saveBlowDurations:_model.ImportBlowDurations,saveAliases:_model.ImportFieldAliases);
             editor.ShowDialog(this);
+            if(_blowTemplate.SelectedItem is string active)_blowDuration.Value=MxlDataProfiles.BlowAfterSensorMs(_model.Build().Application,active);
         } catch(Exception ex){Notice(ex.Message,true);}
+    }
+    internal void OpenTemplateEditor(string file,MarkerId marker,ArticlePreviewData? data,IWin32Window owner) {
+        var options=_model?.Build().Application??_registry.Read()?.Application
+            ??throw new InvalidDataException("Настройки макетов недоступны.");
+        string root=TemplateStorage.Resolve(options,_serviceDirectory);
+        string path=Path.Combine(root,MxlDataProfiles.TemplateKey(file));
+        if(new FileInfo(path).Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
+        using var editor=new MxlBindingsForm(File.ReadAllBytes(path),data?.ProfileJson,_client,marker,file,
+            shared:true,data:data,preview:true,templateFile:file,options:options,templateRoot:root,
+            saveBlowDurations:Administrator&&_model is not null?_model.ImportBlowDurations:null,
+            saveAliases:Administrator&&_model is not null?_model.ImportFieldAliases:null);
+        editor.ShowDialog(owner);
     }
     private void UpdateEnabled() {
         if(IsDisposed||_stop.IsCancellationRequested)return;
@@ -343,7 +389,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
     }
-    internal async Task<string> StartOrRestartServiceAsync(bool afterSave=false) {
+    internal async Task<string> StartOrRestartServiceAsync(bool afterSave=false,bool startOnly=false) {
         if(!afterSave&&(_busy||_restarting))throw new InvalidOperationException("Настройки заняты.");
         if(!Administrator)throw new UnauthorizedAccessException("Требуются права администратора.");
         if(_client.IsFormTest)return "Проверка формы.";
@@ -358,6 +404,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
                     connected=(await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),probe.Token)).Accepted;
                 } catch(Exception ex) when(!_stop.IsCancellationRequested&&ex is (IOException or TimeoutException or OperationCanceledException)) {}
             }
+            if(connected&&startOnly)return "Служба уже запущена.";
             if(connected) {
                 while(true) {
                     var stopped=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.RestartEquipmentService,DeferRestart:afterSave),_stop);
@@ -377,9 +424,11 @@ internal sealed class AdministratorSettingsPanel:UserControl {
                 start.ArgumentList.Add("-NoProfile");start.ArgumentList.Add("-Command");
                 start.ArgumentList.Add(connected
                     ?"$ErrorActionPreference='Stop'; $service=Get-Service 'PackLabelling.Equipment'; $service.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(15)); Start-Service $service"
+                    :startOnly?"$ErrorActionPreference='Stop'; $service=Get-Service 'PackLabelling.Equipment'; if ($service.Status -eq 'Stopped') { Start-Service $service }"
                     :"$ErrorActionPreference='Stop'; $service=Get-Service 'PackLabelling.Equipment'; if ($service.Status -eq 'Running') { Restart-Service $service } else { Start-Service $service }");
                 using var process=Process.Start(start)??throw new IOException("Не удалось запустить службу.");await process.WaitForExitAsync(_stop);if(process.ExitCode!=0)throw new IOException("Windows не запустила службу. Проверьте её регистрацию и учётную запись.");
             } else {
+                using var exclusive=startOnly?TakeEquipmentStop():null;
                 using var process=Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,WorkingDirectory=_serviceDirectory})
                     ??throw new IOException("Не удалось запустить службу.");
             }
@@ -412,7 +461,8 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         int tabsTop=h-2*tabHeight-8;
         _settingsTabs.SetBounds(16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
         _sectionTabs.SetBounds(16,tabsTop,Math.Max(1,w-32),tabHeight);
-        const int fieldsTop=56;
+        int fieldsTop=56;
+        if(_blowHost?.Visible==true){_blowHost.SetBounds(16,50,Math.Max(1,w-32),33);fieldsTop=89;}
         int row=tabsTop-164;
         bool bindingActions=_key.Visible||_fixedKey.Visible||_add.Visible||_remove.Visible;
         int fieldsBottom=bindingActions?row-8:tabsTop-112;

@@ -49,6 +49,7 @@ internal sealed class ArticlesPanel : UserControl {
         Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_copy,_delete]);
         _add.Click+=async(_,_)=>await NewArticleAsync();
         _edit.Click+=async(_,_)=>await EditAsync();
+        _grid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0&&_edit.Enabled)await EditAsync();};
         _copy.Click+=async(_,_)=>await EditAsync(copy:true);
         _delete.Click+=async(_,_)=>await EditAsync(delete:true);
         UpdateButtons();

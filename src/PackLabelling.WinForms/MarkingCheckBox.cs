@@ -36,11 +36,16 @@ internal sealed class MarkingCheckBox : CheckBox {
         e.Graphics.Clear(BackColor);
         string caption=RequestInFlight?"Ждём\nответ":_disablePending?"После\nцикла":Text;
         const int inset=3,gap=3;
-        int textHeight=Font.Height*(caption.Contains('\n')?2:1);
-        int glyph=Math.Clamp(Height-2*inset-gap-textHeight,12,28);
+        const int glyph=16;
         var box=new Rectangle((Width-glyph)/2,inset,glyph,glyph);
-        var state=Checked?ButtonState.Checked:ButtonState.Normal;if(!Enabled||RequestInFlight)state|=ButtonState.Inactive;
-        ControlPaint.DrawCheckBox(e.Graphics,box,state);
+        bool active=Enabled&&!RequestInFlight;
+        using var fill=new SolidBrush(!active?Theme.Edge:Checked?Theme.Blue:Color.White);
+        using var stroke=new Pen(active?Theme.Muted:Theme.Edge);
+        e.Graphics.FillRectangle(fill,box);e.Graphics.DrawRectangle(stroke,box);
+        if(Checked){
+            using var check=new Pen(active?Color.White:Theme.Muted,2);
+            e.Graphics.DrawLines(check,[new(box.Left+3,box.Top+8),new(box.Left+7,box.Top+12),new(box.Left+13,box.Top+4)]);
+        }
         int captionTop=box.Bottom+gap;
         TextRenderer.DrawText(e.Graphics,caption,Font,new Rectangle(0,captionTop,Width,Math.Max(1,Height-captionTop-inset)),Enabled?ForeColor:Theme.Muted,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);

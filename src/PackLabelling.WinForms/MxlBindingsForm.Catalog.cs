@@ -8,7 +8,7 @@ namespace PackLabelling.WinForms;
 internal sealed partial class MxlBindingsForm {
     private sealed record TemplateChoice(string Name,string? Path){public override string ToString()=>Name;}
     private sealed record ProfileChoice(string? Name){public override string ToString()=>Name??"Без профиля";}
-    private sealed record ArticleChoice(string? Ekn,string Name,PreviewArticleSource Source){public override string ToString()=>Source==PreviewArticleSource.ErpCurrent?(Ekn is null?"ERP · Текущая продукция":"ERP · "+Ekn+" · "+Name):Ekn+" · "+Name;}
+    private sealed record ArticleChoice(string? Ekn,string Name,PreviewArticleSource Source){public override string ToString()=>Source==PreviewArticleSource.ErpCurrent?(Ekn is null?"1С · Текущая продукция":"1С · "+Ekn+" · "+Name):Ekn+" · "+Name;}
     private MxlDataProfileCatalog? _catalog;
     private string _templateRoot="";
     private readonly Dictionary<string,string> _changedProfiles=new(StringComparer.OrdinalIgnoreCase);
@@ -37,11 +37,13 @@ internal sealed partial class MxlBindingsForm {
             if(Directory.Exists(_templateRoot))foreach(string path in Directory.EnumerateFiles(_templateRoot,"*.mxl",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Order(StringComparer.OrdinalIgnoreCase)) {
                 string name=Path.GetRelativePath(_templateRoot,path);if(!string.Equals(name,_templateFile,StringComparison.OrdinalIgnoreCase))_templates.Items.Add(new TemplateChoice(name,path));
             }
-            _templates.SelectedIndex=0;LoadModel(_templateFile is null?null:_catalog.Assigned(_templateFile));
+            _templates.SelectedIndex=0;
+            string? assigned=_data?.ProfileName??(_templateFile is null?null:_catalog.Assigned(_templateFile));
+            LoadModel(assigned is not null&&_catalog.Names.Contains(assigned,StringComparer.OrdinalIgnoreCase)?assigned:null);
         }finally{_refreshing=false;}
     }
     private void PopulateProfiles() {
-        bool previous=_refreshing;_refreshing=true;try{_profiles.Items.Clear();_profiles.Items.Add(new ProfileChoice(null));_profiles.Items.AddRange((_catalog?.Names??[]).Select(n=>new ProfileChoice(n)).Cast<object>().ToArray());_profiles.SelectedItem=_profiles.Items.Cast<ProfileChoice>().FirstOrDefault(p=>p.Name==_profileName)??_profiles.Items[0];if(_saveBlowDurations is not null&&_templateFile is not null)_blowDuration.Value=_catalog!.BlowAfterSensorMs(_templateFile);}finally{_refreshing=previous;}
+        bool previous=_refreshing;_refreshing=true;try{_profiles.Items.Clear();_profiles.Items.Add(new ProfileChoice(null));_profiles.Items.AddRange((_catalog?.Names??[]).Select(n=>new ProfileChoice(n)).Cast<object>().ToArray());_profiles.SelectedItem=_profiles.Items.Cast<ProfileChoice>().FirstOrDefault(p=>p.Name==_profileName)??_profiles.Items[0];if(_templateFile is not null)_blowDuration.Value=_catalog!.BlowAfterSensorMs(_templateFile);}finally{_refreshing=previous;}
     }
     private void SaveDraft() {
         if(_profileName is not null) {
@@ -128,7 +130,7 @@ internal sealed partial class MxlBindingsForm {
     }
 
     private bool HasChanges() {
-        if(_blowDurationsChanged||_changedProfiles.Any(change=>change.Key!=_profileName))return true;
+        if(_aliasesChanged||_blowDurationsChanged||_changedProfiles.Any(change=>change.Key!=_profileName))return true;
         if(_profileName is {} name)return _savedProfiles.GetValueOrDefault(name)!=MxlDataProfile.Read(ProfileJson).Json();
         return HasLooseChanges();
     }
@@ -169,7 +171,12 @@ internal sealed partial class MxlBindingsForm {
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,ProductEkn:choice.Source==PreviewArticleSource.Local?choice.Ekn:null,PreviewSource:choice.Source,PreviewTemplate:_templateFile),ct);
                 if(IsDisposed||!Equals(_articles.SelectedItem,choice))return;
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
-                _data=reply.ArticlePreview;PopulateSources();_computed.SetData(_data.Fields);RebuildTable();SelectTarget();await RenderAsync();
+                SaveDraft();
+                _data=reply.ArticlePreview;
+                string? assigned=_data.ProfileName;
+                if(assigned is not null&&!_catalog!.Names.Contains(assigned,StringComparer.OrdinalIgnoreCase))assigned=null;
+                if(!string.Equals(_profileName,assigned,StringComparison.OrdinalIgnoreCase))LoadModel(assigned);
+                PopulateSources();_computed.SetData(_data.Fields);RebuildTable();SelectTarget();await RenderAsync();
             }finally{_articleGate.Release();}
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch(Exception ex){if(!IsDisposed){_data=null;RebuildTable();await RenderAsync();_status.Text=ex.Message;}}
         finally{_articleLoads--;UpdateApplyButton();}

@@ -51,7 +51,7 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
     public void Scan(ApplicatorInputs input,int elapsedMs,PlcCommand? command=null,bool firstScan=false) {
         if(elapsedMs<0)throw new ArgumentOutOfRangeException(nameof(elapsedMs));
         SuccessPulse=false;_age=Math.Min(int.MaxValue,_age+(long)elapsedMs);
-        if(firstScan||(command?.Code==PlcCommandCode.Reset&&Step==ApplicatorStep.Fault)) {
+        if(firstScan||(command?.Code==PlcCommandCode.Reset&&Step is (ApplicatorStep.Fault or ApplicatorStep.AwaitingApply or ApplicatorStep.Idle))) {
             Fault=ApplicatorFault.None;PrintPermitSequence=0;_leftHome=false;
             _resetHold=true;_returnFault=ApplicatorFault.None;Go(ApplicatorStep.Idle);return;
         }
@@ -122,7 +122,7 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
 }
 public static class ApplicatorAlarms {
     public static string Text(ApplicatorFault fault)=>fault switch {
-        ApplicatorFault.LabelBeforePrint=>"Этикетка перед печатью",
+        ApplicatorFault.LabelBeforePrint=>"Этикетка на подушке перед печатью",
         ApplicatorFault.PadBeforePrint=>"Датчик подушки сработал до нанесения",
         ApplicatorFault.NotHome=>"Аппликатор не в начальном положении",
         ApplicatorFault.LowerLimit=>"Нижнее положение при движении вперёд",
