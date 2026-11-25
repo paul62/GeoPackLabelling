@@ -356,7 +356,6 @@ internal sealed class MainForm : Form {
                 _notices.Dequeue();
                 _noticeScheduled=false;
                 if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested) {
-                    PromptForRecovery(_snapshot?.RollRecoveries?.FirstOrDefault());
                     ScheduleNotice();
                 }
             }
