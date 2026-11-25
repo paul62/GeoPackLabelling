@@ -19,31 +19,134 @@ input:not([type=checkbox]),select{min-height:36px;max-width:100%;width:100%;padd
 dialog{width:min(480px,calc(100vw - 22px));max-height:calc(100dvh - 22px);padding:17px;color:#23354b;background:#f8fafd;border:1px solid #aebdce;border-radius:9px;box-shadow:0 15px 54px #172c4e35}dialog.wide{width:min(1330px,calc(100vw - 22px))}dialog::backdrop{background:#22354b66}dialog header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.message{white-space:pre-line}.icon{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff}.icon.warn{background:var(--amber)}.icon.error{background:var(--red)}dialog .bottom{justify-content:flex-end;margin-top:14px}.scroll-bindings{max-height:285px}.line-number{font-variant-numeric:tabular-nums}
 @media(max-width:1130px){.cards{grid-template-columns:1fr 1fr}.cards>.line-card{grid-column:span 2}.line-card>.grid{grid-template-columns:1fr 1fr}.line+.line{border-top:0;margin-top:0}}
 @media(max-width:700px){.shell{margin:0}.title small{display:none}main{padding:9px}.cards,.columns{grid-template-columns:1fr}.cards>.line-card{grid-column:auto}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.facts strong{font-size:20px}.fields,.paper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.label{box-shadow:0 1px 5px #23354b38}}
+/* Main form follows the three rows of MainForm.OnLayout. */
+.shell{max-width:none;margin:0;border:0;border-radius:0}
+nav{padding:0 9px;gap:8px}
+nav button{min-height:60px;padding:8px 3px;border-radius:8px 8px 0 0;font-size:18px;font-weight:400;text-transform:uppercase}
+nav button[aria-current=true]{font-weight:400}
+main{padding:6px 9px;min-height:calc(100vh - 100px)}
+#page-main{--item-height:max(312px,calc(100vh - 498px));display:grid;gap:6px;min-height:calc(100vh - 112px);grid-template-rows:auto minmax(min-content,1fr) auto auto}
+#page-main .dashboard-panel{background:#f6f8fb;border:1px solid #d5dce5;border-radius:8px}
+#page-main .facts{grid-template-columns:190px minmax(0,1fr) 176px 176px;gap:6px;padding:5px 6px}
+#page-main .facts label{font-size:16px;gap:0}
+#page-main .facts label>span{padding-inline:9px;line-height:22px;text-transform:uppercase}
+#page-main .facts strong{height:40px;padding:3px 6px;border-radius:8px}
+.dashboard-items{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) 280px;gap:6px;align-items:start;min-height:var(--item-height)}
+.dashboard-items>.item-panel{height:100%}
+.item-panel{display:grid;grid-template-columns:124px minmax(0,1fr);gap:12px;align-items:start;padding:11px;min-width:0}
+.item-data{display:grid;gap:0;text-align:center;min-width:0}
+.item-data h2{font-size:26px;font-weight:400;margin:1px 0 2px}
+.item-data dl{margin:0}
+.item-data dt{font-size:16px;line-height:1.05}
+.item-data dd{margin:2px 0 4px;padding:0 3px;border-radius:8px;background:var(--blue);color:white;font-size:24px;line-height:31px;font-variant-numeric:tabular-nums}
+.mode-block{font-size:14px;margin:1px 0 0;padding:6px 0 0;border:0;min-width:0}
+.mode-block legend{width:100%;padding:0}
+.mode-block .mode-options{display:flex;justify-content:center;gap:6px}
+.mode-block .check{justify-content:center;font-size:13px;white-space:nowrap}
+.item-data .mode-block + .mode-block{margin-top:17px}
+.dashboard-items .stage{height:auto;aspect-ratio:4/3;background:#fff;border-color:#d5dce5;border-radius:0;max-width:min(474px,calc((var(--item-height) - 24px) * 4 / 3))}
+.dashboard-items #pallet-preview{aspect-ratio:3/2;max-width:min(738px,calc((var(--item-height) - 24px) * 3 / 2))}
+.label.pallet-label{height:240px;padding:13px 18px;gap:5px 12px}
+.label.pallet-label canvas{width:88px;height:88px}
+.label.pallet-label .bars{height:24px}
+.dashboard-lines{padding:11px}
+.line-unit{display:grid;grid-template-columns:minmax(90px,104px) 1fr;gap:0 7px;border:1px solid #d5dce5;border-radius:8px;padding:3px 7px;font-size:14px;align-items:center}
+.line-unit+.line-unit{margin-top:6px}
+.line-unit h3{grid-column:span 2;font-size:13px;line-height:16px}
+.line-unit .line-ekn{text-align:right;white-space:nowrap}
+.line-unit .leds{padding:3px 5px;gap:0;border-color:#d5dce5}
+.line-unit .leds span{font-size:13px}
+.line-unit .line-signals{display:grid;font-size:13px;line-height:18px}
+.dashboard-lines .dot,.marker-hardware .dot{width:11px;height:11px}
+.dashboard-markers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-inline:6px}
+#page-main .marker-panel{min-width:0;display:grid;align-content:start;gap:3px;padding:8px;background:white;min-height:164px}
+.marker-heading,.marker-hardware{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center;padding-inline:4px}
+.marker-heading h3{font-size:20px;font-weight:400;line-height:24px}
+.marker-phase{text-align:right;font-size:17px;line-height:20px}
+.marker-hardware{font-size:17px;line-height:24px;min-height:51px}
+.marker-hardware .leds{padding:3px 5px;gap:0}
+.marker-hardware .leds span{font-size:13px}
+.marker-hardware .amber{color:#a85d04}
+.marker-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
+.marker-actions .action{height:56px;padding:3px 5px;font-size:18px;line-height:1.12;border-radius:8px}
+.marker-actions .action:disabled{opacity:1;background:#d5dce5;border-color:#d5dce5;color:#626d7b}
+.dashboard-journal{height:130px;padding:9px 11px}
+.dashboard-journal h2{font-size:20px;font-weight:400;margin-left:4px}
+.dashboard-journal .table{height:86px;background:white}
+.dashboard-journal table{font-size:17px}
+.dashboard-journal td{padding:3px 10px;border-right:1px solid #d5dce5}
+.dashboard-journal tr:nth-child(odd){background:#e7f0fc}
+.dashboard-journal td:nth-child(1){width:11%}
+.dashboard-journal td:nth-child(2){width:14%}
+.dashboard-journal td:last-child{width:11%}
+.status{min-height:40px;gap:8px;background:#f6f8fb;padding:3px 12px;font-size:16px}
+.status .status-symbol{position:relative;display:inline-grid;place-items:center;min-width:40px;height:32px;font-size:22px}
+.status .status-symbol .dot{position:absolute;right:3px;bottom:4px;outline:2px solid #f6f8fb}
+.status .dot{width:9px;height:9px}
+.status time{white-space:nowrap}
+@media(max-width:1250px){
+  .dashboard-items{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) 255px}
+  .item-panel{grid-template-columns:106px minmax(0,1fr);padding:8px;gap:8px}
+  .marker-heading h3,.marker-phase,.marker-hardware,.marker-actions .action{font-size:15px}
+}
+@media(max-width:940px){
+  #page-main .facts{grid-template-columns:110px minmax(0,1fr) 110px 130px}
+  .dashboard-items{grid-template-columns:repeat(2,minmax(0,1fr));min-height:0}
+  .dashboard-lines{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .line-unit+.line-unit{margin-top:0}
+  .marker-heading{grid-template-columns:minmax(0,1fr)}
+  .marker-phase{text-align:left}
+  .marker-hardware{grid-template-columns:minmax(0,1fr)}
+  .marker-hardware .leds{width:max-content}
+  .marker-actions{gap:4px}
+}
+@media(max-width:700px){
+  nav{gap:3px;padding:0 3px}
+  nav button{font-size:clamp(10px,2.6vw,15px);min-height:48px}
+  #page-main .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #page-main .facts label,#page-main .facts strong{font-size:14px}
+  #page-main .facts strong{height:32px}
+  .dashboard-items,.dashboard-lines,.dashboard-markers{grid-template-columns:minmax(0,1fr)}
+  .dashboard-lines{grid-column:auto}
+  .marker-heading,.marker-hardware{grid-template-columns:minmax(0,1fr) auto}
+  .marker-phase{text-align:right}
+  .dashboard-markers{padding-inline:0}
+  .status .sync-data{display:none}
+}
 </style>
 <div class="shell">
-  <div class="title">PackLabelling <small>Превью формы</small></div>
   <nav aria-label="Вкладки"><button data-page="main">Маркировка</button><button data-page="production">Продукция</button><button data-page="articles">Артикулы</button><button data-page="settings">Настройки</button><button data-page="service">Сервис</button></nav>
   <main>
     <section id="page-main">
-      <div class="grid facts"><label><span>EKN</span><strong id="fact-ekn"></strong></label><label><span>Продукт</span><strong id="fact-name"></strong></label><label><span>Партия</span><strong id="fact-batch"></strong></label><label><span>Дата партии</span><strong id="fact-date"></strong></label></div>
-      <div class="grid cards">
-        <article class="card"><header><h2>Рулон</h2><div class="leds"><span><i class="dot on"></i> RUN / STOP</span><span><i class="dot" id="roll-led"></i> ERROR</span></div></header>
+      <div class="grid facts dashboard-panel"><label><span>EKN</span><strong id="fact-ekn"></strong></label><label><span>Продукт</span><strong id="fact-name"></strong></label><label><span>Партия</span><strong id="fact-batch"></strong></label><label><span>Дата партии</span><strong id="fact-date"></strong></label></div>
+      <div class="dashboard-items">
+        <article class="dashboard-panel item-panel">
+          <div class="item-data"><h2>РУЛОН</h2><dl><dt>НОМЕР</dt><dd id="roll-number">1881</dd><dt>ДЛИНА, М</dt><dd>850</dd><dt>КОПИЙ</dt><dd>1</dd></dl>
+            <fieldset class="mode-block"><legend>Без маркировки</legend><div class="mode-options"><label class="check"><input id="roll-bypass" aria-label="Рулон: без маркировки" type="checkbox"></label></div></fieldset>
+            <fieldset class="mode-block"><legend>Локальный макет</legend><div class="mode-options"><label class="check"><input id="roll-local" aria-label="Рулон: локальный макет" type="checkbox"></label></div></fieldset>
+          </div>
           <button class="stage" id="roll-preview" data-editor="roll" aria-label="Редактор макета рулона"></button>
-          <div class="row controls"><label class="check"><input id="roll-bypass" type="checkbox"> Без маркировки</label><label class="check"><input id="roll-local" type="checkbox"> Локальный макет</label></div>
-          <div class="readout" id="roll-state" aria-live="polite"></div>
-          <div class="row"><button class="action" id="print-roll">Печать</button><button class="action" id="manual-roll">Печать и нанесение</button><button class="action secondary" id="reset-roll">Сброс</button></div>
         </article>
-        <article class="card"><header><h2>Поддон</h2><div class="leds"><span><i class="dot on"></i> RUN / STOP</span><span><i class="dot"></i> ERROR</span></div></header>
+        <article class="dashboard-panel item-panel">
+          <div class="item-data"><h2>ПОДДОН</h2><dl><dt>НОМЕР</dt><dd id="pallet-number">1527</dd><dt>РУЛОНОВ</dt><dd>24</dd><dt>КОПИЙ</dt><dd>2</dd></dl>
+            <fieldset class="mode-block"><legend>Без маркировки</legend><div class="mode-options"><label class="check"><input id="pallet-bypass" aria-label="Поддон: без маркировки стороны 1" type="checkbox"> 1</label><label class="check"><input id="pallet2-bypass" aria-label="Поддон: без маркировки стороны 2" type="checkbox"> 2</label></div></fieldset>
+            <fieldset class="mode-block"><legend>Локальный макет</legend><div class="mode-options"><label class="check"><input id="pallet-local" aria-label="Поддон: локальный макет стороны 1" type="checkbox"> 1</label><label class="check"><input id="pallet2-local" aria-label="Поддон: локальный макет стороны 2" type="checkbox"> 2</label></div></fieldset>
+          </div>
           <button class="stage" id="pallet-preview" data-editor="pallet" aria-label="Редактор макета поддона"></button>
-          <div class="row controls"><label class="check"><input id="pallet-local" type="checkbox"> Локальный макет</label><label class="check"><input type="checkbox"> Без маркировки · 1</label><label class="check"><input type="checkbox"> Без маркировки · 2</label></div>
-          <div class="readout" id="pallet-state">Ожидание</div>
-          <div class="row"><button class="action" id="print-pallet">Печать</button><button class="action" id="manual-pallet">Печать и нанесение</button></div>
         </article>
-        <article class="card line-card"><header><h2>ПЛК линий</h2></header><div class="grid">
-          <div class="line"><div class="row"><h3>ПЛК намотчика</h3><div class="leds"><span><i class="dot on"></i> RUN / STOP</span><span><i class="dot"></i> ERROR</span></div></div><div class="line-number" id="line-roll-ekn"></div><div class="signal"><span class="lightlabel"><i class="dot" id="prep-light"></i> Подготовка</span><span class="lightlabel"><i class="dot" id="apply-light"></i> Нанесение</span></div></div>
-          <div class="line"><div class="row"><h3>ПЛК паллетайзера</h3><div class="leds"><span><i class="dot on"></i> RUN / STOP</span><span><i class="dot"></i> ERROR</span></div></div><div class="line-number" id="line-pallet-ekn"></div><div class="signal"><span class="lightlabel"><i class="dot"></i> Подготовка</span><span class="lightlabel"><i class="dot"></i> Нанесение</span></div></div>
-        </div></article>
+        <aside class="dashboard-panel dashboard-lines" aria-label="ПЛК линий">
+          <div class="line-unit"><h3>ПЛК НАМОТЧИКА</h3><strong class="ok">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-roll-ekn"></span>
+            <div class="leds"><span><i class="dot on"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
+            <div class="line-signals"><span class="lightlabel"><i class="dot" id="prep-light"></i> Подготовка</span><span class="lightlabel"><i class="dot" id="apply-light"></i> Наклеивание</span></div>
+          </div>
+          <div class="line-unit"><h3>ПЛК ПАЛЛЕТАЙЗЕРА</h3><strong class="ok">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-pallet-ekn"></span>
+            <div class="leds"><span><i class="dot on"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
+            <div class="line-signals"><span class="lightlabel"><i class="dot"></i> Подготовка</span><span class="lightlabel"><i class="dot"></i> Наклеивание</span></div>
+          </div>
+        </aside>
       </div>
+      <div class="dashboard-markers" id="dashboard-markers" aria-label="Маркираторы"></div>
+      <article class="dashboard-panel dashboard-journal"><h2>ЖУРНАЛ</h2><div class="table"><table aria-label="Журнал"><tbody id="main-events"></tbody></table></div></article>
     </section>
     <section id="page-production" hidden>
       <div class="row toolbar"><h1>Продукция</h1><button class="action secondary push" id="show-batches">Партии</button></div>
@@ -71,7 +174,13 @@ dialog{width:min(480px,calc(100vw - 22px));max-height:calc(100dvh - 22px);paddin
       <article class="card controls"><header><h2>Журнал работы и аварий</h2></header><div class="table"><table><thead><tr><th>Время</th><th>Событие</th></tr></thead><tbody id="events"></tbody></table></div></article>
     </section>
   </main>
-  <footer class="status"><span title="Служба" aria-label="Служба">⚙ <i class="dot" id="service-dot"></i></span><span title="Локальная SQL" aria-label="Локальная SQL">▤ <i class="dot" id="sql-dot"></i></span><span title="1С" aria-label="1С">▤ <i class="dot" id="erp-dot"></i></span><time id="clock"></time></footer>
+  <footer class="status">
+    <span class="status-symbol" title="Служба" aria-label="Служба">⚙ <i class="dot" id="service-dot"></i></span>
+    <span class="status-symbol" title="Режим" aria-label="Режим">▷</span>
+    <span class="status-symbol" title="Локальная SQL" aria-label="Локальная SQL">▤ <i class="dot" id="sql-dot"></i></span>
+    <span class="status-symbol" title="1С" aria-label="1С">▤ <i class="dot" id="erp-dot"></i></span>
+    <span class="sync-data" id="sync-count">К синхронизации: 0</span><time id="clock"></time>
+  </footer>
 </div>
 <details class="demo" open><summary>Имитация</summary><div class="row">
   <label class="check">Позиция 1 <input id="prep-number" inputmode="numeric" value="1881"></label><button class="action secondary" id="prep-request">Подготовка</button>
@@ -122,10 +231,20 @@ const bindings = Object.fromEntries(profiles.map(profile => [profile, {
   "Код маркировки":["generated","QR"], "EAN":["article",profile==="Поддон"?"EAN_PALLET":"EAN_ROLL"]
 }]));
 let custom = {name:"Код позиции", value:"{EKN}-{Партия}"};
-const state = {article:0, selected:0, batch:"М251125", date:"25.11.2026", page:"main", setting:"layouts", service:true, sql:true, erp:true, phase:"idle", fault:"", pending:0, request:false, prep:false, pad:false, blow:false, vacuum:false, token:0, sequence:0, events:[], history:[], palletBusy:false};
+for(const [id,title] of [["roll","МАРКИРАТОР РУЛОНА"],["pallet","МАРКИРАТОР ПОДДОНА 1"],["pallet2","МАРКИРАТОР ПОДДОНА 2"]]) {
+  const card=document.createElement("article");
+  card.className="dashboard-panel marker-panel";
+  card.innerHTML=`<div class="marker-heading"><h3>${title}</h3><div class="marker-phase" id="${id}-state" aria-live="polite"></div></div>
+    <div class="marker-hardware"><div><p class="amber">● ПРИНТЕР: ОЧЕРЕДЬ ДОСТУПНА</p><p class="ok">● АППЛИКАТОР: НА СВЯЗИ</p></div>
+    <div class="leds"><span><i class="dot on"></i> RUN/STOP</span><span><i class="dot" id="${id}-led"></i> ERROR</span></div></div>
+    <div class="marker-actions"><button class="action" id="print-${id}">ПЕЧАТЬ</button><button class="action" id="manual-${id}">ПЕЧАТЬ И НАНЕСЕНИЕ</button><button class="action" id="reset-${id}">СБРОС</button></div>`;
+  $("dashboard-markers").append(card);
+}
+const state = {article:0, selected:0, batch:"М251125", date:"25.11.2026", page:"main", setting:"layouts", service:true, sql:true, erp:true, phase:"idle", fault:"", pending:0, request:false, prep:false, pad:false, blow:false, vacuum:false, token:0, sequence:0, events:[["12:40:37","Нанесено · 1880"],["12:40:35","Печать этикетки · 1880"]], history:[], lastRoll:"1881", palletToken:{pallet:0,pallet2:0}, palletBusy:{pallet:false,pallet2:false}, palletSide:"pallet"};
 const view = {kind:"roll", article:0, layout:"Рулон.mxl", profile:"Рулон", profileAtOpen:"Рулон", field:fields[0], rotate:false};
 const phaseNames = {idle:"Ожидание", resetting:"Сброс", printing:"Печать", ready:"Этикетка готова", applying:"Нанесение", error:"Ошибка автоматического цикла"};
-const effective = (article, kind) => article[kind + ($(kind+"-local").checked ? "Local" : "")];
+const localMode = kind => $((kind==="pallet"?state.palletSide:kind)+"-local").checked;
+const effective = (article, kind) => article[kind + (localMode(kind) ? "Local" : "")];
 const options = (id, choices, value) => {
   $(id).replaceChildren(...choices.map(item => {
     const [key, label] = Array.isArray(item) ? item : [item,item];
@@ -156,7 +275,7 @@ function makeRow(body, values) {
 }
 function led(id, value, color="on") { $(id).className = "dot"+(value?" "+color:""); }
 function log(message) {
-  state.events.unshift([new Date().toLocaleTimeString("ru-RU"),message]);
+  state.events.unshift([new Date().toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow"}),message]);
   if (state.events.length>60) state.events.pop();
 }
 function tab(name) {
@@ -186,7 +305,7 @@ function fillLabel(id, article, profile, selected="", rotate=false) {
   const holder = document.createElement("div");
   holder.className = "label-holder";
   const label = document.createElement("div");
-  label.className="label";
+  label.className="label"+((id==="pallet-preview"||id==="editor-canvas"&&view.kind==="pallet")?" pallet-label":"");
   holder.append(label);
   stage.replaceChildren(holder);
   const brand=document.createElement("div");
@@ -236,8 +355,9 @@ function fit(stage, flip=false) {
   const label=stage.querySelector(".label");
   if(!label || !stage.clientWidth || !stage.clientHeight) return;
   const width=stage.clientWidth-20, height=stage.clientHeight-20;
-  const landscape=Math.min(width/360,height/266);
-  const portrait=Math.min(width/266,height/360);
+  const nativeW=label.offsetWidth,nativeH=label.offsetHeight;
+  const landscape=Math.min(width/nativeW,height/nativeH);
+  const portrait=Math.min(width/nativeH,height/nativeW);
   const turned=(portrait>landscape)!==flip;
   label.style.transform="rotate("+(turned?90:0)+"deg) scale("+Math.min(1.3,turned?portrait:landscape)+")";
 }
@@ -251,24 +371,35 @@ function render() {
   $("fact-batch").textContent=state.batch; $("fact-date").textContent=state.date;
   for(const kind of ["roll","pallet"]) {
     const layout=effective(a,kind);
-    fillLabel(kind+"-preview",a,profileFor(a,kind,layout,$(kind+"-local").checked));
-    $("line-"+kind+"-ekn").textContent="EKN "+a.ekn;
+    fillLabel(kind+"-preview",a,profileFor(a,kind,layout,localMode(kind)));
+    $("line-"+kind+"-ekn").textContent="EKN: "+a.ekn;
   }
-  $("roll-state").textContent=state.fault||phaseNames[state.phase];
+  $("roll-number").textContent=state.pending||state.lastRoll||"—";
+  $("roll-state").textContent=state.fault&&state.fault.length>24?"Ошибка":state.fault||phaseNames[state.phase];
+  $("roll-state").title=state.fault;
   $("roll-state").classList.toggle("alarm",Boolean(state.fault));
   const inCycle=["printing","ready","applying","resetting"].includes(state.phase);
   $("print-roll").disabled=inCycle;
   $("manual-roll").disabled=inCycle||state.request||state.phase==="error";
-  $("print-pallet").disabled=state.palletBusy;
-  $("manual-pallet").disabled=state.palletBusy;
-  $("pallet-state").textContent=state.palletBusy?"Выполняется цикл":"Ожидание";
+  for(const side of ["pallet","pallet2"]) {
+    const busy=state.palletBusy[side];
+    $("print-"+side).disabled=busy;
+    $("manual-"+side).disabled=busy;
+    $(side+"-state").textContent=busy?"Выполняется цикл":$(side+"-bypass").checked?"Отключено":"Ожидание";
+  }
   $("start-service").disabled=state.service;
   led("service-dot",true,state.service?"on":"bad"); led("sql-dot",true,state.sql?"on":"bad"); led("erp-dot",true,state.erp?"on":"bad");
   led("prep-light",state.prep); led("apply-light",state.request); led("roll-led",Boolean(state.fault),"bad");
   led("pad-light",state.pad); led("vacuum-light",state.vacuum); led("blow-light",state.blow);
   $("service-fault").textContent=state.fault;
   $("service-line").textContent=state.request?"Запрос нанесения":"Ожидание";
-  $("events").replaceChildren(); state.events.forEach(values=>makeRow($("events"),values));
+  $("events").replaceChildren();
+  $("main-events").replaceChildren();
+  state.events.forEach(([stamp,message])=>{
+    makeRow($("events"),[stamp,message]);
+    makeRow($("main-events"),[stamp,"Рулон",message,""]);
+  });
+  $("sync-count").textContent="К синхронизации: "+state.history.filter(job=>!job.synced).length;
   $("article-rows").replaceChildren();
   articles.forEach((item,index)=>{
     const row=makeRow($("article-rows"),[item.ekn,item.name,item.rollEan,item.palletEan,item.roll,item.rollProfile]);
@@ -290,7 +421,7 @@ function profileFor(article, kind, layout, preferLocal=false) {
   if(article[kind+"Local"]===layout) return article[kind+"LocalProfile"];
   return "";
 }
-function openEditor(kind, index=state.article, layout, preferLocal=$(kind+"-local").checked) {
+function openEditor(kind, index=state.article, layout, preferLocal=localMode(kind)) {
   const article=articles[index];
   Object.assign(view,{kind, article:index, layout:layout||effective(article,kind), preferLocal, field:fields[0], rotate:false});
   view.profile=profileFor(article,kind,view.layout,preferLocal);
@@ -443,7 +574,7 @@ function diagnose(kind, number="", checkPad=true) {
   if(checkPad&&kind==="roll"&&state.pad)return "Этикетка на подушке перед печатью";
   if(!state.service)return "Служба не запущена.";
   if(!state.sql)return "Нет связи с локальной SQL-базой.";
-  const a=articles[state.article],layout=effective(a,kind),profile=profileFor(a,kind,layout,$(kind+"-local").checked);
+  const a=articles[state.article],layout=effective(a,kind),profile=profileFor(a,kind,layout,localMode(kind));
   const required=Object.entries(bindings[profile]??{}).filter(([,tuple])=>tuple[0]!=="generated"&&!resolve(a,...tuple)).map(([field,[,source]])=>aliases[source]??field);
   if(!layout)required.push("макет");
   if(!profile)required.push("профиль");
@@ -467,6 +598,7 @@ function startRoll(number,manual=false,printOnly=false) {
   const token=++state.token;
   Object.assign(state,{pending:number,phase:"printing",fault:"",manual,printOnly,blow:!printOnly,prep:!manual&&!printOnly&&!state.request});
   state.sequence++;
+  if(number)state.lastRoll=number;
   log("Печать этикетки"+(number?" · "+number:""));render();
   const duration=layouts[effective(articles[state.article],"roll")].blow;
   later(token,Math.max(220,Math.min(duration,1800)),()=>{
@@ -535,21 +667,25 @@ function requestPreparation() {
   if(!hasRoll(number)){error("Нет данных для печати — номер рулона.");return;}
   startRoll(number);
 }
-function runPallet(number="",manual=false) {
+function runPallet(number="",manual=false,side=state.palletSide) {
+  state.palletSide=side;
   const message=diagnose("pallet",number);
   if(message){modal("Печать",message,"error");return;}
-  state.palletBusy=true;state.sequence++;render();
+  const token=++state.palletToken[side];
+  state.palletBusy[side]=true;state.sequence++;render();
   setTimeout(()=>{
-    const finish=()=>{state.palletBusy=false;render();};
+    if(token!==state.palletToken[side])return;
+    const finish=()=>{state.palletBusy[side]=false;render();};
     if(!manual){finish();modal("Печать","Этикетка напечатана.");return;}
     modal("Нанесение","Этикетка наклеена?","info",yes=>{
       finish();
-      if(yes){complete(number,true);render();}else runPallet(number,true);
+      if(yes){complete(number,true);render();}else runPallet(number,true,side);
     });
   },650);
 }
 let manualKind="roll";
-function openManual(kind) {
+function openManual(kind,side="pallet") {
+  if(kind==="pallet")state.palletSide=side;
   manualKind=kind;$("manual-label").firstChild.nodeValue=kind==="roll"?"Номер рулона":"Номер поддона";
   $("manual-number").value="";$("manual-number").setCustomValidity("");
   $("manual-dialog").showModal();
@@ -559,11 +695,16 @@ all("[data-setting]").forEach(b=>b.onclick=()=>setting(b.dataset.setting));
 all("[data-paper]").forEach(b=>b.onclick=()=>paperPreset(b.dataset.paper));
 all("[data-editor]").forEach(b=>b.onclick=()=>openEditor(b.dataset.editor));
 all("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
-for(const id of ["roll-local","pallet-local"])change(id,render);
+change("roll-local",render);
+for(const side of ["pallet","pallet2"]) {
+  change(side+"-local",()=>{state.palletSide=side;render();});
+  change(side+"-bypass",render);
+  button("print-"+side,()=>runPallet("",false,side));
+  button("manual-"+side,()=>openManual("pallet",side));
+  button("reset-"+side,()=>{++state.palletToken[side];state.palletBusy[side]=false;render();});
+}
 button("print-roll",()=>startRoll("",false,true));
-button("print-pallet",()=>runPallet());
 button("manual-roll",()=>openManual("roll"));
-button("manual-pallet",()=>openManual("pallet"));
 button("reset-roll",()=>resetRoll());button("service-reset",()=>resetRoll());
 button("start-service",()=>{state.service=true;$("service-online").checked=true;render();});
 for(const [id,key] of [["service-online","service"],["sql-online","sql"],["erp-online","erp"]])
@@ -579,7 +720,7 @@ change("stuck-label",()=>{
   render();
 });
 button("mismatch",()=>{
-  ++state.token;clearRoll();state.pad=false;$("roll-bypass").checked=false;
+  ++state.token;clearRoll();state.pad=false;state.lastRoll="1881";$("roll-bypass").checked=false;
   $("prep-number").value="1881";$("apply-number").value="1881";updateRequest(false);tab("main");
   startRoll("1881");
   later(state.token,Math.max(220,Math.min(layouts[effective(articles[state.article],"roll")].blow,1800))+140,()=>{
@@ -599,7 +740,7 @@ button("change-batch",()=>{
   if(!state.erp){modal("Партия","Нет связи с 1С.","warn");return;}
   if(articles[state.article].ekn!==articles[0].ekn){modal("Партия","Создайте или смените партию в 1С.","warn");return;}
   modal("Партия","Выбрать текущую партию в 1С?","info",yes=>{
-    if(yes){state.batch="М251126";for(const kind of ["roll","pallet"])$(kind+"-local").checked=false;render();}
+    if(yes){state.batch="М251126";for(const id of ["roll-local","pallet-local","pallet2-local"])$(id).checked=false;render();}
   });
   $("notice-no").textContent="Отмена";
 });
@@ -659,7 +800,7 @@ on("settings-blow","input",()=>$("save-layout").disabled=$("settings-blow").valu
 button("save-layout",()=>{if(saveDuration("settings-blow",$("settings-layout").value))showLayoutDuration();});
 change("editor-blow",()=>{if(saveDuration("editor-blow",view.layout))showLayoutDuration();});
 button("layout-editor",()=>{const layout=$("settings-layout").value;openEditor(layouts[layout].kind,state.article,layout,false);});
-const clock=()=>$("clock").textContent=new Date().toLocaleTimeString("ru-RU");
+const clock=()=>$("clock").textContent=new Date().toLocaleString("ru-RU",{timeZone:"Europe/Moscow"});
 clock();setInterval(clock,1000);
 renderAliases();paperPreset("exact");setting("layouts");tab("main");
 </script>
