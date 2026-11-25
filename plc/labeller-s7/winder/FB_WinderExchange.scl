@@ -29,7 +29,8 @@ VERSION : 4.7
    END_VAR
    VAR
       LastIssuedSequence : UDInt; // RETAIN. Preserve across a PLC restart.
-      ActiveAutoSequence : UDInt; // RETAIN. Hold until the line drops Request.
+      ActiveAutoSequence : UDInt; // RETAIN. Hold through the preparation/application handoff.
+      PreparationSequence : UDInt;
       LastRevision : UDInt; // Retain the instance DB to keep the command history.
       LastJob : UDInt;
       LastCode : USInt;
@@ -131,9 +132,6 @@ BEGIN
       ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
       #ActiveAutoSequence := UDINT#0;
    END_IF;
-   IF #LINE_IN.Request AND (#LINE_IN.RequestSequence > UDINT#0) THEN
-      #ActiveAutoSequence := #LINE_IN.RequestSequence;
-   END_IF;
    IF #LINE_IN.RequestSequence > #LastIssuedSequence THEN
       #LastIssuedSequence := #LINE_IN.RequestSequence;
    END_IF;
@@ -172,6 +170,7 @@ BEGIN
    #NextStatus.Request := #LINE_IN.Request AND #LineMarkingEnabled;
    #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
    IF #NextStatus.RequestSequence = UDINT#0 THEN #NextStatus.RequestSequence := #ActiveAutoSequence; END_IF;
+   IF #NextStatus.Request THEN #PreparationSequence := #NextStatus.RequestSequence; END_IF;
    #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
    #NextStatus.FaultCode := #LINE_IN.FaultCode;
    #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest AND #LineMarkingEnabled;
@@ -203,7 +202,7 @@ BEGIN
             (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND
             ((#LINE_IN.Request AND (#IncomingJob = #NextStatus.RequestSequence)) OR
               (#LINE_IN.ApplyRequest AND (#IncomingJob = #NextStatus.ApplyRequestSequence)) OR
-              ((#IncomingCode = USINT#6) AND NOT #LINE_IN.ApplyRequest AND (#IncomingJob = #ActiveAutoSequence))) AND
+              ((#IncomingCode = USINT#6) AND NOT #LINE_IN.ApplyRequest AND (#IncomingJob = #PreparationSequence))) AND
             (#IncomingRequest = #IncomingJob) AND (#IncomingJob <> UDINT#0) THEN
             IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
                #CommandRejected := TRUE;

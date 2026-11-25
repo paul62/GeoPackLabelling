@@ -119,7 +119,7 @@ internal sealed class PreviewsPanel : UserControl {
         },ct);
         if(IsDisposed)return;
         string note=data is null?"Исходный MXL. Номера в квадратных скобках обозначают параметры; данные артикула не подставлены.":
-            $"Данные {(data.Source==PreviewArticleSource.Local?"локального артикула":"текущей продукции ERP")}: {PreviewArticleKey(data)}{PreviewBatch(data)}.";
+            $"Данные {(data.Source==PreviewArticleSource.Local?"локального артикула":"текущей продукции 1С")}: {PreviewArticleKey(data)}{PreviewBatch(data)}.";
         if(_bindingProfile is not null)note+=" Привязки изменены для текущего просмотра; производственные профили не изменены.";
         Show(Image(bytes,rendered.Image.Png,rendered.Image.Raster.Width,rendered.Image.Raster.Height,rendered.Dpi,"MXL",[note,..rendered.Image.Warnings]),name);
     }
@@ -171,7 +171,7 @@ internal sealed class PreviewsPanel : UserControl {
         _article.Visible=_mxl is not null||_prnDpi.Visible;
         _article.Text=_mxl is null?(PrintDpi==0?"Укажите исходное разрешение PRN для определения размера печати.":"Печать: "+PhysicalSize):
             _data is null?"Выберите источник данных кнопкой «Заполнить шаблон данными». Размер исходного просмотра: "+PhysicalSize:
-            $"{(_data.Source==PreviewArticleSource.Local?"Локально":"ERP")} · {PreviewArticleKey(_data)} · {_data.Product.Name}{PreviewBatch(_data)}";
+            $"{(_data.Source==PreviewArticleSource.Local?"Локально":"1С")} · {PreviewArticleKey(_data)} · {_data.Product.Name}{PreviewBatch(_data)}";
         if(!focused)_heading.Text="ПРОСМОТР · РУЛОН / ПОДДОН 1 / ПОДДОН 2";
         PerformLayout();
     }

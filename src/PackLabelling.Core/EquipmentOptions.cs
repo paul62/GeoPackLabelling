@@ -50,7 +50,7 @@ public sealed class EquipmentOptions {
         foreach(var m in Markers)DeviceAvailabilityOptions.ValidateOverride(m.AvailabilityMode);
         if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
         if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
-            throw new ArgumentException("ERP article configuration is too large.");
+            throw new ArgumentException("Настройки артикулов 1С слишком велики.");
         if(Plcs.Count>16)throw new ArgumentException("At most 16 PLC connections supported.");
         if(string.IsNullOrWhiteSpace(PipeName)||PipeName.Length>100||PipeName.Contains('\\'))throw new ArgumentException("Invalid pipe name.");
         if (Plcs.Select(p => p.Id).Distinct().Count() != Plcs.Count) throw new ArgumentException("Duplicate PLC id.");
