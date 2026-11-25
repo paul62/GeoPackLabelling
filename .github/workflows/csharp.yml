@@ -1,0 +1,202 @@
+name: CSharp S7 release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, feature/no-cost-s7, feature/pc-watchdog-operator-tools]
+concurrency:
+  group: s7-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  build-and-check:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Check protected configuration and license guard
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-local-config.ps1
+          if($LASTEXITCODE -ne 0){throw 'Local configuration checks failed.'}
+          python -B scripts/check-license-classification.py
+          if($LASTEXITCODE -ne 0){throw 'License guard failed.'}
+      - name: Build and test
+        run: |
+          dotnet build PackLabelling.slnx -c Release
+          if($LASTEXITCODE -ne 0){throw 'Build failed.'}
+          dotnet run --project tests/PackLabelling.Checks -c Release --no-build
+          if($LASTEXITCODE -ne 0){throw 'Checks failed.'}
+        env:
+          PACKLABELLING_PREVIEW_DIRECTORY: artifacts/Labels
+      - name: Publish Windows applications
+        run: ./scripts/publish-windows.ps1
+      - name: Check published EXEs, printing, IPC and every form tab
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Save actual Windows editor screenshots
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'release/v0.3.23' || github.head_ref == 'feature/preview-field-bindings')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $images=@('artifacts/Labels/mxl-bindings-form.png','artifacts/Labels/mxl-custom-fields.png') | Where-Object {Test-Path $_}
+          if(!$images){exit 0}
+          $tag='ui-review-'+$env:PREVIEW_COMMIT.Substring(0,12)
+          & gh release view $tag --repo '${{ github.repository }}' --json tagName 2>&1 | Out-Null
+          if($LASTEXITCODE -eq 0) {
+            & gh release upload $tag @images --clobber --repo '${{ github.repository }}'
+          } else {
+            & gh release create $tag @images --draft --target $env:PREVIEW_COMMIT --title ('Windows editor review '+$env:PREVIEW_COMMIT.Substring(0,12)) --notes 'Actual Windows form snapshots using automated fixture data. Unpublished review only.' --repo '${{ github.repository }}'
+          }
+          if($LASTEXITCODE -ne 0){throw 'Could not retain Windows editor screenshots.'}
+      - name: Save checked Windows build as an unpublished draft
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/preview-field-bindings' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $short=$env:PREVIEW_COMMIT.Substring(0,12)
+          $tag='preview-field-bindings-'+$short
+          $archive=Join-Path (Get-Location) ('artifacts/PackLabelling-preview-'+$short+'-Windows-x64.zip')
+          Compress-Archive -Path artifacts/Windows-x64/* -DestinationPath $archive
+          $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText($archive+'.sha256',$hash+'  '+[IO.Path]::GetFileName($archive)+[Environment]::NewLine)
+          $notes=Join-Path $env:RUNNER_TEMP 'preview-build-notes.txt'
+          [IO.File]::WriteAllText($notes,"Unpublished Windows test build from commit $env:PREVIEW_COMMIT. Build, regression, printing, IPC and form checks passed. Includes protocol v4 PC counter echo at 100 ms, independent CPU mode, simplified line FB wiring, a minimal PLC deployment directory, and a binding table with custom ERP/constant substitutions. Update application and PLC blocks together; see plc/labeller-s7/README.md. This draft has not been published as a release.")
+          & gh release view $tag --repo '${{ github.repository }}' --json tagName 2>&1 | Out-Null
+          if($LASTEXITCODE -eq 0) {
+            & gh release upload $tag $archive ($archive+'.sha256') --clobber --repo '${{ github.repository }}'
+          } else {
+            & gh release create $tag $archive ($archive+'.sha256') --draft --target $env:PREVIEW_COMMIT --title ('Preview field bindings '+$short) --notes-file $notes --repo '${{ github.repository }}'
+          }
+          if($LASTEXITCODE -ne 0){throw 'Could not save the checked test build as a draft.'}
+  visual-studio-source:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/preview-field-bindings' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the extracted Visual Studio solution and verify source provenance
+        run: python3 scripts/package-visual-studio-source.py --commit '${{ github.event.pull_request.head.sha }}' --output artifacts/Source --build
+      - name: Attach Visual Studio source ZIP and checksum to the unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_REPOSITORY: ${{ github.repository }}
+        run: |
+          preview_short="${PREVIEW_COMMIT:0:12}"
+          preview_tag="preview-field-bindings-${preview_short}"
+          preview_archive="artifacts/Source/PackLabelling-VisualStudio-${preview_short}.zip"
+          preview_notes="$RUNNER_TEMP/source-archive-notes.txt"
+          printf '%s\n' "Unpublished builds for commit $PREVIEW_COMMIT. The Visual Studio source archive includes a classic solution, project files, verified font resources and build instructions. The extracted source solution was built successfully. Application and PLC protocol-v4 blocks must be updated together. See Actions for Windows runtime checks. This draft has not been published." > "$preview_notes"
+          if gh release view "$preview_tag" --repo "$PREVIEW_REPOSITORY" --json tagName > /dev/null 2>&1; then
+            gh release upload "$preview_tag" "$preview_archive" "${preview_archive}.sha256" --clobber --repo "$PREVIEW_REPOSITORY"
+          else
+            gh release create "$preview_tag" "$preview_archive" "${preview_archive}.sha256" --draft --target "$PREVIEW_COMMIT" --title "Preview field bindings ${preview_short}" --notes-file "$preview_notes" --repo "$PREVIEW_REPOSITORY"
+          fi
+  databases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    services:
+      local-express:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_PID: Express
+          MSSQL_SA_PASSWORD: CI_database_only_2026!
+          MSSQL_MEMORY_LIMIT_MB: 1024
+        ports: [14330:1433]
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2019-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_PID: Developer
+          MSSQL_MEMORY_LIMIT_MB: 1024
+          MSSQL_SA_PASSWORD: CI_database_only_2026!
+        ports: [1433:1433]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify native S7 PLC sources (not TIA compilation)
+        run: |
+          python3 -B plc/labeller-s7/build_package.py
+          git diff --exit-code -- plc/labeller-s7
+          python3 -B plc/labeller-s7/checks/check_labeller.py
+          python3 -B plc/labeller-s7/checks/check_s7.py
+          python3 -B plc/labeller-s7/checks/check_positioner.py
+      - name: Verify lost-configuration recovery on the existing Express database
+        env:
+          RECOVERY_SQL_CONTAINER: ${{ job.services.local-express.id }}
+          RECOVERY_SQL_PASSWORD: CI_database_only_2026!
+        run: |
+          python3 scripts/check-configuration-recovery.py
+          docker cp recovery-check.sql "$RECOVERY_SQL_CONTAINER:/tmp/recovery-check.sql"
+          for attempt in $(seq 1 40); do
+            if docker exec "$RECOVERY_SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$RECOVERY_SQL_PASSWORD" -C -Q 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$RECOVERY_SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$RECOVERY_SQL_PASSWORD" -C -b -i /tmp/recovery-check.sql
+      - name: Run checks with local SQL Server Express and remote SQL Server 2019
+        run: dotnet run --project tests/PackLabelling.Checks -c Release -- --database-integration
+        env:
+          PACKLABELLING_TEST_LOCAL_SQL_CONNECTION: Server=localhost,14330;Database=packlabelling_local_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
+          PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
+
+
+  release:
+    needs: [build-and-check, databases]
+    if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'feature/no-cost-s7' || github.head_ref == 'feature/pc-watchdog-operator-tools' || github.head_ref == 'feature/admin-settings-registry' || github.head_ref == 'release/v0.3.21' || github.head_ref == 'release/v0.3.22' || github.head_ref == 'release/v0.3.23' || github.head_ref == 'release/v0.3.24' || github.head_ref == 'release/v0.3.25' || github.head_ref == 'release/v0.3.26' || github.head_ref == 'release/v0.3.27' || github.head_ref == 'release/v0.3.28' || github.head_ref == 'release/v0.3.29' || github.head_ref == 'release/v0.3.30' || github.head_ref == 'release/v0.3.31' || github.head_ref == 'release/v0.3.32' || github.head_ref == 'release/v0.3.33' || github.head_ref == 'release/v0.3.34') && contains(github.event.pull_request.title, '[release-s7]') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish exact release source
+        run: ./scripts/publish-windows.ps1 -SourceCommit '${{ github.event.pull_request.head.sha }}'
+      - name: Verify release binaries
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+      - name: Publish and verify release ZIP
+        run: ./scripts/release-connection-test.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKLABELLING_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+          PACKLABELLING_SOURCE_BRANCH: ${{ github.head_ref }}
+

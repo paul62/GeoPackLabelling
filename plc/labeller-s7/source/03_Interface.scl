@@ -1,0 +1,71 @@
+﻿DATA_BLOCK "DB_LABELLER_S7"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 4.6
+   VAR
+      TransportMagic : UDInt := UDINT#16#504C5337;
+      LayoutVersion : UDInt := UDINT#2;
+      LayoutCrc : UDInt := UDINT#3303990004;
+      HMI_SET_Bytes : UDInt := UDINT#42;
+      HMI_CMD_Bytes : UDInt := UDINT#38;
+      HMI_STS_Bytes : UDInt := UDINT#190;
+      HMI_DIAG_Bytes : UDInt := UDINT#54;
+      HMI_SET : "UDT_LABELLER_HMI_SET";
+      HMI_CMD : "UDT_LABELLER_HMI_CMD";
+      HMI_STS : "UDT_LABELLER_HMI_STS";
+      HMI_DIAG : "UDT_LABELLER_HMI_DIAG";
+   END_VAR
+BEGIN
+END_DATA_BLOCK
+
+DATA_BLOCK "DB_LABELLER_INSTANCE"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 4.6
+"FB_LABELLER"
+BEGIN
+END_DATA_BLOCK
+
+// Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
+FUNCTION "FC_LABELLER_S7_CALL" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 4.6
+   VAR_INPUT
+      FirstScan : Bool;
+      Enable : Bool;
+      Home : Bool;
+      LabelPresent : Bool;
+      PadContact : Bool;
+      LowerLimit : Bool;
+   END_VAR
+   VAR_OUTPUT
+      AppliedPulse : Bool;
+      Ready : Bool;
+      Fault : Bool;
+      PcConnected : Bool;
+      PcMarkingEnabled : Bool;
+      Blow : Bool;
+      Vacuum : Bool;
+      ForwardValve : Bool;
+      BackValve : Bool;
+      PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
+   END_VAR
+BEGIN
+   "DB_LABELLER_INSTANCE"(
+      FirstScan := #FirstScan,
+      Enable := #Enable,
+      Home := #Home,
+      LabelPresent := #LabelPresent,
+      PadContact := #PadContact,
+      LowerLimit := #LowerLimit,
+      HMI_SET := "DB_LABELLER_S7".HMI_SET,
+      HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
+      Blow => #Blow,
+      Vacuum => #Vacuum,
+      ForwardValve => #ForwardValve,
+      BackValve => #BackValve,
+      PrintPermit => #PrintPermit,
+      AppliedPulse => #AppliedPulse,
+      Ready => #Ready,
+      Fault => #Fault,
+      PcConnected => #PcConnected,
+      PcMarkingEnabled => #PcMarkingEnabled);
+END_FUNCTION

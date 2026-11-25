@@ -1,0 +1,166 @@
+{
+  "variant": "OPC UA + local SQL Server Express / remote MS SQL Server 2019",
+  "release": "v0.2.0",
+  "status": "source-checks-passed-no-installer",
+  "date": "2026-10-19",
+  "validated_feature_commit": "0c923aa2a77fbb23a469c93e859bb1e3fa94eea3",
+  "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39209295771",
+  "pending": [
+    "Physical Siemens PLC/TIA commissioning",
+    "Physical Honeywell PM43 and line tests",
+    "Production pallet MXL, printer dpi/language and ERP QR mapping confirmation",
+    "Compile ApplicatorCycle.scl and ApplicatorStation.scl in the actual TIA project",
+    "Verify normalized sensor polarity, physical EndOfPrint and de-energized valve behaviour on the bench"
+  ],
+  "publication_gate": "Portable bench ZIP authorized on 2026-10-19: publish only after Windows EXE/layout checks, database checks and ZIP manifest verification. No installer or SQL media; future installer publication retains its separate lifecycle gate.",
+  "credentials": {
+    "server": ".\\PACKLABELLING",
+    "database": "PackLabelling",
+    "login": "packlabelling_service",
+    "password": "Generated individually on the target PC by setup-local-db.ps1; not stored in source or shared release.",
+    "credential_file": "Service/LocalConfig/database-credentials.json"
+  },
+  "migration": "Existing PostgreSQL data is not imported automatically. Preserve station identity, pending jobs, sequence and archive during a separately verified migration.",
+  "baseline_release": "v0.1.3",
+  "baseline_validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39145030473",
+  "new_checks": [
+    "Applicator model: air assist, EndOfPrint, vacuum, separate application, pad contact, release delay and home confirmation",
+    "Preprint sensors, label loss, lower limit, release failure, motion timeouts, restart and permission faults",
+    "Line product mismatch pauses and requests a batch change before printer admission",
+    "Separate matching apply request and unchanged unit identity; both pallet sides must prepare before application",
+    "Positive sequence-bound print permit before PRN; bounded missing-label-only retries with distinct audit entries",
+    "Strict OPC UA v3 field types, revision-bound command token and old-contract rejection"
+  ],
+  "baseline_executed": [
+    {
+      "check": "Windows Release build",
+      "result": "pass",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "check": "core, OPC UA heartbeat/RUN, rendering and offline article scenarios",
+      "cases": 40,
+      "result": "pass"
+    },
+    {
+      "check": "local Express 2022 and remote SQL Server 2019 integration under restricted local SQL login",
+      "cases": 15,
+      "result": "pass"
+    },
+    {
+      "check": "fresh SQL Server Express 2025 install and shipped Windows PowerShell 5.1 setup",
+      "result": "pass",
+      "covers": [
+        "limited SQL login",
+        "password quoting",
+        "repeat preserves history/sequence/password",
+        "StationId reassignment rejection",
+        "wrong password leaves working configuration intact"
+      ]
+    },
+    {
+      "check": "actual Windows NTFS configuration permissions and repeat backup",
+      "result": "pass"
+    },
+    {
+      "check": "published self-contained Windows EXEs, converter, service IPC and frozen PNG hash",
+      "result": "pass"
+    },
+    {
+      "check": "actual WinForms controls rendered to full 1920x1000 PNG; layout checks at 1920x1000 and 1600x900",
+      "result": "pass",
+      "covers": [
+        "8px navigation tab gaps and shared active-page background",
+        "centered vertical roll/pallet data columns",
+        "full untruncated section titles measured using Windows fonts",
+        "consistent gray widget levels with lighter nested marker cards",
+        "56px marker buttons and 12px caption insets",
+        "100x75 and 150x100 preview aspect ratios"
+      ]
+    },
+    {
+      "check": "sanitized MXL checksum unchanged",
+      "result": "pass"
+    },
+    {
+      "check": "single offline EXE installer lifecycle on Windows with outbound network blocks",
+      "result": "pass",
+      "covers": [
+        "parallel installer mutex rejection",
+        "silent SQL license acknowledgement required",
+        "fresh SQL Server Express 2025 and application installation",
+        "service startup and Named Pipes IPC in paused simulation",
+        "update blocked while a printed job awaits application",
+        "repeat/update preserves StationId, password, custom configuration, history and sequence",
+        "uninstall retains SQL instance, database and protected configuration",
+        "reinstall reuses retained database and credentials"
+      ]
+    }
+  ],
+  "executed": [
+    {
+      "check": "Windows Release build",
+      "warnings": 0,
+      "errors": 0,
+      "result": "pass"
+    },
+    {
+      "check": "core, OPC UA, batch selection, offline articles and equipment settings",
+      "cases": 67,
+      "result": "pass"
+    },
+    {
+      "check": "local SQL Server Express 2022 / remote SQL Server 2019 integration",
+      "cases": 18,
+      "result": "pass"
+    },
+    {
+      "check": "self-contained Windows EXEs, actual service settings IPC and main form layout at two resolutions",
+      "result": "pass"
+    }
+  ],
+  "source_validation_scope": "The feature source was validated in PR15 and merged as 877dc4d4f95f9d6bfa12d14eb7f42e13fad125fc. This report-only update does not change application source. The automatic main workflow rechecks the merge independently.",
+  "unreleased_changes": {
+    "feature": "Remote-only batch change lookup by the triggering PLC ProductCode",
+    "status": "batch-change-checks-passed",
+    "installer": "Not built or published for this change at the user's request.",
+    "expected_core_checks": 60,
+    "expected_sql_scenarios": 16,
+    "windows_validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39158762967",
+    "windows_validated_commit": "f08ff40659a3bd70f972019161112fc6a2380912",
+    "cleanup": {
+      "workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39207250728",
+      "verified": true,
+      "installer_exe_removed": 3,
+      "installer_receipts_removed": 6,
+      "ci_installer_artifacts_removed": 16,
+      "remaining": 0
+    },
+    "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39207396260",
+    "validated_feature_commit": "cd2b513e347c9b7c52bb2f95aa5f51805a3c4155"
+  },
+  "equipment_settings": {
+    "status": "source-checks-passed",
+    "storage": "Local SQL Server Express marking.equipment_settings; immutable station identity retained",
+    "expected_core_checks": 67,
+    "expected_sql_scenarios": 18,
+    "application": "Read at service startup before transport creation; saving requires pause and no prepared/active jobs; restart required before new production",
+    "installer": "Not built or published at the user request; checks run without archive uploads.",
+    "validated_feature_commit": "0c923aa2a77fbb23a469c93e859bb1e3fa94eea3",
+    "validation_workflow": "https://github.com/paul62/PackLabelling-CSharp/actions/runs/39209295771",
+    "merged_commit": "877dc4d4f95f9d6bfa12d14eb7f42e13fad125fc"
+  },
+  "portable_bench": {
+    "guide": "docs/bench-deployment.md",
+    "build_identity": "build-info.json and bench-build.json in the prerelease assets",
+    "workflow_gate": [
+      "build-and-check",
+      "databases",
+      "portable-bench"
+    ],
+    "installer": false,
+    "sql_media": false,
+    "hardware_tested": false
+  }
+}

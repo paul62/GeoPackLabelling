@@ -1,0 +1,38 @@
+{
+  "WidthMm": 100,
+  "HeightMm": 150,
+  "MarginMm": 1,
+  "Dpi": 203,
+  "Language": "Fingerprint",
+  "Rotation": 0,
+  "AllowFontSubstitution": false,
+  "MinimumFontPoints": 5,
+  "JobBindings": {
+    "Номенклатура": "PRODUCT_NAME",
+    "МатериалПродукта": "ProductMaterial",
+    "НормативныйДокумент": "Standart",
+    "ПримечаниеУпакЛист": "PalletNotify",
+    "НомерПартии": "BATCH",
+    "ДатаВыпускаБезВека": "BATCH_DATE_SHORT",
+    "ЛокальныйНомерСерии": "UNIT_NUMBER",
+    "КоличествоНеделимыхЕдиниц": "ROLL_COUNT",
+    "Масса1квм": "Mass1sqm"
+  },
+  "Barcodes": {
+    "EAN13_1_ОБР_У180": {
+      "Symbology": "Ean13",
+      "Field": "EAN13",
+      "Rotation": 180,
+      "UseCellBounds": true
+    },
+    "CODE128_3_ОБР_У90": {
+      "Symbology": "Code128",
+      "Field": "ЛогистическийКод",
+      "Rotation": 90
+    }
+  },
+  "NamedTextFields": {
+    "EAN13_1_ОБР_У180_text": "EAN13",
+    "CODE128_3_ОБР_У90_text": "ПодписьЛогистическогоКода"
+  }
+}

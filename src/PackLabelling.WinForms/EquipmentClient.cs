@@ -1,0 +1,104 @@
+using System.IO.Pipes;
+using System.Security.Principal;
+using PackLabelling.Contracts;
+namespace PackLabelling.WinForms;
+internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDisposable {
+    private readonly FormDemoData? _formTest=formTest?new():null;
+    public bool IsFormTest=>_formTest is not null;
+    private readonly SemaphoreSlim _gate=new(1,1);
+    private NamedPipeClientStream? _pipe;
+    public event Action<UiSnapshot>? SnapshotReceived;
+    public event Action<bool>? ConnectionChanged;
+    private bool _online;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,LabelPreviewImage> _images=new();
+    private readonly Dictionary<Guid,DateTimeOffset> _retry=new();
+    public event Action? PreviewReceived;
+    public LabelPreviewImage? CachedPreview(Guid id)=>_images.GetValueOrDefault(id);
+    internal async Task<ProductData?> ReadCurrentErpBatchAsync(CancellationToken ct) {
+        var request=new UiRequest(Guid.NewGuid(),CommandKind.ReadCurrentErpBatch);
+        UiReply reply;
+        if(_formTest is not null)reply=_formTest.Handle(request);
+        else {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(4500);
+            using var pipe=new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
+            await pipe.ConnectAsync(timeout.Token);
+            await PipeWire.WriteAsync(pipe,request,timeout.Token);
+            reply=await PipeWire.ReadAsync<UiReply>(pipe,timeout.Token);
+            if(reply.Id!=request.Id)throw new InvalidDataException("Ответ службы не соответствует запросу.");
+        }
+        if(!reply.Accepted)throw new InvalidDataException(reply.Message);
+        return reply.CurrentErpBatch;
+    }
+    public async Task<LabelPreviewImage> GetPreviewAsync(Guid id,CancellationToken ct) {
+        if(_images.TryGetValue(id,out var cached))return cached;
+        var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Preview,JobId:id),ct);
+        if(!reply.Accepted || reply.Preview is null)throw new InvalidDataException(reply.Message);
+        var image=reply.Preview;
+        if(image.Info.JobId!=id || (image.Png is not null && (image.Png.Length>LabelIdentity.MaximumPngBytes || LabelIdentity.Hash(image.Png)!=image.Info.PngSha256)))
+            throw new InvalidDataException("Изображение не соответствует заданию.");
+        _images[id]=image;
+        if(_images.Count>16)foreach(var key in _images.Keys.Where(k=>k!=id).Take(_images.Count-16))_images.TryRemove(key,out _);
+        PreviewReceived?.Invoke();return image;
+    }
+    public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
+        if(_formTest is not null) {
+            ct.ThrowIfCancellationRequested();var reply=_formTest.Handle(request);
+            if(!_online){_online=true;ConnectionChanged?.Invoke(true);}
+            SnapshotReceived?.Invoke(reply.Snapshot);return reply;
+        }
+        // A periodic snapshot must not time out while an ERP request owns the pipe.
+        await _gate.WaitAsync(ct);
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(request.Kind==CommandKind.ListWindowsPrinters?5000:request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings or CommandKind.ListLocalArticles or CommandKind.ListArticleTemplates or CommandKind.CreateManualArticle or CommandKind.ReadArticleForEdit or CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle or CommandKind.SaveApplicationSettings?15000:
+            request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct or CommandKind.AddLocalBatch?10000:3000);
+        try {
+            if(_pipe is null||!_pipe.IsConnected) {
+                _pipe?.Dispose();_pipe=new(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
+                await _pipe.ConnectAsync(timeout.Token);
+            }
+            await PipeWire.WriteAsync(_pipe,request,timeout.Token);
+            var reply=await PipeWire.ReadAsync<UiReply>(_pipe,timeout.Token);
+            if(reply.Id!=request.Id)throw new InvalidDataException("IPC correlation mismatch.");
+            if(!_online){_online=true;ConnectionChanged?.Invoke(true);}
+            SnapshotReceived?.Invoke(reply.Snapshot);
+            return reply;
+        } catch {
+            _pipe?.Dispose();_pipe=null;
+            if(_online){_online=false;ConnectionChanged?.Invoke(false);}
+            throw;
+        } finally{_gate.Release();}
+    }
+    public async Task PollAsync(CancellationToken ct) {
+        if(_formTest is not null) {
+            while(!ct.IsCancellationRequested) {
+                try {
+                    var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
+                    foreach(var preview in reply.Snapshot.Previews??[])if(!_images.ContainsKey(preview.JobId))await GetPreviewAsync(preview.JobId,ct);
+                    await Task.Delay(250,ct);
+                } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
+            }
+            return;
+        }
+        int retry=500;
+        while(!ct.IsCancellationRequested) {
+            try {
+                var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
+                foreach(var preview in reply.Snapshot.Previews??[]) {
+                    if(_images.ContainsKey(preview.JobId) || (_retry.TryGetValue(preview.JobId,out var at) && at>DateTimeOffset.UtcNow))continue;
+                    try{await GetPreviewAsync(preview.JobId,ct);_retry.Remove(preview.JobId);}
+                    catch(Exception) when(!ct.IsCancellationRequested){_retry[preview.JobId]=DateTimeOffset.UtcNow.AddSeconds(5);}
+                }
+                if(_retry.Count>32)_retry.Clear();
+                retry=500;await Task.Delay(250,ct);
+            } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
+              catch(Exception) {
+                ConnectionChanged?.Invoke(false);
+                try{await Task.Delay(retry,ct);}catch(OperationCanceledException){break;}
+                retry=Math.Min(retry*2,5000);
+            }
+        }
+    }
+    public void Dispose(){_pipe?.Dispose();}
+}
+

@@ -1,0 +1,28 @@
+{
+  "WidthMm": 100,
+  "HeightMm": 75,
+  "MarginMm": 2,
+  "Dpi": 0,
+  "Language": "",
+  "Rotation": 0,
+  "AllowFontSubstitution": false,
+  "MinimumFontPoints": 5,
+  "JobBindings": {
+    "Номенклатура": "PRODUCT_NAME",
+    "ДатаВыпускаБезВека": "BATCH_DATE_SHORT",
+    "НомерПартии": "BATCH"
+  },
+  "Barcodes": {
+    "QRкод1": {
+      "Symbology": "Qr",
+      "Field": "УникКод"
+    },
+    "EAN13_Доп_0_ОБР_У0": {
+      "Symbology": "Ean13",
+      "Field": "EAN13"
+    }
+  },
+  "NamedTextFields": {
+    "EAN13_Доп_0_ОБР_У0_text": "EAN13"
+  }
+}

@@ -1,0 +1,674 @@
+{
+  "Version": 2,
+  "Magic": 1347179319,
+  "LayoutCrc": 3303990004,
+  "HeaderBytes": 28,
+  "TotalBytes": 352,
+  "Structures": [
+    {
+      "Name": "HMI_SET",
+      "Offset": 28,
+      "Size": 42,
+      "Fields": [
+        {
+          "Name": "SetRevision",
+          "SclType": "UDInt",
+          "Offset": 0,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "BlowLead_ms",
+          "SclType": "DInt",
+          "Offset": 4,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PrintTimeout_ms",
+          "SclType": "DInt",
+          "Offset": 8,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "LabelArrivalTimeout_ms",
+          "SclType": "DInt",
+          "Offset": 12,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "AwaitApplyTimeout_ms",
+          "SclType": "DInt",
+          "Offset": 16,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ForwardTimeout_ms",
+          "SclType": "DInt",
+          "Offset": 20,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ReturnTimeout_ms",
+          "SclType": "DInt",
+          "Offset": 24,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "LabelReleaseDelay_ms",
+          "SclType": "DInt",
+          "Offset": 28,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ManualMaxOn_ms",
+          "SclType": "DInt",
+          "Offset": 32,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcWatchdogEnabled",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "PcWatchdogTimeout_ms",
+          "SclType": "DInt",
+          "Offset": 38,
+          "Bit": 0,
+          "Size": 4
+        }
+      ]
+    },
+    {
+      "Name": "HMI_CMD",
+      "Offset": 70,
+      "Size": 38,
+      "Fields": [
+        {
+          "Name": "ContractToken",
+          "SclType": "UDInt",
+          "Offset": 0,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "CommandRevision",
+          "SclType": "UDInt",
+          "Offset": 4,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "JobSequence",
+          "SclType": "UDInt",
+          "Offset": 8,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "CommandCode",
+          "SclType": "USInt",
+          "Offset": 12,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "RequestSequence",
+          "SclType": "UDInt",
+          "Offset": 14,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "RunEpoch",
+          "SclType": "UDInt",
+          "Offset": 18,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcHeartbeat",
+          "SclType": "UDInt",
+          "Offset": 22,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ManualBlow",
+          "SclType": "Bool",
+          "Offset": 26,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "ManualVacuum",
+          "SclType": "Bool",
+          "Offset": 26,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "ManualForward",
+          "SclType": "Bool",
+          "Offset": 26,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "ManualBack",
+          "SclType": "Bool",
+          "Offset": 26,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "PcStateRevision",
+          "SclType": "UDInt",
+          "Offset": 28,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcRunEpoch",
+          "SclType": "UDInt",
+          "Offset": 32,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcMarkingEnabled",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "PcAutomaticEnabled",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "PcPrinterManaged",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "PcPrinterReady",
+          "SclType": "Bool",
+          "Offset": 36,
+          "Bit": 3,
+          "Size": 1
+        }
+      ]
+    },
+    {
+      "Name": "HMI_STS",
+      "Offset": 108,
+      "Size": 190,
+      "Fields": [
+        {
+          "Name": "ContractVersion",
+          "SclType": "UDInt",
+          "Offset": 0,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ReadRevision",
+          "SclType": "UDInt",
+          "Offset": 4,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "RequestSequence",
+          "SclType": "UDInt",
+          "Offset": 8,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "Request",
+          "SclType": "Bool",
+          "Offset": 12,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "Ready",
+          "SclType": "Bool",
+          "Offset": 12,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "LabelReady",
+          "SclType": "Bool",
+          "Offset": 12,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "Fault",
+          "SclType": "Bool",
+          "Offset": 12,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "UnitNumber",
+          "SclType": "UDInt",
+          "Offset": 14,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PrintedSequence",
+          "SclType": "UDInt",
+          "Offset": 18,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "AppliedSequence",
+          "SclType": "UDInt",
+          "Offset": 22,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ProgramRunning",
+          "SclType": "Bool",
+          "Offset": 26,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "Heartbeat",
+          "SclType": "UDInt",
+          "Offset": 28,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "RunEpoch",
+          "SclType": "UDInt",
+          "Offset": 32,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ProductCode",
+          "SclType": "WString[64]",
+          "Offset": 36,
+          "Bit": 0,
+          "Size": 132
+        },
+        {
+          "Name": "ApplyRequest",
+          "SclType": "Bool",
+          "Offset": 168,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "ApplyRequestSequence",
+          "SclType": "UDInt",
+          "Offset": 170,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PrintPermitSequence",
+          "SclType": "UDInt",
+          "Offset": 174,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "CycleState",
+          "SclType": "USInt",
+          "Offset": 178,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "FaultCode",
+          "SclType": "UInt",
+          "Offset": 180,
+          "Bit": 0,
+          "Size": 2
+        },
+        {
+          "Name": "HomePosition",
+          "SclType": "Bool",
+          "Offset": 182,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "PadContact",
+          "SclType": "Bool",
+          "Offset": 182,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "LowerPosition",
+          "SclType": "Bool",
+          "Offset": 182,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "PrintFinished",
+          "SclType": "Bool",
+          "Offset": 182,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "LabelPresent",
+          "SclType": "Bool",
+          "Offset": 182,
+          "Bit": 4,
+          "Size": 1
+        },
+        {
+          "Name": "Busy",
+          "SclType": "Bool",
+          "Offset": 182,
+          "Bit": 5,
+          "Size": 1
+        },
+        {
+          "Name": "ActiveJobSequence",
+          "SclType": "UDInt",
+          "Offset": 184,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "MachinePermit",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "ApplyPermit",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "PrinterReady",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "ServiceModeActive",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "BlowActive",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 4,
+          "Size": 1
+        },
+        {
+          "Name": "VacuumActive",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 5,
+          "Size": 1
+        },
+        {
+          "Name": "ForwardActive",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 6,
+          "Size": 1
+        },
+        {
+          "Name": "BackActive",
+          "SclType": "Bool",
+          "Offset": 188,
+          "Bit": 7,
+          "Size": 1
+        }
+      ]
+    },
+    {
+      "Name": "HMI_DIAG",
+      "Offset": 298,
+      "Size": 54,
+      "Fields": [
+        {
+          "Name": "InterfaceVersion",
+          "SclType": "UDInt",
+          "Offset": 0,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "ReadRevision",
+          "SclType": "UDInt",
+          "Offset": 4,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "FaultState",
+          "SclType": "USInt",
+          "Offset": 8,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "FaultJobSequence",
+          "SclType": "UDInt",
+          "Offset": 10,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "FaultCount",
+          "SclType": "UDInt",
+          "Offset": 14,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "CompletedCount",
+          "SclType": "UDInt",
+          "Offset": 18,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "LastCommandRevision",
+          "SclType": "UDInt",
+          "Offset": 22,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "AcceptedCommandRevision",
+          "SclType": "UDInt",
+          "Offset": 26,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "LastCommandCode",
+          "SclType": "USInt",
+          "Offset": 30,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "LastCommandJob",
+          "SclType": "UDInt",
+          "Offset": 32,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "CommandResult",
+          "SclType": "UInt",
+          "Offset": 36,
+          "Bit": 0,
+          "Size": 2
+        },
+        {
+          "Name": "RejectedCount",
+          "SclType": "UDInt",
+          "Offset": 38,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "SettingsAppliedRevision",
+          "SclType": "UDInt",
+          "Offset": 42,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "SettingsPending",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "SettingsRejected",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "SettingsValid",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "PcWatchdogEnabled",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "PcHeartbeatHealthy",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 4,
+          "Size": 1
+        },
+        {
+          "Name": "ServiceArmed",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 5,
+          "Size": 1
+        },
+        {
+          "Name": "RestartRequiredReset",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 6,
+          "Size": 1
+        },
+        {
+          "Name": "EpochExhausted",
+          "SclType": "Bool",
+          "Offset": 46,
+          "Bit": 7,
+          "Size": 1
+        },
+        {
+          "Name": "HighestJobSequence",
+          "SclType": "UDInt",
+          "Offset": 48,
+          "Bit": 0,
+          "Size": 4
+        },
+        {
+          "Name": "PcMarkingEnabled",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
+          "Name": "PcAutomaticEnabled",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 1,
+          "Size": 1
+        },
+        {
+          "Name": "PcCommunicationFault",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 2,
+          "Size": 1
+        },
+        {
+          "Name": "CpuErrorKnown",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 3,
+          "Size": 1
+        },
+        {
+          "Name": "CpuErrorActive",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 4,
+          "Size": 1
+        },
+        {
+          "Name": "CpuRunKnown",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 5,
+          "Size": 1
+        },
+        {
+          "Name": "CpuRunActive",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 6,
+          "Size": 1
+        }
+      ]
+    }
+  ]
+}

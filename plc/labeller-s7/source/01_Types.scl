@@ -1,0 +1,139 @@
+﻿// PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
+// Standard DB: verify offsets in the S7 contract before commissioning.
+TYPE "UDT_LABELLER_HMI_SET"
+VERSION : 4.6
+   STRUCT
+      SetRevision : UDInt := UDINT#2; // Writer: odd -> payload -> new even revision.
+      BlowLead_ms : DInt := DINT#100;
+      PrintTimeout_ms : DInt := DINT#15000;
+      LabelArrivalTimeout_ms : DInt := DINT#1000; // Reserved (4.5 wire slot).
+      AwaitApplyTimeout_ms : DInt := DINT#180000;
+      ForwardTimeout_ms : DInt := DINT#5000;
+      ReturnTimeout_ms : DInt := DINT#5000;
+      LabelReleaseDelay_ms : DInt := DINT#300;
+      ManualMaxOn_ms : DInt := DINT#5000;
+      PcWatchdogEnabled : Bool := TRUE; // Required PC supervision; do not disable.
+      PcWatchdogTimeout_ms : DInt := DINT#3000;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_HMI_CMD"
+VERSION : 4.6
+   STRUCT
+      ContractToken : UDInt; // Committed CommandRevision XOR 16#504C0004.
+      CommandRevision : UDInt; // Existing C# v3 transaction commit.
+      JobSequence : UDInt;
+      CommandCode : USInt; // 1 prepare, 2 apply, 3 reset. 4/5/6 are line commands.
+      RequestSequence : UDInt;
+      RunEpoch : UDInt;
+      PcHeartbeat : UDInt; // PC challenge; echoed in HMI_STS.Heartbeat after a coherent PC-state commit.
+      ManualBlow : Bool;
+      ManualVacuum : Bool;
+      ManualForward : Bool;
+      ManualBack : Bool;
+      PcStateRevision : UDInt; // Independent odd/payload/even commit; never a machine command.
+      PcRunEpoch : UDInt; // Must match this PLC RUN epoch.
+      PcMarkingEnabled : Bool; // Requested checkbox mode for this roll/pallet group.
+      PcAutomaticEnabled : Bool; // Reserved (4.5 wire slot).
+      PcPrinterManaged : Bool; // Reserved (4.5 wire slot).
+      PcPrinterReady : Bool; // Reserved (4.5 wire slot).
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_HMI_STS"
+VERSION : 4.6
+   STRUCT
+      ContractVersion : UDInt;
+      ReadRevision : UDInt;
+      RequestSequence : UDInt;
+      Request : Bool;
+      Ready : Bool;
+      LabelReady : Bool;
+      Fault : Bool;
+      UnitNumber : UDInt;
+      PrintedSequence : UDInt;
+      AppliedSequence : UDInt;
+      ProgramRunning : Bool;
+      Heartbeat : UDInt; // Echo of the PC challenge; not a CPU clock counter (protocol v4).
+      RunEpoch : UDInt;
+      ProductCode : WString[64]; // WSTRING[64] in the standard S7 DB.
+      ApplyRequest : Bool;
+      ApplyRequestSequence : UDInt;
+      PrintPermitSequence : UDInt;
+      CycleState : USInt; // 0 / 5 / 10 / 20 / 30 / 40 / 250: C# contract v3.
+      FaultCode : UInt;
+      HomePosition : Bool;
+      PadContact : Bool;
+      LowerPosition : Bool;
+      PrintFinished : Bool;
+      LabelPresent : Bool;
+      Busy : Bool;
+      ActiveJobSequence : UDInt;
+      MachinePermit : Bool;
+      ApplyPermit : Bool;
+      PrinterReady : Bool;
+      ServiceModeActive : Bool;
+      BlowActive : Bool; // Final applicator valve command calculated by the FB.
+      VacuumActive : Bool;
+      ForwardActive : Bool;
+      BackActive : Bool;
+   END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LABELLER_HMI_DIAG"
+VERSION : 4.6
+   STRUCT
+      InterfaceVersion : UDInt;
+      ReadRevision : UDInt; // Same snapshot revision as HMI_STS.
+      FaultState : USInt;
+      FaultJobSequence : UDInt;
+      FaultCount : UDInt;
+      CompletedCount : UDInt;
+      LastCommandRevision : UDInt;
+      AcceptedCommandRevision : UDInt;
+      LastCommandCode : USInt;
+      LastCommandJob : UDInt;
+      CommandResult : UInt; // 1 accepted, 2 duplicate; rejection codes in README.
+      RejectedCount : UDInt;
+      SettingsAppliedRevision : UDInt;
+      SettingsPending : Bool;
+      SettingsRejected : Bool;
+      SettingsValid : Bool;
+      PcWatchdogEnabled : Bool;
+      PcHeartbeatHealthy : Bool;
+      ServiceArmed : Bool;
+      RestartRequiredReset : Bool;
+      EpochExhausted : Bool;
+      HighestJobSequence : UDInt;
+      PcMarkingEnabled : Bool;
+      PcAutomaticEnabled : Bool;
+      PcCommunicationFault : Bool;
+      CpuErrorKnown : Bool; // Optional flags in the remaining bits of the last diagnostic byte.
+      CpuErrorActive : Bool;
+      CpuRunKnown : Bool;
+      CpuRunActive : Bool;
+   END_STRUCT;
+END_TYPE
+
+
+// Business data only. Never connect HMI_STS back to this input.
+TYPE "UDT_LINE_INPUTS"
+VERSION : 4.6
+   STRUCT
+      ProductCode : WString[64];
+      Request : Bool;
+      RequestSequence : UDInt;
+      UnitNumber : UDInt;
+      Ready : Bool;
+      Fault : Bool;
+      FaultCode : UInt;
+      ApplyRequest : Bool;
+      ApplyRequestSequence : UDInt;
+      PrintedSequence : UDInt;
+      AppliedSequence : UDInt;
+      LabelReady : Bool;
+      PrintPermitSequence : UDInt;
+      Busy : Bool;
+      ActiveJobSequence : UDInt;
+   END_STRUCT;
+END_TYPE
