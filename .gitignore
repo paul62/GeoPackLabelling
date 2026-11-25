@@ -3,6 +3,7 @@
 artifacts/
 samples/mxl/private-*.mxl
 *.user
+.vs/
 appsettings.Production.json
 pki/
 **/pki/
