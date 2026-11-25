@@ -49,31 +49,31 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
 .label.pallet-label{height:240px;padding:13px 18px;gap:5px 12px}
 .label.pallet-label canvas{width:88px;height:88px}
 .label.pallet-label .bars{height:24px}
-.dashboard-lines{padding:11px}
-.line-unit{display:grid;grid-template-columns:minmax(90px,104px) 1fr;gap:0 7px;border:1px solid #d5dce5;border-radius:8px;padding:3px 7px;font-size:14px;align-items:center}
-.line-unit+.line-unit{margin-top:6px}
-.line-unit h3{grid-column:span 2;font-size:13px;line-height:16px}
-.line-unit .line-ekn{text-align:right;white-space:nowrap}
-.line-unit .leds{padding:3px 5px;gap:0;border-color:#d5dce5}
-.line-unit .leds span{font-size:13px}
-.line-unit .line-signals{display:grid;font-size:13px;line-height:18px}
-.dashboard-lines .dot,.marker-hardware .dot{width:11px;height:11px}
+.dashboard-lines{padding:11px;display:grid;gap:6px}
+.line-unit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 7px;border:1px solid #d5dce5;border-radius:8px;padding:3px 7px;font-size:14px;align-items:center;min-width:0}
+.line-unit h3{grid-column:1/-1;min-width:0;font-size:13px;line-height:16px;overflow-wrap:anywhere}
+.line-unit .line-ekn{text-align:right;min-width:0;overflow-wrap:anywhere}
+.line-unit .leds,.line-unit .line-signals{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+.line-unit .leds{padding:2px 5px;border-color:#d5dce5}
+.line-unit .leds span,.line-unit .line-signals{font-size:13px;line-height:18px}
+.line-unit .leds span,.line-unit .lightlabel{gap:4px;min-width:0}
+.line-unit .leds span{white-space:nowrap}
+.dashboard-lines .dot{width:11px;height:11px;flex:none}
 .dashboard-markers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-inline:6px}
-#page-main .marker-panel{min-width:0;display:grid;align-content:start;gap:3px;padding:8px;background:white;min-height:164px}
-.marker-heading,.marker-hardware{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center;padding-inline:4px}
+#page-main .marker-panel{min-width:0;display:grid;grid-template-rows:auto 1fr auto;gap:3px;padding:8px;background:white;min-height:164px}
+.marker-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,41%);gap:5px;align-items:start;padding-inline:4px}
 .marker-heading h3{font-size:20px;font-weight:400;line-height:24px}
-.marker-phase{text-align:right;font-size:17px;line-height:20px}
-.marker-hardware{font-size:17px;line-height:24px;min-height:51px}
-.marker-hardware .leds{padding:3px 5px;gap:0}
-.marker-hardware .leds span{font-size:13px}
+.marker-heading h3,.marker-phase,.marker-hardware{min-width:0;overflow-wrap:anywhere}
+.marker-phase{text-align:right;text-transform:uppercase;font-size:17px;line-height:20px}
+.marker-hardware{padding-inline:4px;font-size:17px;line-height:24px;min-height:51px}
 .marker-hardware .amber{color:#a85d04}
 .marker-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
-.marker-actions .action{height:56px;padding:3px 5px;font-size:18px;line-height:1.12;border-radius:8px}
+.marker-actions .action{height:auto;min-height:56px;min-width:0;padding:3px 5px;overflow-wrap:anywhere;font-size:18px;line-height:1.12;border-radius:8px}
 .marker-actions .action:disabled{opacity:1;background:#d5dce5;border-color:#d5dce5;color:#626d7b}
 .dashboard-journal{height:130px;padding:9px 11px}
 .dashboard-journal h2{font-size:20px;font-weight:400;margin-left:4px}
 .dashboard-journal .table{height:86px;background:white}
-.dashboard-journal table{font-size:17px}
+.dashboard-journal table{font-size:17px;white-space:normal;overflow-wrap:anywhere}
 .dashboard-journal td{padding:3px 10px;border-right:1px solid #d5dce5}
 .dashboard-journal tr:nth-child(odd){background:#e7f0fc}
 .dashboard-journal td:nth-child(1){width:11%}
@@ -93,12 +93,10 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
   #page-main .facts{grid-template-columns:110px minmax(0,1fr) 110px 130px}
   .dashboard-items{grid-template-columns:repeat(2,minmax(0,1fr));min-height:0}
   .dashboard-lines{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-  .line-unit+.line-unit{margin-top:0}
   .marker-heading{grid-template-columns:minmax(0,1fr)}
   .marker-phase{text-align:left}
-  .marker-hardware{grid-template-columns:minmax(0,1fr)}
-  .marker-hardware .leds{width:max-content}
-  .marker-actions{gap:4px}
+  .marker-actions{gap:4px;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr)}
+  .marker-actions .action{font-size:13px}
 }
 @media(max-width:700px){
   nav{gap:3px;padding:0 3px}
@@ -108,9 +106,10 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
   #page-main .facts strong{height:32px}
   .dashboard-items,.dashboard-lines,.dashboard-markers{grid-template-columns:minmax(0,1fr)}
   .dashboard-lines{grid-column:auto}
-  .marker-heading,.marker-hardware{grid-template-columns:minmax(0,1fr) auto}
+  .marker-heading{grid-template-columns:minmax(0,1fr) minmax(0,41%)}
   .marker-phase{text-align:right}
   .dashboard-markers{padding-inline:0}
+  .marker-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
   .status .sync-data{display:none}
 }
 </style>
@@ -134,13 +133,13 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
           </div>
           <button class="stage" id="pallet-preview" data-editor="pallet" aria-label="Редактор макета поддона"></button>
         </article>
-        <aside class="dashboard-panel dashboard-lines" aria-label="ПЛК линий">
-          <div class="line-unit"><h3>ПЛК НАМОТЧИКА</h3><strong class="ok">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-roll-ekn"></span>
-            <div class="leds"><span><i class="dot on"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
+        <aside class="dashboard-panel dashboard-lines" aria-label="ПЛК" id="dashboard-plcs">
+          <div class="line-unit"><h3>ПЛК НАМОТЧИКА</h3><strong class="ok plc-link">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-roll-ekn"></span>
+            <div class="leds"><span><i class="dot on plc-run"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
             <div class="line-signals"><span class="lightlabel"><i class="dot" id="prep-light"></i> Подготовка</span><span class="lightlabel"><i class="dot" id="apply-light"></i> Наклеивание</span></div>
           </div>
-          <div class="line-unit"><h3>ПЛК ПАЛЛЕТАЙЗЕРА</h3><strong class="ok">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-pallet-ekn"></span>
-            <div class="leds"><span><i class="dot on"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
+          <div class="line-unit"><h3>ПЛК ПАЛЛЕТАЙЗЕРА</h3><strong class="ok plc-link">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-pallet-ekn"></span>
+            <div class="leds"><span><i class="dot on plc-run"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
             <div class="line-signals"><span class="lightlabel"><i class="dot"></i> Подготовка</span><span class="lightlabel"><i class="dot"></i> Наклеивание</span></div>
           </div>
         </aside>
@@ -235,10 +234,14 @@ for(const [id,title] of [["roll","МАРКИРАТОР РУЛОНА"],["pallet",
   const card=document.createElement("article");
   card.className="dashboard-panel marker-panel";
   card.innerHTML=`<div class="marker-heading"><h3>${title}</h3><div class="marker-phase" id="${id}-state" aria-live="polite"></div></div>
-    <div class="marker-hardware"><div><p class="amber">● ПРИНТЕР: ОЧЕРЕДЬ ДОСТУПНА</p><p class="ok">● АППЛИКАТОР: НА СВЯЗИ</p></div>
-    <div class="leds"><span><i class="dot on"></i> RUN/STOP</span><span><i class="dot" id="${id}-led"></i> ERROR</span></div></div>
+    <div class="marker-hardware"><p class="amber">● ПРИНТЕР: ОЧЕРЕДЬ ДОСТУПНА</p><p class="ok">● АППЛИКАТОР: НА СВЯЗИ</p></div>
     <div class="marker-actions"><button class="action" id="print-${id}">ПЕЧАТЬ</button><button class="action" id="manual-${id}">ПЕЧАТЬ И НАНЕСЕНИЕ</button><button class="action" id="reset-${id}">СБРОС</button></div>`;
   $("dashboard-markers").append(card);
+  const plc=document.createElement("div");
+  plc.className="line-unit";
+  plc.innerHTML=`<h3>ПЛК АППЛИКАТОРА ${title.slice("МАРКИРАТОР ".length)}</h3>
+    <div class="leds"><span><i class="dot plc-run"></i> RUN/STOP</span><span><i class="dot" id="${id}-led"></i> ERROR</span></div>`;
+  $("dashboard-plcs").append(plc);
 }
 const state = {article:0, selected:0, batch:"М251125", date:"25.11.2026", page:"main", setting:"layouts", service:true, sql:true, erp:true, phase:"idle", fault:"", pending:0, request:false, prep:false, pad:false, blow:false, vacuum:false, token:0, sequence:0, events:[["12:40:37","Нанесено · 1880"],["12:40:35","Печать этикетки · 1880"]], history:[], lastRoll:"1881", palletToken:{pallet:0,pallet2:0}, palletBusy:{pallet:false,pallet2:false}, palletSide:"pallet"};
 const view = {kind:"roll", article:0, layout:"Рулон.mxl", profile:"Рулон", profileAtOpen:"Рулон", field:fields[0], rotate:false};
@@ -375,7 +378,9 @@ function render() {
     $("line-"+kind+"-ekn").textContent="EKN: "+a.ekn;
   }
   $("roll-number").textContent=state.pending||state.lastRoll||"—";
-  $("roll-state").textContent=state.fault&&state.fault.length>24?"Ошибка":state.fault||phaseNames[state.phase];
+  const rollPhase=state.fault?"Ошибка":!state.service?"Нет связи со службой":
+    $("roll-bypass").checked&&state.phase==="idle"?"Отключено":phaseNames[state.phase];
+  $("roll-state").textContent=rollPhase.toLocaleUpperCase("ru-RU");
   $("roll-state").title=state.fault;
   $("roll-state").classList.toggle("alarm",Boolean(state.fault));
   const inCycle=["printing","ready","applying","resetting"].includes(state.phase);
@@ -385,11 +390,19 @@ function render() {
     const busy=state.palletBusy[side];
     $("print-"+side).disabled=busy;
     $("manual-"+side).disabled=busy;
-    $(side+"-state").textContent=busy?"Выполняется цикл":$(side+"-bypass").checked?"Отключено":"Ожидание";
+    const phase=!state.service?"Нет связи со службой":busy?"Выполняется цикл":$(side+"-bypass").checked?"Отключено":"Ожидание";
+    $(side+"-state").textContent=phase.toLocaleUpperCase("ru-RU");
   }
   $("start-service").disabled=state.service;
   led("service-dot",true,state.service?"on":"bad"); led("sql-dot",true,state.sql?"on":"bad"); led("erp-dot",true,state.erp?"on":"bad");
-  led("prep-light",state.prep); led("apply-light",state.request); led("roll-led",Boolean(state.fault),"bad");
+  for(const lamp of all("#dashboard-plcs .plc-run"))lamp.classList.toggle("on",state.service);
+  for(const link of all("#dashboard-plcs .plc-link")){
+    link.textContent=state.service?"НА СВЯЗИ":"НЕТ СВЯЗИ";
+    link.className="plc-link "+(state.service?"ok":"alarm");
+  }
+  led("prep-light",state.service&&state.prep);
+  led("apply-light",state.service&&state.request);
+  led("roll-led",state.service&&Boolean(state.fault),"bad");
   led("pad-light",state.pad); led("vacuum-light",state.vacuum); led("blow-light",state.blow);
   $("service-fault").textContent=state.fault;
   $("service-line").textContent=state.request?"Запрос нанесения":"Ожидание";
@@ -696,6 +709,7 @@ all("[data-paper]").forEach(b=>b.onclick=()=>paperPreset(b.dataset.paper));
 all("[data-editor]").forEach(b=>b.onclick=()=>openEditor(b.dataset.editor));
 all("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
 change("roll-local",render);
+change("roll-bypass",render);
 for(const side of ["pallet","pallet2"]) {
   change(side+"-local",()=>{state.palletSide=side;render();});
   change(side+"-bypass",render);
