@@ -15,7 +15,7 @@ input:not([type=checkbox]),select{min-height:36px;max-width:100%;width:100%;padd
 .stage{display:grid;place-items:center;position:relative;overflow:hidden;background:#dce5ee;border:1px solid #c0ccd9;border-radius:6px;min-width:0;height:218px;padding:0;color:#111}.stage.editor{height:clamp(265px,49vh,490px)}button.stage{width:100%;text-align:left;cursor:pointer}.label-holder{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center}.label{width:360px;height:266px;padding:18px;background:white;box-shadow:0 1px 7px #23354b38;display:grid;grid-template-columns:1fr 116px;grid-template-rows:auto 1fr auto;gap:8px 12px;color:#111;transform-origin:center}.label .brand{font-weight:800;font-size:23px;grid-column:span 2;border-bottom:2px solid #101214}.label .info{display:grid;align-content:center;font-size:14px;gap:4px;min-width:0}.label b[data-field]{display:block;font-size:16px;overflow-wrap:anywhere}.label .selected{outline:3px solid #2372c3;background:#d7e9ff}.label .qr{display:grid;justify-items:center;align-content:center;gap:3px;font-size:11px}.label canvas{width:106px;height:106px;image-rendering:pixelated}.label .barcode{grid-column:span 2;text-align:center;font-size:12px;letter-spacing:.12em}.bars{display:block;height:28px;background:repeating-linear-gradient(90deg,#101214 0 2px,#fff 2px 4px,#101214 4px 9px,#fff 9px 11px,#101214 11px 12px,#fff 12px 15px,#101214 15px 18px,#fff 18px 20px)}
 .line{display:grid;gap:7px;padding:9px 0}.line+.line{border-top:1px solid var(--edge);margin-top:6px}.line .row{justify-content:space-between}.line .signal{display:grid;gap:6px}.lightlabel{display:flex;gap:6px;align-items:center}.toolbar{margin-bottom:10px}.columns{grid-template-columns:1fr 1fr}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:9px 0}.table{overflow:auto;border:1px solid var(--edge);border-radius:5px;max-height:355px}.table table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}.table th,.table td{padding:8px 10px;border-bottom:1px solid #d9e1eb}.table th{background:#e8eef6;position:sticky;top:0}.table tr[aria-selected=true]{background:#dbeaff}.table tr[data-index],.table tr[data-field]{cursor:pointer}.table td input{min-width:120px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button[aria-current=true]{background:var(--blue);color:white}.settings{min-height:270px}.settings .fields{grid-template-columns:repeat(2,minmax(0,210px))}.paper-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}.diagram{position:relative;overflow:hidden;height:180px;background:#dfe8f2;border-radius:6px;margin:12px 0}.diagram span{position:absolute;border:2px solid #6c829d;background:#fff7}.diagram .printable{border:2px dashed #278452;background:#bce1ca66}.diagram .ink{border:2px solid #1c58aa;background:#83b9fb77}.diagram .ink.bad{border-color:var(--red);background:#f7a4a477}.legend{font-size:13px}
-.demo{max-width:1540px;margin:0 auto;padding:8px 13px;color:#344961;font-size:13px}.demo .row{padding:9px 0}.demo input:not([type=checkbox]){width:90px;min-height:33px}.demo button.action{min-height:33px}.demo summary{width:max-content}
+.demo{max-width:1540px;margin:0 auto;padding:8px 13px;color:#344961;font-size:13px}.demo .row{padding:9px 0}.demo select{width:auto;min-height:33px}.demo input:not([type=checkbox]){width:90px;min-height:33px}.demo button.action{min-height:33px}.demo summary{width:max-content}
 dialog{width:min(480px,calc(100vw - 22px));max-height:calc(100dvh - 22px);padding:17px;color:#23354b;background:#f8fafd;border:1px solid #aebdce;border-radius:9px;box-shadow:0 15px 54px #172c4e35}dialog.wide{width:min(1330px,calc(100vw - 22px))}dialog::backdrop{background:#22354b66}dialog header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.message{white-space:pre-line}.icon{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff}.icon.warn{background:var(--amber)}.icon.error{background:var(--red)}dialog .bottom{justify-content:flex-end;margin-top:14px}.scroll-bindings{max-height:285px}.line-number{font-variant-numeric:tabular-nums}
 @media(max-width:1130px){.cards{grid-template-columns:1fr 1fr}.cards>.line-card{grid-column:span 2}.line-card>.grid{grid-template-columns:1fr 1fr}.line+.line{border-top:0;margin-top:0}}
 @media(max-width:700px){.shell{margin:0}.title small{display:none}main{padding:9px}.cards,.columns{grid-template-columns:1fr}.cards>.line-card{grid-column:auto}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.facts strong{font-size:20px}.fields,.paper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.label{box-shadow:0 1px 5px #23354b38}}
@@ -58,15 +58,17 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
 .line-unit .leds span,.line-unit .line-signals{font-size:13px;line-height:18px}
 .line-unit .leds span,.line-unit .lightlabel{gap:4px;min-width:0}
 .line-unit .leds span{white-space:nowrap}
+.line-unit .leds.unavailable{color:#647488;background:#edf1f6;border-color:#dae2ec}
+.line-unit .leds.unavailable .dot{background:#d9e1eb;box-shadow:inset 0 0 0 1px #c7d1de}
 .dashboard-lines .dot{width:11px;height:11px;flex:none}
 .dashboard-markers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-inline:6px}
 #page-main .marker-panel{min-width:0;display:grid;grid-template-rows:auto 1fr auto;gap:3px;padding:8px;background:white;min-height:164px}
-.marker-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,41%);gap:5px;align-items:start;padding-inline:4px}
+.marker-heading{padding-inline:4px}
 .marker-heading h3{font-size:20px;font-weight:400;line-height:24px}
-.marker-heading h3,.marker-phase,.marker-hardware{min-width:0;overflow-wrap:anywhere}
-.marker-phase{text-align:right;text-transform:uppercase;font-size:17px;line-height:20px}
+.marker-heading h3,.marker-hardware{min-width:0;overflow-wrap:anywhere}
 .marker-hardware{padding-inline:4px;font-size:17px;line-height:24px;min-height:51px}
 .marker-hardware .amber{color:#a85d04}
+.marker-hardware .muted{color:#586779}
 .marker-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
 .marker-actions .action{height:auto;min-height:56px;min-width:0;padding:3px 5px;overflow-wrap:anywhere;font-size:18px;line-height:1.12;border-radius:8px}
 .marker-actions .action:disabled{opacity:1;background:#d5dce5;border-color:#d5dce5;color:#626d7b}
@@ -87,14 +89,12 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
 @media(max-width:1250px){
   .dashboard-items{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) 255px}
   .item-panel{grid-template-columns:106px minmax(0,1fr);padding:8px;gap:8px}
-  .marker-heading h3,.marker-phase,.marker-hardware,.marker-actions .action{font-size:15px}
+  .marker-heading h3,.marker-hardware,.marker-actions .action{font-size:15px}
 }
 @media(max-width:940px){
   #page-main .facts{grid-template-columns:110px minmax(0,1fr) 110px 130px}
   .dashboard-items{grid-template-columns:repeat(2,minmax(0,1fr));min-height:0}
   .dashboard-lines{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-  .marker-heading{grid-template-columns:minmax(0,1fr)}
-  .marker-phase{text-align:left}
   .marker-actions{gap:4px;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr)}
   .marker-actions .action{font-size:13px}
 }
@@ -106,8 +106,6 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
   #page-main .facts strong{height:32px}
   .dashboard-items,.dashboard-lines,.dashboard-markers{grid-template-columns:minmax(0,1fr)}
   .dashboard-lines{grid-column:auto}
-  .marker-heading{grid-template-columns:minmax(0,1fr) minmax(0,41%)}
-  .marker-phase{text-align:right}
   .dashboard-markers{padding-inline:0}
   .marker-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
   .status .sync-data{display:none}
@@ -134,12 +132,12 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
           <button class="stage" id="pallet-preview" data-editor="pallet" aria-label="Редактор макета поддона"></button>
         </article>
         <aside class="dashboard-panel dashboard-lines" aria-label="ПЛК" id="dashboard-plcs">
-          <div class="line-unit"><h3>ПЛК НАМОТЧИКА</h3><strong class="ok plc-link">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-roll-ekn"></span>
-            <div class="leds"><span><i class="dot on plc-run"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
+          <div class="line-unit" data-plc="winder"><h3>ПЛК НАМОТЧИКА</h3><strong class="ok plc-link">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-roll-ekn"></span>
+            <div class="leds" role="group"><span><i class="dot on plc-run"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
             <div class="line-signals"><span class="lightlabel"><i class="dot" id="prep-light"></i> Подготовка</span><span class="lightlabel"><i class="dot" id="apply-light"></i> Наклеивание</span></div>
           </div>
-          <div class="line-unit"><h3>ПЛК ПАЛЛЕТАЙЗЕРА</h3><strong class="ok plc-link">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-pallet-ekn"></span>
-            <div class="leds"><span><i class="dot on plc-run"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
+          <div class="line-unit" data-plc="palletizer"><h3>ПЛК ПАЛЛЕТАЙЗЕРА</h3><strong class="ok plc-link">НА СВЯЗИ</strong><span class="line-number line-ekn" id="line-pallet-ekn"></span>
+            <div class="leds" role="group"><span><i class="dot on plc-run"></i> RUN/STOP</span><span><i class="dot"></i> ERROR</span></div>
             <div class="line-signals"><span class="lightlabel"><i class="dot"></i> Подготовка</span><span class="lightlabel"><i class="dot"></i> Наклеивание</span></div>
           </div>
         </aside>
@@ -186,6 +184,7 @@ main{padding:6px 9px;min-height:calc(100vh - 100px)}
   <label class="check">Позиция 2 <input id="apply-number" inputmode="numeric" value="1881"></label><label class="check"><input type="checkbox" id="apply-request"> Запрос нанесения</label>
   <label class="check"><input type="checkbox" id="stuck-label"> Этикетка застряла</label><button class="action secondary" id="clear-pad">Снять этикетку</button>
   <button class="action secondary" id="mismatch">Сбой 1881 → 1886</button>
+  <label class="check">ПЛК без связи <select id="offline-plc"><option value="">—</option><option value="winder">Намотчик</option><option value="palletizer">Паллетайзер</option><option value="roll">Аппликатор рулона</option><option value="pallet">Аппликатор поддона 1</option><option value="pallet2">Аппликатор поддона 2</option></select></label>
   <label class="check"><input type="checkbox" id="service-online" checked> Служба запущена</label><label class="check"><input type="checkbox" id="sql-online" checked> Локальная SQL</label><label class="check"><input type="checkbox" id="erp-online" checked> 1С</label>
 </div></details>
 <dialog id="editor" class="wide">
@@ -233,19 +232,20 @@ let custom = {name:"Код позиции", value:"{EKN}-{Партия}"};
 for(const [id,title] of [["roll","МАРКИРАТОР РУЛОНА"],["pallet","МАРКИРАТОР ПОДДОНА 1"],["pallet2","МАРКИРАТОР ПОДДОНА 2"]]) {
   const card=document.createElement("article");
   card.className="dashboard-panel marker-panel";
-  card.innerHTML=`<div class="marker-heading"><h3>${title}</h3><div class="marker-phase" id="${id}-state" aria-live="polite"></div></div>
-    <div class="marker-hardware"><p class="amber">● ПРИНТЕР: ОЧЕРЕДЬ ДОСТУПНА</p><p class="ok">● АППЛИКАТОР: НА СВЯЗИ</p></div>
+  card.innerHTML=`<div class="marker-heading"><h3>${title}</h3></div>
+    <div class="marker-hardware"><p id="${id}-printer" aria-live="polite"></p><p id="${id}-applicator" aria-live="polite"></p></div>
     <div class="marker-actions"><button class="action" id="print-${id}">ПЕЧАТЬ</button><button class="action" id="manual-${id}">ПЕЧАТЬ И НАНЕСЕНИЕ</button><button class="action" id="reset-${id}">СБРОС</button></div>`;
   $("dashboard-markers").append(card);
   const plc=document.createElement("div");
   plc.className="line-unit";
+  plc.dataset.plc=id;
   plc.innerHTML=`<h3>ПЛК АППЛИКАТОРА ${title.slice("МАРКИРАТОР ".length)}</h3>
-    <div class="leds"><span><i class="dot plc-run"></i> RUN/STOP</span><span><i class="dot" id="${id}-led"></i> ERROR</span></div>`;
+    <div class="leds" role="group"><span><i class="dot plc-run"></i> RUN/STOP</span><span><i class="dot plc-error"></i> ERROR</span></div>`;
   $("dashboard-plcs").append(plc);
 }
-const state = {article:0, selected:0, batch:"М251125", date:"25.11.2026", page:"main", setting:"layouts", service:true, sql:true, erp:true, phase:"idle", fault:"", pending:0, request:false, prep:false, pad:false, blow:false, vacuum:false, token:0, sequence:0, events:[["12:40:37","Нанесено · 1880"],["12:40:35","Печать этикетки · 1880"]], history:[], lastRoll:"1881", palletToken:{pallet:0,pallet2:0}, palletBusy:{pallet:false,pallet2:false}, palletSide:"pallet"};
+const state = {article:0, selected:0, batch:"М251125", date:"25.11.2026", page:"main", setting:"layouts", service:true, offlinePlc:"", sql:true, erp:true, phase:"idle", fault:"", pending:0, request:false, prep:false, pad:false, blow:false, vacuum:false, token:0, sequence:0, events:[["12:40:37","Нанесено · 1880"],["12:40:35","Печать этикетки · 1880"]], history:[], lastRoll:"1881", palletToken:{pallet:0,pallet2:0}, palletPhase:{pallet:"idle",pallet2:"idle"}, palletSide:"pallet"};
 const view = {kind:"roll", article:0, layout:"Рулон.mxl", profile:"Рулон", profileAtOpen:"Рулон", field:fields[0], rotate:false};
-const phaseNames = {idle:"Ожидание", resetting:"Сброс", printing:"Печать", ready:"Этикетка готова", applying:"Нанесение", error:"Ошибка автоматического цикла"};
+const phaseNames = {idle:"ОЖИДАНИЕ", resetting:"СБРОС", printing:"ПЕЧАТЬ", ready:"ЭТИКЕТКА ГОТОВА", applying:"НАНЕСЕНИЕ", error:"ОШИБКА"};
 const localMode = kind => $((kind==="pallet"?state.palletSide:kind)+"-local").checked;
 const effective = (article, kind) => article[kind + (localMode(kind) ? "Local" : "")];
 const options = (id, choices, value) => {
@@ -378,31 +378,16 @@ function render() {
     $("line-"+kind+"-ekn").textContent="EKN: "+a.ekn;
   }
   $("roll-number").textContent=state.pending||state.lastRoll||"—";
-  const rollPhase=state.fault?"Ошибка":!state.service?"Нет связи со службой":
-    $("roll-bypass").checked&&state.phase==="idle"?"Отключено":phaseNames[state.phase];
-  $("roll-state").textContent=rollPhase.toLocaleUpperCase("ru-RU");
-  $("roll-state").title=state.fault;
-  $("roll-state").classList.toggle("alarm",Boolean(state.fault));
-  const inCycle=["printing","ready","applying","resetting"].includes(state.phase);
-  $("print-roll").disabled=inCycle;
-  $("manual-roll").disabled=inCycle||state.request||state.phase==="error";
-  for(const side of ["pallet","pallet2"]) {
-    const busy=state.palletBusy[side];
-    $("print-"+side).disabled=busy;
-    $("manual-"+side).disabled=busy;
-    const phase=!state.service?"Нет связи со службой":busy?"Выполняется цикл":$(side+"-bypass").checked?"Отключено":"Ожидание";
-    $(side+"-state").textContent=phase.toLocaleUpperCase("ru-RU");
+  for(const id of ["roll","pallet","pallet2"]){
+    const phase=id==="roll"?state.phase:state.palletPhase[id];
+    const busy=["printing","ready","applying","resetting"].includes(phase);
+    $("print-"+id).disabled=busy;
+    $("manual-"+id).disabled=busy||(id==="roll"&&(state.request||phase==="error"));
+    renderDeviceStatuses(id,phase);
   }
   $("start-service").disabled=state.service;
   led("service-dot",true,state.service?"on":"bad"); led("sql-dot",true,state.sql?"on":"bad"); led("erp-dot",true,state.erp?"on":"bad");
-  for(const lamp of all("#dashboard-plcs .plc-run"))lamp.classList.toggle("on",state.service);
-  for(const link of all("#dashboard-plcs .plc-link")){
-    link.textContent=state.service?"НА СВЯЗИ":"НЕТ СВЯЗИ";
-    link.className="plc-link "+(state.service?"ok":"alarm");
-  }
-  led("prep-light",state.service&&state.prep);
-  led("apply-light",state.service&&state.request);
-  led("roll-led",state.service&&Boolean(state.fault),"bad");
+  renderPlcs();
   led("pad-light",state.pad); led("vacuum-light",state.vacuum); led("blow-light",state.blow);
   $("service-fault").textContent=state.fault;
   $("service-line").textContent=state.request?"Запрос нанесения":"Ожидание";
@@ -427,6 +412,41 @@ function render() {
     makeRow($("production-rows"),[job.number,job.ekn,job.batch,mark(job.applied),mark(job.synced)]);
   });
   $("erp-batch").textContent=state.erp ? articles[0].ekn+" · "+state.batch+" · "+state.date : "Нет связи с 1С";
+}
+const plcConnected = id => state.service&&state.offlinePlc!==id;
+function renderDeviceStatuses(id,phase) {
+  const printer=$(id+"-printer");
+  const applicator=$(id+"-applicator");
+  const offline=!state.service;
+  const printing=phase==="printing";
+  const disabled=$(id+"-bypass").checked&&phase==="idle";
+  const applicatorPhase=printing?"idle":phase;
+  const applicatorOnline=plcConnected(id);
+  printer.textContent="● ПРИНТЕР: "+(offline?"НЕТ СВЯЗИ СО СЛУЖБОЙ":printing?phaseNames.printing:phaseNames.idle);
+  printer.className=offline?"muted":printing?"ok":"amber";
+  printer.title=offline?"":"Очередь Windows доступна";
+  applicator.textContent="● АППЛИКАТОР: "+(offline?"НЕТ СВЯЗИ СО СЛУЖБОЙ":!applicatorOnline?"НЕТ СВЯЗИ":disabled?"ОТКЛЮЧЕНО":phaseNames[applicatorPhase]);
+  applicator.className=offline||disabled?"muted":!applicatorOnline||phase==="error"?"alarm":"ok";
+  applicator.title=id==="roll"&&applicatorOnline&&phase==="error"?state.fault:"";
+}
+function renderPlcs() {
+  for(const unit of all("#dashboard-plcs [data-plc]")){
+    const id=unit.dataset.plc;
+    const online=plcConnected(id);
+    const indicators=unit.querySelector(".leds");
+    const fault=unit.querySelector(".plc-error");
+    const connection=unit.querySelector(".plc-link");
+    indicators.classList.toggle("unavailable",!online);
+    indicators.setAttribute("aria-label",online?"Состояние ЦПУ":"Состояние ЦПУ недоступно");
+    unit.querySelector(".plc-run").classList.toggle("on",online);
+    if(fault)fault.classList.toggle("bad",online&&id==="roll"&&Boolean(state.fault));
+    if(connection){
+      connection.textContent=online?"НА СВЯЗИ":"НЕТ СВЯЗИ";
+      connection.className="plc-link "+(online?"ok":"alarm");
+    }
+  }
+  led("prep-light",plcConnected("winder")&&state.prep);
+  led("apply-light",plcConnected("winder")&&state.request);
 }
 function profileFor(article, kind, layout, preferLocal=false) {
   if(preferLocal && article[kind+"Local"]===layout) return article[kind+"LocalProfile"];
@@ -685,11 +705,12 @@ function runPallet(number="",manual=false,side=state.palletSide) {
   const message=diagnose("pallet",number);
   if(message){modal("Печать",message,"error");return;}
   const token=++state.palletToken[side];
-  state.palletBusy[side]=true;state.sequence++;render();
+  state.palletPhase[side]="printing";state.sequence++;render();
   setTimeout(()=>{
     if(token!==state.palletToken[side])return;
-    const finish=()=>{state.palletBusy[side]=false;render();};
+    const finish=()=>{state.palletPhase[side]="idle";render();};
     if(!manual){finish();modal("Печать","Этикетка напечатана.");return;}
+    state.palletPhase[side]="applying";render();
     modal("Нанесение","Этикетка наклеена?","info",yes=>{
       finish();
       if(yes){complete(number,true);render();}else runPallet(number,true,side);
@@ -715,7 +736,11 @@ for(const side of ["pallet","pallet2"]) {
   change(side+"-bypass",render);
   button("print-"+side,()=>runPallet("",false,side));
   button("manual-"+side,()=>openManual("pallet",side));
-  button("reset-"+side,()=>{++state.palletToken[side];state.palletBusy[side]=false;render();});
+  button("reset-"+side,()=>{
+    const token=++state.palletToken[side];
+    state.palletPhase[side]="resetting";render();
+    setTimeout(()=>{if(token===state.palletToken[side]){state.palletPhase[side]="idle";render();}},180);
+  });
 }
 button("print-roll",()=>startRoll("",false,true));
 button("manual-roll",()=>openManual("roll"));
@@ -723,6 +748,7 @@ button("reset-roll",()=>resetRoll());button("service-reset",()=>resetRoll());
 button("start-service",()=>{state.service=true;$("service-online").checked=true;render();});
 for(const [id,key] of [["service-online","service"],["sql-online","sql"],["erp-online","erp"]])
   change(id,()=>{state[key]=$(id).checked;render();});
+change("offline-plc",()=>{state.offlinePlc=$("offline-plc").value;render();});
 button("prep-request",requestPreparation);
 change("apply-request",()=>updateRequest($("apply-request").checked));
 button("clear-pad",()=>{
