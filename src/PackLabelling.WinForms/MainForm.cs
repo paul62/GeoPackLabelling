@@ -650,7 +650,7 @@ internal sealed class MainForm : Form {
         box.Enabled=_online&&!box.RequestInFlight;
     }
     private void UpdateService(UiSnapshot s) {
-        if(_selectedTab!=5)return;
+        if(_selectedTab!=ServiceTab)return;
         PlcRole[] roles=[PlcRole.RollApplicator,PlcRole.PalletSide1Applicator,PlcRole.PalletSide2Applicator];
         var now=DateTimeOffset.UtcNow;
         _winderService.SetView(s.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine),null,_online,s.Product.Code,now);
@@ -779,7 +779,7 @@ internal sealed class MainForm : Form {
         } catch {bitmap.Dispose();throw;}
     }
     internal async Task CheckOfflineSettingsAsync() {
-        await OpenTabAsync(SettingsTab);if(_selectedTab!=4||_online)throw new InvalidOperationException("Settings did not open without an equipment connection.");
+        await OpenTabAsync(SettingsTab);if(_selectedTab!=SettingsTab||_online)throw new InvalidOperationException("Settings did not open without an equipment connection.");
         _settings.CheckOfflineSettings();CheckLayout();
     }
     internal string CheckLayout() {
