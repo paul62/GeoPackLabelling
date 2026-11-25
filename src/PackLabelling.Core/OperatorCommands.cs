@@ -248,7 +248,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 await RefreshUnitsAsync(ct);
                 state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
-                if(state.ConfigurationBlocked)throw new InvalidOperationException("Служба перезапускается.");
+                if(state.ConfigurationBlocked)throw new InvalidOperationException("Перезапустите службу.");
                 if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");

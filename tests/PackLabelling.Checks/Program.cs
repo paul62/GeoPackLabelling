@@ -61,6 +61,7 @@ var cases=new (string,Func<Task>)[] {
     ("Logistics sources, independent captions and frozen retries",LogisticsCodeChecks.SourcesAndFreeze),
     ("Packaging MXL headers, rotated text, stale names and rotated Code128/EAN13 decode",PackagingMxlChecks.PreviewAndPrint),
     ("QR UTC epoch, ordered alphabet, online/offline modes and frozen retries",ArticleChecks.QrAlgorithm),
+    ("Windows driver printing ignores stale queue availability but requires a selected queue",DeviceAvailabilityChecks.WindowsDriverProbeDoesNotBlockPrint),
     ("Printer settings save independently of article layouts and profiles",ApplicationConfigurationChecks.PrinterSettingsWithoutTemplate),
     ("Service restart requires an administrator and idle equipment",ApplicationConfigurationChecks.RestartServiceRequiresIdle),
     ("Settings restart waits for prepared jobs and blocks new work",ApplicationConfigurationChecks.DeferredRestartPreservesActiveJob),
