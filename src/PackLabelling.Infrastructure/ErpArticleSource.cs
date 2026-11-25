@@ -49,7 +49,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             ArticleProductionRepository.RequireEkn(eknValue);
             return new(fields.ToImmutable(),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),fetched){BatchTimeLocal=timestamp};
         } catch(OperationCanceledException ex) when(!ct.IsCancellationRequested){throw new ErpUnavailableException("ERP не ответила вовремя.",ex);}
-          catch(SqlException ex) when(ex.Errors.Cast<SqlError>().Any(e=>e.Number is -2 or 2 or 53 or 64 or 121 or 233 or 258 or 10053 or 10054 or 10060 or 11001 or 40197 or 40501 or 40613) || (!connected && ex.Number is 0 or -1)) {
+          catch(SqlException ex) when(!connected||ex.Errors.Cast<SqlError>().Any(e=>e.Number is -2 or 2 or 53 or 64 or 121 or 233 or 258 or 10053 or 10054 or 10060 or 11001 or 40197 or 40501 or 40613)) {
             throw new ErpUnavailableException("Нет связи с ERP.",ex);
         }
     }

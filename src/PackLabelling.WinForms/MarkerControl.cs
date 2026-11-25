@@ -22,16 +22,18 @@ internal sealed class MarkerControl : BorderPanel {
         _cpu.SetView(plc,serviceOnline,DateTimeOffset.UtcNow);
         var availability=serviceOnline?v?.Availability:null;
         string printer=!serviceOnline?"Нет связи":availability is null?v?.Printer??"Нет связи":
-            availability.Method=="Очередь Windows"&&availability.Status==DeviceProbeStatus.Reachable?"Очередь доступна":DeviceAvailabilityText.Status(availability.Status);
+            availability.Method=="Очередь Windows"?
+                (availability.Status==DeviceProbeStatus.Reachable?"Очередь доступна":"Очередь не проверена"):
+                DeviceAvailabilityText.Status(availability.Status);
         string applicator=serviceOnline?v?.Applicator??"Нет связи":"Нет связи";
         string phase=!serviceOnline?"Нет связи со службой":!markingEnabled?"Отключено":v?.Error is not null?"Ошибка":v?.Phase??"Ожидание";
         _phase.Text=serviceOnline&&(SameStatus(phase,printer)||SameStatus(phase,applicator))?"":phase;
         _phase.ForeColor=v?.Error is not null?Theme.Red:v?.Busy==true?Color.DarkOrange:Theme.Muted;
         _printer.Text=serviceOnline?"● ПРИНТЕР: "+printer.ToUpperInvariant():"";
         _applicator.Text=serviceOnline?"● АППЛИКАТОР: "+applicator.ToUpperInvariant():"";
-        _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Status is DeviceProbeStatus.Unreachable or DeviceProbeStatus.ProbeError?Theme.Red:
+        _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Method!="Очередь Windows"&&availability?.Status is DeviceProbeStatus.Unreachable or DeviceProbeStatus.ProbeError?Theme.Red:
             availability?.Status==DeviceProbeStatus.Reachable?Theme.Green:Color.DarkOrange;
-        _notes.SetToolTip(_printer,DeviceAvailabilityText.Details(availability)+"\nДоступность сети/очереди не подтверждает готовность к печати.\nСостояние цикла: "+v?.Printer);
+        _notes.SetToolTip(_printer,DeviceAvailabilityText.Details(availability));
         bool plcRunning=serviceOnline&&plc?.CanCommand==true;
         bool applicatorError=serviceOnline&&(SameStatus(applicator,"Ошибка")||plc?.Communication is
             PlcCommunicationState.ProtocolError or PlcCommunicationState.ProbeError or PlcCommunicationState.HeartbeatLost or PlcCommunicationState.Stopped);

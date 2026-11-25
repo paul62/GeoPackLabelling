@@ -528,11 +528,18 @@ internal sealed class MainForm : Form {
                 return;
             }
             var product=candidate.Product;
-            string message=$"Выбрать текущую партию?{Environment.NewLine}{Environment.NewLine}EKN {product.Code} · партия {product.Batch} · {product.BatchDate:dd.MM.yyyy}";
-            if(MessageBox.Show(this,message,"Смена партии",MessageBoxButtons.YesNo,MessageBoxIcon.Information,
-                MessageBoxDefaultButton.Button2)!=DialogResult.Yes||!_online||!HasBatchRequest(request))return;
+            string? number=null;DateOnly? date=null;
+            if(candidate is {Offline:true,CanEditBatch:true}) {
+                if(!ReadLocalBatch(candidate,out number,out date))return;
+            } else {
+                string question=candidate.Offline?"Выбрать локальную партию?":"Выбрать текущую партию?";
+                string message=$"{question}{Environment.NewLine}{Environment.NewLine}EKN {product.Code} · партия {product.Batch} · {product.BatchDate:dd.MM.yyyy}";
+                if(MessageBox.Show(this,message,"Смена партии",MessageBoxButtons.YesNo,
+                    candidate.Offline?MessageBoxIcon.Warning:MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            }
+            if(!_online||!HasBatchRequest(request))return;
             var confirmation=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,
-                BatchChange:request,SelectionToken:candidate.Token),_stop.Token);
+                BatchChange:request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),_stop.Token);
             if(IsDisposed)return;
             ObserveSnapshot(confirmation.Snapshot);
             if(confirmation.Accepted)await _batches.RefreshAsync();
@@ -543,6 +550,35 @@ internal sealed class MainForm : Form {
             _batchChecking=false;
             if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested){ScheduleNotice();Render();}
         }
+    }
+    private bool ReadLocalBatch(BatchProductCandidate candidate,out string? number,out DateOnly? date) {
+        var product=candidate.Product;
+        using var dialog=new Form{Text="Локальная партия",ClientSize=new(440,200),StartPosition=FormStartPosition.CenterParent,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false};
+        var article=Theme.Label($"EKN {product.Code} · {product.Name}",17);
+        article.SetBounds(12,8,416,32);
+        var numberLabel=Theme.Label("Партия",17);
+        numberLabel.SetBounds(12,49,170,32);
+        var dateLabel=Theme.Label("Дата партии",17);
+        dateLabel.SetBounds(12,91,170,32);
+        var batch=new TextBox{Font=Theme.ActionFont,Text=product.Batch,MaxLength=10};
+        batch.SetBounds(186,49,242,32);
+        var batchDate=new DateTimePicker{Font=Theme.ActionFont,Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
+        batchDate.SetBounds(186,91,242,32);
+        var current=product.BatchDate.ToDateTime(TimeOnly.MinValue);
+        if(current>=batchDate.MinDate&&current<=batchDate.MaxDate)batchDate.Value=current;
+        var accept=Theme.Button("Выбрать");
+        accept.SetBounds(12,144,200,44);
+        accept.DialogResult=DialogResult.OK;
+        var cancel=Theme.Button("Отмена");
+        cancel.SetBounds(228,144,200,44);
+        cancel.DialogResult=DialogResult.Cancel;
+        dialog.AcceptButton=accept;dialog.CancelButton=cancel;
+        dialog.Controls.AddRange([article,numberLabel,dateLabel,batch,batchDate,accept,cancel]);
+        bool selected=dialog.ShowDialog(this)==DialogResult.OK;
+        number=selected?batch.Text.Trim():null;
+        date=selected?DateOnly.FromDateTime(batchDate.Value):null;
+        return selected;
     }
     private void UpdateEknAlert(UiSnapshot? snapshot) {
         var mismatch=_online?snapshot?.BatchChanges?.FirstOrDefault(x=>x.Kind==UnitKind.Roll&&

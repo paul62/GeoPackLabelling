@@ -222,7 +222,10 @@ public sealed class RuntimeState {
         return PrinterBlockReason(marker,waitForFirstPrinterProbe);
     }
     private string? PrinterBlockReason(MarkerId marker,bool waitForFirstProbe=false) {
-        if(_options.Simulation||!_options.Markers.Any(m=>m.Id==marker))return null;
+        var configured=_options.Markers.FirstOrDefault(m=>m.Id==marker);
+        if(_options.Simulation||configured is null)return null;
+        if(configured.Transport=="WindowsDriver")
+            return string.IsNullOrWhiteSpace(configured.WindowsPrinterName)?"Выберите очередь принтера.":null;
         var printer=AvailabilityView(NetworkDeviceKind.Printer,marker.ToString());
         if(printer is {Status:DeviceProbeStatus.Reachable}||(waitForFirstProbe&&printer is {Status:DeviceProbeStatus.Unknown,CheckedUtc:null}))return null;
         return "Принтер недоступен.";
@@ -258,6 +261,14 @@ public sealed class RuntimeState {
         return _markers[marker].Busy||_markers[marker].CanApply||_lineMarkers.Contains(marker)||
             (_lineOperations[kind]>0&&!_lineMarkers.Any(active=>KindFor(active)==kind));
     }
+    private long? _settingsRestartRequestedAt;
+    private bool SettingsRestartPending=>_settingsRestartRequestedAt is {} at&&Clock.GetElapsedTime(at)<TimeSpan.FromSeconds(15);
+    public bool TryStopForSavedSettings() {lock(_gate) {
+        _settingsRestartRequestedAt=Clock.GetTimestamp();
+        if(_configurationChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))return false;
+        ConfigurationSaved();
+        return true;
+    }}
     public bool ConfigurationBlocked {get{lock(_gate)return _configurationChanging||_configurationRestartRequired;}}
     public IDisposable BeginConfigurationChange(bool requireMarkingStopped=true) {lock(_gate) {
         if((requireMarkingStopped&&!MarkingStopped)||_configurationChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))
@@ -325,7 +336,7 @@ public sealed class RuntimeState {
     public bool TryReserveMarker(MarkerId id,bool lineOwned=false,bool requiresMarking=true,bool continuePrepared=false) {
         lock(_gate) {
             var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
-            if(ConfigurationBlocked||_serviceWrites>0||(requiresMarking&&(_changingArticle==_product.Code||!_marking.IsEnabled(id)||(!lineOwned&&!continuePrepared&&_pendingDisable.Contains(id))))||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&!_lineMarkers.Contains(id)))return false;
+            if(ConfigurationBlocked||_serviceWrites>0||SettingsRestartPending&&!lineOwned&&!continuePrepared&&requiresMarking||(requiresMarking&&(_changingArticle==_product.Code||!_marking.IsEnabled(id)||(!lineOwned&&!continuePrepared&&_pendingDisable.Contains(id))))||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&!_lineMarkers.Contains(id)))return false;
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
@@ -333,7 +344,7 @@ public sealed class RuntimeState {
         lock(_gate) {
             bool enabled=marker is {} side?_marking.IsEnabled(side):Enabled(kind);
             string? blocked=automatic?(marker is {} target?AutomaticBlockReason(target,ignoreBatch:frozenContinuation):AutomaticBlockReason(kind,ignoreBatch:frozenContinuation)):null;
-            if(_serviceWrites>0||ConfigurationBlocked||enabled==bypass||blocked is not null)return null;
+            if(_serviceWrites>0||ConfigurationBlocked||SettingsRestartPending||enabled==bypass||blocked is not null)return null;
             if(marker is {} id) {
                 if(_lineMarkers.Contains(id)||_pendingDisable.Contains(id)||_markers[id].Busy||_markers[id].CanApply)return null;
                 _lineMarkers.Add(id);

@@ -63,6 +63,7 @@ var cases=new (string,Func<Task>)[] {
     ("QR UTC epoch, ordered alphabet, online/offline modes and frozen retries",ArticleChecks.QrAlgorithm),
     ("Printer settings save independently of article layouts and profiles",ApplicationConfigurationChecks.PrinterSettingsWithoutTemplate),
     ("Service restart requires an administrator and idle equipment",ApplicationConfigurationChecks.RestartServiceRequiresIdle),
+    ("Settings restart waits for prepared jobs and blocks new work",ApplicationConfigurationChecks.DeferredRestartPreservesActiveJob),
     ("Manual print generates a fresh QR and manual application requires its held label",ApplicatorCycleChecks.ManualPrintAndApply),
     ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),
     ("Full settings editor preserves typed presets, queues, profiles and binding edits",ApplicationConfigurationChecks.TypedEditor),

@@ -7,7 +7,6 @@ namespace PackLabelling.Core;
 internal sealed class ApplicatorPrintPreparation(MarkerOptions options,EquipmentOptions settings,
     RuntimeState state,IPrintRenderer renderer,PlcBus bus) {
     public async Task<byte[]> PrepareAsync(PrintJob job,PlcPermit permit,string sensorError,CancellationToken ct) {
-        state.RequirePrinter(options.Id);
         var bytes=await renderer.RenderAsync(job,ct);
         state.RequirePrinter(options.Id);
         await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.AnnouncePrint,job.Sequence,(uint)state.BlowAfterSensorMs(job)),ct,permit);
@@ -18,7 +17,6 @@ internal sealed class ApplicatorPrintPreparation(MarkerOptions options,Equipment
         var frame=state.RequirePlc(options.ApplicatorPlcId,permit.Generation,permit.Frame.RunEpoch).Frame;
         if(frame.Fault||!frame.HomePosition||frame.PadContact||frame.LowerPosition||frame.LabelPresent)
             throw new IOException(sensorError);
-        state.RequirePrinter(options.Id);
         return bytes;
     }
 

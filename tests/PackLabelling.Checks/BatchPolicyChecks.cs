@@ -34,6 +34,11 @@ internal static class BatchPolicyChecks {
         lookup=await f.Lookup(currentErpOnly:true);
         var confirmed=await f.Confirm(lookup.BatchProduct!);
         Check(confirmed.Accepted&&confirmed.Snapshot.Product.Batch=="43","The confirmed current 1C batch was not saved: "+confirmed.Message);
+        f.Remote.Offline=true;
+        f.Require();
+        var offline=await f.Lookup(currentErpOnly:true);
+        Check(offline.Accepted&&offline.BatchProduct is {Offline:true,CanEditBatch:true},
+            "An unreachable ERP did not offer the locally stored article.");
     }
     public static async Task FrozenRowAndRestart() {
         var f=new Context();await f.ConfirmRemote();

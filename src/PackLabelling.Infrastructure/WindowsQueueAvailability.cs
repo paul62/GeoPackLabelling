@@ -12,11 +12,10 @@ internal static class WindowsQueueAvailability {
         if(!OperatingSystem.IsWindows())return new(DeviceProbeStatus.ProbeError,method,Error:"Очередь Windows недоступна на этой ОС.");
         if(!OpenPrinterW(name,out var printer,IntPtr.Zero))return new(DeviceProbeStatus.ProbeError,method,Error:new Win32Exception(Marshal.GetLastWin32Error()).Message);
         try {
-            if(!GetPrinterW(printer,6,out uint status,4,out _))return new(DeviceProbeStatus.ProbeError,method,Error:new Win32Exception(Marshal.GetLastWin32Error()).Message);
-            // Error, offline, not available, server unknown. Other flags are informational:
-            // paper out or paused do not mean the queue is unreachable or ready to print.
-            bool unavailable=(status&(0x1u|0x2u|0x8u|0x10u|0x40u|0x80u|0x1000u|0x40000u|0x100000u|0x800000u))!=0;
-            return new(unavailable?DeviceProbeStatus.Unreachable:DeviceProbeStatus.Reachable,method,Error:status==0?null:$"Очередь принтера: 0x{status:X8}.");
+            // Opening the same queue used by the transport confirms that it accepts access.
+            // A cached driver status is displayed as diagnostic detail only.
+            string? detail=GetPrinterW(printer,6,out uint status,4,out _)&&status!=0?$"0x{status:X8}":null;
+            return new(DeviceProbeStatus.Reachable,method,Error:detail);
         } finally {ClosePrinter(printer);}
     }
     [DllImport("winspool.drv",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]

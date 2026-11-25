@@ -84,5 +84,19 @@ internal static class ApplicationConfigurationChecks {
         Check(state.MarkingEnabled(MarkerId.Roll),"The test must restart while marking is enabled and idle.");
         Check((await Restart()).Accepted&&state.ConfigurationBlocked,"An idle service could not be restarted.");
     }
+    public static async Task DeferredRestartPreservesActiveJob() {
+        var state=new RuntimeState(new EquipmentOptions{Simulation=true});
+        var commands=new OperatorCommands(state,new SimulationRepository(),[]);
+        Task<UiReply> Request()=>commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.RestartEquipmentService,DeferRestart:true),default);
+        Check(state.TryReserveMarker(MarkerId.Roll),"Could not start a job.");
+        Check(!(await Request()).Accepted&&!state.ConfigurationBlocked,"Restart interrupted an active job.");
+        Check(!state.TryReserveMarker(MarkerId.PalletSide1)&&state.TryBeginLine(UnitKind.Pallet) is null,
+            "A new job started ahead of the settings restart.");
+        state.Marker(MarkerId.Roll,v=>v with{Busy=false,CanApply=true});
+        Check(!(await Request()).Accepted&&state.TryReserveMarker(MarkerId.Roll,continuePrepared:true),
+            "Restart prevented the prepared job from completing.");
+        state.Marker(MarkerId.Roll,v=>v with{Busy=false,CanApply=false});
+        Check((await Request()).Accepted&&state.ConfigurationBlocked,"Restart was not accepted after job completion.");
+    }
 
 }

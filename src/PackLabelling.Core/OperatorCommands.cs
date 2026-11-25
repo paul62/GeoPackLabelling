@@ -96,7 +96,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService) {
+            if(r.Kind==CommandKind.RestartEquipmentService&&r.DeferRestart) {
+                if(!state.TryStopForSavedSettings())return new(r.Id,false,"",state.Snapshot());
+            } else if(r.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService) {
                 bool settingsStop=r.Kind==CommandKind.StopForSettings;
                 using var change=state.BeginConfigurationChange(requireMarkingStopped:settingsStop);
                 state.ConfigurationSaved();
@@ -207,7 +209,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var change=r.BatchChange??throw new ArgumentException("Запрос смены партии не указан.");
                 var permit=state.RequireBatchProduct(change);
                 var found=r.CurrentErpBatchOnly
-                    ?(Article:await articles.ReadCurrentBatchCandidateAsync(change,ct),Offline:false)
+                    ?await articles.ReadBatchCandidateAsync(change.LineProductCode,ct,currentRequest:change)
                     :await articles.ReadBatchCandidateAsync(change.LineProductCode,ct);
                 var article=found.Article;
                 state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
@@ -217,8 +219,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var candidate=new BatchProductCandidate(Guid.NewGuid(),change,product,found.Offline,product.BatchDate==DateOnly.MinValue||state.Batches?.RequiresNewBatch(article)==true,canEdit);
                 foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
                 if(_batchCandidates.Count>=8)_batchCandidates.Clear();
-                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp(),r.CurrentErpBatchOnly);
-                return new(r.Id,true,found.Offline?"ERP недоступна. Предложен сохранённый локальный артикул; подтвердите партию.":"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
+                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp(),r.CurrentErpBatchOnly&&!found.Offline);
+                return new(r.Id,true,found.Offline?"1С недоступна. Локальный артикул.":"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
             } else if(r.Kind==CommandKind.ConfirmBatchProduct) {
                 var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Источник ERP не настроен.");
                 if(r.SelectionToken is not {} token || !_batchCandidates.TryGetValue(token,out var selected) ||
@@ -246,7 +248,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 await RefreshUnitsAsync(ct);
                 state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
-                if(state.ConfigurationBlocked)throw new InvalidOperationException("Сохранены новые настройки подключений. Перезапустите службу оборудования перед командами маркираторам.");
+                if(state.ConfigurationBlocked)throw new InvalidOperationException("Служба перезапускается.");
                 if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");

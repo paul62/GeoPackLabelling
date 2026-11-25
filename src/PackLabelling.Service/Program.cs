@@ -76,6 +76,10 @@ for(int i=0;i<args.Length;i++) {
 {
     diagnostics.Stage("validate-local-database-identity");
     if(string.IsNullOrWhiteSpace(options.LocalSqlConnectionString))throw new InvalidOperationException("Настройте реальную локальную SQL Server Express: Setup-Local-Database.cmd или существующий Service/LocalConfig/appsettings.Local.json.");
+    if(registered is not null&&options.StationId=="station-unconfigured") {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        options.StationId=await RegistryApplicationConfigurationStore.ReadStationAsync(options.LocalSqlConnectionString,deadline.Token);
+    }
     options.ValidateStationIdentity();
     await using var localRepository=new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
     string? settingsSchemaWarning=null;

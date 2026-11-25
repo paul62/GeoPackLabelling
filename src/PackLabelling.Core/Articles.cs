@@ -106,18 +106,19 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         var previous=await local.ReadArticleAsync(request.LineProductCode,ct);
         return previous is null?article:article with{LocalFields=previous.LocalFields};
     }
-    public async Task<(ArticleRecord Article,bool Offline)> ReadBatchCandidateAsync(string code,CancellationToken ct) {
+    public async Task<(ArticleRecord Article,bool Offline)> ReadBatchCandidateAsync(string code,CancellationToken ct,BatchChangeRequest? currentRequest=null) {
         RequireEkn(code);
-        if(state.Batches is null)return (await ReadRemoteArticleAsync(code,ct),false);
+        if(state.Batches is null)return (currentRequest is null?await ReadRemoteArticleAsync(code,ct):await ReadCurrentBatchCandidateAsync(currentRequest,ct),false);
         if(local is IArticleBatchStore history&&await history.ReadActiveArticleAsync(ct) is {} lastActive)state.Batches.ObserveHistory(lastActive);
         try {
             if(!options.ErpArticles.Enabled)throw new ErpUnavailableException("Работа без удалённой ERP.");
+            if(currentRequest is not null)return (await ReadCurrentBatchCandidateAsync(currentRequest,ct),false);
             var article=await ReadRemoteArticleAsync(code,ct);
             var previous=await local.ReadArticleAsync(code,ct);
             // Retain station confirmation metadata, never stale ERP fields.
             return (previous is null?article:article with{LocalFields=previous.LocalFields},false);
         } catch(ErpUnavailableException) {
-            var article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет связи с ERP, а локального артикула "+code+" нет. Восстановите связь или создайте полный артикул вручную.");
+            var article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет локального артикула "+code+".");
             RequireFresh(article);_=article.Product(requireBatch:!state.Batches.AllowOfflineEntry);return (article,true);
         }
     }
