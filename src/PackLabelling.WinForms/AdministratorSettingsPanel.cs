@@ -110,8 +110,12 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         RefreshDerivedQr();
         return true;
     }
-    public void Observe(UiSnapshot? snapshot,bool online){_online=online;UpdateEnabled();RefreshDerivedQr();}
-    public Task ActivateAsync()=>_activated?Task.CompletedTask:LoadAsync();
+    public void Observe(bool online){_online=online;if(Visible)RefreshDerivedQr();}
+    public Task ActivateAsync() {
+        if(!_activated)return LoadAsync();
+        RefreshDerivedQr();
+        return Task.CompletedTask;
+    }
     private async Task LoadAsync() {
         if(_busy||!Administrator)return;_busy=true;UpdateEnabled();
         try {

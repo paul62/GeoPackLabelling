@@ -1,4 +1,5 @@
 using PackLabelling.Contracts;
+using PackLabelling.Core;
 
 namespace PackLabelling.WinForms;
 
@@ -99,36 +100,67 @@ internal sealed class BatchesPanel : UserControl {
     }
 
     private void AddBatch() {
-        using var form=new Form{Text="Добавить партию",ClientSize=new(430,228),StartPosition=FormStartPosition.CenterParent,
+        var current=_currentErpBatch;
+        string? selectedEkn=Convert.ToString(_grid.CurrentRow?.Cells[0].Value);
+        using var form=new Form{Text="Добавить партию",ClientSize=new(590,228),StartPosition=FormStartPosition.CenterParent,
             FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,BackColor=Theme.Canvas};
-        var ekn=new TextBox{Font=Theme.ActionFont,MaxLength=ArticleFields.EknMaxLength,Text=_currentErpBatch?.Code??Convert.ToString(_grid.CurrentRow?.Cells[0].Value)??""};
-        var number=new NumericUpDown{Font=Theme.ActionFont,Minimum=1,Maximum=int.MaxValue,
-            Value=int.TryParse(_currentErpBatch?.Batch,out int initial)&&initial>0?initial:1};
+        var article=new ComboBox{Font=Theme.ActionFont,DropDownStyle=ComboBoxStyle.DropDownList,Enabled=false};
+        var number=new NumericUpDown{Font=Theme.ActionFont,Minimum=1,Maximum=int.MaxValue};
         var date=new DateTimePicker{Font=Theme.ActionFont,Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy"};
-        if(_currentErpBatch is {BatchDate:var initialDate}&&initialDate.ToDateTime(TimeOnly.MinValue) is var dateValue&&dateValue>=date.MinDate&&dateValue<=date.MaxDate)
-            date.Value=dateValue;
         void Field(string title,Control input,int y) {
             var caption=Theme.Label(title,16);caption.SetBounds(12,y,146,30);
-            input.SetBounds(160,y,258,30);
+            input.SetBounds(160,y,form.ClientSize.Width-172,30);
             form.Controls.AddRange([caption,input]);
         }
-        Field("EKN",ekn,12);Field("Номер партии",number,50);Field("Дата партии",date,88);
-        var error=Theme.Label("",14);error.ForeColor=Theme.Red;error.SetBounds(12,123,406,43);
-        var save=Theme.Button("Добавить");save.SetBounds(12,172,198,44);
-        var cancel=Theme.Button("Отмена");cancel.DialogResult=DialogResult.Cancel;cancel.SetBounds(220,172,198,44);
-        form.Controls.AddRange([error,save,cancel]);form.AcceptButton=save;form.CancelButton=cancel;
-        save.Click+=async(_,_)=>{
-            save.Enabled=cancel.Enabled=false;
+        Field("Артикул (EKN)",article,12);Field("Номер партии",number,50);Field("Дата партии",date,88);
+        var status=Theme.Label("Загрузка артикулов…",14);status.SetBounds(12,123,566,43);
+        var save=Theme.Button("Добавить");save.SetBounds(12,172,278,44);save.Enabled=false;
+        var cancel=Theme.Button("Отмена");cancel.DialogResult=DialogResult.Cancel;cancel.SetBounds(300,172,278,44);
+        form.Controls.AddRange([status,save,cancel]);form.AcceptButton=save;form.CancelButton=cancel;
+        article.SelectedIndexChanged+=(_,_)=>{
+            var choice=article.SelectedItem as ArticleChoice;
+            save.Enabled=choice is not null;
+            var batch=choice?.Source==PreviewArticleSource.ErpCurrent?current:null;
+            number.Value=int.TryParse(batch?.Batch,out int initial)&&initial>0?initial:1;
+            var batchDate=batch?.BatchDate.ToDateTime(TimeOnly.MinValue);
+            date.Value=batchDate is {} value&&value>=date.MinDate&&value<=date.MaxDate?value:DateTime.Today;
+        };
+        form.Shown+=async(_,_)=>{
             try {
-                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.AddLocalBatch,ProductEkn:ekn.Text.Trim(),
+                await LoadBatchArticlesAsync(article,current,selectedEkn);
+                if(form.IsDisposed)return;
+                article.Enabled=article.Items.Count>0;
+                status.Text=article.Enabled?"":"Нет доступных артикулов.";
+            } catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
+              catch(Exception ex){if(!form.IsDisposed){status.ForeColor=Theme.Red;status.Text=ex.Message;}}
+        };
+        save.Click+=async(_,_)=>{
+            if(article.SelectedItem is not ArticleChoice {Ekn:{} ekn})return;
+            article.Enabled=save.Enabled=cancel.Enabled=false;
+            try {
+                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.AddLocalBatch,ProductEkn:ekn,
                     BatchNumber:number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:DateOnly.FromDateTime(date.Value)),_stop);
                 if(form.IsDisposed)return;
                 if(!reply.Accepted)throw new InvalidDataException(reply.Message);
                 form.DialogResult=DialogResult.OK;
-            } catch(Exception ex) when(!form.IsDisposed&&!_stop.IsCancellationRequested){error.Text=ex.Message;}
-            finally {if(!form.IsDisposed)save.Enabled=cancel.Enabled=true;}
+            } catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
+              catch(Exception ex){if(!form.IsDisposed){status.ForeColor=Theme.Red;status.Text=ex.Message;}}
+            finally {if(!form.IsDisposed)article.Enabled=save.Enabled=cancel.Enabled=true;}
         };
         if(form.ShowDialog(this)==DialogResult.OK)_=RefreshAsync();
+    }
+
+    private async Task LoadBatchArticlesAsync(ComboBox list,ProductData? current,string? selectedEkn) {
+        var choices=new Dictionary<string,ArticleChoice>(StringComparer.Ordinal);
+        if(current is not null&&ArticleProductionRepository.ValidEkn(current.Code))
+            choices.Add(current.Code,new(current.Code,current.Name,PreviewArticleSource.ErpCurrent));
+        await foreach(var choice in ArticleChoice.ReadLocalAsync(_client,_stop)) {
+            if(list.IsDisposed)return;
+            if(choice.Ekn is {} ekn&&ArticleProductionRepository.ValidEkn(ekn))choices.TryAdd(ekn,choice);
+        }
+        if(list.IsDisposed)return;
+        list.Items.AddRange(choices.Values.OrderBy(c=>c.Ekn,StringComparer.Ordinal).ToArray());
+        list.SelectedItem=choices.GetValueOrDefault(current?.Code??"")??choices.GetValueOrDefault(selectedEkn??"");
     }
 
     internal Task RefreshAsync()=>LoadAsync(0);
@@ -171,6 +203,14 @@ internal sealed class BatchesPanel : UserControl {
         await LoadAsync(200);
         if(_grid.Rows.Count!=35||_next.Enabled||!_previous.Enabled)
             throw new InvalidOperationException("The batch list did not page the complete catalog.");
+        using var local=new ComboBox();
+        await LoadBatchArticlesAsync(local,null,"000235");
+        if(local.Items.Count!=235||local.SelectedItem is not ArticleChoice {Ekn:"000235"})
+            throw new InvalidOperationException("A local article on the last page must be selectable without 1C.");
+        using var imported=new ComboBox();
+        await LoadBatchArticlesAsync(imported,new("ABC999","Новый артикул","1",DateOnly.MinValue),"000235");
+        if(imported.Items.Count!=236||imported.SelectedItem is not ArticleChoice {Ekn:"ABC999",Source:PreviewArticleSource.ErpCurrent})
+            throw new InvalidOperationException("The current 1C article must be available before its first local batch.");
     }
     protected override void Dispose(bool disposing){if(disposing)_erpTimer.Dispose();base.Dispose(disposing);}
 }

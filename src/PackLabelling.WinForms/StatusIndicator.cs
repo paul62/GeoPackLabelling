@@ -16,7 +16,12 @@ internal sealed class StatusIndicator:Control {
         AccessibleName=glyph switch{StatusGlyph.Service=>"Служба",StatusGlyph.Mode=>"Режим",StatusGlyph.LocalDatabase=>"Локальная база",_=>"1С база"};
     }
     internal void ShowState(string description,Color color) {
-        AccessibleDescription=description;_hint.SetToolTip(this,description);_color=color;Invalidate();
+        if(AccessibleDescription!=description) {
+            AccessibleDescription=description;
+            _hint.SetToolTip(this,description);
+        }
+        if(_color==color)return;
+        _color=color;Invalidate();
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;

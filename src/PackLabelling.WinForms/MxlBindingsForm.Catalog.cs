@@ -8,7 +8,6 @@ namespace PackLabelling.WinForms;
 internal sealed partial class MxlBindingsForm {
     private sealed record TemplateChoice(string Name,string? Path){public override string ToString()=>Name;}
     private sealed record ProfileChoice(string? Name){public override string ToString()=>Name??"Без профиля";}
-    private sealed record ArticleChoice(string? Ekn,string Name,PreviewArticleSource Source){public override string ToString()=>Source==PreviewArticleSource.ErpCurrent?(Ekn is null?"1С · Текущая продукция":"1С · "+Ekn+" · "+Name):Ekn+" · "+Name;}
     private MxlDataProfileCatalog? _catalog;
     private string _templateRoot="";
     private readonly Dictionary<string,string> _changedProfiles=new(StringComparer.OrdinalIgnoreCase);
@@ -143,14 +142,7 @@ internal sealed partial class MxlBindingsForm {
         if(_articlesLoaded||IsDisposed)return;
         _articlesLoaded=true;var choices=new List<ArticleChoice>{new(_data?.Source==PreviewArticleSource.ErpCurrent?_data.Fields.GetValueOrDefault("ProductEKN"):null,_data?.Source==PreviewArticleSource.ErpCurrent?_data.Product.Name:"",PreviewArticleSource.ErpCurrent)};
         try {
-            int offset=0;
-            while(true) {
-                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:offset,PageSize:100),_stop.Token);
-                if(!reply.Accepted||reply.Articles is not {} page)throw new InvalidDataException(reply.Message);
-                int column(string name)=>Array.IndexOf(page.Columns,name);
-                foreach(var row in page.Rows){string val(string key){int i=column(key);return i>=0&&i<row.Length?row[i]??"":"";}string ekn=val("ProductEKN").Trim();if(ekn.Length>0)choices.Add(new(ekn,string.Join(" ",new[]{val("ProductCategory"),val("ProductMark"),val("ProductType")}.Where(s=>s.Length>0)),PreviewArticleSource.Local));}
-                offset+=page.Rows.Length;if(offset>=page.Total||page.Rows.Length==0)break;
-            }
+            await foreach(var choice in ArticleChoice.ReadLocalAsync(_client,_stop.Token))choices.Add(choice);
         }catch(OperationCanceledException) when(_stop.IsCancellationRequested){return;}catch(Exception ex){_status.Text=ex.Message;_articlesLoaded=false;}
         if(IsDisposed)return;
         _refreshing=true;try {
