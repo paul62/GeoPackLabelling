@@ -3,33 +3,38 @@ using PackLabelling.Labels;
 using PackLabelling.Infrastructure;
 namespace PackLabelling.WinForms;
 
-internal sealed class PreviewsPanel : UserControl {
-    private readonly EquipmentClient _client;
-    private readonly LabelPreview _focused=new(){AccessibleName="Этикетка"};
-    private readonly Panel _actions=new(){AutoScroll=true,Name="PreviewActions"};
-    private readonly Button _openFile=Theme.Button("ОТКРЫТЬ ФАЙЛ"),_print=Theme.Button("ПЕЧАТЬ");
-    private readonly Button _editCodes=Theme.Button("ШТРИХКОДЫ И QR");
-    private readonly Button _bindings=Theme.Button("ПРИВЯЗКИ ПОЛЕЙ");
-    private readonly Button _rotate=Theme.Button("ПОВЕРНУТЬ ВИД · 90°");
+internal sealed partial class PreviewsPanel : UserControl {
+    private readonly ResponsiveLayout _responsiveLayout = new();
+    private EquipmentClient _client = null!;
     private string? _bindingProfile;
     private PreviewCode[] _codes=[];
-    private readonly Button _fill=Theme.Button("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ"),_source=Theme.Button("ИСХОДНЫЙ МАКЕТ");
     private MarkerId PreviewMarker=>_data?.Marker??MarkerId.Roll;
-    private readonly ComboBox _prnDpi=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
-    private readonly Label _heading=Theme.Label("ПРОСМОТР",24),_article=Theme.Label("",18);
-    private readonly TextBox _notes=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(18),BackColor=Theme.Widget};
     private readonly CancellationTokenSource _filesStop=new();
     private LabelPreviewImage? _selected;private ArticlePreviewData? _data;
     private byte[]? _mxl;private string? _fileName;private bool _loading,_online;
-    public PreviewsPanel(EquipmentClient client) {
-        _client=client;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="PreviewsPage";
-        _heading.Font=Theme.Font(20);_heading.AutoEllipsis=true;
-        _article.AutoEllipsis=true;
-        _fill.Text="ЗАПОЛНИТЬ ШАБЛОН\nДАННЫМИ";
-        _notes.Font=Theme.Font(16);
-        _prnDpi.Items.AddRange(["Выберите DPI PRN","203 dpi","300 dpi","406 dpi"]);_prnDpi.SelectedIndex=0;
-        Controls.AddRange([_focused,_actions]);
-        _actions.Controls.AddRange([_heading,_notes,_openFile,_print,_fill,_source,_article,_prnDpi,_editCodes,_bindings,_rotate]);
+    public PreviewsPanel() => InitializeComponent();
+
+    internal PreviewsPanel(EquipmentClient client) : this() => Connect(client);
+
+    internal void Connect(EquipmentClient client)
+    {
+        _client = client;
+        _prnDpi.SelectedIndex = 0;
+        _responsiveLayout.Start(
+            (_focused, new Rectangle(12, 12, 744, 696)),
+            (_actions, new Rectangle(768, 12, 280, 696)),
+            (_heading, new Rectangle(8, 8, 248, 56)),
+            (_print, new Rectangle(8, 72, 248, 56)),
+            (_rotate, new Rectangle(8, 136, 248, 56)),
+            (_openFile, new Rectangle(8, 200, 248, 56)),
+            (_bindings, new Rectangle(8, 264, 248, 56)),
+            (_editCodes, new Rectangle(8, 328, 248, 56)),
+            (_fill, new Rectangle(8, 392, 248, 56)),
+            (_source, new Rectangle(8, 456, 248, 56)),
+            (_prnDpi, new Rectangle(8, 520, 248, 42)),
+            (_article, new Rectangle(8, 570, 248, 40)),
+            (_notes, new Rectangle(8, 618, 248, 200)));
+        PerformLayout();
         _actions.ClientSizeChanged+=(_,_)=>PerformLayout();
         _openFile.Click+=async(_,_)=>await OpenFileAsync();
         _fill.Click+=async(_,_)=>await FillAsync();_source.Click+=async(_,_)=>{_data=null;_codes=[];await RenderMxlAsync();};
@@ -162,15 +167,15 @@ internal sealed class PreviewsPanel : UserControl {
         PerformLayout();
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_actions is null||_article is null)return;int w=Width,h=Height;
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;int w=Width,h=Height;
         int side=Math.Clamp(w/5,280,340),imageWidth=Math.Max(1,w-side-36);
-        _actions.SetBounds(w-side-12,12,side,Math.Max(1,h-24));
-        _focused.SetBounds(12,12,imageWidth,Math.Max(1,h-24));
+        _responsiveLayout.SetBounds(_actions, w-side-12,12,side,Math.Max(1,h-24));
+        _responsiveLayout.SetBounds(_focused, 12,12,imageWidth,Math.Max(1,h-24));
         int y=8,contentWidth=Math.Max(1,_actions.ClientSize.Width-16);
         Point scroll=_actions.AutoScrollPosition;
         void Place(Control control,int height,bool visible=true) {
             if(!visible)return;
-            control.SetBounds(8+scroll.X,y+scroll.Y,contentWidth,height);y+=height+8;
+            _responsiveLayout.SetBounds(control, 8+scroll.X,y+scroll.Y,contentWidth,height);y+=height+8;
         }
         bool prn=_selected?.Info.Dpi==0,mxl=_mxl is not null;
         Place(_heading,56);Place(_print,56);Place(_rotate,56,_selected is not null);Place(_openFile,56);

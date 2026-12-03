@@ -2,34 +2,20 @@ using PackLabelling.Contracts;
 using PackLabelling.Labels;
 namespace PackLabelling.WinForms;
 
-internal sealed class ComputedFieldsPanel:UserControl {
-    private readonly DataGridView _list=new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(15),RowTemplate={Height=36}};
-    private readonly TextBox _name=new(){Dock=DockStyle.Fill,Font=Theme.Font(16),MaxLength=128},_expression=new(){Dock=DockStyle.Fill,Font=Theme.Font(16),Multiline=true,MaxLength=2048};
-    private readonly ComboBox _fields=new(){Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(16)};
-    private readonly Label _result=Theme.Label("",15),_error=Theme.Label("",14);
+internal sealed partial class ComputedFieldsPanel:UserControl {
     private Dictionary<string,string> _definitions=[];
     private IReadOnlyDictionary<string,string> _data=new Dictionary<string,string>();
     private string? _selected;private bool _loading;
     internal event Action? Changed;
     internal Dictionary<string,string> Definitions=>new(_definitions,StringComparer.Ordinal);
-    internal ComputedFieldsPanel() {
-        Dock=DockStyle.Fill;BackColor=Theme.Canvas;
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=9,Padding=new(8)};
-        foreach(var height in new[]{-1,42,24,36,24,78,42,38,36})layout.RowStyles.Add(new(height<0?SizeType.Percent:SizeType.Absolute,height<0?100:height));
-        _list.Columns.Add("name","Название");_list.Columns.Add("expression","Выражение");_list.Columns.Add("value","Значение");layout.Controls.Add(_list,0,0);
-        var actions=new FlowLayoutPanel{Dock=DockStyle.Fill};Button add=Small("Добавить"),remove=Small("Удалить");actions.Controls.AddRange([add,remove]);layout.Controls.Add(actions,0,1);
-        layout.Controls.Add(Title("Название параметра"),0,2);layout.Controls.Add(_name,0,3);layout.Controls.Add(Title("Выражение"),0,4);layout.Controls.Add(_expression,0,5);
-        var insert=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2};insert.ColumnStyles.Add(new(SizeType.Percent,100));insert.ColumnStyles.Add(new(SizeType.Absolute,156));
-        var button=Small("Вставить {поле}");button.Dock=DockStyle.Fill;insert.Controls.Add(_fields,0,0);insert.Controls.Add(button,1,0);layout.Controls.Add(insert,0,6);
-        _result.Dock=_error.Dock=DockStyle.Fill;_error.ForeColor=Theme.Red;layout.Controls.Add(_result,0,7);layout.Controls.Add(_error,0,8);Controls.Add(layout);
+    public ComputedFieldsPanel() {
+        InitializeComponent();
         _list.CurrentCellChanged+=(_,_)=>{if(!_loading&&_list.CurrentRow?.Tag is string name)SelectDefinition(name);};
         _name.TextChanged+=(_,_)=>Commit();_expression.TextChanged+=(_,_)=>Commit();
-        button.Click+=(_,_)=>{if(_fields.SelectedItem is not string field||_selected is null)return;_expression.SelectedText="{"+field+"}";_expression.Focus();};
-        add.Click+=(_,_)=>{string name="Поле";for(int n=1;_definitions.ContainsKey(name);n++)name="Поле"+n;_definitions.Add(name,"");RefreshRows(name);Changed?.Invoke();};
-        remove.Click+=(_,_)=>{if(_selected is null)return;var copy=Definitions;copy.Remove(_selected);try{SubstitutionFields.Validate(copy);_definitions=copy;RefreshRows(null);Changed?.Invoke();}catch(Exception ex){_error.Text=ex.Message;}};
+        _insertField.Click+=(_,_)=>{if(_fields.SelectedItem is not string field||_selected is null)return;_expression.SelectedText="{"+field+"}";_expression.Focus();};
+        _add.Click+=(_,_)=>{string name="Поле";for(int n=1;_definitions.ContainsKey(name);n++)name="Поле"+n;_definitions.Add(name,"");RefreshRows(name);Changed?.Invoke();};
+        _remove.Click+=(_,_)=>{if(_selected is null)return;var copy=Definitions;copy.Remove(_selected);try{SubstitutionFields.Validate(copy);_definitions=copy;RefreshRows(null);Changed?.Invoke();}catch(Exception ex){_error.Text=ex.Message;}};
     }
-    private static Label Title(string text){var label=Theme.Label(text,15);label.Dock=DockStyle.Fill;return label;}
-    private static Button Small(string text){var button=Theme.Button(text);button.Size=new(112,34);return button;}
     internal void LoadDefinitions(IReadOnlyDictionary<string,string> definitions,IReadOnlyDictionary<string,string>? data=null){_definitions=new(definitions,StringComparer.Ordinal);_data=data??new Dictionary<string,string>();RefreshRows(_selected);}
     internal void SetData(IReadOnlyDictionary<string,string>? data){_data=data??new Dictionary<string,string>();RefreshRows(_selected);}
     private void RefreshRows(string? selected) {

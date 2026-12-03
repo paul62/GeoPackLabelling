@@ -2,27 +2,53 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class LineSignalsPanel : BorderPanel {
+internal sealed partial class LineSignalsPanel : RoundedCard {
+    private readonly ResponsiveLayout _responsiveLayout = new();
     private static readonly string[] SignalNames=["Запрос","Готов","Этикетка готова","Запрос нанесения",
         "Авария"];
-    private readonly Label _title,_connection=Theme.Label("НЕТ СВЯЗИ",14,true),_selected=Theme.Label("Артикул ПК: —",14);
-    private readonly Label[] _codes=[Theme.Label("",14),Theme.Label("",14)];
-    private readonly SignalLamp[][] _signals=[CreateSignals(),CreateSignals()];
-    private readonly CpuIndicators _cpu=new();
     private readonly ToolTip _notes=new();
-    private readonly bool _pallet;
+    private bool _pallet;
     private bool _hasSecond;
     internal const int ContentHeight=128;
 
-    internal LineSignalsPanel(bool pallet) {
-        _pallet=pallet;
-        Name=pallet?"PalletizerServiceZone":"WinderServiceZone";
-        _title=Theme.Label(pallet?"ПЛК ПАЛЛЕТАЙЗЕРА":"ПЛК НАМОТЧИКА",17,true);
-        Controls.AddRange([_title,_connection,_selected,_cpu,.._codes,.._signals[0],.._signals[1]]);
-        SetArea(1,null,false,false);
+    private readonly Label[] _codes;
+    private readonly SignalLamp[][] _signals;
+
+    public LineSignalsPanel()
+    {
+        InitializeComponent();
+        _codes = [_code0, _code1];
+        _signals = [[_signal00, _signal01, _signal02, _signal03, _signal04],
+                    [_signal10, _signal11, _signal12, _signal13, _signal14]];
     }
-    private static SignalLamp[] CreateSignals()=>SignalNames.Select(name=>
-        new SignalLamp{Text=name,Alarm=name=="Авария",Font=Theme.Font(14)}).ToArray();
+
+    [System.ComponentModel.DefaultValue("ПЛК ЛИНИИ")]
+    public string Caption { get => _title.Text; set => _title.Text = value; }
+
+    internal void EnableRuntimeLayout(bool pallet)
+    {
+        _pallet = pallet;
+        _cpu.EnableRuntimeLayout();
+        _responsiveLayout.Start(
+            (_title, new Rectangle(10, 5, 542, 22)),
+            (_cpu, new Rectangle(560, 5, 170, 24)),
+            (_connection, new Rectangle(10, 27, 356, 19)),
+            (_selected, new Rectangle(374, 27, 178, 19)),
+            (_code0, new Rectangle(10, 48, 720, 19)),
+            (_signal00, new Rectangle(10, 68, 356, 18)),
+            (_signal01, new Rectangle(374, 68, 356, 18)),
+            (_signal02, new Rectangle(10, 86, 356, 18)),
+            (_signal03, new Rectangle(374, 86, 356, 18)),
+            (_signal04, new Rectangle(10, 104, 356, 18)),
+            (_code1, new Rectangle(374, 48, 356, 19)),
+            (_signal10, new Rectangle(374, 68, 174, 18)),
+            (_signal11, new Rectangle(556, 68, 174, 18)),
+            (_signal12, new Rectangle(374, 86, 174, 18)),
+            (_signal13, new Rectangle(556, 86, 174, 18)),
+            (_signal14, new Rectangle(374, 104, 174, 18)));
+        PerformLayout();
+        SetArea(1, null, false, false);
+    }
 
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
     internal void SetView(PlcView? plc,PlcView? second,bool online,string selectedProduct,DateTimeOffset now) {
@@ -50,23 +76,23 @@ internal sealed class LineSignalsPanel : BorderPanel {
         }
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_title is null)return;
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         const int inset=10,gap=8;
         int width=Math.Max(1,ClientSize.Width-2*inset);
         int cpuLeft=inset+width-CpuIndicators.PreferredWidth;
-        _title.SetBounds(inset,5,Math.Max(1,cpuLeft-inset-gap),22);
-        _cpu.SetBounds(cpuLeft,5,CpuIndicators.PreferredWidth,CpuIndicators.PreferredHeight);
+        _responsiveLayout.SetBounds(_title, inset,5,Math.Max(1,cpuLeft-inset-gap),22);
+        _responsiveLayout.SetBounds(_cpu, cpuLeft,5,CpuIndicators.PreferredWidth,CpuIndicators.PreferredHeight);
         int half=(width-gap)/2;
-        _connection.SetBounds(inset,27,half,19);
+        _responsiveLayout.SetBounds(_connection, inset,27,half,19);
         int selectedLeft=inset+half+gap;
-        _selected.SetBounds(selectedLeft,27,Math.Max(1,cpuLeft-selectedLeft-gap),19);
+        _responsiveLayout.SetBounds(_selected, selectedLeft,27,Math.Max(1,cpuLeft-selectedLeft-gap),19);
         int areaWidth=_hasSecond?half:width;
         for(int area=0;area<(_hasSecond?2:1);area++) {
             int left=inset+area*(areaWidth+gap);
-            _codes[area].SetBounds(left,48,areaWidth,19);
+            _responsiveLayout.SetBounds(_codes[area], left,48,areaWidth,19);
             int cell=(areaWidth-gap)/2;
             for(int i=0;i<SignalNames.Length;i++)
-                _signals[area][i].SetBounds(left+i%2*(cell+gap),68+i/2*18,cell,18);
+                _responsiveLayout.SetBounds(_signals[area][i], left+i%2*(cell+gap),68+i/2*18,cell,18);
         }
     }
     internal void CheckLayout() {

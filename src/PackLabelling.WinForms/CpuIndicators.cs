@@ -2,14 +2,19 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class CpuIndicators : BorderPanel {
+internal sealed partial class CpuIndicators : RoundedCard {
+    private readonly ResponsiveLayout _responsiveLayout = new();
     internal const int PreferredWidth=170,RowHeight=18,Inset=3,PreferredHeight=RowHeight+2*Inset;
-    private readonly SignalLamp _mode=new(){Text="RUN/STOP",Font=Theme.Font(14)};
-    private readonly SignalLamp _error=new(){Text="ERROR",Alarm=true,Font=Theme.Font(14)};
     private readonly ToolTip _details=new();
 
-    internal CpuIndicators() {
-        Controls.AddRange([_mode,_error]);
+    public CpuIndicators() => InitializeComponent();
+
+    internal void EnableRuntimeLayout()
+    {
+        _responsiveLayout.Start(
+            (_mode, new Rectangle(5, 3, 115, 18)),
+            (_error, new Rectangle(120, 3, 95, 18)));
+        PerformLayout();
     }
     internal void SetView(PlcView? plc,bool online,DateTimeOffset now) {
         bool available=online&&plc is {Communication:not (PlcCommunicationState.NoConnection or PlcCommunicationState.NotConfigured or PlcCommunicationState.ProtocolError or PlcCommunicationState.HeartbeatLost or PlcCommunicationState.ProbeError)};
@@ -21,12 +26,12 @@ internal sealed class CpuIndicators : BorderPanel {
     internal void SetBlinkPhase(bool dimmed)=>_error.SetBlinkPhase(dimmed);
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);
-        if(_mode is null)return;
+        if (!_responsiveLayout.IsReady) return;
         const int sideInset=5;
         int width=Math.Max(1,ClientSize.Width-2*sideInset);
         int modeWidth=width*55/100;
-        _mode.SetBounds(sideInset,Inset,modeWidth,RowHeight);
-        _error.SetBounds(_mode.Right,Inset,width-modeWidth,RowHeight);
+        _responsiveLayout.SetBounds(_mode, sideInset,Inset,modeWidth,RowHeight);
+        _responsiveLayout.SetBounds(_error, _mode.Right,Inset,width-modeWidth,RowHeight);
     }
     internal void CheckLayout() {
         LayoutAudit.Check(this);

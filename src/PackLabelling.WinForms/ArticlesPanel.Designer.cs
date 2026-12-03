@@ -1,0 +1,160 @@
+// WinForms designer layout for ArticlesPanel.
+
+#nullable disable
+
+namespace PackLabelling.WinForms;
+
+partial class ArticlesPanel
+{
+    private void InitializeComponent()
+    {
+        _grid = new DataGridView();
+        _count = new Label();
+        _cellCaption = new Label();
+        _value = new TextBox();
+        _refresh = new RoundedButton();
+        _add = new RoundedButton();
+        _edit = new RoundedButton();
+        _copy = new RoundedButton();
+        _delete = new RoundedButton();
+        ((System.ComponentModel.ISupportInitialize)_grid).BeginInit();
+        this.SuspendLayout();
+        this.Size = new Size(1100, 650);
+
+        _grid.Name = "AllLocalArticles";
+        _grid.ReadOnly = true;
+        _grid.VirtualMode = true;
+        _grid.AllowUserToAddRows = false;
+        _grid.AllowUserToDeleteRows = false;
+        _grid.AllowUserToResizeRows = false;
+        _grid.RowHeadersVisible = false;
+        _grid.MultiSelect = false;
+        _grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
+        _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        _grid.ScrollBars = ScrollBars.Both;
+        _grid.ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
+        _grid.Font = new Font("Segoe UI", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _grid.RowTemplate.Height = 40;
+        _grid.ColumnHeadersHeight = 48;
+        _grid.DefaultCellStyle.NullValue = "NULL";
+        _grid.BackgroundColor = Color.FromArgb(246, 248, 251);
+        _grid.Location = new Point(12, 70);
+        _grid.Size = new Size(1076, 388);
+        _count.Text = "";
+        _count.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _count.ForeColor = Color.FromArgb(32, 44, 60);
+        _count.BackColor = Color.Transparent;
+        _count.AutoSize = false;
+        _count.AutoEllipsis = true;
+        _count.TextAlign = ContentAlignment.MiddleLeft;
+        _count.Location = new Point(16, 12);
+        _count.Size = new Size(158, 44);
+        _count.Name = "count";
+        _cellCaption.Text = "ЗНАЧЕНИЕ";
+        _cellCaption.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _cellCaption.ForeColor = Color.FromArgb(32, 44, 60);
+        _cellCaption.BackColor = Color.Transparent;
+        _cellCaption.AutoSize = false;
+        _cellCaption.AutoEllipsis = true;
+        _cellCaption.TextAlign = ContentAlignment.MiddleLeft;
+        _cellCaption.Location = new Point(16, 466);
+        _cellCaption.Size = new Size(1068, 28);
+        _cellCaption.Name = "cellCaption";
+        _value.ReadOnly = true;
+        _value.Multiline = true;
+        _value.WordWrap = false;
+        _value.ScrollBars = ScrollBars.Both;
+        _value.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _value.BackColor = Color.FromArgb(255, 255, 255);
+        _value.MaxLength = 0;
+        _value.Location = new Point(12, 498);
+        _value.Size = new Size(1076, 136);
+        _value.Name = "value";
+        _refresh.Text = "ОБНОВИТЬ";
+        _refresh.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _refresh.ForeColor = Color.White;
+        _refresh.BackColor = Color.FromArgb(32, 92, 164);
+        _refresh.FlatStyle = FlatStyle.Flat;
+        _refresh.Height = 56;
+        _refresh.Cursor = Cursors.Hand;
+        _refresh.UseVisualStyleBackColor = false;
+        _refresh.FlatAppearance.BorderSize = 0;
+        _refresh.Location = new Point(910, 6);
+        _refresh.Size = new Size(174, 56);
+        _refresh.Name = "refresh";
+        _add.Text = "ДОБАВИТЬ";
+        _add.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _add.ForeColor = Color.White;
+        _add.BackColor = Color.FromArgb(32, 92, 164);
+        _add.FlatStyle = FlatStyle.Flat;
+        _add.Height = 56;
+        _add.Cursor = Cursors.Hand;
+        _add.UseVisualStyleBackColor = false;
+        _add.FlatAppearance.BorderSize = 0;
+        _add.Location = new Point(728, 6);
+        _add.Size = new Size(174, 56);
+        _add.Name = "add";
+        _edit.Text = "РЕДАКТИРОВАТЬ";
+        _edit.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _edit.ForeColor = Color.White;
+        _edit.BackColor = Color.FromArgb(32, 92, 164);
+        _edit.FlatStyle = FlatStyle.Flat;
+        _edit.Height = 56;
+        _edit.Cursor = Cursors.Hand;
+        _edit.UseVisualStyleBackColor = false;
+        _edit.FlatAppearance.BorderSize = 0;
+        _edit.Location = new Point(182, 6);
+        _edit.Size = new Size(174, 56);
+        _edit.Name = "edit";
+        _copy.Text = "КОПИРОВАТЬ";
+        _copy.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _copy.ForeColor = Color.White;
+        _copy.BackColor = Color.FromArgb(32, 92, 164);
+        _copy.FlatStyle = FlatStyle.Flat;
+        _copy.Height = 56;
+        _copy.Cursor = Cursors.Hand;
+        _copy.UseVisualStyleBackColor = false;
+        _copy.FlatAppearance.BorderSize = 0;
+        _copy.Location = new Point(364, 6);
+        _copy.Size = new Size(174, 56);
+        _copy.Name = "copy";
+        _delete.Text = "УДАЛИТЬ";
+        _delete.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _delete.ForeColor = Color.White;
+        _delete.BackColor = Color.FromArgb(32, 92, 164);
+        _delete.FlatStyle = FlatStyle.Flat;
+        _delete.Height = 56;
+        _delete.Cursor = Cursors.Hand;
+        _delete.UseVisualStyleBackColor = false;
+        _delete.FlatAppearance.BorderSize = 0;
+        _delete.Location = new Point(546, 6);
+        _delete.Size = new Size(174, 56);
+        _delete.Name = "delete";
+
+        this.Controls.Add(_count);
+        this.Controls.Add(_grid);
+        this.Controls.Add(_cellCaption);
+        this.Controls.Add(_value);
+        this.Controls.Add(_refresh);
+        this.Controls.Add(_add);
+        this.Controls.Add(_edit);
+        this.Controls.Add(_copy);
+        this.Controls.Add(_delete);
+
+        this.Name = "ArticlesPage";
+        this.AutoScaleMode = AutoScaleMode.None;
+        this.BackColor = Color.FromArgb(241, 244, 248);
+        ((System.ComponentModel.ISupportInitialize)_grid).EndInit();
+        this.ResumeLayout(false);
+    }
+
+    private DataGridView _grid;
+    private Label _count;
+    private Label _cellCaption;
+    private TextBox _value;
+    private RoundedButton _refresh;
+    private RoundedButton _add;
+    private RoundedButton _edit;
+    private RoundedButton _copy;
+    private RoundedButton _delete;
+}

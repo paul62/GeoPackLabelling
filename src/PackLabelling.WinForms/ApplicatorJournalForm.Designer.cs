@@ -1,0 +1,167 @@
+// WinForms designer layout for ApplicatorJournalForm.
+
+#nullable disable
+
+namespace PackLabelling.WinForms;
+
+partial class ApplicatorJournalForm
+{
+    private void InitializeComponent()
+    {
+        _marker = new ComboBox();
+        _status = new Label();
+        _alarms = new DataGridView();
+        _alarmsColumn0 = new DataGridViewTextBoxColumn();
+        _alarmsColumn1 = new DataGridViewTextBoxColumn();
+        _alarmsColumn2 = new DataGridViewTextBoxColumn();
+        _alarmsColumn3 = new DataGridViewTextBoxColumn();
+        _work = new DataGridView();
+        _workColumn0 = new DataGridViewTextBoxColumn();
+        _workColumn1 = new DataGridViewTextBoxColumn();
+        _workColumn2 = new DataGridViewTextBoxColumn();
+        _workColumn3 = new DataGridViewTextBoxColumn();
+        _tabs = new TabControl();
+        _alarmTab = new TabPage();
+        _workTab = new TabPage();
+        _layout = new TableLayoutPanel();
+        ((System.ComponentModel.ISupportInitialize)_alarms).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)_work).BeginInit();
+        _tabs.SuspendLayout();
+        _alarmTab.SuspendLayout();
+        _workTab.SuspendLayout();
+        _layout.SuspendLayout();
+        this.SuspendLayout();
+        this.ClientSize = new Size(980, 580);
+
+        _marker.Dock = DockStyle.Fill;
+        _marker.DropDownStyle = ComboBoxStyle.DropDownList;
+        _marker.Font = new Font("Segoe UI", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _marker.AccessibleName = "Аппликатор";
+        _marker.Name = "marker";
+        _status.Text = "";
+        _status.Font = new Font("Segoe UI", 15F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _status.ForeColor = Color.FromArgb(180, 45, 45);
+        _status.BackColor = Color.Transparent;
+        _status.AutoSize = false;
+        _status.AutoEllipsis = true;
+        _status.TextAlign = ContentAlignment.MiddleLeft;
+        _status.Dock = DockStyle.Fill;
+        _status.Name = "status";
+        _alarms.Dock = DockStyle.Fill;
+        _alarms.ReadOnly = true;
+        _alarms.AllowUserToAddRows = false;
+        _alarms.AllowUserToDeleteRows = false;
+        _alarms.RowHeadersVisible = false;
+        _alarms.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _alarms.MultiSelect = false;
+        _alarms.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _alarms.Font = new Font("Segoe UI", 15F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _alarms.RowTemplate.Height = 28;
+        _alarms.ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
+        _alarms.Name = "alarms";
+        _alarmsColumn0.Name = "Время";
+        _alarmsColumn0.HeaderText = "Время";
+        _alarmsColumn0.FillWeight = 120F;
+        _alarmsColumn0.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _alarmsColumn1.Name = "Аппликатор";
+        _alarmsColumn1.HeaderText = "Аппликатор";
+        _alarmsColumn1.FillWeight = 135F;
+        _alarmsColumn1.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _alarmsColumn2.Name = "Событие";
+        _alarmsColumn2.HeaderText = "Событие";
+        _alarmsColumn2.FillWeight = 110F;
+        _alarmsColumn2.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _alarmsColumn3.Name = "Подробности";
+        _alarmsColumn3.HeaderText = "Подробности";
+        _alarmsColumn3.FillWeight = 300F;
+        _alarmsColumn3.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _work.Dock = DockStyle.Fill;
+        _work.ReadOnly = true;
+        _work.AllowUserToAddRows = false;
+        _work.AllowUserToDeleteRows = false;
+        _work.RowHeadersVisible = false;
+        _work.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _work.MultiSelect = false;
+        _work.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _work.Font = new Font("Segoe UI", 15F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _work.RowTemplate.Height = 28;
+        _work.ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
+        _work.Name = "work";
+        _workColumn0.Name = "Время";
+        _workColumn0.HeaderText = "Время";
+        _workColumn0.FillWeight = 120F;
+        _workColumn0.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _workColumn1.Name = "Аппликатор";
+        _workColumn1.HeaderText = "Аппликатор";
+        _workColumn1.FillWeight = 135F;
+        _workColumn1.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _workColumn2.Name = "Событие";
+        _workColumn2.HeaderText = "Событие";
+        _workColumn2.FillWeight = 110F;
+        _workColumn2.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _workColumn3.Name = "Подробности";
+        _workColumn3.HeaderText = "Подробности";
+        _workColumn3.FillWeight = 300F;
+        _workColumn3.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _tabs.Dock = DockStyle.Fill;
+        _tabs.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _tabs.Name = "tabs";
+        _alarmTab.Text = "Журнал аварий";
+        _alarmTab.Name = "alarmTab";
+        _workTab.Text = "Журнал работы";
+        _workTab.Name = "workTab";
+        _layout.Dock = DockStyle.Fill;
+        _layout.ColumnCount = 1;
+        _layout.RowCount = 3;
+        _layout.Padding = new Padding(12);
+        _layout.Name = "layout";
+
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        _work.Columns.AddRange(new DataGridViewColumn[] { _workColumn0, _workColumn1, _workColumn2, _workColumn3 });
+        _alarms.Columns.AddRange(new DataGridViewColumn[] { _alarmsColumn0, _alarmsColumn1, _alarmsColumn2, _alarmsColumn3 });
+        _tabs.TabPages.AddRange(new TabPage[] { _alarmTab, _workTab });
+        _alarmTab.Controls.Add(_alarms);
+        _workTab.Controls.Add(_work);
+        _layout.Controls.Add(_marker, 0, 0);
+        _layout.Controls.Add(_tabs, 0, 1);
+        _layout.Controls.Add(_status, 0, 2);
+        this.Controls.Add(_layout);
+
+        this.Text = "Журналы аппликаторов";
+        this.AutoScaleMode = AutoScaleMode.None;
+        this.BackColor = Color.FromArgb(241, 244, 248);
+        this.StartPosition = FormStartPosition.CenterParent;
+        this.MinimumSize = new Size(700, 390);
+        this.Name = "ApplicatorJournalForm";
+        ((System.ComponentModel.ISupportInitialize)_alarms).EndInit();
+        ((System.ComponentModel.ISupportInitialize)_work).EndInit();
+        _tabs.ResumeLayout(false);
+        _alarmTab.ResumeLayout(false);
+        _workTab.ResumeLayout(false);
+        _layout.ResumeLayout(false);
+        this.ResumeLayout(false);
+        _tabs.PerformLayout();
+        _alarmTab.PerformLayout();
+        _workTab.PerformLayout();
+        _layout.PerformLayout();
+    }
+
+    private ComboBox _marker;
+    private Label _status;
+    private DataGridView _alarms;
+    private DataGridViewTextBoxColumn _alarmsColumn0;
+    private DataGridViewTextBoxColumn _alarmsColumn1;
+    private DataGridViewTextBoxColumn _alarmsColumn2;
+    private DataGridViewTextBoxColumn _alarmsColumn3;
+    private DataGridView _work;
+    private DataGridViewTextBoxColumn _workColumn0;
+    private DataGridViewTextBoxColumn _workColumn1;
+    private DataGridViewTextBoxColumn _workColumn2;
+    private DataGridViewTextBoxColumn _workColumn3;
+    private TabControl _tabs;
+    private TabPage _alarmTab;
+    private TabPage _workTab;
+    private TableLayoutPanel _layout;
+}

@@ -14,7 +14,7 @@ internal sealed class MxlBindingCanvas:Control {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal MxlBindingTarget? Selected {get;set;}
     internal event Action<MxlBindingTarget>? TargetSelected;
-    internal MxlBindingCanvas() {
+    public MxlBindingCanvas() {
         DoubleBuffered=true;BackColor=Theme.PreviewCanvas;TabStop=true;
         SetStyle(ControlStyles.ResizeRedraw,true);
     }

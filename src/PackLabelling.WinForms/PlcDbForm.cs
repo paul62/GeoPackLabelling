@@ -2,30 +2,20 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class PlcDbForm : Form {
-    private readonly EquipmentClient _client;
+internal sealed partial class PlcDbForm : Form {
+    private readonly EquipmentClient _client = null!;
     private readonly CancellationTokenSource _stop=new();
     private readonly System.Windows.Forms.Timer _refresh=new(){Interval=750};
-    private readonly ComboBox _plcs=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
-    private readonly Label _status=Theme.Label("",15);
-    private readonly DataGridView _values=new(){
-        Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,
-        AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect
-    };
     private bool _reading;
     private string? _shownId;
     private (string Block,string Field)[] _fields=[];
 
-    public PlcDbForm(EquipmentClient client,PlcView[] views) {
-        _client=client;Text="Данные DB";ClientSize=new(800,700);MinimumSize=new(640,400);
-        StartPosition=FormStartPosition.CenterParent;BackColor=Theme.Canvas;
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new(10),ColumnCount=1,RowCount=3};
-        layout.RowStyles.Add(new(SizeType.Absolute,34));layout.RowStyles.Add(new(SizeType.Absolute,32));layout.RowStyles.Add(new(SizeType.Percent,100));
-        _plcs.Font=Theme.Font(16);_plcs.DisplayMember=nameof(PlcChoice.Title);_status.Dock=DockStyle.Fill;
+    public PlcDbForm() => InitializeComponent();
+
+    public PlcDbForm(EquipmentClient client,PlcView[] views) : this() {
+
+        _client=client;
         _plcs.Items.AddRange(views.Select(plc=>new PlcChoice(plc.Id,DisplayNames.Role(plc.Role)+" · "+plc.Id)).ToArray());
-        foreach(string column in new[]{"Блок","Поле","Значение"})_values.Columns.Add(column,column);
-        _values.Font=Theme.Font(14);
-        layout.Controls.Add(_plcs,0,0);layout.Controls.Add(_status,0,1);layout.Controls.Add(_values,0,2);Controls.Add(layout);
         _plcs.SelectedIndexChanged+=async(_,_)=>{_values.Rows.Clear();_fields=[];_status.Text="";await ReadAsync();};
         _refresh.Tick+=async(_,_)=>await ReadAsync();
         Shown+=(_,_)=>{if(_plcs.Items.Count>0)_plcs.SelectedIndex=0;_refresh.Start();};

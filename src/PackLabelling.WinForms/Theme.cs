@@ -86,10 +86,39 @@ internal class BorderPanel : Panel {
 }
 
 
+internal class RoundedCard : UserControl
+{
+    public RoundedCard()
+    {
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = Theme.Widget;
+        Padding = new Padding(12);
+        TabStop = false;
+        DoubleBuffered = true;
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Theme.Round(this);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var path = Theme.Outline(new Rectangle(0, 0, Width - 1, Height - 1));
+        using var pen = new Pen(Theme.Edge);
+        e.Graphics.DrawPath(pen, path);
+    }
+}
+
 internal sealed class NavigationTab : Button {
     private bool _selected,_hover;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool Selected {get=>_selected;set{if(_selected==value)return;_selected=value;Invalidate();}}
+    public NavigationTab() : this("") { }
+
     public NavigationTab(string text) {
         Text=text;Font=Theme.ActionFont;FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
         UseVisualStyleBackColor=false;BackColor=Theme.Header;Cursor=Cursors.Hand;AccessibleRole=AccessibleRole.PageTab;

@@ -14,7 +14,7 @@ internal static class Program {
                     var start=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory};
                     start.ArgumentList.Add("--configure-label-printers");System.Diagnostics.Process.Start(start);return;
                 }
-                Application.Run(new LabelPrinterSetupForm());
+                Application.Run(new LabelPrinterSetupForm(fixture:false));
             } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){ }
               catch(Exception ex){MessageBox.Show("Не удалось открыть настройку принтеров: "+ex.Message,"PackLabelling",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             return;
@@ -39,6 +39,7 @@ internal static class Program {
                 await Task.Delay(1800);
                 try {
                     Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                    if(formTest)DesignerChecks.CheckConstructors();
                     if(args.Contains("--check-offline-settings",StringComparer.Ordinal)) {
                         foreach(var size in new[]{new Size(1920,1000),new Size(1600,900)}) {
                             form.ClientSize=size;await form.CheckOfflineSettingsAsync();

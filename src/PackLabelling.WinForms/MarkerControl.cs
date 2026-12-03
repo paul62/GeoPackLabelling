@@ -1,17 +1,27 @@
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
-internal sealed class MarkerControl : BorderPanel {
-    private readonly MarkerId _id;
-    private readonly Label _title=Theme.Label("",20),
-        _printer=Theme.Label("",18),_applicator=Theme.Label("",18);
-    private readonly RoundedButton _print=Theme.Button("ПЕЧАТЬ"),_apply=Theme.Button("ПЕЧАТЬ И\nНАНЕСЕНИЕ"),_reset=Theme.Button("СБРОС");
+internal sealed partial class MarkerControl : RoundedCard {
+    private readonly ResponsiveLayout _responsiveLayout = new();
+    private MarkerId _id;
     private readonly ToolTip _notes=new();
     private bool _printActive,_applyActive,_automatic,_blink;
     public Func<MarkerId,CommandKind,Task>? Command;
-    public MarkerControl(MarkerId id) {
-        _id=id;Name="Marker"+id;BackColor=Theme.Card;
-        _title.Text=id switch{MarkerId.Roll=>"МАРКИРАТОР РУЛОНА",MarkerId.PalletSide1=>"МАРКИРАТОР ПОДДОНА 1",_=>"МАРКИРАТОР ПОДДОНА 2"};
-        Controls.AddRange([_title,_printer,_applicator,_print,_apply,_reset]);
+    public MarkerControl() => InitializeComponent();
+
+    [System.ComponentModel.DefaultValue("МАРКИРАТОР РУЛОНА")]
+    public string Caption { get => _title.Text; set => _title.Text = value; }
+
+    internal void Connect(MarkerId id)
+    {
+        _id = id;
+        _responsiveLayout.Start(
+            (_title, new Rectangle(12, 8, 596, 24)),
+            (_printer, new Rectangle(12, 36, 596, 24)),
+            (_applicator, new Rectangle(12, 64, 596, 24)),
+            (_print, new Rectangle(8, 100, 196, 56)),
+            (_apply, new Rectangle(212, 100, 196, 56)),
+            (_reset, new Rectangle(416, 100, 196, 56)));
+        PerformLayout();
         _print.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Print);};
         _apply.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.PrintAndApply);};
         _reset.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Reset);};
@@ -65,17 +75,17 @@ internal sealed class MarkerControl : BorderPanel {
         _apply.ShowActivity(_blink&&_applyActive?_automatic?Theme.Green:Theme.Blue:null);
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_title is null)return;
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         const int inset=12,gap=8,buttonHeight=56;
         int width=ClientSize.Width;
         int statusWidth=Math.Max(1,width-2*inset);
-        _title.SetBounds(inset,8,statusWidth,24);
-        _printer.SetBounds(inset,36,statusWidth,24);
-        _applicator.SetBounds(inset,64,statusWidth,24);
+        _responsiveLayout.SetBounds(_title, inset,8,statusWidth,24);
+        _responsiveLayout.SetBounds(_printer, inset,36,statusWidth,24);
+        _responsiveLayout.SetBounds(_applicator, inset,64,statusWidth,24);
         int column=Math.Max(1,(width-4*gap)/3),top=ClientSize.Height-buttonHeight-gap;
-        _print.SetBounds(gap,top,column,buttonHeight);
-        _apply.SetBounds(2*gap+column,top,column,buttonHeight);
-        _reset.SetBounds(3*gap+2*column,top,column,buttonHeight);
+        _responsiveLayout.SetBounds(_print, gap,top,column,buttonHeight);
+        _responsiveLayout.SetBounds(_apply, 2*gap+column,top,column,buttonHeight);
+        _responsiveLayout.SetBounds(_reset, 3*gap+2*column,top,column,buttonHeight);
     }
     internal object LayoutDescription()=>new {name=Name,bounds=Bounds,buttons=new[]{_print,_apply,_reset}.Select(b=>new{b.Text,b.Bounds,b.Enabled}).ToArray()};
     internal void CheckLayout() {

@@ -2,22 +2,27 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class LineStatusCard : BorderPanel {
+internal sealed partial class LineStatusCard : RoundedCard {
+    private readonly ResponsiveLayout _responsiveLayout = new();
     internal const int CardWidth=256,CardHeight=90;
-    private static readonly Font RequestFont=Theme.Font(14);
-    private readonly Label _title;
-    private readonly Label _connection=Theme.Label("НЕТ СВЯЗИ",14,true);
-    private readonly Label _ekn=Theme.Label("EKN: —",14);
-    private readonly CpuIndicators _cpu=new();
-    private readonly SignalLamp _prepare=new(){Text="Подготовка",AccessibleName="Запрос подготовки",Font=RequestFont};
-    private readonly SignalLamp _apply=new(){Text="Наклеивание",AccessibleName="Запрос наклеивания",Font=RequestFont};
     private readonly ToolTip _details=new();
 
-    internal LineStatusCard(string name,string title) {
-        Name=name;BackColor=Theme.Widget;
-        _title=Theme.Label(title,13,true);
-        _ekn.TextAlign=ContentAlignment.MiddleRight;
-        Controls.AddRange([_title,_connection,_ekn,_cpu,_prepare,_apply]);
+    public LineStatusCard() => InitializeComponent();
+
+    [System.ComponentModel.DefaultValue("ПЛК ЛИНИИ")]
+    public string Caption { get => _title.Text; set => _title.Text = value; }
+
+    internal void EnableRuntimeLayout()
+    {
+        _cpu.EnableRuntimeLayout();
+        _responsiveLayout.Start(
+            (_title, new Rectangle(8, 2, 240, 16)),
+            (_connection, new Rectangle(8, 19, 110, 18)),
+            (_ekn, new Rectangle(124, 19, 124, 18)),
+            (_cpu, new Rectangle(8, 37, 240, 24)),
+            (_prepare, new Rectangle(8, 63, 117, 18)),
+            (_apply, new Rectangle(131, 63, 117, 18)));
+        PerformLayout();
     }
 
     internal void SetView(PlcView? plc,bool online,DateTimeOffset now,PlcView? secondArea=null) {
@@ -54,17 +59,17 @@ internal sealed class LineStatusCard : BorderPanel {
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
 
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_title is null)return;
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         const int inset=8,gap=6;
         int width=Math.Max(1,ClientSize.Width-2*inset),half=width/2;
         int connectionWidth=Math.Min(110,half),eknLeft=inset+connectionWidth+gap;
-        _title.SetBounds(inset,2,width,16);
-        _connection.SetBounds(inset,19,connectionWidth,18);
-        _ekn.SetBounds(eknLeft,19,width-connectionWidth-gap,18);
-        _cpu.SetBounds(inset,37,width,CpuIndicators.PreferredHeight);
+        _responsiveLayout.SetBounds(_title, inset,2,width,16);
+        _responsiveLayout.SetBounds(_connection, inset,19,connectionWidth,18);
+        _responsiveLayout.SetBounds(_ekn, eknLeft,19,width-connectionWidth-gap,18);
+        _responsiveLayout.SetBounds(_cpu, inset,37,width,CpuIndicators.PreferredHeight);
         int requestWidth=(width-gap)/2;
-        _prepare.SetBounds(inset,_cpu.Bottom+2,requestWidth,CpuIndicators.RowHeight);
-        _apply.SetBounds(_prepare.Right+gap,_prepare.Top,width-requestWidth-gap,CpuIndicators.RowHeight);
+        _responsiveLayout.SetBounds(_prepare, inset,_cpu.Bottom+2,requestWidth,CpuIndicators.RowHeight);
+        _responsiveLayout.SetBounds(_apply, _prepare.Right+gap,_prepare.Top,width-requestWidth-gap,CpuIndicators.RowHeight);
     }
 
     internal void CheckLayout() {
@@ -73,7 +78,8 @@ internal sealed class LineStatusCard : BorderPanel {
     }
 
     internal static void CheckRequestDisplay() {
-        using var card=new LineStatusCard("TestLine","ПЛК ПАЛЛЕТАЙЗЕРА"){Size=new(CardWidth,CardHeight)};
+        using var card = new LineStatusCard { Name = "TestLine", Caption = "ПЛК ПАЛЛЕТАЙЗЕРА" };
+        card.EnableRuntimeLayout();
         var now=DateTimeOffset.UtcNow;
         var plc=new PlcView("line",PlcRole.PalletLine,true,now,null,PlcExecutionState.Running,
             Exchange:new(null,null,null,null,[new("Запрос",true),new("Запрос нанесения",false)],ProductCode:"123456  "));

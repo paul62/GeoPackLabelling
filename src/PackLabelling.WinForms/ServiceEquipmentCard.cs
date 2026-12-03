@@ -1,17 +1,11 @@
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
-internal sealed class ServiceEquipmentCard : BorderPanel {
+internal sealed partial class ServiceEquipmentCard : RoundedCard {
+    private readonly ResponsiveLayout _responsiveLayout = new();
     private static readonly Font SignalFont=Theme.Font(14);
-    private readonly Label _title,_status=Theme.Label("НЕТ СВЯЗИ",14,true),
-        _inputsTitle=Theme.Label("ВХОДЫ",15,true),_outputsTitle=Theme.Label("ВЫХОДЫ",15,true),_empty=Theme.Label("Сигналы пока не считаны",15);
     private readonly List<SignalLamp> _inputs=[];
-    private readonly CpuIndicators _cpu=new();
-    private readonly CheckBox _manual=new(){Text="Включить управление",Font=Theme.ActionFont,AutoEllipsis=true,Enabled=false};
-    private readonly Button _reset=Theme.Button("СБРОС АВАРИЙ");
-    private readonly SignalLamp _mode=new(){Text="СЕРВИС",Font=SignalFont};
-    private readonly Label _alarm=Theme.Label("Нет данных об авариях",15);
-    private readonly SignalLamp[] _exchange=Enumerable.Range(0,6).Select(i=>new SignalLamp{Alarm=i==4,Font=SignalFont}).ToArray();
+    private readonly SignalLamp[] _exchange;
     private readonly List<(SignalLamp State,Button Command)> _outputs=[];
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
@@ -20,10 +14,43 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     private readonly ToolTip _notes=new();
     public Func<string,string,bool,Task>? OutputRequested;
     public Func<Task>? ResetRequested;
-    public ServiceEquipmentCard(string title) {
-        _title=Theme.Label(title,16,true);_status.ForeColor=Theme.Red;Name="Service"+title.Replace(" ","");
-        _reset.Enabled=false;
-        Controls.AddRange([_title,_status,_cpu,.._exchange,_alarm,_mode,_manual,_reset,_inputsTitle,_outputsTitle,_empty]);
+    public ServiceEquipmentCard()
+    {
+        InitializeComponent();
+        _exchange = [_exchange0, _exchange1, _exchange2, _exchange3, _exchange4, _exchange5];
+    }
+
+    internal ServiceEquipmentCard(string title) : this()
+    {
+        Caption = title;
+        Name = "Service" + title.Replace(" ", "");
+        EnableRuntimeLayout();
+    }
+
+    [System.ComponentModel.DefaultValue("ПЛК АППЛИКАТОРА")]
+    public string Caption { get => _title.Text; set => _title.Text = value; }
+
+    internal void EnableRuntimeLayout()
+    {
+        _cpu.EnableRuntimeLayout();
+        _responsiveLayout.Start(
+            (_title, new Rectangle(10, 5, 302, 23)),
+            (_cpu, new Rectangle(320, 5, 170, 24)),
+            (_status, new Rectangle(10, 29, 236, 20)),
+            (_mode, new Rectangle(254, 29, 236, 20)),
+            (_alarm, new Rectangle(10, 110, 314, 34)),
+            (_reset, new Rectangle(332, 110, 158, 34)),
+            (_manual, new Rectangle(10, 147, 480, 30)),
+            (_inputsTitle, new Rectangle(10, 179, 188, 20)),
+            (_outputsTitle, new Rectangle(206, 179, 284, 20)),
+            (_empty, new Rectangle(10, 200, 480, 20)),
+            (_exchange0, new Rectangle(10, 50, 236, 19)),
+            (_exchange1, new Rectangle(254, 50, 236, 19)),
+            (_exchange2, new Rectangle(10, 69, 236, 19)),
+            (_exchange3, new Rectangle(254, 69, 236, 19)),
+            (_exchange4, new Rectangle(10, 88, 236, 19)),
+            (_exchange5, new Rectangle(254, 88, 236, 19)));
+        PerformLayout();
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _manual.CheckedChanged+=(_,_)=>UpdateCommands();
         _reset.Click+=async(_,_)=>{if(ResetRequested is {} reset)await reset();};
@@ -94,12 +121,12 @@ internal sealed class ServiceEquipmentCard : BorderPanel {
     }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);
-        if (_title is null) return;
+        if (!_responsiveLayout.IsReady) return;
         const int inset=10,gap=8,lampHeight=19,buttonHeight=44,outputRow=68;
         int full=Math.Max(1,ClientSize.Width-2*inset),half=(full-gap)/2,right=half+gap;
         int y=5;
         void Place(Control control,int x,int row,int width,int height) =>
-            control.SetBounds(inset+x,row,Math.Max(1,width),height);
+            _responsiveLayout.SetBounds(control, inset+x,row,Math.Max(1,width),height);
         int cpuWidth=CpuIndicators.PreferredWidth;
         Place(_title,0,y,full-cpuWidth-gap,23);
         Place(_cpu,full-cpuWidth,y,cpuWidth,CpuIndicators.PreferredHeight);

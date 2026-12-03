@@ -7,45 +7,48 @@ using PackLabelling.Labels;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class AdministratorSettingsPanel:UserControl {
-    private readonly EquipmentClient _client;
-    private readonly CancellationToken _stop;
-    private readonly Func<UiSnapshot?> _snapshot;
+internal sealed partial class AdministratorSettingsPanel:UserControl {
+    private readonly ResponsiveLayout _responsiveLayout = new();
+    private EquipmentClient _client = null!;
+    private CancellationToken _stop;
+    private Func<UiSnapshot?> _snapshot = null!;
     private readonly WindowsRegistrySettings _registry=new();
     private ApplicationSettingsEditor? _model;
     private RegisteredApplicationSettings? _loaded;
     private bool _busy,_populating,_online,_activated,_restarting,_restartAgain,_readingPrinters;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
-    private readonly TabControl _settingsTabs=new(){Alignment=TabAlignment.Bottom,Font=Theme.ActionFont,DrawMode=TabDrawMode.OwnerDrawFixed,SizeMode=TabSizeMode.Fixed,ItemSize=new(216,44)};
-    private readonly TabControl _sectionTabs=new(){Alignment=TabAlignment.Bottom,Font=Theme.ActionFont,DrawMode=TabDrawMode.OwnerDrawFixed,Padding=new(16,10),ShowToolTips=true,Visible=false};
-    private readonly Panel _fieldHost=new(){AutoScroll=true,BackColor=Theme.Canvas};
-    private readonly TableLayoutPanel _fields=new(){Dock=DockStyle.Top,AutoSize=true,
-        AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=2,Padding=new(8,4,12,4)};
     private readonly List<(ApplicationSettingRow Definition,Control Input)> _inputs=[];
     private ApplicationSettingRow? _selected;
-    private readonly Label _title=Theme.Label("Настройки администратора",22),_message=Theme.Label("",18);
-    private readonly Button _save=Theme.Button("Сохранить"),_reload=Theme.Button("Обновить");
-    private readonly Button _template=Theme.Button("Добавить макет"),_add=Theme.Button("Добавить привязку"),_remove=Theme.Button("Удалить привязку");
-    private readonly Button _visual=Theme.Button("РЕДАКТОР MXL");
-    private readonly TextBox _key=new(){Font=Theme.Font(19),PlaceholderText="Имя новой привязки"};
-    private readonly ComboBox _fixedKey=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(19),Visible=false};
-    private readonly ComboBox _blowTemplate=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill,Font=Theme.ActionFont};
-    private readonly NumericUpDown _blowDuration=new(){Dock=DockStyle.Fill,Font=Theme.ActionFont,Minimum=0,Maximum=10000,Increment=10};
-    private Panel? _blowHost;
     private string[] _templates=[];
     private bool Administrator=>_client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
-    public AdministratorSettingsPanel(EquipmentClient client,CancellationToken stop,Func<UiSnapshot?> snapshot) {
-        _client=client;_stop=stop;_snapshot=snapshot;Name="SettingsPage";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;
-        _fields.ColumnStyles.Add(new(SizeType.Percent,31));
-        _fields.ColumnStyles.Add(new(SizeType.Percent,69));
-        _fieldHost.Controls.Add(_fields);
-        _blowHost=new(){Visible=false};
-        _blowTemplate.Dock=DockStyle.None;_blowDuration.Dock=DockStyle.None;
-        var timingCaption=Theme.Label("Длительность поддува, мс",17);
-        timingCaption.SetBounds(330,0,226,32);
-        _blowTemplate.SetBounds(0,0,318,32);_blowDuration.SetBounds(562,0,150,32);
-        _blowHost.Controls.AddRange([_blowTemplate,timingCaption,_blowDuration]);
+    public AdministratorSettingsPanel() => InitializeComponent();
+
+    internal void Connect(EquipmentClient client, CancellationToken stop, Func<UiSnapshot?> snapshot)
+    {
+        _client = client;
+        _stop = stop;
+        _snapshot = snapshot;
+        _fixedKey.SelectedIndex = 0;
+        _responsiveLayout.Start(
+            (_title, new Rectangle(16, 8, 360, 36)),
+            (_visual, new Rectangle(1040, 8, 264, 40)),
+            (_settingsTabs, new Rectangle(16, 668, 1288, 54)),
+            (_sectionTabs, new Rectangle(16, 614, 1288, 54)),
+            (_blowHost, new Rectangle(16, 50, 1288, 33)),
+            (_fieldHost, new Rectangle(16, 56, 1288, 386)),
+            (_key, new Rectangle(16, 450, 560, 40)),
+            (_fixedKey, new Rectangle(16, 450, 560, 40)),
+            (_add, new Rectangle(604, 450, 228, 44)),
+            (_remove, new Rectangle(840, 450, 228, 44)),
+            (_message, new Rectangle(16, 506, 1288, 38)),
+            (_template, new Rectangle(16, 550, 228, 56)),
+            (_reload, new Rectangle(840, 550, 228, 56)),
+            (_save, new Rectangle(1076, 550, 228, 56)),
+            (_blowTemplate, new Rectangle(0, 0, 318, 32)),
+            (_timingCaption, new Rectangle(330, 0, 226, 32)),
+            (_blowDuration, new Rectangle(562, 0, 150, 32)));
+        PerformLayout();
         _settingsTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _sectionTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _settingsTabs.DrawItem+=DrawNavigationTab;
@@ -70,8 +73,7 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         _visual.Click+=(_,_)=>EditVisualBindings();
         _add.Click+=(_,_)=>{try{if(_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
-        _fixedKey.Items.AddRange(["Roll","Pallet"]);_fixedKey.SelectedIndex=0;
-        Controls.AddRange([_title,_settingsTabs,_sectionTabs,_fieldHost,_message,_save,_reload,_template,_key,_fixedKey,_add,_remove,_visual,_blowHost]);UpdateEnabled();
+        UpdateEnabled();
     }
     private static void DrawNavigationTab(object? sender,DrawItemEventArgs e) {
         if(sender is not TabControl tabs||e.Index<0||e.Index>=tabs.TabCount)return;
@@ -457,27 +459,27 @@ internal sealed class AdministratorSettingsPanel:UserControl {
         } catch(Exception ex){Notice(ex.Message,true);}
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_fieldHost is null)return;
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         int w=Width,h=Height;
-        _title.SetBounds(16,8,360,36);
-        _visual.SetBounds(w-280,8,264,40);
+        _responsiveLayout.SetBounds(_title, 16,8,360,36);
+        _responsiveLayout.SetBounds(_visual, w-280,8,264,40);
         const int tabHeight=54;
         int tabsTop=h-2*tabHeight-8;
-        _settingsTabs.SetBounds(16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
-        _sectionTabs.SetBounds(16,tabsTop,Math.Max(1,w-32),tabHeight);
+        _responsiveLayout.SetBounds(_settingsTabs, 16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
+        _responsiveLayout.SetBounds(_sectionTabs, 16,tabsTop,Math.Max(1,w-32),tabHeight);
         int fieldsTop=56;
-        if(_blowHost?.Visible==true){_blowHost.SetBounds(16,50,Math.Max(1,w-32),33);fieldsTop=89;}
+        if(_blowHost?.Visible==true){_responsiveLayout.SetBounds(_blowHost, 16,50,Math.Max(1,w-32),33);fieldsTop=89;}
         int row=tabsTop-164;
         bool bindingActions=_key.Visible||_fixedKey.Visible||_add.Visible||_remove.Visible;
         int fieldsBottom=bindingActions?row-8:tabsTop-112;
-        _fieldHost.SetBounds(16,fieldsTop,Math.Max(1,w-32),Math.Max(1,fieldsBottom-fieldsTop));
-        _key.SetBounds(16,row,Math.Max(160,w-760),40);_fixedKey.SetBounds(_key.Left,_key.Top,_key.Width,_key.Height);
-        int actionX=w-716;foreach(var button in new[]{_add,_remove}){button.SetBounds(actionX,row,228,44);actionX+=236;}
-        _message.SetBounds(16,tabsTop-108,Math.Max(1,w-32),38);
+        _responsiveLayout.SetBounds(_fieldHost, 16,fieldsTop,Math.Max(1,w-32),Math.Max(1,fieldsBottom-fieldsTop));
+        _responsiveLayout.SetBounds(_key, 16,row,Math.Max(160,w-760),40);_responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
+        int actionX=w-716;foreach(var button in new[]{_add,_remove}){_responsiveLayout.SetBounds(button, actionX,row,228,44);actionX+=236;}
+        _responsiveLayout.SetBounds(_message, 16,tabsTop-108,Math.Max(1,w-32),38);
         const int buttonWidth=228,gap=8;
-        _template.SetBounds(16,tabsTop-64,buttonWidth,56);
-        _reload.SetBounds(w-16-2*buttonWidth-gap,tabsTop-64,buttonWidth,56);
-        _save.SetBounds(w-16-buttonWidth,tabsTop-64,buttonWidth,56);
+        _responsiveLayout.SetBounds(_template, 16,tabsTop-64,buttonWidth,56);
+        _responsiveLayout.SetBounds(_reload, w-16-2*buttonWidth-gap,tabsTop-64,buttonWidth,56);
+        _responsiveLayout.SetBounds(_save, w-16-buttonWidth,tabsTop-64,buttonWidth,56);
     }
     internal void CheckOfflineSettings() {
         if(!Administrator||_online||!_activated||_model is null)throw new InvalidOperationException("Offline administrator settings did not initialize independently of SQL and the equipment service.");

@@ -1,24 +1,18 @@
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
 
-internal sealed class ArticlePreviewPicker : Form {
-    private readonly EquipmentClient _client;private readonly MarkerId _marker;
+internal sealed partial class ArticlePreviewPicker : Form {
+    private readonly EquipmentClient _client = null!;private readonly MarkerId _marker;
     private readonly string? _templateFile;
     private readonly CancellationTokenSource _stop=new();
-    private readonly ComboBox _source=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(20)};
-    private readonly TextBox _ekn=new(){Font=Theme.Font(20),MaxLength=ArticleFields.EknMaxLength,PlaceholderText="EKN"};
-    private readonly Button _find=Theme.Button("НАЙТИ"),_previous=Theme.Button("НАЗАД"),_next=Theme.Button("ДАЛЕЕ"),_choose=Theme.Button("ЗАПОЛНИТЬ"),_cancel=Theme.Button("ОТМЕНА");
-    private readonly Label _title=Theme.Label("ЗАПОЛНИТЬ ШАБЛОН ДАННЫМИ",24),_status=Theme.Label("",18),_page=Theme.Label("",17);
-    private readonly DataGridView _grid=new(){ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Font=Theme.Font(18)};
     private bool _busy;private int _offset;private long _total;private ArticlePreviewData? _erp;
     public ArticlePreviewData? Selected {get;private set;}
-    public ArticlePreviewPicker(EquipmentClient client,MarkerId marker,string? templateFile=null) {
-        _client=client;_marker=marker;_templateFile=templateFile;Text="Выбор данных для макета";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterParent;
-        ClientSize=new(1100,650);MinimumSize=new(850,550);MaximizeBox=false;MinimizeBox=false;
-        _source.Items.AddRange(["Локальные артикулы","Текущая продукция 1С"]);_source.SelectedIndex=0;
-        _grid.Columns.Add("EKN","EKN");
-        _grid.Columns.Add(new DataGridViewTextBoxColumn{Name="Product",HeaderText="Продукт",FillWeight=300});
-        _grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=40;
+    public ArticlePreviewPicker() => InitializeComponent();
+
+    public ArticlePreviewPicker(EquipmentClient client,MarkerId marker,string? templateFile=null) : this() {
+
+        _client=client;_marker=marker;_templateFile=templateFile;
+        _source.SelectedIndex=0;
         _source.SelectedIndexChanged+=async(_,_)=>{_offset=0;await LoadAsync();};
         _previous.Click+=async(_,_)=>{_offset=Math.Max(0,_offset-100);await LoadAsync();};
         _next.Click+=async(_,_)=>{_offset+=100;await LoadAsync();};
@@ -26,8 +20,7 @@ internal sealed class ArticlePreviewPicker : Form {
         _ekn.KeyDown+=async(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;await ChooseAsync(_ekn.Text.Trim());}};
         _grid.SelectionChanged+=(_,_)=>{if(!_busy)Busy(false);};
         _choose.Click+=async(_,_)=>await ChooseAsync();_grid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await ChooseAsync();};
-        _cancel.Click+=(_,_)=>{DialogResult=DialogResult.Cancel;Close();};CancelButton=_cancel;
-        Controls.AddRange([_title,_source,_ekn,_find,_status,_grid,_previous,_next,_page,_choose,_cancel]);
+        _cancel.Click+=(_,_)=>{DialogResult=DialogResult.Cancel;Close();};
         Shown+=async(_,_)=>await LoadAsync();
     }
     private void Busy(bool value) {
@@ -74,15 +67,6 @@ internal sealed class ArticlePreviewPicker : Form {
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
           catch(Exception ex){if(!IsDisposed)_status.Text=ex.Message;}
         finally{if(!IsDisposed)Busy(false);}
-    }
-    protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_grid is null)return;int w=ClientSize.Width,h=ClientSize.Height;
-        _title.SetBounds(12,8,w-24,36);_source.SetBounds(12,56,260,40);_ekn.SetBounds(284,56,240,40);_find.SetBounds(536,48,160,56);
-        _status.SetBounds(12,108,w-24,48);_grid.SetBounds(12,168,w-24,Math.Max(80,h-260));
-        const int button=160;int right=w-12-2*button-8;
-        _previous.SetBounds(12,h-76,button,56);_next.SetBounds(20+button,h-76,button,56);
-        _page.SetBounds(28+2*button,h-76,Math.Max(1,right-(28+2*button)-8),56);
-        _choose.SetBounds(right,h-76,button,56);_cancel.SetBounds(right+button+8,h-76,button,56);
     }
     internal void CheckLayout() {
         PerformLayout();var controls=Controls.Cast<Control>().ToArray();
