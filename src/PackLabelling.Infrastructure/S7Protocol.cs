@@ -121,7 +121,7 @@ internal sealed class S7Protocol(PlcOptions options,
         }
         throw new IOException(root+": незавершённая или изменяющаяся ревизия.");
     }
-    public async Task WriteAsync(PlcCommand command,CancellationToken ct) {
+    public async Task WriteAsync(PlcCommand command,CancellationToken ct,Action? beforeCommit=null) {
         bool valid=IsLine?command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject or PlcCommandCode.Prepared:
             command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset;
         if(!valid||command.JobSequence==0||command.ExpectedRunEpoch==0)
@@ -135,15 +135,17 @@ internal sealed class S7Protocol(PlcOptions options,
                 ("RequestSequence",command.RequestSequence),("RunEpoch",command.ExpectedRunEpoch));
             if(command.Code==PlcCommandCode.Reset)
                 payload=payload.With(("ManualBlow",false),("ManualVacuum",false),("ManualForward",false),("ManualBack",false));
-            await CommitAsync(payload,"CommandRevision",preparing,committed,ct);
+            await CommitAsync(payload,"CommandRevision",preparing,committed,ct,beforeCommit);
         } finally {_gate.Release();}
     }
-    private async Task CommitAsync(LabellerUdtValue value,string member,uint preparing,uint committed,CancellationToken ct) {
+    private async Task CommitAsync(LabellerUdtValue value,string member,uint preparing,uint committed,CancellationToken ct,Action? beforeCommit=null) {
         byte[] body=S7NativeCodec.Encode(value);int offset=S7NativeCodec.Address(value.Name,member).Byte;
         byte[] odd=new byte[4],even=new byte[4];BinaryPrimitives.WriteUInt32BigEndian(odd,preparing);BinaryPrimitives.WriteUInt32BigEndian(even,committed);
         ct.ThrowIfCancellationRequested();await write(offset,odd,ct);
         ct.ThrowIfCancellationRequested();await write(S7NativeCodec.Shape(value.Name).Offset,body,ct);
-        ct.ThrowIfCancellationRequested();await write(offset,even,ct);
+        ct.ThrowIfCancellationRequested();
+        beforeCommit?.Invoke();
+        await write(offset,even,ct);
     }
     public async Task PublishPcStatusAsync(PcPlcStatus value,CancellationToken ct) {
         if(value.RunEpoch==0)throw new ArgumentException("Состояние ПК требует подтверждённую RUN-эпоху.");

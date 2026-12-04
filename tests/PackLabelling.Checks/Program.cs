@@ -80,6 +80,7 @@ var cases=new (string,Func<Task>)[] {
     ("Production defaults expose an empty catalog and allow offline device configuration",ProductionStartupChecks.DefaultsAndConfiguration),
     ("An unconfigured PLC factory stays disconnected and retries without stopping the host",ProductionStartupChecks.FactoryRetry),
     ("Application retries keep the original code and stop after two attempts",ApplicationRecoveryChecks.TwoAttempts),
+    ("Application recovery distinguishes a failed write from a lost commit response",ApplicationRecoveryChecks.ApplyDelivery),
     ("Application retry preparation requires PLC permission and confirmation and never repeats uncertain delivery",ApplicationRecoveryChecks.RetryPreparationFailures),
     ("Both pallet applicators use independent retry counters",ApplicationRecoveryChecks.PalletSides),
     ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
@@ -151,7 +152,7 @@ var cases=new (string,Func<Task>)[] {
     ("A suspended virtual clock revokes cached permissions",HeartbeatChecks.SuspendedGuestClock),
     ("Queued commands are discarded on PLC restart",HeartbeatChecks.QueuedCommand),
     ("Stopped and frozen PLC programs block writes",HeartbeatChecks.WorkerStopAndFreeze),
-    ("An idle printed job becomes uncertain on restart",IdlePrintRestart),
+    ("An applicator restart invalidates an idle prepared label without application recovery",IdlePrintRestart),
     ("The anonymized MXL retains cells, merges and anchors",LabelChecks.SourceLayout),
     ("Windows driver prints a frozen PNG without PRN encoding",LabelChecks.WindowsDriverPng),
     ("Malformed and oversized MXL inputs are rejected",LabelChecks.InvalidInput),
@@ -319,7 +320,7 @@ static async Task IdlePrintRestart() {
     await done.WaitAsync(TimeSpan.FromSeconds(3));
     Check(f.Repository.Jobs.Single().Stage==JobStage.Printed,"Print was not confirmed.");
     f.Plcs[MarkerId.Roll].Epoch=2;
-    await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
+    await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Failed);
     await Eventually(()=>f.State.Snapshot().Plcs.Single(p=>p.Id==MarkerId.Roll.ToString()).CanCommand);
     Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply,"A stale printed job was offered for application.");
     Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.ApplyLast,"old-apply",null,out var apply),"Apply request was not queued for validation.");
@@ -339,6 +340,7 @@ sealed class FakePlc : IPlcTransport {
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures,ApplyFailures;
+    public bool FailBeforeApplyCommit,LoseApplyAcknowledgement;
     public FakePlc? Second;
     private readonly HashSet<(uint Epoch,uint Request)> _completedRequests=[];
     private uint _announced;
@@ -365,12 +367,17 @@ sealed class FakePlc : IPlcTransport {
             FaultCode:_faultCode,LabelPresent:_label);
     }
     public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):Second is not null?Second.ReadAsync(ct):throw new ArgumentException("No second area.");
-    public async Task WriteAsync(PlcCommand c,CancellationToken ct) {
-        if(c.Area==1&&Second is not null){await Second.WriteAsync(c with{Area=0},ct);return;}
+    public Task WriteAsync(PlcCommand c,CancellationToken ct)=>WriteAsync(c,null,ct);
+    public async Task WriteAsync(PlcCommand c,Action? beforeCommit,CancellationToken ct) {
+        if(c.Area==1&&Second is not null){await Second.WriteAsync(c with{Area=0},beforeCommit,ct);return;}
         await Operation(ct);
         if(c.ExpectedRunEpoch!=Epoch)throw new IOException("Injected epoch mismatch.");
+        if(c.Code==PlcCommandCode.Apply&&FailBeforeApplyCommit)throw new IOException("Injected apply write failure before commit.");
+        ct.ThrowIfCancellationRequested();
+        beforeCommit?.Invoke();
         if(c.Code==PlcCommandCode.AnnouncePrint){_announced=c.JobSequence;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);if(ApplyFailures>0){ApplyFailures--;_fault=true;_faultCode=ApplicatorFault.LabelLost;}else _applied=c.JobSequence;_label=false;}
+        if(c.Code==PlcCommandCode.Apply&&LoseApplyAcknowledgement)throw new IOException("Injected missing apply commit response.");
         if(c.Code==PlcCommandCode.Reset){_label=false;_announced=0;_fault=false;_faultCode=ApplicatorFault.None;}
         if(c.Code==PlcCommandCode.Prepared)Interlocked.Increment(ref Preparations);
         // The line exchange FB accepts terminal results only for the current request and

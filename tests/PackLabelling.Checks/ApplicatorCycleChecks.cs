@@ -165,7 +165,7 @@ internal static class ApplicatorCycleChecks {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);
         f.LinePlcs[UnitKind.Roll].UnitNumber++;
-        await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
+        await Eventually(()=>f.Repository.Jobs.Single().Stage==JobStage.Failed);
         Check(f.Plcs[MarkerId.Roll].Applications==0&&f.LinePlcs[UnitKind.Roll].Completions==0,"Changed unit received a prepared label or success.");
         Check(!f.State.Running,"A failed accepted line cycle did not pause new requests.");
         Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply,"Invalid prepared label was offered for manual application.");
@@ -179,7 +179,7 @@ internal static class ApplicatorCycleChecks {
         await Eventually(()=>line.Preparations==1);
         line.Request=false;
         line.UnitNumber=1886;line.ApplySequence=2;line.ApplyRequest=true;
-        await Eventually(()=>!f.State.LineBusy(UnitKind.Roll)&&f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
+        await Eventually(()=>!f.State.LineBusy(UnitKind.Roll)&&f.Repository.Jobs.Single().Stage==JobStage.Failed);
         Check(app.Applications==0&&line.Completions==0,"The mismatched label was applied.");
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
         var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
@@ -194,7 +194,8 @@ internal static class ApplicatorCycleChecks {
         await using var f=new Fixture(includeLines:true);f.Plcs[MarkerId.PalletSide2].NoLabelFailures=1;await f.Start();
         f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;f.State.SetRunning(true);
         await Eventually(()=>f.LinePlcs[UnitKind.Pallet].Rejections==1);
-        await Eventually(()=>f.Repository.Jobs.All(j=>j.Stage==JobStage.Uncertain));
+        await Eventually(()=>f.Repository.Jobs.Any(j=>j.Marker==MarkerId.PalletSide1&&j.Stage==JobStage.Failed)&&
+            f.Repository.Jobs.Any(j=>j.Marker==MarkerId.PalletSide2&&j.Stage==JobStage.Uncertain));
         Check(f.Repository.Jobs.Length==2&&f.Plcs.Values.All(p=>p.Applications==0)&&f.LinePlcs[UnitKind.Pallet].Completions==0&&f.LinePlcs[UnitKind.Pallet].Preparations==0,"One pallet side applied before both sides were prepared.");
     }
     public static async Task PalletLabelLostDuringPreparation() {

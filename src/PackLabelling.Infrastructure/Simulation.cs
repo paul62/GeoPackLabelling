@@ -46,11 +46,13 @@ public sealed class SimulationPlc(PlcOptions options,ApplicatorParameters? param
     }
     public void PrintCompleted() {lock(_gate){if(_cycle.Step==ApplicatorStep.Printing)_label=true;}}
     public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):area==1&&_second is not null?_second.ReadAsync(ct):throw new ArgumentException("Unknown simulation area.");
-    public Task WriteAsync(PlcCommand command,CancellationToken ct) {
-        if(command.Area==1&&_second is not null)return _second.WriteAsync(command with{Area=0},ct);
+    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>WriteAsync(command,null,ct);
+    public Task WriteAsync(PlcCommand command,Action? beforeCommit,CancellationToken ct) {
+        if(command.Area==1&&_second is not null)return _second.WriteAsync(command with{Area=0},beforeCommit,ct);
         ct.ThrowIfCancellationRequested();lock(_gate) {
             if(_closed)throw new IOException("Simulated connection closed.");
             if(command.ExpectedRunEpoch!=1)throw new IOException("Simulated PLC rejected a stale RunEpoch.");
+            beforeCommit?.Invoke();
             var now=DateTimeOffset.UtcNow;
             if(IsLine) {
                 if(command.Code==PlcCommandCode.Prepared&&command.RequestSequence==_request&&_offered)_preparedNotice=true;

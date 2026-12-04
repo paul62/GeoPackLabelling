@@ -29,6 +29,13 @@ public interface IPlcTransport : IAsyncDisposable {
     Task<PlcFrame> ReadAsync(CancellationToken ct);
     Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):throw new NotSupportedException("Вторая область линии не настроена.");
     Task WriteAsync(PlcCommand command, CancellationToken ct);
+    // Called at the last point before the command can be accepted by the PLC.
+    // A transport without a commit protocol must treat the whole write as ambiguous.
+    Task WriteAsync(PlcCommand command, Action? beforeCommit, CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
+        beforeCommit?.Invoke();
+        return WriteAsync(command,ct);
+    }
     Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct)=>throw new NotSupportedException("Передача состояния ПК не поддерживается этим ПЛК.");
     void Abort();
     Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>throw new NotSupportedException("Сервисные выходы не поддерживаются этим ПЛК.");
