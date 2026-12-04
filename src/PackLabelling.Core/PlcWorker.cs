@@ -5,7 +5,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, RuntimeState state) : BackgroundService {
-    private sealed record WriteItem(PlcCommand? Command,string? OutputName,bool OutputState,PlcPermit Permit,CancellationToken Token,TaskCompletionSource Completion);
+    private sealed record WriteItem(PlcCommand? Command,string? OutputName,bool OutputState,PlcPermit Permit,CancellationToken Token,TaskCompletionSource Completion,Action? BeforeCommit=null);
     private readonly PlcLivenessMonitor _liveness=new(options,state.Clock);
     private readonly PlcLivenessMonitor _secondLiveness=new(options,state.Clock);
     private string LogicalId(byte area)=>area==0?Id:PlcAreas.HasSecond(options)&&area==1?PlcAreas.SecondId(Id):throw new ArgumentException("Unknown PLC area.");
@@ -13,12 +13,12 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
         SingleReader=true, FullMode=BoundedChannelFullMode.Wait
     });
     public string Id => options.Id;
-    public async Task WriteAsync(PlcCommand command,CancellationToken ct,PlcPermit? expected=null) {
+    public async Task WriteAsync(PlcCommand command,CancellationToken ct,PlcPermit? expected=null,Action? beforeCommit=null) {
         var permit=state.RequirePlc(LogicalId(command.Area),expected?.Generation,expected?.Frame.RunEpoch);
         if(command.ExpectedRunEpoch!=0&&command.ExpectedRunEpoch!=permit.Frame.RunEpoch)
             throw new IOException($"ПЛК {Id}: изменился номер запуска.");
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _commands.Writer.WriteAsync(new(command with {ExpectedRunEpoch=permit.Frame.RunEpoch},null,false,permit,ct,completion),ct);
+        await _commands.Writer.WriteAsync(new(command with {ExpectedRunEpoch=permit.Frame.RunEpoch},null,false,permit,ct,completion,beforeCommit),ct);
         await completion.Task.WaitAsync(ct);
     }
     public async Task SetServiceOutputAsync(string name,bool active,CancellationToken ct) {
@@ -84,7 +84,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                                         continue;
                                     }
                                     await IoAsync(ct=>transport.SetServiceOutputAsync(output,item.OutputState,ct),transport,linked.Token);
-                                } else await IoAsync(ct=>transport.WriteAsync(item.Command!,ct),transport,linked.Token);
+                                } else await IoAsync(ct=>transport.WriteAsync(item.Command!,item.BeforeCommit,ct),transport,linked.Token);
                                 state.RequirePlc(LogicalId(item.Command?.Area??0),item.Permit.Generation,item.Permit.Frame.RunEpoch);
                                 item.Completion.TrySetResult();
                             } catch(Exception ex) { item.Completion.TrySetException(ex); throw; }
@@ -136,10 +136,10 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
 }
 public sealed class PlcBus(IEnumerable<PlcWorker> workers,RuntimeState state) {
     private readonly Dictionary<string,PlcWorker> _workers=workers.ToDictionary(w=>w.Id);
-    public Task WriteAsync(string id,PlcCommand command,CancellationToken ct,PlcPermit? permit=null) {
-        if(_workers.TryGetValue(id,out var physical))return physical.WriteAsync(command,ct,permit);
+    public Task WriteAsync(string id,PlcCommand command,CancellationToken ct,PlcPermit? permit=null,Action? beforeCommit=null) {
+        if(_workers.TryGetValue(id,out var physical))return physical.WriteAsync(command,ct,permit,beforeCommit);
         const string suffix="/side-2";
-        if(id.EndsWith(suffix,StringComparison.Ordinal)&&_workers.TryGetValue(id[..^suffix.Length],out physical))return physical.WriteAsync(command with{Area=1},ct,permit);
+        if(id.EndsWith(suffix,StringComparison.Ordinal)&&_workers.TryGetValue(id[..^suffix.Length],out physical))return physical.WriteAsync(command with{Area=1},ct,permit,beforeCommit);
         throw new InvalidOperationException("Неизвестный канал ПЛК: "+id);
     }
     public Task SetServiceOutputAsync(string id,string output,bool active,CancellationToken ct)=>_workers[id].SetServiceOutputAsync(output,active,ct);

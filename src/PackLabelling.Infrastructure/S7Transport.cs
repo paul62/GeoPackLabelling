@@ -79,7 +79,12 @@ public sealed class S7Transport : IPlcTransport {
         }
     }
     public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area switch {0=>_protocol.ReadAsync(ct),1 when _second is not null=>_second.ReadAsync(ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
-    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>command.Area switch {0=>_protocol.WriteAsync(command,ct),1 when _second is not null=>_second.WriteAsync(command,ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
+    public Task WriteAsync(PlcCommand command,CancellationToken ct)=>WriteAsync(command,null,ct);
+    public Task WriteAsync(PlcCommand command,Action? beforeCommit,CancellationToken ct)=>command.Area switch {
+        0=>_protocol.WriteAsync(command,ct,beforeCommit),
+        1 when _second is not null=>_second.WriteAsync(command,ct,beforeCommit),
+        _=>throw new ArgumentException("Неизвестная область ПЛК.")
+    };
     public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct)=>status.Area switch {0=>_protocol.PublishPcStatusAsync(status,ct),1 when _second is not null=>_second.PublishPcStatusAsync(status,ct),_=>throw new ArgumentException("Неизвестная область ПЛК.")};
     public Task SetServiceOutputAsync(string name,bool active,CancellationToken ct)=>_protocol.SetServiceOutputAsync(name,active,ct);
     public Task<LabellerUdtValue> ReadLabellerSettingsAsync(CancellationToken ct)=>_protocol.ReadSettingsAsync(ct);

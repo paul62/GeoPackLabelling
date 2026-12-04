@@ -10,6 +10,8 @@ public sealed class RuntimeState {
     public BatchCoordinator? Batches {get;private set;}
     public void UseBatchCoordinator(BatchCoordinator value){lock(_gate){Batches=value;_revision++;}}
     private bool? _database;
+    internal bool DatabaseAvailable {get{lock(_gate)return _database==true;}}
+    internal ProductData SelectedProduct {get{lock(_gate)return _product;}}
     private const string RecoveryHold="Подтвердите результат нанесения.";
     private const string StartupHold="Подтвердите партию для запуска маркировки.";
     private readonly Dictionary<MarkerId,string> _automaticHolds=[];
@@ -211,27 +213,26 @@ public sealed class RuntimeState {
         if(_markers[marker].Error is not null)return "Проверьте результат и сбросьте ошибку аппликатора.";
         return null;
     }
-    private string? EquipmentBlockReason(MarkerId marker,bool waitForFirstPrinterProbe=false) {
+    private string? EquipmentBlockReason(MarkerId marker) {
         var plcs=_plcs.Values.Where(p=>MarkerFor(p.Role)==marker).ToArray();
         if(plcs.Length==0)return "ПЛК для маркировки не настроены.";
         foreach(var plc in plcs) {
             string role=DeviceAvailabilityText.Role(plc.Role);
             if(!plc.CanCommand)return $"{role} ({plc.Id}) · нет связи.";
             if(_frames.TryGetValue(plc.Id,out var frame)&&frame.Fault)
-                return _options.Markers.Any(m=>m.ApplicatorPlcId==plc.Id)&&
-                    frame.FaultCode is (ApplicatorFault.PcLinkUnstable or ApplicatorFault.NoMarkingObject)
+                return _options.Markers.Any(m=>m.ApplicatorPlcId==plc.Id)
                     ?$"{role} · {ApplicatorAlarms.Text(frame.FaultCode)}."
                     :$"{role} · авария {(ushort)frame.FaultCode}.";
         }
-        return PrinterBlockReason(marker,waitForFirstPrinterProbe);
+        return PrinterBlockReason(marker);
     }
-    private string? PrinterBlockReason(MarkerId marker,bool waitForFirstProbe=false) {
+    private string? PrinterBlockReason(MarkerId marker) {
         var configured=_options.Markers.FirstOrDefault(m=>m.Id==marker);
         if(_options.Simulation||configured is null)return null;
         if(configured.Transport=="WindowsDriver")
             return string.IsNullOrWhiteSpace(configured.WindowsPrinterName)?"Выберите очередь принтера.":null;
         var printer=AvailabilityView(NetworkDeviceKind.Printer,marker.ToString());
-        if(printer is {Status:DeviceProbeStatus.Reachable}||(waitForFirstProbe&&printer is {Status:DeviceProbeStatus.Unknown,CheckedUtc:null}))return null;
+        if(printer is {Status:DeviceProbeStatus.Reachable})return null;
         return "Принтер недоступен.";
     }
     public void RequirePrinter(MarkerId marker) {
@@ -239,7 +240,6 @@ public sealed class RuntimeState {
             if(PrinterBlockReason(marker) is {} reason)throw new IOException(reason);
         }
     }
-    public string? EquipmentIssue(MarkerId marker){lock(_gate){ExpirePlcs();return EquipmentBlockReason(marker,waitForFirstPrinterProbe:true);}}
     private bool AutomaticModeReady(UnitKind kind) {
         var active=MarkersFor(kind).Where(marker=>_marking.IsEnabled(marker)&&
             _plcs.Values.Any(plc=>MarkerFor(plc.Role)==marker)).ToArray();
@@ -344,11 +344,19 @@ public sealed class RuntimeState {
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
-    public IDisposable? TryBeginLine(UnitKind kind,MarkerId? marker=null,bool automatic=false,bool bypass=false,bool frozenContinuation=false) {
+    public IDisposable? TryBeginLine(UnitKind kind,MarkerId? marker=null,bool automatic=false,bool bypass=false,bool frozenContinuation=false) =>
+        TryBeginLine(kind,out _,marker,automatic,bypass,frozenContinuation);
+
+    internal IDisposable? TryBeginLine(UnitKind kind,out string? blocker,MarkerId? marker=null,bool automatic=false,bool bypass=false,bool frozenContinuation=false) {
         lock(_gate) {
+            blocker=null;
             bool enabled=marker is {} side?_marking.IsEnabled(side):Enabled(kind);
-            string? blocked=automatic?(marker is {} target?AutomaticBlockReason(target,ignoreBatch:frozenContinuation):AutomaticBlockReason(kind,ignoreBatch:frozenContinuation)):null;
-            if(_serviceWrites>0||ConfigurationBlocked||SettingsRestartPending||enabled==bypass||blocked is not null)return null;
+            if(SettingsRestartPending||enabled==bypass)return null;
+            if(automatic) {
+                ExpirePlcs();
+                blocker=marker is {} target?AutomaticBlockReason(target,ignoreBatch:frozenContinuation):AutomaticBlockReason(kind,ignoreBatch:frozenContinuation);
+                if(blocker is not null)return null;
+            } else if(_serviceWrites>0||ConfigurationBlocked)return null;
             if(marker is {} id) {
                 if(_lineMarkers.Contains(id)||_pendingDisable.Contains(id)||_markers[id].Busy||_markers[id].CanApply)return null;
                 _lineMarkers.Add(id);
@@ -623,7 +631,7 @@ public sealed class RuntimeState {
         if(_database==false)problems.Add(new("local-sql","Нет связи с локальной SQL-базой."));
         foreach(var line in _plcs.Values.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line)) {
             var marker=MarkerFor(line.Role);
-            if(!_marking.IsEnabled(marker)||!_frames.TryGetValue(line.Id,out var request)||!request.Request)continue;
+            if(!_marking.IsEnabled(marker)||_lineFailures.ContainsKey(line.Id)||!_frames.TryGetValue(line.Id,out var request)||!request.Request)continue;
             string? reason=request.RequestSequence==0?"Запрос без номера.":!ArticleProductionRepository.ValidEkn(request.ProductCode.Trim())?"Неверный EKN.":
                 request.Fault?(request.FaultCode==ApplicatorFault.None?"Авария линии.":ApplicatorAlarms.Text(request.FaultCode)):
                 _database!=true||_batchChanges.ContainsKey(line.Id)?null:AutomaticBlockReason(marker);

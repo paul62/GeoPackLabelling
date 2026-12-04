@@ -71,6 +71,13 @@ internal static class S7ProtocolChecks {
         await using var client=new S7Transport(S7Checks.Options(),cancelled);await client.ConnectAsync(default);
         cancelled.AfterWrite=()=>stop.Cancel();await Reject(()=>client.WriteAsync(new(PlcCommandCode.Apply,42,ExpectedRunEpoch:7),stop.Token));
         Check(cancelled.Writes.Count==1&&cancelled.Aborted,"Cancellation committed a partial S7 command.");
+        for(int phase=1;phase<=3;phase++) {
+            var data=new S7Checks.Memory{FailWrite=phase};await using var transport=new S7Transport(S7Checks.Options(),data);
+            await transport.ConnectAsync(default);
+            bool commitStarted=false;
+            await Reject(()=>transport.WriteAsync(new(PlcCommandCode.Apply,42,ExpectedRunEpoch:7),()=>commitStarted=true,default));
+            Check(commitStarted==(phase==3)&&data.Writes.Count==phase,"S7 reported a possible commit at the wrong write phase.");
+        }
     }
     public static async Task ManualGuardsAndConfiguration() {
         var data=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);

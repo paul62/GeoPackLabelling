@@ -31,6 +31,31 @@ internal static class ApplicationRecoveryChecks {
             Check(failures==1?pending.Length==0:pending.Length==1&&pending[0].Attempts==2,"Wrong recovery prompt state.");
         }
     }
+    public static async Task ApplyDelivery() {
+        foreach(bool commitSent in new[]{false,true}) {
+            await using var f=new Fixture(includeLines:true,recoveries:true);
+            var line=f.LinePlcs[UnitKind.Roll];
+            var plc=f.Plcs[MarkerId.Roll];
+            line.ApplyRequest=true;
+            plc.FailBeforeApplyCommit=!commitSent;
+            plc.LoseApplyAcknowledgement=commitSent;
+            await f.Start();
+            f.State.SetMarking(UnitKind.Pallet,false);
+            f.State.SetDatabase(true);
+            f.State.SetRunning(true);
+            var expected=commitSent?JobStage.Uncertain:JobStage.Failed;
+            using var timeout=new CancellationTokenSource(6000);
+            while(f.Repository.Jobs.SingleOrDefault()?.Stage!=expected||f.State.LineBusy(UnitKind.Roll))
+                await Task.Delay(20,timeout.Token);
+            var recoveries=await f.Repository.ReadRollRecoveriesAsync(default);
+            var lineOptions=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine);
+            var request=await f.Repository.AcceptRequestAsync($"{lineOptions.Id}/{lineOptions.SequenceEpoch}/1",default);
+            Check(plc.Applications==(commitSent?1:0)&&line.Completions==0,"A failed write confirmed or repeated the application.");
+            Check(recoveries.Length==(commitSent?1:0),"The operator was asked about an unsent application, or a lost response went unnoticed.");
+            Check(request.Stage==(commitSent?RequestStage.Uncertain:RequestStage.Faulted),"The line did not retain the correct result.");
+            Check(line.Rejections==(commitSent?0:1),"The line received the wrong failure response.");
+        }
+    }
     public static async Task PalletSides() {
         foreach(var id in new[]{MarkerId.PalletSide1,MarkerId.PalletSide2}) {
             await using var f=new Fixture(recoveries:true);f.Plcs[id].ApplyFailures=1;await f.Start();
