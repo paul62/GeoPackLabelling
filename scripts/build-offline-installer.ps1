@@ -77,7 +77,7 @@ $metadata=[ordered]@{Tag=$spec.tag;Commit=$info.Commit;InstallerCommit=$env:GITH
 Remove-Item -LiteralPath (Join-Path $payload 'SHA256SUMS.txt')
 $manifest=Get-ChildItem -LiteralPath $payload -File -Recurse|Sort-Object FullName|ForEach-Object {
     $relative=$_.FullName.Substring($payload.Length+1).Replace('\','/')
-    '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$relative
+    '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$relative
 }
 [IO.File]::WriteAllLines((Join-Path $payload 'SHA256SUMS.txt'),[string[]]$manifest,[Text.UTF8Encoding]::new($false))
 $exe=Join-Path $output ('PackLabelling-'+$spec.tag+'-Setup-x64.exe')
