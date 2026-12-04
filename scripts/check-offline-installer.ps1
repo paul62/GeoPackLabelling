@@ -81,9 +81,12 @@ try {
     $custom=[guid]::NewGuid().ToString('N')
     $config|Add-Member NoteProperty InstallerPreserveTest $custom
     [IO.File]::WriteAllText($configPath,($config|ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))
-    $key='HKLM:\SOFTWARE\PackLabelling\Configuration'
+    $appKey='HKLM:\SOFTWARE\PackLabelling'
+    $key=Join-Path $appKey 'Configuration'
     New-Item -Path $key -Force|Out-Null
-    New-ItemProperty -Path $key -Name InstallerPreserveTest -Value $custom -Force|Out-Null
+    foreach($registryKey in @($appKey,$key)){
+        New-ItemProperty -Path $registryKey -Name InstallerPreserveTest -Value $custom -Force|Out-Null
+    }
     $binary=(Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'").PathName
     Stop-Service 'PackLabelling.Equipment'
     Write-Host 'Updating a station with a stopped service.'
@@ -98,6 +101,9 @@ try {
     $after=Get-Content $credentialPath -Raw|ConvertFrom-Json
     $config=Get-Content $configPath -Raw|ConvertFrom-Json
     if($after.Password -cne $before.Password -or $config.InstallerPreserveTest -cne $custom -or $config.StationId -ne $before.StationId){throw 'Repeat setup changed password, station or custom configuration.'}
+    foreach($registryKey in @($appKey,$key)){
+        if((Get-ItemPropertyValue -Path $registryKey -Name InstallerPreserveTest) -cne $custom){throw 'Repeat setup changed existing station registry settings.'}
+    }
     $next=Scalar "IF (SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve')<>1 THROW 51000,'Installer lost history.',1; SELECT NEXT VALUE FOR marking.job_sequence;"
     if($next -le $sequence){throw 'Installer reset the sequence.'}
     $uninstaller=Join-Path $target 'Uninstall.exe'
@@ -106,8 +112,10 @@ try {
     if($p.ExitCode -ne 0){throw 'Uninstaller failed.'}
     if(Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue){throw 'Uninstaller left the application service registered.'}
     if(!(Get-Service 'MSSQL$PACKLABELLING' -ErrorAction SilentlyContinue) -or !(Test-Path $credentialPath) -or !(Test-Path $configPath)){throw 'Uninstaller removed database engine or protected configuration.'}
-    if((Get-Content -LiteralPath $testTemplate -Raw) -cne 'keep' -or
-        (Get-ItemPropertyValue -Path $key -Name InstallerPreserveTest) -cne $custom){throw 'Uninstaller removed station registry settings or shared templates.'}
+    if((Get-Content -LiteralPath $testTemplate -Raw) -cne 'keep'){throw 'Uninstaller removed shared templates.'}
+    foreach($registryKey in @($appKey,$key)){
+        if((Get-ItemPropertyValue -Path $registryKey -Name InstallerPreserveTest) -cne $custom){throw 'Uninstaller removed station registry settings.'}
+    }
     if((Scalar "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve'") -ne 1){throw 'Uninstaller removed local history.'}
     Write-Host 'Reinstalling on the existing SQL Express instance.'
     Run-Installer

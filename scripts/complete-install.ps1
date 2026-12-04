@@ -201,8 +201,7 @@ try {
             }while($true)
             if(!$useExistingConfiguration -and $snapshot.running){throw 'A new station started automatic marking before configuration.'}
         }
-        New-Item -Path 'HKLM:\SOFTWARE\PackLabelling' -Force|Out-Null
-        New-ItemProperty -Path 'HKLM:\SOFTWARE\PackLabelling' -Name StationId -Value $state.StationId -PropertyType String -Force|Out-Null
+        [Microsoft.Win32.Registry]::SetValue('HKEY_LOCAL_MACHINE\SOFTWARE\PackLabelling','StationId',$state.StationId,[Microsoft.Win32.RegistryValueKind]::String)
         $state.Completed=$true;Write-State $state
         [IO.File]::WriteAllText((Join-Path $work 'installed.json'),([ordered]@{Status='Succeeded';Commit=(Get-Content (Join-Path $root 'build-info.json') -Raw|ConvertFrom-Json).Commit;StationId=$state.StationId;RebootRequired=$reboot;Config=(Join-Path $root 'Service/LocalConfig/appsettings.Local.json')}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
         Write-Host 'PASS: application, existing SQL Server Express database, restricted SQL login, equipment service and IPC are ready.'
