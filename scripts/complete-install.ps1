@@ -75,7 +75,7 @@ function Get-LocalConfiguration {
     return $null
 }
 function Get-ConfiguredPipe {
-    $name=Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\PackLabelling' -Name PipeName -ErrorAction SilentlyContinue
+    $name=[Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\PackLabelling','PipeName',$null)
     if(!$name){$name=(Get-LocalConfiguration).PipeName}
     if(!$name){$name='PackLabelling.Equipment'}
     return $name
@@ -117,12 +117,12 @@ try {
         }
         $config=Get-LocalConfiguration
         $station=$StationId.ToLowerInvariant()
-        $registered=[bool](Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\PackLabelling\Configuration' -Name Active -ErrorAction SilentlyContinue)
+        $registered=[bool]([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\PackLabelling\Configuration','Active',$null))
         $hasLocalConfig=(Test-Path -LiteralPath (Join-Path $root 'Service/LocalConfig/appsettings.Local.json')) -and
             ![string]::IsNullOrWhiteSpace($config.LocalSqlConnectionString)
         if($hasLocalConfig -and $config.StationId){$station=$config.StationId}
         elseif($registered){
-            $savedStation=Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\PackLabelling' -Name StationId -ErrorAction SilentlyContinue
+            $savedStation=[Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\PackLabelling','StationId',$null)
             if($savedStation){$station=$savedStation}
         }
         if($station -cnotmatch '^[a-z0-9_.-]{1,64}$'){throw 'Invalid station identifier.'}

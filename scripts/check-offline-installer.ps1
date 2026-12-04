@@ -53,6 +53,7 @@ try {
     try {Run-Installer -ExpectedExit 2} finally {$mutex.Dispose()}
     $denied=Start-Process -FilePath $exe.FullName -ArgumentList @('/S',('/D='+$target)) -Wait -PassThru
     if($denied.ExitCode -ne 2 -or (Test-Path $target)){throw 'Silent install without SQL license acceptance was not rejected before changes.'}
+    Write-Host 'Installing a fresh station from the embedded SQL Express media.'
     Run-Installer
     if((Get-Service 'PackLabelling.Equipment').Status -ne 'Running'){throw 'Installed equipment service is not running.'}
     $configPath=Join-Path $target 'Service/LocalConfig/appsettings.Local.json'
@@ -85,11 +86,13 @@ try {
     New-ItemProperty -Path $key -Name InstallerPreserveTest -Value $custom -Force|Out-Null
     $binary=(Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'").PathName
     Stop-Service 'PackLabelling.Equipment'
+    Write-Host 'Updating a station with a stopped service.'
     Run-Installer
     $registered=Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'"
     if($registered.State -ne 'Stopped' -or $registered.PathName -cne $binary){throw 'Upgrade changed the state or registration of the installed service.'}
     Start-Service 'PackLabelling.Equipment'
     [void](Wait-Snapshot {param($s) $s.databaseConnected})
+    Write-Host 'Updating a station with a running service.'
     Run-Installer
     [void](Wait-Snapshot {param($s) $s.databaseConnected})
     $after=Get-Content $credentialPath -Raw|ConvertFrom-Json
@@ -98,6 +101,7 @@ try {
     $next=Scalar "IF (SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve')<>1 THROW 51000,'Installer lost history.',1; SELECT NEXT VALUE FOR marking.job_sequence;"
     if($next -le $sequence){throw 'Installer reset the sequence.'}
     $uninstaller=Join-Path $target 'Uninstall.exe'
+    Write-Host 'Removing the application and checking retained data.'
     $p=Start-Process -FilePath $uninstaller -ArgumentList @('/S',('_?='+$target)) -Wait -PassThru
     if($p.ExitCode -ne 0){throw 'Uninstaller failed.'}
     if(Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue){throw 'Uninstaller left the application service registered.'}
@@ -105,6 +109,7 @@ try {
     if((Get-Content -LiteralPath $testTemplate -Raw) -cne 'keep' -or
         (Get-ItemPropertyValue -Path $key -Name InstallerPreserveTest) -cne $custom){throw 'Uninstaller removed station registry settings or shared templates.'}
     if((Scalar "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve'") -ne 1){throw 'Uninstaller removed local history.'}
+    Write-Host 'Reinstalling on the existing SQL Express instance.'
     Run-Installer
     [void](Wait-Snapshot {param($s) $s.databaseConnected})
     if((Get-Content $credentialPath -Raw|ConvertFrom-Json).Password -cne $before.Password){throw 'Reinstall changed the existing SQL login password.'}
