@@ -1,6 +1,6 @@
 # PackLabelling
 
-Актуальный выпуск — PackLabelling v0.3.38 для Windows x64. [Скачать программу и проект Visual Studio](https://github.com/paul62/PackLabelling-CSharp/releases/tag/v0.3.38) · [Изменения](docs/release-v0.3.38.md)
+Актуальный выпуск — PackLabelling v0.3.39 для Windows x64. [Скачать программу и проект Visual Studio](https://github.com/paul62/PackLabelling-CSharp/releases/tag/v0.3.39) · [Изменения](docs/release-v0.3.39.md)
 
 Windows x64: операторский интерфейс с вкладками, фоновая служба оборудования, маркировка рулона и двух сторон поддона. Каждый физический ПЛК и принтер обслуживается отдельным последовательным обработчиком; интерфейс взаимодействует со службой через IPC.
 
