@@ -1,0 +1,64 @@
+name: PackLabelling v0.3.39 offline installer
+on:
+  push:
+    branches: [installer/v0.3.39]
+concurrency:
+  group: offline-installer-v0.3.39
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  installer:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      APP_COMMIT: 4d3def5461ac37ab442f094295171ea8515b033f
+      APP_ZIP_SHA256: 5b33f49ddb5c30fe5df0b848f45aeb39d51ca62046b0d2aa5ac1bc37cfa5e1a2
+      RELEASE_TAG: v0.3.39
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Get the exact released Windows application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive="PackLabelling-$env:RELEASE_TAG-Windows-x64.zip"
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $archive
+          if ($LASTEXITCODE -ne 0) {throw 'Cannot download the released Windows package.'}
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APP_ZIP_SHA256) {throw 'Unexpected Windows package digest.'}
+          Expand-Archive -LiteralPath $archive -DestinationPath artifacts/Windows-x64
+          $info=Get-Content artifacts/Windows-x64/build-info.json -Raw|ConvertFrom-Json
+          if ($info.Commit -cne $env:APP_COMMIT -or !$info.SelfContained -or $info.Platform -ne 'win-x64') {throw 'Unexpected application provenance.'}
+      - name: Build a single EXE with signed SQL Server Express media
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-offline-installer.ps1
+      - name: Test offline installation, upgrade and removal on Windows
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-offline-installer.ps1 -InstallerDirectory artifacts/Installer -ApplicationCommit $env:APP_COMMIT
+      - name: Show setup logs if testing fails
+        if: failure()
+        run: |
+          $logs=Join-Path $env:ProgramData 'PackLabelling/Installer'
+          if (Test-Path $logs) {
+              Get-ChildItem -LiteralPath $logs -File -Recurse -Filter '*.log' |
+                  Sort-Object LastWriteTime -Descending | Select-Object -First 4 |
+                  ForEach-Object { Write-Host $_.Name; Get-Content -LiteralPath $_.FullName -Tail 35 }
+          }
+          Get-ChildItem -Path "$env:ProgramFiles/Microsoft SQL Server/*/Setup Bootstrap/Log/Summary.txt" -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 60 }
+      - name: Attach the verified installer to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup="artifacts/Installer/PackLabelling-$env:RELEASE_TAG-Setup-x64.exe"
+          $hash=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          $check=Get-Content artifacts/Installer/installer-test-summary.json -Raw|ConvertFrom-Json
+          if (!$check.Passed -or $check.Commit -cne $env:APP_COMMIT -or $check.InstallerCommit -cne $env:GITHUB_SHA -or $check.SetupSha256 -cne $hash) {throw 'Installation validation receipt is missing or does not match.'}
+          $tagCommit=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" --jq .object.sha
+          if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $env:APP_COMMIT) {throw 'The release tag no longer points at the packaged application.'}
+          $pub=gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft,assets|ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $pub.isDraft -or ($pub.assets|Where-Object {$_.name -eq (Split-Path -Leaf $setup)})) {throw 'Expected the original published release without an installer.'}
+          gh release upload $env:RELEASE_TAG $setup "$setup.sha256" "$setup.build.json" artifacts/Installer/installer-test-summary.json --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) {throw 'Installer upload failed.'}

@@ -52,9 +52,9 @@ Page custom StationPage StationLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_NOAUTOCLOSE
 !ifdef EXTERNAL_SQL
-!define MUI_FINISHPAGE_TEXT "PackLabelling и локальная БД настроены на существующем SQL Server Express.$\r$\n$\r$\nПервый запуск работает в имитации и паузе. До производства требуется испытание ПЛК, принтеров и этикеток.$\r$\n$\r$\nПароль SQL хранится в Service\LocalConfig\database-credentials.json (только администраторы)."
+!define MUI_FINISHPAGE_TEXT "PackLabelling и локальная БД готовы.$\r$\n$\r$\nДля новой станции настройте связь с ПЛК, очереди принтеров и подключение к 1С."
 !else
-!define MUI_FINISHPAGE_TEXT "Программа, локальная база и служба оборудования настроены.$\r$\n$\r$\nПервый запуск работает в имитации. До производственной работы настройте связь с ПЛК, принтерами и ERP.$\r$\n$\r$\nДанные подключения SQL доступны администратору в Service\LocalConfig\database-credentials.json внутри папки установки."
+!define MUI_FINISHPAGE_TEXT "PackLabelling, служба оборудования и локальная база готовы.$\r$\n$\r$\nДля новой станции настройте связь с ПЛК, очереди принтеров и подключение к 1С."
 !endif
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -227,7 +227,6 @@ Section "Uninstall"
   Delete "$DESKTOP\PackLabelling.lnk"
   RMDir /r "$SMPROGRAMS\PackLabelling"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackLabelling"
-  DeleteRegKey HKLM "Software\PackLabelling"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

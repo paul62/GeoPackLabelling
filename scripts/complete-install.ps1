@@ -27,7 +27,7 @@ function Protect-Directory([string]$Directory){
         $identity=[Security.Principal.SecurityIdentifier]::new($sid)
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity,'FullControl','ContainerInherit, ObjectInherit','None','Allow'))
     }
-    Set-Acl -LiteralPath $Directory -AclObject $acl
+    [IO.Directory]::SetAccessControl($Directory,$acl)
 }
 $stateBase=Join-Path $env:ProgramData 'PackLabelling/Installer'
 Protect-Directory $stateBase
@@ -42,7 +42,6 @@ function Get-AppService {
     if($s){
         $expected='"'+(Join-Path $root 'Service/PackLabelling.Service.exe')+'"'
         if(!$s.PathName.StartsWith($expected,[StringComparison]::OrdinalIgnoreCase)){throw 'The registered equipment service belongs to another directory.'}
-        if($s.StartName -notin @('LocalSystem','NT AUTHORITY\SYSTEM')){throw 'The existing service uses a custom account. Update it manually with its administrator.'}
     }
     return $s
 }
@@ -72,11 +71,15 @@ function Get-LocalConfiguration {
     if(Test-Path -LiteralPath $p){return Get-Content -LiteralPath $p -Raw|ConvertFrom-Json}
     return $null
 }
+function Get-ConfiguredPipe {
+    $name=Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\PackLabelling' -Name PipeName -ErrorAction SilentlyContinue
+    if(!$name){$name=(Get-LocalConfiguration).PipeName}
+    if(!$name){$name='PackLabelling.Equipment'}
+    return $name
+}
 function Assert-IdleService($Service){
     if($Service -and $Service.State -eq 'Running'){
-        $config=Get-LocalConfiguration
-        if(!$config -or !$config.PipeName){throw 'Cannot determine the running equipment service state.'}
-        $snapshot=Read-PipeSnapshot $config.PipeName
+        $snapshot=Read-PipeSnapshot (Get-ConfiguredPipe)
         if($snapshot.running -or ($snapshot.markers|Where-Object {$_.busy -or $_.canApply}) -or ($snapshot.marking -and (!$snapshot.marking.rollCanChange -or !$snapshot.marking.palletCanChange))){throw 'Pause marking and finish or reconcile all pending printed products before installation.'}
     }
 }
@@ -111,7 +114,14 @@ try {
         }
         $config=Get-LocalConfiguration
         $station=$StationId.ToLowerInvariant()
-        if((Test-Path (Join-Path $root 'Service/LocalConfig/appsettings.Local.json')) -and $config.StationId){$station=$config.StationId}
+        $registered=[bool](Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\PackLabelling\Configuration' -Name Active -ErrorAction SilentlyContinue)
+        $hasLocalConfig=(Test-Path -LiteralPath (Join-Path $root 'Service/LocalConfig/appsettings.Local.json')) -and
+            ![string]::IsNullOrWhiteSpace($config.LocalSqlConnectionString)
+        if($hasLocalConfig -and $config.StationId){$station=$config.StationId}
+        elseif($registered){
+            $savedStation=Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\PackLabelling' -Name StationId -ErrorAction SilentlyContinue
+            if($savedStation){$station=$savedStation}
+        }
         if($station -cnotmatch '^[a-z0-9_.-]{1,64}$'){throw 'Invalid station identifier.'}
         $backup=''
         if(Test-Path (Join-Path $root 'Service/PackLabelling.Service.exe')){
@@ -122,7 +132,7 @@ try {
             $unknown=Get-ChildItem -LiteralPath $root -File -Recurse -Force|Where-Object {!$_.FullName.StartsWith($preserved,[StringComparison]::OrdinalIgnoreCase) -and $_.FullName -ne (Join-Path $root 'Uninstall.exe')}
             if($unknown -and !(Test-Path (Join-Path $work 'installed.json'))){throw 'Choose an empty folder or the existing PackLabelling installation.'}
         }
-        $state=[ordered]@{InstallDirectory=$root;StationId=$station;HadService=[bool]$s;WasRunning=[bool]($s -and $s.State -eq 'Running');PreviousBinaryPath=if($s){$s.PathName}else{''};Backup=$backup;BackupComplete=$false;Completed=$false}
+        $state=[ordered]@{InstallDirectory=$root;StationId=$station;HadService=[bool]$s;WasRunning=[bool]($s -and $s.State -eq 'Running');PreviousBinaryPath=if($s){$s.PathName}else{''};HadRegisteredSettings=$registered;HadLocalConfig=$hasLocalConfig;Backup=$backup;BackupComplete=$false;Completed=$false}
         Write-State $state
         try {
             Stop-AppService
@@ -141,7 +151,9 @@ try {
         if($ExistingSqlOnly -and !(Get-Service 'MSSQL$PACKLABELLING' -ErrorAction SilentlyContinue)){
             throw 'Install SQL Server Express (named instance PACKLABELLING) separately before PackLabelling.'
         }
-        if(!$ExistingSqlOnly -and !(Get-Service 'MSSQL$PACKLABELLING' -ErrorAction SilentlyContinue)){
+        $sqlService=Get-Service 'MSSQL$PACKLABELLING' -ErrorAction SilentlyContinue
+        $useExistingConfiguration=$state.HadRegisteredSettings -or ($state.HadLocalConfig -and ($state.HadService -or $sqlService))
+        if(!$ExistingSqlOnly -and !$useExistingConfiguration -and !$sqlService){
             $mediaInfo=Get-Content -LiteralPath (Join-Path $root 'installer-media.json') -Raw|ConvertFrom-Json
             if(!$SqlMediaPath -or !(Test-Path -LiteralPath $SqlMediaPath)){throw 'Embedded SQL Server media is missing.'}
             if((Get-FileHash -LiteralPath $SqlMediaPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $mediaInfo.SqlSha256){throw 'Embedded SQL Server media checksum mismatch.'}
@@ -154,29 +166,38 @@ try {
             $reboot=@($result) -contains 3010
             if($reboot){Write-Host 'SQL Server requires a restart. Restart Windows and run this same installer again.';Stop-Transcript|Out-Null;exit 3011}
         }
-        $sqlService=Get-Service 'MSSQL$PACKLABELLING' -ErrorAction Stop
-        if($sqlService.Status -ne 'Running'){
-            Start-Service -Name 'MSSQL$PACKLABELLING'
-            (Get-Service 'MSSQL$PACKLABELLING').WaitForStatus('Running',[TimeSpan]::FromSeconds(50))
+        if(!$useExistingConfiguration){
+            $sqlService=Get-Service 'MSSQL$PACKLABELLING' -ErrorAction Stop
+            if($sqlService.Status -ne 'Running'){
+                Start-Service -Name $sqlService.Name
+                $sqlService.WaitForStatus('Running',[TimeSpan]::FromSeconds(50))
+            }
+            & (Join-Path $root 'scripts/setup-local-db.ps1') -StationId $state.StationId -EnableSqlAuthentication
         }
-        $parameters=@{StationId=$state.StationId;EnableSqlAuthentication=$true}
-        & (Join-Path $root 'scripts/setup-local-db.ps1') @parameters
+        & (Join-Path $root 'scripts/install-label-fonts.ps1') -SourceDirectory (Join-Path $root 'Fonts')
         $exe=Join-Path $root 'Service/PackLabelling.Service.exe'
-        $binary='"'+$exe+'" --config "LocalConfig\appsettings.Local.json"'
         $s=Get-AppService
-        if(!$s){& (Join-Path $root 'scripts/install-service.ps1') -ExecutablePath $exe}
-        else {
-            $changed=Invoke-CimMethod -InputObject $s -MethodName Change -Arguments @{PathName=$binary;StartMode='Automatic';ServiceDependencies=[string[]]@('MSSQL$PACKLABELLING')}
-            if($changed.ReturnValue -ne 0){throw ('Service update failed: '+$changed.ReturnValue)}
+        if(!$s){
+            $configName=if(Test-Path (Join-Path $root 'Service/LocalConfig/appsettings.Local.json')){'LocalConfig\appsettings.Local.json'}else{'appsettings.json'}
+            & (Join-Path $root 'scripts/install-service.ps1') -ExecutablePath $exe -ConfigName $configName
         }
-        Invoke-Sc @('failure',$serviceName,'reset=','86400','actions=','restart/5000/restart/15000/restart/60000')
-        # Automatic admission requires an explicit checkbox off/on confirmation after each service start.
-        Start-Service -Name $serviceName
-        (Get-Service $serviceName).WaitForStatus('Running',[TimeSpan]::FromSeconds(40))
-        $config=Get-LocalConfiguration
-        $deadline=[DateTime]::UtcNow.AddSeconds(40)
-        do {try{$snapshot=Read-PipeSnapshot $config.PipeName;break}catch{if([DateTime]::UtcNow -ge $deadline){throw};Start-Sleep -Milliseconds 500}}while($true)
-        if($snapshot.running){throw 'Automatic admission must wait for checkbox confirmation after service startup.'}
+        else {
+            # The service path is unchanged. Keep its account, arguments, dependencies and start mode.
+            if(!$state.HadService){throw 'The equipment service was registered during setup.'}
+        }
+        if(!$state.HadService -or $state.WasRunning){
+            Start-Service -Name $serviceName
+            (Get-Service $serviceName).WaitForStatus('Running',[TimeSpan]::FromSeconds(40))
+            $pipeName=Get-ConfiguredPipe
+            $deadline=[DateTime]::UtcNow.AddSeconds(45)
+            do {
+                try{$snapshot=Read-PipeSnapshot $pipeName}catch{if([DateTime]::UtcNow -ge $deadline){throw};$snapshot=$null}
+                if($snapshot -and $snapshot.databaseConnected){break}
+                if([DateTime]::UtcNow -ge $deadline){throw 'The service did not connect to the local SQL database.'}
+                Start-Sleep -Milliseconds 500
+            }while($true)
+            if(!$useExistingConfiguration -and $snapshot.running){throw 'A new station started automatic marking before configuration.'}
+        }
         New-Item -Path 'HKLM:\SOFTWARE\PackLabelling' -Force|Out-Null
         New-ItemProperty -Path 'HKLM:\SOFTWARE\PackLabelling' -Name StationId -Value $state.StationId -PropertyType String -Force|Out-Null
         $state.Completed=$true;Write-State $state
@@ -189,7 +210,6 @@ try {
             Stop-AppService
             if($state.BackupComplete -and (Test-Path (Join-Path $state.Backup 'application'))){
                 Get-ChildItem -LiteralPath (Join-Path $state.Backup 'application') -Force|Copy-Item -Destination $root -Recurse -Force
-                if($state.HadService){$changed=Invoke-CimMethod -InputObject (Get-AppService) -MethodName Change -Arguments @{PathName=$state.PreviousBinaryPath};if($changed.ReturnValue -ne 0){throw 'Service rollback failed.'}}
             } elseif(!$state.HadService -and (Get-AppService)) {Invoke-Sc @('delete',$serviceName)}
             if($state.WasRunning){Start-Service -Name $serviceName}
             Write-Host 'Application recovery completed. SQL instance, database and protected configuration were preserved.'

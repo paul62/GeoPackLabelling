@@ -56,6 +56,8 @@ if(!$license){$license=Get-ChildItem -LiteralPath $extracted -Recurse -File|Wher
 if(!$license){$found=(Get-ChildItem -LiteralPath $extracted -Recurse -File|Where-Object {$_.Name -match '(?i)license'}|Select-Object -First 25 -ExpandProperty FullName)-join '; ';throw ('English SQL Express license terms were not found. Candidates: '+$found)}
 Write-Host ('Verified Microsoft SQL Server media '+$sqlVersion+'; license: '+$license.Name)
 $payload=Join-Path $work 'payload';Copy-Item -LiteralPath $package -Destination $payload -Recurse
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'complete-install.ps1') -Destination (Join-Path $payload 'scripts/complete-install.ps1') -Force
+Copy-Item -LiteralPath (Join-Path $root 'docs/offline-installer.md') -Destination (Join-Path $payload 'docs/offline-installer.md') -Force
 $licenseDir=Join-Path $payload 'licenses';New-Item -ItemType Directory $licenseDir|Out-Null
 Copy-Item -LiteralPath $license.FullName -Destination (Join-Path $licenseDir 'SQL-Server-Express-license.rtf')
 $notice=@'
@@ -70,7 +72,7 @@ PackLabelling, NSIS and SQL Server are separate products. NSIS contributors and 
 $spec=Get-Content (Join-Path $root 'release.json') -Raw|ConvertFrom-Json
 $info=Get-Content (Join-Path $payload 'build-info.json') -Raw|ConvertFrom-Json
 $sqlHash=(Get-FileHash -LiteralPath $media.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-$metadata=[ordered]@{Tag=$spec.tag;Commit=$info.Commit;SqlVersion=$sqlVersion;SqlSha256=$sqlHash;SqlDownloadSource=$sqlUrl;Compiler='NSIS 3.13';CompilerArchiveSha256=(Get-FileHash $nsisZip -Algorithm SHA256).Hash.ToLowerInvariant();Offline=$true}
+$metadata=[ordered]@{Tag=$spec.tag;Commit=$info.Commit;InstallerCommit=$env:GITHUB_SHA;SqlVersion=$sqlVersion;SqlSha256=$sqlHash;SqlDownloadSource=$sqlUrl;Compiler='NSIS 3.13';CompilerArchiveSha256=(Get-FileHash $nsisZip -Algorithm SHA256).Hash.ToLowerInvariant();Offline=$true}
 [IO.File]::WriteAllText((Join-Path $payload 'installer-media.json'),($metadata|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
 Remove-Item -LiteralPath (Join-Path $payload 'SHA256SUMS.txt')
 $manifest=Get-ChildItem -LiteralPath $payload -File -Recurse|Sort-Object FullName|ForEach-Object {

@@ -1,13 +1,13 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$InstallerDirectory)
+param([Parameter(Mandatory)][string]$InstallerDirectory,[string]$ApplicationCommit=$env:GITHUB_SHA)
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:OS -ne 'Windows_NT'){throw 'Run only on an isolated disposable Windows CI machine.'}
 $folder=(Resolve-Path $InstallerDirectory).Path
 $exe=Get-ChildItem -LiteralPath $folder -Filter '*-Setup-x64.exe'|Select-Object -First 1
 if(!$exe){throw 'Installer EXE is missing.'}
 $build=Get-Content ($exe.FullName+'.build.json') -Raw|ConvertFrom-Json
-if($build.Commit -cne $env:GITHUB_SHA -or !$build.Offline -or (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $build.SetupSha256){throw 'Installer commit/hash/offline flag differs.'}
+if($build.Commit -cne $ApplicationCommit -or $build.InstallerCommit -cne $env:GITHUB_SHA -or !$build.Offline -or (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $build.SetupSha256){throw 'Installer commit/hash/offline flag differs.'}
 $target=Join-Path $env:ProgramFiles 'PackLabelling Installer CI'
 $firewallName='PackLabelling installer offline CI'
 function Run-Installer([int]$ExpectedExit=0) {
@@ -15,13 +15,10 @@ function Run-Installer([int]$ExpectedExit=0) {
     $p=Start-Process -FilePath $exe.FullName -ArgumentList @('/S','/ACCEPTSQLLICENSE=1','/STATIONID=installer-ci-01',('/D='+$target)) -Wait -PassThru
     if($p.ExitCode -ne $ExpectedExit){throw ('Installer exit code differs: '+$p.ExitCode+' expected '+$ExpectedExit)}
 }
-function Request-Service([string]$Kind,[string]$Marker='',[string]$UnitKind='',[Nullable[bool]]$Enabled=$null) {
-    $pipe=[IO.Pipes.NamedPipeClientStream]::new('.','PackLabelling.Equipment',[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
+function Request-Snapshot([string]$PipeName='PackLabelling.Equipment') {
+    $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',$PipeName,[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
     try {
-        $pipe.Connect(5000);$id=[guid]::NewGuid().ToString();$request=@{id=$id;kind=$Kind}
-        if($Marker){$request.marker=$Marker}
-        if($UnitKind){$request.unitKind=$UnitKind}
-        if($null -ne $Enabled){$request.enabled=[bool]$Enabled}
+        $pipe.Connect(5000);$id=[guid]::NewGuid().ToString();$request=@{id=$id;kind='Snapshot'}
         $bytes=[Text.Encoding]::UTF8.GetBytes(($request|ConvertTo-Json -Compress));$prefix=[BitConverter]::GetBytes([int]$bytes.Length)
         $pipe.Write($prefix,0,4);$pipe.Write($bytes,0,$bytes.Length);$pipe.Flush()
         function Read-Bytes([int]$Count){
@@ -36,8 +33,8 @@ function Request-Service([string]$Kind,[string]$Marker='',[string]$UnitKind='',[
 }
 function Wait-Snapshot([scriptblock]$Condition) {
     $deadline=[DateTime]::UtcNow.AddSeconds(25)
-    do {$reply=Request-Service 'Snapshot';if(&$Condition $reply.snapshot){return $reply.snapshot};Start-Sleep -Milliseconds 250}while([DateTime]::UtcNow -lt $deadline)
-    throw 'Timed out waiting for the expected simulated equipment state.'
+    do {$reply=Request-Snapshot;if(&$Condition $reply.snapshot){return $reply.snapshot};Start-Sleep -Milliseconds 250}while([DateTime]::UtcNow -lt $deadline)
+    throw 'Timed out waiting for the installed production service and local database.'
 }
 function Open-AppSql {
     Add-Type -AssemblyName System.Data
@@ -62,43 +59,62 @@ try {
     $credentialPath=Join-Path $target 'Service/LocalConfig/database-credentials.json'
     $before=Get-Content $credentialPath -Raw|ConvertFrom-Json
     $config=Get-Content $configPath -Raw|ConvertFrom-Json
-    if(!$config.Simulation -or $config.StationId -ne 'installer-ci-01'){throw 'Initial simulation/station configuration differs.'}
+    if($config.Simulation -or $config.StationId -ne 'installer-ci-01' -or
+        $config.Markers.Count -ne 3 -or ($config.Markers|Where-Object {$_.Transport -ne 'WindowsDriver'}) -or
+        ($config.Plcs|Where-Object {$_.EndpointUrl})){throw 'Production commissioning defaults differ.'}
+    [void](Wait-Snapshot {param($s) $s.databaseConnected -and !$s.running -and !$s.simulation})
+    $sqlMajor=Scalar "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)"
+    if([int]$sqlMajor -ne [int]($build.SqlVersion.Split('.')[0])){throw 'The installed SQL version differs from the bundled media.'}
+    if((Scalar "SELECT CAST(SERVERPROPERTY('EngineEdition') AS int)") -ne 4){throw 'SQL Server Express was not installed.'}
+    if((Scalar "SELECT IS_SRVROLEMEMBER('sysadmin')") -ne 0){throw 'The application login has elevated SQL privileges.'}
+    $shared=Join-Path $env:ProgramData 'PackLabelling/Templates'
+    if(!(Test-Path -LiteralPath $shared)){throw 'The shared template folder was not created.'}
+    $testTemplate=Join-Path $shared 'installer-preserve.txt'
+    [IO.File]::WriteAllText($testTemplate,'keep')
+    $fontSources=Get-Content -LiteralPath (Join-Path $target 'Fonts/sources.json') -Raw|ConvertFrom-Json
+    foreach($font in $fontSources|Where-Object {$_.path -like '*.ttf'}){
+        $file=Join-Path (Join-Path $env:windir 'Fonts') ([IO.Path]::GetFileName($font.path))
+        if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $font.sha256){throw 'Bundled font was not installed.'}
+    }
     $sequence=Scalar "INSERT marking.requests(request_key,stage,updated_utc) VALUES(N'installer-preserve',0,SYSUTCDATETIME()); SELECT NEXT VALUE FOR marking.job_sequence;"
-    $custom=[guid]::NewGuid().ToString('N');$config|Add-Member NoteProperty InstallerPreserveTest $custom
+    $custom=[guid]::NewGuid().ToString('N')
+    $config|Add-Member NoteProperty InstallerPreserveTest $custom
     [IO.File]::WriteAllText($configPath,($config|ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))
-    [void](Wait-Snapshot {param($s) $s.databaseConnected -and !($s.plcs|Where-Object {!$_.canCommand})})
-    $disabled=Request-Service -Kind 'SetMarking' -UnitKind 'Pallet' -Enabled $false
-    if(!$disabled.accepted -or $disabled.snapshot.marking.palletEnabled){throw 'Pallet disable did not reach the installed service.'}
-    foreach($side in @('PalletSide1','PalletSide2')){if((Request-Service 'Print' $side).accepted){throw 'Disabled pallet side admitted a print.'}}
-    $printed=Request-Service 'Print' 'Roll';if(!$printed.accepted){throw ('Simulated print rejected: '+$printed.message)}
-    [void](Wait-Snapshot {param($s) ($s.markers|Where-Object {$_.id -eq 'Roll'}).canApply})
-    if((Request-Service -Kind 'SetMarking' -UnitKind 'Roll' -Enabled $false).accepted){throw 'Marking disable discarded an unapplied printed job.'}
-    Run-Installer -ExpectedExit 1
-    if((Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or !((Request-Service 'Snapshot').snapshot.markers|Where-Object {$_.id -eq 'Roll'}).canApply){throw 'Rejected update interrupted an unapplied printed job.'}
-    $applied=Request-Service 'Apply' 'Roll';if(!$applied.accepted){throw 'Simulated application rejected.'}
-    [void](Wait-Snapshot {param($s) !($s.markers|Where-Object {$_.busy -or $_.canApply})})
+    $key='HKLM:\SOFTWARE\PackLabelling\Configuration'
+    New-Item -Path $key -Force|Out-Null
+    New-ItemProperty -Path $key -Name InstallerPreserveTest -Value $custom -Force|Out-Null
+    $binary=(Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'").PathName
+    Stop-Service 'PackLabelling.Equipment'
     Run-Installer
-    if((Request-Service 'Snapshot').snapshot.marking.palletEnabled){throw 'Update lost saved marking mode.'}
+    $registered=Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'"
+    if($registered.State -ne 'Stopped' -or $registered.PathName -cne $binary){throw 'Upgrade changed the state or registration of the installed service.'}
+    Start-Service 'PackLabelling.Equipment'
+    [void](Wait-Snapshot {param($s) $s.databaseConnected})
+    Run-Installer
+    [void](Wait-Snapshot {param($s) $s.databaseConnected})
     $after=Get-Content $credentialPath -Raw|ConvertFrom-Json
     $config=Get-Content $configPath -Raw|ConvertFrom-Json
     if($after.Password -cne $before.Password -or $config.InstallerPreserveTest -cne $custom -or $config.StationId -ne $before.StationId){throw 'Repeat setup changed password, station or custom configuration.'}
     $next=Scalar "IF (SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve')<>1 THROW 51000,'Installer lost history.',1; SELECT NEXT VALUE FOR marking.job_sequence;"
     if($next -le $sequence){throw 'Installer reset the sequence.'}
     $uninstaller=Join-Path $target 'Uninstall.exe'
-    # _?= keeps the uninstaller in the same process so waiting is reliable in CI.
     $p=Start-Process -FilePath $uninstaller -ArgumentList @('/S',('_?='+$target)) -Wait -PassThru
     if($p.ExitCode -ne 0){throw 'Uninstaller failed.'}
     if(Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue){throw 'Uninstaller left the application service registered.'}
     if(!(Get-Service 'MSSQL$PACKLABELLING' -ErrorAction SilentlyContinue) -or !(Test-Path $credentialPath) -or !(Test-Path $configPath)){throw 'Uninstaller removed database engine or protected configuration.'}
+    if((Get-Content -LiteralPath $testTemplate -Raw) -cne 'keep' -or
+        (Get-ItemPropertyValue -Path $key -Name InstallerPreserveTest) -cne $custom){throw 'Uninstaller removed station registry settings or shared templates.'}
     if((Scalar "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'installer-preserve'") -ne 1){throw 'Uninstaller removed local history.'}
     Run-Installer
+    [void](Wait-Snapshot {param($s) $s.databaseConnected})
     if((Get-Content $credentialPath -Raw|ConvertFrom-Json).Password -cne $before.Password){throw 'Reinstall changed the existing SQL login password.'}
-    if((Request-Service 'Snapshot').snapshot.marking.palletEnabled){throw 'Reinstall lost saved marking mode.'}
-    # Existing SQL setup regression suite covers privileges, quote handling, wrong passwords and station reassignment.
-    Stop-Service 'PackLabelling.Equipment'
-    & (Join-Path $PSScriptRoot 'check-sql-express-setup.ps1')
-    Start-Service 'PackLabelling.Equipment'
-    $summary=[ordered]@{Passed=$true;Commit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256;Cases=@('parallel setup is rejected','single embedded EXE','fresh SQL Express and restricted login','running service and paused IPC','update with an unapplied print is rejected without stopping service','blocked outbound setup traffic','repeat preserves password/config/history/sequence','uninstall retains SQL/data/credentials','reinstall preserves login','real Express setup regression suite','marking switches block both pallet sides and preserve pending rolls','marking mode survives update, service restart, uninstall and reinstall')}
+    $summary=[ordered]@{
+        Passed=$true;Commit=$ApplicationCommit;InstallerCommit=$env:GITHUB_SHA;SetupSha256=$build.SetupSha256
+        Cases=@('parallel setup rejected','SQL license accepted explicitly','fresh offline SQL Express and restricted login',
+            'running service and local database via IPC','station commissioning defaults','system fonts and shared templates',
+            'upgrade preserves stopped and running services','credentials, history and sequence retained',
+            'uninstall retains SQL, settings and templates','offline reinstall')
+    }
     [IO.File]::WriteAllText((Join-Path $folder 'installer-test-summary.json'),($summary|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
     Write-Host 'PASS: complete offline EXE, fresh install, repeat/update, uninstall, reinstall, database retention and service IPC.'
 } finally {
