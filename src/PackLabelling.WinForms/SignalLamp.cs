@@ -8,8 +8,8 @@ internal sealed class SignalLamp : Control {
     private bool _dimmed;
     private Color? _modeColor;
     private static readonly Color Off=ColorTranslator.FromHtml("#a5afbd"),Unavailable=ColorTranslator.FromHtml("#e1e6ed");
-    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal bool Alarm {get;init;}
+    [DefaultValue(false)]
+    public bool Alarm { get; set; }
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool? Active {
         get=>_active;

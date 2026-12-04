@@ -2,72 +2,29 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class PlcExchangeForm : Form {
+internal sealed partial class PlcExchangeForm : Form {
     private sealed record PlcChoice(string? Id, string Name) {
         public override string ToString() => Name;
     }
 
     private const int DisplayCapacity = 2500;
-    private readonly EquipmentClient _client;
+    private readonly EquipmentClient _client = null!;
     private readonly CancellationTokenSource _stop = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
-    private readonly ComboBox _device = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.Font(16) };
-    private readonly CheckBox _pause = new() { Text = "Пауза", AutoSize = true, Font = Theme.Font(16), Anchor = AnchorStyles.Left };
-    private readonly Label _status = Theme.Label("",16);
-    private readonly DataGridView _log = new() {
-        Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-        RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
-        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, Font = Theme.Font(15), RowTemplate = { Height = 30 },
-        ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText
-    };
-    private readonly TextBox _packet = new() {
-        Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical,
-        Font = new("Consolas", 15, GraphicsUnit.Pixel)
-    };
     private Guid? _session;
     private long _cursor;
     private int _filterVersion;
     private bool _loading;
 
-    internal PlcExchangeForm(EquipmentClient client, IEnumerable<PlcView> devices) {
+    public PlcExchangeForm() => InitializeComponent();
+
+    internal PlcExchangeForm(EquipmentClient client, IEnumerable<PlcView> devices) : this() {
+
         _client = client;
-        Text = "Обмен с ПЛК";
-        StartPosition = FormStartPosition.CenterParent;
-        AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Canvas;
-        ClientSize = new(1100,720);
-        MinimumSize = new(760,500);
-        _device.AccessibleName = "ПЛК";
         _device.Items.Add(new PlcChoice(null,"Все ПЛК"));
         foreach (var plc in devices.Where(plc => plc.Role != PlcRole.PalletSide2Line))
             _device.Items.Add(new PlcChoice(plc.Id,$"{DisplayNames.Role(plc.Role)} · {plc.Id}"));
         _device.SelectedIndex = 0;
-        foreach (var (header,weight) in new (string,int)[]{("Время",108),("ПЛК",190),("Tx / Rx",66),("Операция",110),("Данные",350)}) {
-            int index = _log.Columns.Add(header,header);
-            _log.Columns[index].FillWeight = weight;
-            _log.Columns[index].SortMode = DataGridViewColumnSortMode.NotSortable;
-        }
-
-        var tools = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
-        tools.ColumnStyles.Add(new(SizeType.Percent,100));
-        tools.ColumnStyles.Add(new(SizeType.Absolute,106));
-        tools.ColumnStyles.Add(new(SizeType.Absolute,144));
-        var copy = Theme.Button("Копировать");
-        copy.Dock = DockStyle.Fill;
-        tools.Controls.Add(_device,0,0);
-        tools.Controls.Add(_pause,1,0);
-        tools.Controls.Add(copy,2,0);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new(12) };
-        foreach (var (type,height) in new[]{(SizeType.Absolute,42),(SizeType.Percent,100),(SizeType.Absolute,152),(SizeType.Absolute,30)})
-            layout.RowStyles.Add(new(type,height));
-        _status.Dock = DockStyle.Fill;
-        _packet.AccessibleName = "Данные записи обмена";
-        layout.Controls.Add(tools,0,0);
-        layout.Controls.Add(_log,0,1);
-        layout.Controls.Add(_packet,0,2);
-        layout.Controls.Add(_status,0,3);
-        Controls.Add(layout);
-
         _timer.Tick += async (_,_) => await RefreshAsync();
         Shown += async (_,_) => { _timer.Start(); await RefreshAsync(); };
         _device.SelectedIndexChanged += async (_,_) => {
@@ -79,7 +36,7 @@ internal sealed class PlcExchangeForm : Form {
         };
         _pause.CheckedChanged += async (_,_) => { if (!_pause.Checked) await RefreshAsync(); };
         _log.CurrentCellChanged += (_,_) => _packet.Text = _log.CurrentRow?.Tag is PlcTraceEntry entry ? Format(entry) : "";
-        copy.Click += (_,_) => {
+        _copy.Click += (_,_) => {
             if (_log.Rows.Count == 0) return;
             try {
                 Clipboard.SetText(string.Join(Environment.NewLine + Environment.NewLine,

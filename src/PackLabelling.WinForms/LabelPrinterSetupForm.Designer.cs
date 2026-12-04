@@ -1,0 +1,167 @@
+// WinForms designer layout for LabelPrinterSetupForm.
+
+#nullable disable
+
+namespace PackLabelling.WinForms;
+
+partial class LabelPrinterSetupForm
+{
+    private void InitializeComponent()
+    {
+        _title = new Label();
+        _intro = new Label();
+        _printerLabel = new Label();
+        _paperLabel = new Label();
+        _printer = new ComboBox();
+        _papers = new ComboBox();
+        _notes = new TextBox();
+        _driver = new RoundedButton();
+        _shared = new RoundedButton();
+        _refresh = new RoundedButton();
+        _close = new RoundedButton();
+        this.SuspendLayout();
+        this.ClientSize = new Size(1000, 740);
+
+        _title.Text = "НАСТРОЙКА ПРИНТЕРОВ ЭТИКЕТОК";
+        _title.Font = new Font("Segoe UI", 24F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _title.ForeColor = Color.FromArgb(32, 44, 60);
+        _title.BackColor = Color.Transparent;
+        _title.AutoSize = false;
+        _title.AutoEllipsis = true;
+        _title.TextAlign = ContentAlignment.MiddleLeft;
+        _title.Location = new Point(12, 10);
+        _title.Size = new Size(976, 38);
+        _title.Name = "title";
+        _intro.Text = "Выберите очередь. Размер этикетки, отделитель и обратная подача задаются в штатном драйвере. Для автоматической печати сохраните общие параметры очереди для службы.";
+        _intro.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _intro.ForeColor = Color.FromArgb(32, 44, 60);
+        _intro.BackColor = Color.Transparent;
+        _intro.AutoSize = false;
+        _intro.AutoEllipsis = true;
+        _intro.TextAlign = ContentAlignment.MiddleLeft;
+        _intro.Location = new Point(12, 56);
+        _intro.Size = new Size(976, 68);
+        _intro.Name = "intro";
+        _printerLabel.Text = "ПРИНТЕР WINDOWS";
+        _printerLabel.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _printerLabel.ForeColor = Color.FromArgb(32, 44, 60);
+        _printerLabel.BackColor = Color.Transparent;
+        _printerLabel.AutoSize = false;
+        _printerLabel.AutoEllipsis = true;
+        _printerLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _printerLabel.Location = new Point(12, 132);
+        _printerLabel.Size = new Size(976, 28);
+        _printerLabel.Name = "printerLabel";
+        _paperLabel.Text = "ФОРМАТЫ, СООБЩЁННЫЕ ДРАЙВЕРОМ · ПРОВЕРКА";
+        _paperLabel.Font = new Font("Segoe UI", 17F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _paperLabel.ForeColor = Color.FromArgb(32, 44, 60);
+        _paperLabel.BackColor = Color.Transparent;
+        _paperLabel.AutoSize = false;
+        _paperLabel.AutoEllipsis = true;
+        _paperLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _paperLabel.Location = new Point(12, 212);
+        _paperLabel.Size = new Size(976, 28);
+        _paperLabel.Name = "paperLabel";
+        _printer.DropDownStyle = ComboBoxStyle.DropDownList;
+        _printer.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _printer.MaxDropDownItems = 12;
+        _printer.Location = new Point(12, 164);
+        _printer.Size = new Size(976, 36);
+        _printer.Name = "printer";
+        _papers.DropDownStyle = ComboBoxStyle.DropDownList;
+        _papers.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _papers.MaxDropDownItems = 12;
+        _papers.Location = new Point(12, 244);
+        _papers.Size = new Size(976, 36);
+        _papers.Name = "papers";
+        _notes.Multiline = true;
+        _notes.ReadOnly = true;
+        _notes.ScrollBars = ScrollBars.Vertical;
+        _notes.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _notes.BackColor = Color.FromArgb(246, 248, 251);
+        _notes.Location = new Point(12, 292);
+        _notes.Size = new Size(976, 304);
+        _notes.Name = "notes";
+        _driver.Text = "НАСТРОЙКИ ДРАЙВЕРА";
+        _driver.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _driver.ForeColor = Color.White;
+        _driver.BackColor = Color.FromArgb(32, 92, 164);
+        _driver.FlatStyle = FlatStyle.Flat;
+        _driver.Height = 56;
+        _driver.Cursor = Cursors.Hand;
+        _driver.UseVisualStyleBackColor = false;
+        _driver.FlatAppearance.BorderSize = 0;
+        _driver.Location = new Point(12, 608);
+        _driver.Size = new Size(482, 52);
+        _driver.Name = "driver";
+        _shared.Text = "ПАРАМЕТРЫ ДЛЯ СЛУЖБЫ";
+        _shared.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _shared.ForeColor = Color.White;
+        _shared.BackColor = Color.FromArgb(32, 92, 164);
+        _shared.FlatStyle = FlatStyle.Flat;
+        _shared.Height = 56;
+        _shared.Cursor = Cursors.Hand;
+        _shared.UseVisualStyleBackColor = false;
+        _shared.FlatAppearance.BorderSize = 0;
+        _shared.Location = new Point(506, 608);
+        _shared.Size = new Size(482, 52);
+        _shared.Name = "shared";
+        _refresh.Text = "ОБНОВИТЬ";
+        _refresh.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _refresh.ForeColor = Color.White;
+        _refresh.BackColor = Color.FromArgb(32, 92, 164);
+        _refresh.FlatStyle = FlatStyle.Flat;
+        _refresh.Height = 56;
+        _refresh.Cursor = Cursors.Hand;
+        _refresh.UseVisualStyleBackColor = false;
+        _refresh.FlatAppearance.BorderSize = 0;
+        _refresh.Location = new Point(12, 672);
+        _refresh.Size = new Size(482, 52);
+        _refresh.Name = "refresh";
+        _close.Text = "ЗАКРЫТЬ";
+        _close.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _close.ForeColor = Color.White;
+        _close.BackColor = Color.FromArgb(32, 92, 164);
+        _close.FlatStyle = FlatStyle.Flat;
+        _close.Height = 56;
+        _close.Cursor = Cursors.Hand;
+        _close.UseVisualStyleBackColor = false;
+        _close.FlatAppearance.BorderSize = 0;
+        _close.Location = new Point(506, 672);
+        _close.Size = new Size(482, 52);
+        _close.Name = "close";
+
+        this.Controls.Add(_title);
+        this.Controls.Add(_intro);
+        this.Controls.Add(_printerLabel);
+        this.Controls.Add(_printer);
+        this.Controls.Add(_paperLabel);
+        this.Controls.Add(_papers);
+        this.Controls.Add(_notes);
+        this.Controls.Add(_driver);
+        this.Controls.Add(_shared);
+        this.Controls.Add(_refresh);
+        this.Controls.Add(_close);
+
+        this.Text = "PackLabelling — настройка принтеров этикеток";
+        this.AutoScaleMode = AutoScaleMode.None;
+        this.BackColor = Color.FromArgb(241, 244, 248);
+        this.StartPosition = FormStartPosition.CenterScreen;
+        this.MinimumSize = new Size(900, 650);
+        this.CancelButton = _close;
+        this.Name = "LabelPrinterSetupForm";
+        this.ResumeLayout(false);
+    }
+
+    private Label _title;
+    private Label _intro;
+    private Label _printerLabel;
+    private Label _paperLabel;
+    private ComboBox _printer;
+    private ComboBox _papers;
+    private TextBox _notes;
+    private RoundedButton _driver;
+    private RoundedButton _shared;
+    private RoundedButton _refresh;
+    private RoundedButton _close;
+}

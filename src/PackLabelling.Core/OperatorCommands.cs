@@ -96,7 +96,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         await _commands.WaitAsync(ct);
         try {
             var snapshot=state.Snapshot();
-            if(r.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService) {
+            if(r.Kind==CommandKind.RestartEquipmentService&&r.DeferRestart) {
+                if(!state.TryStopForSavedSettings())return new(r.Id,false,"",state.Snapshot());
+            } else if(r.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService) {
                 bool settingsStop=r.Kind==CommandKind.StopForSettings;
                 using var change=state.BeginConfigurationChange(requireMarkingStopped:settingsStop);
                 state.ConfigurationSaved();
@@ -132,8 +134,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id))throw new InvalidOperationException("Маркиратор занят.");
                     _=task.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
                 } else {
+                    if(!_markers[pending.Marker].TryQueue(MarkerAction.Reset,"manual-confirm/"+r.Id,null,out var reset))
+                        throw new InvalidOperationException("Маркиратор занят.");
+                    await reset.WaitAsync(ct);
                     await rollRecovery.ConfirmManualRollAppliedAsync(id,ct);
-                    state.Marker(pending.Marker,m=>m with{Error=null,CanApply=false,Phase="Наклеено"});
+                    state.Marker(pending.Marker,m=>m with{Error=null,CanApply=false,ManualLabelReady=false,Phase="Ожидание",Printer="Готов"});
                     state.FinishApplicationRecovery(pending.Marker);
                 }
                 state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
@@ -203,11 +208,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             } else if(r.Kind is CommandKind.Pause or CommandKind.Start) {
                 throw new InvalidOperationException("Общие ПУСК и ПАУЗА не используются. Управляйте маркировкой рулона и поддона чекбоксами.");
             } else if(r.Kind==CommandKind.LookupBatchProduct) {
-                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Настройте подключение к ERP и ErpArticles.Enabled для поиска партии.");
+                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Настройте подключение к 1С и ErpArticles.Enabled для поиска партии.");
                 var change=r.BatchChange??throw new ArgumentException("Запрос смены партии не указан.");
                 var permit=state.RequireBatchProduct(change);
                 var found=r.CurrentErpBatchOnly
-                    ?(Article:await articles.ReadCurrentBatchCandidateAsync(change,ct),Offline:false)
+                    ?await articles.ReadBatchCandidateAsync(change.LineProductCode,ct,currentRequest:change)
                     :await articles.ReadBatchCandidateAsync(change.LineProductCode,ct);
                 var article=found.Article;
                 state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
@@ -217,10 +222,10 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var candidate=new BatchProductCandidate(Guid.NewGuid(),change,product,found.Offline,product.BatchDate==DateOnly.MinValue||state.Batches?.RequiresNewBatch(article)==true,canEdit);
                 foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
                 if(_batchCandidates.Count>=8)_batchCandidates.Clear();
-                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp(),r.CurrentErpBatchOnly);
-                return new(r.Id,true,found.Offline?"ERP недоступна. Предложен сохранённый локальный артикул; подтвердите партию.":"Найдена одна строка ERP.",state.Snapshot(),BatchProduct:candidate);
+                _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp(),r.CurrentErpBatchOnly&&!found.Offline);
+                return new(r.Id,true,found.Offline?"1С недоступна. Локальный артикул.":"Найдена одна строка 1С.",state.Snapshot(),BatchProduct:candidate);
             } else if(r.Kind==CommandKind.ConfirmBatchProduct) {
-                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Источник ERP не настроен.");
+                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Источник 1С не настроен.");
                 if(r.SelectionToken is not {} token || !_batchCandidates.TryGetValue(token,out var selected) ||
                     r.BatchChange!=selected.Candidate.Request || state.Clock.GetElapsedTime(selected.At)>TimeSpan.FromMinutes(2))
                     throw new InvalidOperationException("Результат поиска устарел. Повторите поиск партии.");
@@ -246,8 +251,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 await RefreshUnitsAsync(ct);
                 state.Log("Продукт","Выбран продукт "+product.Code+".","Готово");
             } else {
-                if(state.ConfigurationBlocked)throw new InvalidOperationException("Сохранены новые настройки подключений. Перезапустите службу оборудования перед командами маркираторам.");
-                if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Локальная SQL Server Express или данные продукта не готовы.");
+                if(state.ConfigurationBlocked)throw new InvalidOperationException("Перезапустите службу.");
+                if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
                 if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
@@ -263,11 +268,46 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     }
                     if(snapshot.BatchChanges?.Any(x=>x.Kind==kind)==true)throw new InvalidOperationException("Смените партию перед печатью.");
                 }
-                if(r.Kind==CommandKind.Reset&&snapshot.Markers.Single(m=>m.Id==id).CanApply)throw new InvalidOperationException("Завершите нанесение или снимите и проверьте подготовленную этикетку перед сбросом.");
+                if(r.Kind==CommandKind.Reset&&options is not null){
+                    var marker=options.Markers.Single(m=>m.Id==id);
+                    var before=state.RequirePlc(marker.ApplicatorPlcId).Frame;
+                    if(!before.Fault&&before.Cycle is not (ApplicatorStep.Idle or ApplicatorStep.AwaitingApply))
+                        throw new InvalidOperationException("Аппликатор завершает движение.");
+                    bool recovering=id==MarkerId.Roll&&(snapshot.Markers.Single(m=>m.Id==id).Error is not null||
+                        !state.AutomaticEnabled(id)||before.Fault);
+                    if(!_markers[id].TryQueue(MarkerAction.Reset,"reset/"+r.Id,null,out var reset))throw new InvalidOperationException("Маркиратор занят.");
+                    await reset.WaitAsync(ct);
+                    if(recovering){
+                        var line=options.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
+                        if(line is not null&&state.Frame(line.Id) is {ApplyRequest:true,ApplyRequestSequence:>0,UnitNumber:>0,Fault:false} apply) {
+                            if(rollRecovery is not null){
+                                var recoveries=await rollRecovery.ReadRollRecoveriesAsync(ct);
+                                foreach(var item in recoveries.Where(x=>x.Marker==id))
+                                    await repository.SetJobStageAsync(item.JobId,JobStage.Failed,"Сброс оператором перед повторной подготовкой.",ct);
+                                state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
+                            }
+                            state.FinishApplicationRecovery(id);
+                            state.ClearLineFailure(line.Id);
+                            state.ResumeRollAtApply(apply);
+                        }
+                    }
+                    return new(r.Id,true,"Сброс выполнен.",state.Snapshot());
+                }
                 if(r.Kind==CommandKind.Apply&&!snapshot.Markers.Single(m=>m.Id==id).ManualLabelReady)
                     throw new InvalidOperationException("На подушке нет этикетки ручной печати.");
                 var unit=id==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
-                if(r.Kind==CommandKind.Print&&unit is null)throw new InvalidOperationException("Нет данных изделия.");
+                if(r.Kind==CommandKind.PrintAndApply){
+                    if(!uint.TryParse(r.ManualUnitNumber,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out uint number)||number==0)
+                        throw new InvalidOperationException(id==MarkerId.Roll?"Введите номер рулона.":"Введите номер поддона.");
+                    var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
+                    var role=id==MarkerId.Roll?PlcRole.RollLine:id==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
+                    var line=options is null?null:PlcAreas.Expand(options.Plcs).FirstOrDefault(p=>p.Role==role);
+                    if(line is not null&&state.Frame(line.Id) is {ApplyRequest:true})
+                        throw new InvalidOperationException("Дождитесь завершения запроса нанесения линии.");
+                    unit=await repository.GetUnitAsync(kind,number.ToString(line?.NumberFormat??"D6",System.Globalization.CultureInfo.InvariantCulture),ct);
+                }
+                if(r.Kind==CommandKind.Print&&unit is null)throw new InvalidOperationException(string.IsNullOrWhiteSpace(snapshot.Product.Code)?
+                    "Нет данных для печати: артикул EKN и партия.":id==MarkerId.Roll?"Нет данных для печати: номер рулона.":"Нет данных для печати: номер поддона.");
                 if(unit is not null&&r.Kind is (CommandKind.Print or CommandKind.Apply)) {
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(unit.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
                     if(line is not null&&state.Frame(line.Id) is {Request:true} offered) {
@@ -277,7 +317,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     }
                 }
                 if(r.Kind!=CommandKind.Reset&&unit is not null&&unit.Product.Code!=snapshot.Product.Code)throw new InvalidOperationException("Обновите данные текущего продукта.");
-                if(r.Kind==CommandKind.Print&&unit is not null) {
+                if(r.Kind is (CommandKind.Print or CommandKind.PrintAndApply)&&unit is not null) {
                     var fields=unit.LabelFields?.ToBuilder()??System.Collections.Immutable.ImmutableSortedDictionary.CreateBuilder<string,string>(StringComparer.Ordinal);
                     string? qrEnabled=fields.GetValueOrDefault("QREnabled");
                     if(qrEnabled=="1"||string.Equals(qrEnabled,"true",StringComparison.OrdinalIgnoreCase)) {
@@ -290,7 +330,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     _markers[id].ValidateTemplate(unit);
                 }
                 var action=r.Kind switch {
-                    CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,
+                    CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,CommandKind.PrintAndApply=>MarkerAction.PrintAndApply,
                     CommandKind.Reset=>MarkerAction.Reset,_=>throw new ArgumentException("Неизвестная команда.")
                 };
                 if(!_markers[id].TryQueue(action,"manual/"+r.Id,unit,out var result))throw new InvalidOperationException("Маркиратор занят.");

@@ -8,27 +8,23 @@ internal sealed class LabelPreview : Control {
     private Bitmap? _image;
     private string _message="Нет изображения";
     private long _generation;
-    private readonly UnitKind _kind;
-    public LabelPreview(UnitKind kind){_kind=kind;DoubleBuffered=true;BackColor=Color.White;}
-    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool Compact {get;set;}
+    public LabelPreview(){DoubleBuffered=true;BackColor=Color.White;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool AutoRotateToFit {get;set;}
     private int _viewTurns;
     internal int ViewRotation=>_viewTurns*90;
     internal void RotateView(){_viewTurns=(_viewTurns+1)%4;Invalidate();}
     internal void ResetView(){_viewTurns=0;Invalidate();}
-    [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public string? FileCaption {get;set;}
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public LabelPreviewImage? Preview=>_preview;
     public async void ShowPreview(LabelPreviewImage? preview,string? message=null) {
-        message??="Нет изображения";
-        if(_preview?.Info.JobId==preview?.Info.JobId && _preview?.Info.PngSha256==preview?.Info.PngSha256 && _message==message)return;
+        message=preview is {Png:null}?"Для задания нет изображения":message??"Нет изображения";
+        if(ReferenceEquals(_preview,preview)&&(preview?.Png is not null||_message==message))return;
         long generation=++_generation;_preview=preview;_message=message;
+        AccessibleDescription=preview is null?message:$"{DisplayNames.Marker(preview.Info.Marker)} · {preview.Info.UnitNumber}";
         _image?.Dispose();_image=null;Invalidate();
-        if(preview?.Png is null){if(preview is not null)_message="Для этого задания нет MXL-изображения";return;}
+        if(preview?.Png is null)return;
         try {
             Bitmap image=await Task.Run(()=> {
                 byte[] bytes=preview.Png!;
@@ -49,15 +45,13 @@ internal sealed class LabelPreview : Control {
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;
-        using var font=Theme.Font(16);using var ink=new SolidBrush(Theme.Muted);
-        string caption=FileCaption??(_preview is null?"":$"{DisplayNames.Marker(_preview.Info.Marker)} · № {_preview.Info.UnitNumber}");
-        if(_preview?.Info.Warnings.Length>0)caption+=" · есть замечания";
-        if(!Compact)g.DrawString(caption,font,ink,new RectangleF(8,4,Math.Max(1,Width-16),42));
-        AccessibleDescription=caption;
         using var outline=Theme.Outline(new(0,0,Width-1,Height-1));using var frame=new Pen(Theme.Edge);g.DrawPath(frame,outline);
-        var area=Compact?new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)):new Rectangle(8,48,Math.Max(1,Width-16),Math.Max(1,Height-56));
-        if(_image is null){string message=Compact&&FileCaption is null?(_kind==UnitKind.Roll?"100 × 75 мм":"150 × 100 мм")+"\n"+_message:_message;
-            TextRenderer.DrawText(g,message,font,area,Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);return;}
+        var area=new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2));
+        if(_image is null) {
+            using var font=Theme.Font(16);
+            TextRenderer.DrawText(g,_message,font,area,Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
+            return;
+        }
         double normal=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
         double turned=Math.Min((double)area.Width/_image.Height,(double)area.Height/_image.Width);
         int turns=(_viewTurns+(AutoRotateToFit&&turned>normal+0.000001?1:0))%4;
@@ -88,7 +82,7 @@ internal sealed class LabelPreview : Control {
         // Exercise this control's actual OnPaint path, rather than just checking
         // its interpolation setting. Odd source coordinates reveal skipped pixels.
         foreach(var size in new[]{new Size(180,140),new Size(310,220),new Size(420,300),new Size(860,610)}) {
-            using var view=new LabelPreview(UnitKind.Roll){Compact=true,Size=size};
+            using var view=new LabelPreview{Size=size};
             view._image=new Bitmap(1000,700);
             using(var graphics=Graphics.FromImage(view._image)) {
                 graphics.Clear(Color.White);
@@ -115,7 +109,7 @@ internal sealed class LabelPreview : Control {
     }
     private static void CheckAutomaticOrientation() {
         foreach(var size in new[]{new Size(640,360),new Size(360,640)}) {
-            using var view=new LabelPreview(UnitKind.Pallet){Compact=true,AutoRotateToFit=true,Size=size};
+            using var view=new LabelPreview{AutoRotateToFit=true,Size=size};
             view._image=new Bitmap(80,160);
             using(var graphics=Graphics.FromImage(view._image)){graphics.Clear(Color.White);graphics.FillRectangle(Brushes.Black,0,0,20,40);}
             using var output=new Bitmap(size.Width,size.Height);view.DrawToBitmap(output,new Rectangle(Point.Empty,size));
@@ -131,7 +125,7 @@ internal sealed class LabelPreview : Control {
         }
     }
     private static void CheckManualOrientation() {
-        using var view=new LabelPreview(UnitKind.Roll){Compact=true,Size=new(360,640)};
+        using var view=new LabelPreview{Size=new(360,640)};
         view._image=new Bitmap(160,80);
         using(var graphics=Graphics.FromImage(view._image)){graphics.Clear(Color.White);graphics.FillRectangle(Brushes.Black,0,0,40,20);}
         for(int turns=0;turns<4;turns++) {

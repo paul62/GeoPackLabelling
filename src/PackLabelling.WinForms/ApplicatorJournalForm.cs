@@ -2,70 +2,29 @@ using PackLabelling.Contracts;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class ApplicatorJournalForm : Form {
+internal sealed partial class ApplicatorJournalForm : Form {
     private sealed record MarkerChoice(MarkerId? Id, string Text) {
         public override string ToString() => Text;
     }
 
-    private readonly EquipmentClient _client;
+    private readonly EquipmentClient _client = null!;
     private readonly CancellationTokenSource _stop = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
-    private readonly ComboBox _marker = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.Font(16) };
-    private readonly Label _status = Theme.Label("",15);
-    private readonly DataGridView _alarms = NewGrid(), _work = NewGrid();
     private ApplicatorJournalView _journal = new([],[]);
     private bool _loading;
 
-    public ApplicatorJournalForm(EquipmentClient client) {
-        _client = client;
-        Text = "Журналы аппликаторов";
-        StartPosition = FormStartPosition.CenterParent;
-        AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Canvas;
-        ClientSize = new(980,580);
-        MinimumSize = new(700,390);
+    public ApplicatorJournalForm() => InitializeComponent();
 
-        _marker.AccessibleName = "Аппликатор";
+    public ApplicatorJournalForm(EquipmentClient client) : this() {
+
+        _client = client;
         _marker.Items.Add(new MarkerChoice(null,"Все аппликаторы"));
         foreach (var id in Enum.GetValues<MarkerId>()) _marker.Items.Add(new MarkerChoice(id,DisplayNames.Marker(id)));
         _marker.SelectedIndex = 0;
         _marker.SelectedIndexChanged += (_,_) => RenderJournal();
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Font = Theme.ActionFont };
-        var alarms = new TabPage("Журнал аварий");
-        var work = new TabPage("Журнал работы");
-        alarms.Controls.Add(_alarms);
-        work.Controls.Add(_work);
-        tabs.TabPages.AddRange([alarms,work]);
-
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new(12) };
-        layout.RowStyles.Add(new(SizeType.Absolute,36));
-        layout.RowStyles.Add(new(SizeType.Percent,100));
-        layout.RowStyles.Add(new(SizeType.Absolute,28));
-        _status.Dock = DockStyle.Fill;
-        _status.ForeColor = Theme.Red;
-        layout.Controls.Add(_marker,0,0);
-        layout.Controls.Add(tabs,0,1);
-        layout.Controls.Add(_status,0,2);
-        Controls.Add(layout);
-
         Shown += async (_,_) => { _timer.Start(); await RefreshAsync(); };
         _timer.Tick += async (_,_) => await RefreshAsync();
-    }
-
-    private static DataGridView NewGrid() {
-        var grid = new DataGridView {
-            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-            RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, Font = Theme.Font(15), RowTemplate = { Height = 28 },
-            ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText
-        };
-        foreach (var (name,weight) in new[]{("Время",120),("Аппликатор",135),("Событие",110),("Подробности",300)}) {
-            int column = grid.Columns.Add(name,name);
-            grid.Columns[column].FillWeight = weight;
-            grid.Columns[column].SortMode = DataGridViewColumnSortMode.NotSortable;
-        }
-        return grid;
     }
 
     private async Task RefreshAsync() {

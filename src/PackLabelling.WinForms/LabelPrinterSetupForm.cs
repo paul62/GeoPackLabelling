@@ -5,24 +5,34 @@ namespace PackLabelling.WinForms;
 
 // Opens the installed driver's own editors. No guessed DEVMODE offsets, raw
 // backfeed commands, queue reassignment, service access or print jobs.
-internal sealed class LabelPrinterSetupForm : Form {
+internal sealed partial class LabelPrinterSetupForm : Form {
+    private readonly ResponsiveLayout _responsiveLayout = new();
     private readonly bool _fixture;
-    private readonly Label _title=Theme.Label("НАСТРОЙКА ПРИНТЕРОВ ЭТИКЕТОК",24),_intro=Theme.Label("Выберите очередь. Размер этикетки, отделитель и обратная подача задаются в штатном драйвере. Для автоматической печати сохраните общие параметры очереди для службы.",18);
-    private readonly Label _printerLabel=Theme.Label("ПРИНТЕР WINDOWS",18),_paperLabel=Theme.Label("ФОРМАТЫ, СООБЩЁННЫЕ ДРАЙВЕРОМ · ПРОВЕРКА",17);
-    private readonly ComboBox _printer=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(18),MaxDropDownItems=12},_papers=new(){DropDownStyle=ComboBoxStyle.DropDownList,Font=Theme.Font(18),MaxDropDownItems=12};
-    private readonly TextBox _notes=new(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Font=Theme.Font(18),BackColor=Theme.Widget};
-    private readonly Button _driver=Theme.Button("НАСТРОЙКИ ДРАЙВЕРА"),_shared=Theme.Button("ПАРАМЕТРЫ ДЛЯ СЛУЖБЫ"),_refresh=Theme.Button("ОБНОВИТЬ"),_close=Theme.Button("ЗАКРЫТЬ");
     private bool _busy,_populating;
     private string _details="";
     private const string Instructions="\r\n\r\nФормат создаётся и выбирается в редакторе этикеток драйвера.\r\nРулон: обычно 100 × 75 мм. Поддон при повороте профиля MXL 90°: 100 × 150 мм. Сверьте фактический профиль.\r\nРазрешение вашего принтера: 203 dpi; масштаб 100%; одна копия.\r\n\r\nДля службы: «Параметры для службы» → «Дополнительно» → «Параметры печати по умолчанию» / Printing Defaults.\r\nОкно «Настройки драйвера» / Printing Preferences относится к текущему пользователю.\r\n\r\nДля отделителя: настройте режим отделения и обратную подачу. У PM43 Start Adjust задаёт движение перед печатью (минус — назад), Stop Adjust — после печати (плюс — вперёд). Названия зависят от драйвера и прошивки; единицы измерения проверьте в его настройках.\r\nРасстояния подберите под пластину отделителя. Помощник не задаёт их автоматически.\r\n\r\nЭтот список форматов служит для проверки. Применяйте формат внутри драйвера. После сохранения нажмите «Обновить». Подробности: LABEL-PRINTER-SETUP.md в архиве.";
-    internal LabelPrinterSetupForm(bool fixture=false) {
-        _fixture=fixture;Text="PackLabelling — настройка принтеров этикеток";AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;StartPosition=FormStartPosition.CenterScreen;
-        ClientSize=new(1000,740);MinimumSize=new(900,650);
-        Controls.AddRange([_title,_intro,_printerLabel,_printer,_paperLabel,_papers,_notes,_driver,_shared,_refresh,_close]);
+    public LabelPrinterSetupForm() => InitializeComponent();
+
+    internal LabelPrinterSetupForm(bool fixture) : this() {
+
+        _fixture=fixture;
+        _responsiveLayout.Start(
+            (_title, new Rectangle(12, 10, 976, 38)),
+            (_intro, new Rectangle(12, 56, 976, 68)),
+            (_printerLabel, new Rectangle(12, 132, 976, 28)),
+            (_printer, new Rectangle(12, 164, 976, 36)),
+            (_paperLabel, new Rectangle(12, 212, 976, 28)),
+            (_papers, new Rectangle(12, 244, 976, 36)),
+            (_notes, new Rectangle(12, 292, 976, 304)),
+            (_driver, new Rectangle(12, 608, 482, 52)),
+            (_shared, new Rectangle(506, 608, 482, 52)),
+            (_refresh, new Rectangle(12, 672, 482, 52)),
+            (_close, new Rectangle(506, 672, 482, 52)));
+        PerformLayout();
         _printer.SelectedIndexChanged+=async(_,_)=>{if(!_populating&&!_fixture)await ReadDriverAsync();};
         _papers.SelectedIndexChanged+=(_,_)=>RenderNotes();
         _driver.Click+=(_,_)=>OpenDriver(false);_shared.Click+=(_,_)=>OpenDriver(true);
-        _refresh.Click+=async(_,_)=>await RefreshAsync();_close.Click+=(_,_)=>Close();CancelButton=_close;
+        _refresh.Click+=async(_,_)=>await RefreshAsync();_close.Click+=(_,_)=>Close();
         if(!fixture)Shown+=async(_,_)=>await RefreshAsync();
         _details="Очереди читаются на этом ПК. Служба оборудования для настройки драйвера не требуется.";RenderNotes();UpdateEnabled();
     }
@@ -74,13 +84,13 @@ internal sealed class LabelPrinterSetupForm : Form {
     private static string Paper(PaperSize paper)=>$"{paper.PaperName} · {paper.Width*0.254:0.##} × {paper.Height*0.254:0.##} мм";
     private void RenderNotes()=>_notes.Text=_details+(_papers.SelectedItem is string paper?"\r\nВыбран для проверки: "+paper:"")+Instructions;
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_notes is null)return;int w=ClientSize.Width,h=ClientSize.Height,button=(w-36)/2;
-        _title.SetBounds(12,10,w-24,38);_intro.SetBounds(12,56,w-24,68);
-        _printerLabel.SetBounds(12,132,w-24,28);_printer.SetBounds(12,164,w-24,36);
-        _paperLabel.SetBounds(12,212,w-24,28);_papers.SetBounds(12,244,w-24,36);
-        _notes.SetBounds(12,292,w-24,Math.Max(1,h-436));
-        _driver.SetBounds(12,h-132,button,52);_shared.SetBounds(24+button,h-132,button,52);
-        _refresh.SetBounds(12,h-68,button,52);_close.SetBounds(24+button,h-68,button,52);
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;int w=ClientSize.Width,h=ClientSize.Height,button=(w-36)/2;
+        _responsiveLayout.SetBounds(_title, 12,10,w-24,38);_responsiveLayout.SetBounds(_intro, 12,56,w-24,68);
+        _responsiveLayout.SetBounds(_printerLabel, 12,132,w-24,28);_responsiveLayout.SetBounds(_printer, 12,164,w-24,36);
+        _responsiveLayout.SetBounds(_paperLabel, 12,212,w-24,28);_responsiveLayout.SetBounds(_papers, 12,244,w-24,36);
+        _responsiveLayout.SetBounds(_notes, 12,292,w-24,Math.Max(1,h-436));
+        _responsiveLayout.SetBounds(_driver, 12,h-132,button,52);_responsiveLayout.SetBounds(_shared, 24+button,h-132,button,52);
+        _responsiveLayout.SetBounds(_refresh, 12,h-68,button,52);_responsiveLayout.SetBounds(_close, 24+button,h-68,button,52);
         _printer.DropDownWidth=_papers.DropDownWidth=Math.Max(400,w-24);
     }
     internal static void CheckLayoutSizes() {

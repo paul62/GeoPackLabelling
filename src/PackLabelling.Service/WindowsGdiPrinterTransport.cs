@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 using PackLabelling.Core;
+using PackLabelling.Labels;
+using System.Drawing;
 
 namespace PackLabelling.Service;
 
@@ -35,6 +37,7 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
         if(bitmap.Width!=width||bitmap.Height!=height)throw new InvalidDataException("PNG изменил размеры при декодировании.");
         int stride=checked((width*3+3)&~3);
         var pixels=new byte[checked(stride*height)];
+        int left=width,top=height,right=-1,bottom=-1;
         for(int y=0;y<height;y++) {
             ct.ThrowIfCancellationRequested();
             for(int x=0;x<width;x++) {
@@ -43,6 +46,7 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
                     (color.Red!=0&&color.Red!=255))
                     throw new InvalidDataException("Растр этикетки должен быть чёрно-белым, без сглаживания QR/EAN.");
                 byte value=color.Red;
+                if(value==0){left=Math.Min(left,x);top=Math.Min(top,y);right=Math.Max(right,x);bottom=Math.Max(bottom,y);}
                 int i=y*stride+x*3;
                 pixels[i]=value;pixels[i+1]=value;pixels[i+2]=value;
             }
@@ -55,7 +59,8 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
             int dx=GetDeviceCaps(hdc,88),dy=GetDeviceCaps(hdc,90); // LOGPIXELSX/Y
             int pw=GetDeviceCaps(hdc,110),ph=GetDeviceCaps(hdc,111); // PHYSICALWIDTH/HEIGHT
             int ox=GetDeviceCaps(hdc,112),oy=GetDeviceCaps(hdc,113); // PHYSICALOFFSETX/Y
-            if(dx<1||dy<1||pw<1||ph<1||ox<0||oy<0)
+            int printableWidth=GetDeviceCaps(hdc,8),printableHeight=GetDeviceCaps(hdc,10); // HORZRES/VERTRES
+            if(dx<1||dy<1||pw<1||ph<1||printableWidth<1||printableHeight<1||ox<0||oy<0)
                 throw new IOException("Windows-драйвер не сообщил размеры и разрешение печати.");
             // The MXL raster already has printer-native DPI. Resampling QR/EAN
             // silently is unsafe; require actual driver resolution and media size.
@@ -63,8 +68,14 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
                 throw new IOException($"DPI драйвера {dx}x{dy}, ожидается {options.WindowsDpi}. Выберите правильное разрешение очереди.");
             double mediaWidthMm=pw*25.4/dx,mediaHeightMm=ph*25.4/dy;
             double imageWidthMm=width*25.4/options.WindowsDpi,imageHeightMm=height*25.4/options.WindowsDpi;
-            if(Math.Abs(mediaWidthMm-imageWidthMm)>1.6||Math.Abs(mediaHeightMm-imageHeightMm)>1.6)
-                throw new IOException($"Размер носителя Windows {mediaWidthMm:0.0}x{mediaHeightMm:0.0} мм, макет {imageWidthMm:0.0}x{imageHeightMm:0.0} мм. Настройте бумагу/ориентацию в очереди.");
+            if(!PreviewPrintGeometry.MediaMatches(imageWidthMm,imageHeightMm,mediaWidthMm,mediaHeightMm))
+                throw new IOException($"Размер носителя Windows {mediaWidthMm:0.0}x{mediaHeightMm:0.0} мм, макет {imageWidthMm:0.0}x{imageHeightMm:0.0} мм. Допуск {PreviewPrintGeometry.MediaTolerancePercent:0}%.");
+            if(right>=0){
+                var ink=RectangleF.FromLTRB(left*25.4f/dx,top*25.4f/dy,(right+1)*25.4f/dx,(bottom+1)*25.4f/dy);
+                var printable=new RectangleF(ox*25.4f/dx,oy*25.4f/dy,printableWidth*25.4f/dx,printableHeight*25.4f/dy);
+                if(PreviewPrintGeometry.Clipping(ink,printable,1) is {} clipping)
+                    throw new IOException($"{clipping} Носитель {mediaWidthMm:0.##} × {mediaHeightMm:0.##} мм, область {printable.Width:0.##} × {printable.Height:0.##} мм.");
+            }
             var info=new BitmapInfoHeader {
                 Size=(uint)Marshal.SizeOf<BitmapInfoHeader>(),Width=width,Height=-height,
                 Planes=1,BitCount=24,Compression=0,ImageSize=(uint)pixels.Length

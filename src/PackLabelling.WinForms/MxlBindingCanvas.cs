@@ -3,27 +3,40 @@ using PackLabelling.Labels;
 namespace PackLabelling.WinForms;
 
 internal sealed class MxlBindingCanvas:Control {
-    private Bitmap? _image;
+    private Bitmap? _image,_original;
     private float _zoom=1;
     private PointF _offset;
     private Point? _drag;
-    private int _rotation;
+    private int _rotation,_manualRotation;
     internal bool HasImage=>_image is not null;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal IReadOnlyList<MxlBindingTarget> Targets {get;set;}=[];
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal MxlBindingTarget? Selected {get;set;}
     internal event Action<MxlBindingTarget>? TargetSelected;
-    internal MxlBindingCanvas() {
+    public MxlBindingCanvas() {
         DoubleBuffered=true;BackColor=Theme.PreviewCanvas;TabStop=true;
         SetStyle(ControlStyles.ResizeRedraw,true);
     }
     internal void ShowImage(byte[] png) {
         using var stream=new MemoryStream(png);using var source=Image.FromStream(stream);
-        var next=new Bitmap(source);if(_rotation!=0)next.RotateFlip(_rotation switch{90=>RotateFlipType.Rotate90FlipNone,180=>RotateFlipType.Rotate180FlipNone,_=>RotateFlipType.Rotate270FlipNone});_image?.Dispose();_image=next;Invalidate();
+        _original?.Dispose();_original=new Bitmap(source);RefreshOrientation(force:true);
     }
-    internal void Rotate(){_rotation=(_rotation+90)%360;_image?.RotateFlip(RotateFlipType.Rotate90FlipNone);_zoom=1;_offset=PointF.Empty;Invalidate();}
-    internal void ClearImage(){_image?.Dispose();_image=null;Invalidate();}
+    internal void Rotate(){_manualRotation=(_manualRotation+90)%360;_zoom=1;_offset=PointF.Empty;RefreshOrientation();}
+    internal void ClearImage(){_image?.Dispose();_original?.Dispose();_image=_original=null;Invalidate();}
+    protected override void OnResize(EventArgs e){base.OnResize(e);RefreshOrientation();}
+    private void RefreshOrientation(bool force=false) {
+        if(_original is not {} source)return;
+        int width=Math.Max(1,Width-24),height=Math.Max(1,Height-24);
+        float straight=Math.Min(width/(float)source.Width,height/(float)source.Height);
+        float turned=Math.Min(width/(float)source.Height,height/(float)source.Width);
+        int rotation=(_manualRotation+(turned>straight?90:0))%360;
+        if(!force&&rotation==_rotation)return;
+        _rotation=rotation;
+        var next=new Bitmap(source);
+        if(rotation!=0)next.RotateFlip(rotation switch{90=>RotateFlipType.Rotate90FlipNone,180=>RotateFlipType.Rotate180FlipNone,_=>RotateFlipType.Rotate270FlipNone});
+        _image?.Dispose();_image=next;Invalidate();
+    }
     private RectangleF ImageBounds {
         get {
             if(_image is null)return RectangleF.Empty;
@@ -83,5 +96,5 @@ internal sealed class MxlBindingCanvas:Control {
             if(Selected!=target)throw new InvalidOperationException("Visual MXL target cannot be selected: "+target.Name);
         }
     }
-    protected override void Dispose(bool disposing){if(disposing)_image?.Dispose();base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_image?.Dispose();_original?.Dispose();}base.Dispose(disposing);}
 }

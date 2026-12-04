@@ -3,38 +3,27 @@ using PackLabelling.Labels;
 
 namespace PackLabelling.WinForms;
 
-internal sealed class PreviewCodeEditor : Form {
+internal sealed partial class PreviewCodeEditor : Form {
+    private readonly ResponsiveLayout _responsiveLayout = new();
     private sealed record CodeRow(PreviewCode Target, Label Name, TextBox Value);
-    private readonly Panel _rows = new() { AutoScroll = true };
-    private readonly Label _status = Theme.Label("",16);
-    private readonly Button _apply = Theme.Button("Применить"), _cancel = Theme.Button("Закрыть"),
-        _clear = Theme.Button("Очистить"), _generate = Theme.Button("Сгенерировать");
     private readonly Dictionary<string,CheckBox> _types = new(StringComparer.Ordinal);
     private readonly List<CodeRow> _entries = [];
     private readonly string? _qrPrefix;
     internal PreviewCode[]? Applied { get; private set; }
 
-    internal PreviewCodeEditor(PreviewCode[] codes, ArticlePreviewData? data = null, IReadOnlyList<PreviewCode>? edited = null) {
+    public PreviewCodeEditor() => InitializeComponent();
+
+    internal PreviewCodeEditor(PreviewCode[] codes, ArticlePreviewData? data = null, IReadOnlyList<PreviewCode>? edited = null) : this() {
         if (data?.Fields.GetValueOrDefault("QRSiteAddress") is { Length: > 0 } site &&
             data.Fields.GetValueOrDefault("QRManufacturer") is { Length: > 0 } manufacturer)
             _qrPrefix = site + manufacturer;
 
-        Text = "Штрихкоды и QR для просмотра";
-        AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Canvas;
-        StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new(900,650);
-        MinimumSize = new(760,520);
-        MinimizeBox = false;
-        foreach (var (type,caption) in new[]{("Qr","QR"),("Ean13","EAN-13"),("Code128","Логистический Code 128")}) {
-            var check = new CheckBox {
-                Text = caption, Font = Theme.Font(17), Enabled = codes.Any(code => code.Symbology == type)
-            };
+        foreach (var (type, check) in new[]{("Qr",_qr),("Ean13",_ean),("Code128",_code128)}) {
+            check.Enabled = codes.Any(code => code.Symbology == type);
             check.Checked = check.Enabled && edited?.Any(code => code.Symbology == type &&
                 codes.Any(target => target.Name == code.Name && target.Symbology == type)) == true;
             _types.Add(type,check);
             check.CheckedChanged += (_,_) => UpdateSelection();
-            Controls.Add(check);
         }
 
         foreach (var target in codes.Where(code => _types.ContainsKey(code.Symbology))) {
@@ -50,11 +39,19 @@ internal sealed class PreviewCodeEditor : Form {
         _generate.Click += (_,_) => Generate();
         _apply.Click += (_,_) => Apply();
         _cancel.Click += (_,_) => Close();
-        CancelButton = _cancel;
-        _status.ForeColor = Theme.Red;
-        Controls.AddRange([_rows,_status,_clear,_apply,_cancel,_generate]);
         _rows.ClientSizeChanged += (_,_) => PerformLayout();
         UpdateSelection();
+        _responsiveLayout.Start(
+            (_qr, new Rectangle(12, 8, 292, 36)),
+            (_ean, new Rectangle(304, 8, 292, 36)),
+            (_code128, new Rectangle(596, 8, 292, 36)),
+            (_generate, new Rectangle(12, 52, 876, 46)),
+            (_rows, new Rectangle(12, 106, 876, 426)),
+            (_status, new Rectangle(12, 540, 876, 32)),
+            (_clear, new Rectangle(12, 581, 286, 54)),
+            (_apply, new Rectangle(306, 581, 286, 54)),
+            (_cancel, new Rectangle(600, 581, 286, 54)));
+        PerformLayout();
     }
 
     private void UpdateSelection() {
@@ -91,20 +88,20 @@ internal sealed class PreviewCodeEditor : Form {
 
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e);
-        if (_rows is null) return;
+        if (!_responsiveLayout.IsReady) return;
         int w = ClientSize.Width, h = ClientSize.Height;
         int x = 12, choiceWidth = (w - 24) / 3;
         foreach (var check in _types.Values) {
-            check.SetBounds(x,8,choiceWidth,36);
+            _responsiveLayout.SetBounds(check, x,8,choiceWidth,36);
             x += choiceWidth;
         }
-        _generate.SetBounds(12,52,w-24,46);
-        _rows.SetBounds(12,106,w-24,Math.Max(1,h-224));
-        _status.SetBounds(12,h-110,w-24,32);
+        _responsiveLayout.SetBounds(_generate, 12,52,w-24,46);
+        _responsiveLayout.SetBounds(_rows, 12,106,w-24,Math.Max(1,h-224));
+        _responsiveLayout.SetBounds(_status, 12,h-110,w-24,32);
         int button = (w-40)/3;
-        _clear.SetBounds(12,h-69,button,54);
-        _apply.SetBounds(20+button,h-69,button,54);
-        _cancel.SetBounds(28+2*button,h-69,button,54);
+        _responsiveLayout.SetBounds(_clear, 12,h-69,button,54);
+        _responsiveLayout.SetBounds(_apply, 20+button,h-69,button,54);
+        _responsiveLayout.SetBounds(_cancel, 28+2*button,h-69,button,54);
 
         int y = 8, width = Math.Max(1,_rows.ClientSize.Width-24);
         int scroll = _rows.AutoScrollPosition.Y;

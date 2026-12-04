@@ -1,7 +1,7 @@
-﻿// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
+// Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.6
+VERSION : 4.7
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -29,7 +29,8 @@ VERSION : 4.6
    END_VAR
    VAR
       LastIssuedSequence : UDInt; // RETAIN. Preserve across a PLC restart.
-      ActiveAutoSequence : UDInt; // RETAIN. Hold until the line drops Request.
+      ActiveAutoSequence : UDInt; // RETAIN. Hold through the preparation/application handoff.
+      PreparationSequence : UDInt;
       LastRevision : UDInt; // Retain the instance DB to keep the command history.
       LastJob : UDInt;
       LastCode : USInt;
@@ -124,12 +125,23 @@ BEGIN
    #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
    #MarkingAvailable := #MarkingEnabled AND NOT #LINE_IN.Fault;
    #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
-   IF NOT #LINE_IN.Request THEN
+   // Keep an automatic sequence across the handoff from preparation to application.
+   // A new preparation request or an application-only request can also provide a sequence explicitly.
+   IF NOT #LINE_IN.Request AND NOT #LINE_IN.ApplyRequest AND
+      #HasAccepted AND (#LastJob = #ActiveAutoSequence) AND
+      ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
       #ActiveAutoSequence := UDINT#0;
-   ELSIF #LINE_IN.RequestSequence > UDINT#0 THEN
-      IF #LINE_IN.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #LINE_IN.RequestSequence; END_IF;
-   ELSIF #Executing AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
-      (#ActiveAutoSequence = UDINT#0) AND (#LastIssuedSequence < UDINT#4294967295) THEN
+   END_IF;
+   IF #LINE_IN.RequestSequence > #LastIssuedSequence THEN
+      #LastIssuedSequence := #LINE_IN.RequestSequence;
+   END_IF;
+   IF #LINE_IN.ApplyRequestSequence > #LastIssuedSequence THEN
+      #LastIssuedSequence := #LINE_IN.ApplyRequestSequence;
+   END_IF;
+   IF #Executing AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
+      ((#LINE_IN.Request AND (#LINE_IN.RequestSequence = UDINT#0)) OR
+       (#LINE_IN.ApplyRequest AND (#LINE_IN.ApplyRequestSequence = UDINT#0) AND (#LINE_IN.RequestSequence = UDINT#0))) AND
+      (#ActiveAutoSequence = UDINT#0) THEN
       IF #HMI_STS.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.RequestSequence; END_IF;
       IF #LastIssuedSequence < UDINT#4294967295 THEN
          #LastIssuedSequence := #LastIssuedSequence + UDINT#1;
@@ -158,12 +170,13 @@ BEGIN
    #NextStatus.Request := #LINE_IN.Request AND #LineMarkingEnabled;
    #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
    IF #NextStatus.RequestSequence = UDINT#0 THEN #NextStatus.RequestSequence := #ActiveAutoSequence; END_IF;
+   IF #NextStatus.Request THEN #PreparationSequence := #NextStatus.RequestSequence; END_IF;
    #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
    #NextStatus.FaultCode := #LINE_IN.FaultCode;
    #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest AND #LineMarkingEnabled;
    #NextStatus.ApplyRequestSequence := #LINE_IN.ApplyRequestSequence;
-   IF #LINE_IN.RequestSequence = UDINT#0 AND #LINE_IN.ApplyRequestSequence = UDINT#0 THEN
-      #NextStatus.ApplyRequestSequence := #ActiveAutoSequence;
+   IF #LINE_IN.ApplyRequestSequence = UDINT#0 THEN
+      #NextStatus.ApplyRequestSequence := #NextStatus.RequestSequence;
    END_IF;
    #NextStatus.PrintedSequence := #LINE_IN.PrintedSequence;
    #NextStatus.AppliedSequence := #LINE_IN.AppliedSequence;
@@ -186,12 +199,16 @@ BEGIN
          #LastRevision := #After;
          #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0004);
          IF #Executing AND #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
-            (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND #LINE_IN.Request AND
-            (#IncomingJob = #NextStatus.RequestSequence) AND (#IncomingRequest = #NextStatus.RequestSequence) AND (#IncomingJob <> UDINT#0) THEN
+            (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND
+            ((#LINE_IN.Request AND (#IncomingJob = #NextStatus.RequestSequence)) OR
+              (#LINE_IN.ApplyRequest AND (#IncomingJob = #NextStatus.ApplyRequestSequence)) OR
+              ((#IncomingCode = USINT#6) AND NOT #LINE_IN.ApplyRequest AND (#IncomingJob = #PreparationSequence))) AND
+            (#IncomingRequest = #IncomingJob) AND (#IncomingJob <> UDINT#0) THEN
             IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
                #CommandRejected := TRUE;
-            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
-               #CommandPulse := FALSE; // A terminal result cannot be undone by delayed commands.
+            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND ((#LastCode = USINT#4) OR ((#LastCode = USINT#5) AND
+                  NOT ((#IncomingCode = USINT#6) AND #LINE_IN.ApplyRequest))) THEN
+               #CommandPulse := FALSE; // A completed cycle cannot be reopened.
             ELSIF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
                     (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN
                #Code := #IncomingCode;

@@ -61,8 +61,10 @@ var cases=new (string,Func<Task>)[] {
     ("Logistics sources, independent captions and frozen retries",LogisticsCodeChecks.SourcesAndFreeze),
     ("Packaging MXL headers, rotated text, stale names and rotated Code128/EAN13 decode",PackagingMxlChecks.PreviewAndPrint),
     ("QR UTC epoch, ordered alphabet, online/offline modes and frozen retries",ArticleChecks.QrAlgorithm),
+    ("Windows driver printing ignores stale queue availability but requires a selected queue",DeviceAvailabilityChecks.WindowsDriverProbeDoesNotBlockPrint),
     ("Printer settings save independently of article layouts and profiles",ApplicationConfigurationChecks.PrinterSettingsWithoutTemplate),
     ("Service restart requires an administrator and idle equipment",ApplicationConfigurationChecks.RestartServiceRequiresIdle),
+    ("Settings restart waits for prepared jobs and blocks new work",ApplicationConfigurationChecks.DeferredRestartPreservesActiveJob),
     ("Manual print generates a fresh QR and manual application requires its held label",ApplicatorCycleChecks.ManualPrintAndApply),
     ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),
     ("Full settings editor preserves typed presets, queues, profiles and binding edits",ApplicationConfigurationChecks.TypedEditor),
@@ -123,6 +125,7 @@ var cases=new (string,Func<Task>)[] {
     ("An accepted disable finishes the current cycle and bypasses the next request",CheckboxControlChecks.DisableAfterAdmittedCycle),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
+    ("Reset recovers the active second-position roll once",ApplicatorCycleChecks.ResetRecoversAtSecondPosition),
     ("Either pallet side can be bypassed while the other prints and applies",PalletPositionChecks.SelectiveBypass),
     ("Pallet positions prepare and apply independently",PalletPositionChecks.IndependentRequests),
     ("A failed pallet side never commands the other applicator",PalletPositionChecks.FailureIsolation),
@@ -372,7 +375,8 @@ sealed class FakePlc : IPlcTransport {
         if(c.Code==PlcCommandCode.Prepared)Interlocked.Increment(ref Preparations);
         // The line exchange FB accepts terminal results only for the current request and
         // never turns a repeated acknowledgement into another completed item.
-        if(c.Code==PlcCommandCode.Complete&&c.RequestSequence==OfferedSequence) {
+        if(c.Code==PlcCommandCode.Complete&&(c.RequestSequence==OfferedSequence||ApplyRequest&&c.RequestSequence==ApplySequence)) {
+            if(!Request&&c.RequestSequence==ApplySequence)ApplyRequest=false;
             Request=false;if(_completedRequests.Add((Epoch,c.RequestSequence)))Interlocked.Increment(ref Completions);
         }
         if(c.Code==PlcCommandCode.Reject){Interlocked.Increment(ref Rejections);Request=false;}

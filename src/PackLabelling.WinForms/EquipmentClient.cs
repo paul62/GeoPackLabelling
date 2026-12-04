@@ -30,6 +30,16 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         if(!reply.Accepted)throw new InvalidDataException(reply.Message);
         return reply.CurrentErpBatch;
     }
+    internal async Task ChangePipeAsync(string newName,CancellationToken ct) {
+        await _gate.WaitAsync(ct);
+        try {
+            if(pipeName==newName)return;
+            pipeName=newName;
+            _pipe?.Dispose();
+            _pipe=null;
+            if(_online){_online=false;ConnectionChanged?.Invoke(false);}
+        } finally {_gate.Release();}
+    }
     public async Task<LabelPreviewImage> GetPreviewAsync(Guid id,CancellationToken ct) {
         if(_images.TryGetValue(id,out var cached))return cached;
         var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Preview,JobId:id),ct);

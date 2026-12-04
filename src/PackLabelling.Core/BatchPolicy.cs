@@ -83,7 +83,7 @@ public sealed class BatchCoordinator {
         if(Volatile.Read(ref _latest) is {} latest&&latest.ShiftStartLocal>shift.StartLocal)throw new InvalidOperationException("Время линии переведено назад относительно последней подтверждённой смены. Исправьте часы.");
         if(previous is not null&&previous.ShiftStartLocal>shift.StartLocal)throw new InvalidOperationException("Время линии меньше времени последней подтверждённой смены. Исправьте часы.");
         if(previous is not null&&previous.ShiftKey!=shift.Key&&previous.Product.Batch==product.Batch&&previous.Product.BatchDate==product.BatchDate)
-            throw new InvalidOperationException(manual?"Для новой смены задайте другую партию или дату партии.":"В ERP осталась партия предыдущей смены. Создайте или смените партию в 1С и повторите чтение.");
+            throw new InvalidOperationException(manual?"Для новой смены задайте другую партию или дату партии.":"В 1С осталась партия предыдущей смены. Создайте или смените партию в 1С и повторите чтение.");
         return new(1,_options.StationId,shift.Key,shift.StartLocal,product,manual,_state.Clock.GetUtcNow(),Fingerprint(WithBatch(original,product.Batch,product.BatchDate)),original.Ekn);
     }
 }

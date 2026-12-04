@@ -170,6 +170,26 @@ internal static class ApplicatorCycleChecks {
         Check(!f.State.Running,"A failed accepted line cycle did not pause new requests.");
         Check(!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply,"Invalid prepared label was offered for manual application.");
     }
+    public static async Task ResetRecoversAtSecondPosition() {
+        await using var f=new Fixture(includeLines:true,recoveries:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        var app=f.Plcs[MarkerId.Roll];
+        line.UnitNumber=1881;
+        await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+        await Eventually(()=>line.Preparations==1);
+        line.Request=false;
+        line.UnitNumber=1886;line.ApplySequence=2;line.ApplyRequest=true;
+        await Eventually(()=>!f.State.LineBusy(UnitKind.Roll)&&f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
+        Check(app.Applications==0&&line.Completions==0,"The mismatched label was applied.");
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
+        var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
+        Check(reset.Accepted,"Reset was rejected: "+reset.Message);
+        await Eventually(()=>line.Completions==1);
+        Check(f.Repository.Jobs.Any(j=>j.Unit.Number=="001886"&&j.Stage==JobStage.Applied)&&app.Applications==1,
+            "Reset did not use the roll on the second position.");
+        await Task.Delay(250);
+        Check(f.Printers[MarkerId.Roll].Calls==2&&app.Applications==1,"A held request duplicated recovered printing.");
+    }
     public static async Task PalletBarrier() {
         await using var f=new Fixture(includeLines:true);f.Plcs[MarkerId.PalletSide2].NoLabelFailures=1;await f.Start();
         f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Pallet].ApplyRequest=true;f.State.SetRunning(true);

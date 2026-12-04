@@ -43,6 +43,21 @@ internal static class DeviceAvailabilityChecks {
         Check(state.Snapshot().Plcs.Single(v=>v.Id==p.Id).Availability?.Status==DeviceProbeStatus.Unknown,"A backward clock change extended the network observation.");
         return Task.CompletedTask;
     }
+    public static Task WindowsDriverProbeDoesNotBlockPrint() {
+        var options=EquipmentSettingsChecks.Options(false);
+        var printer=options.Markers.Single(m=>m.Id==MarkerId.Roll);
+        printer.Transport="WindowsDriver";
+        printer.WindowsPrinterName="Configured queue";
+        var state=new RuntimeState(options);
+        var target=DeviceAvailabilityWorker.Targets(options).Single(t=>t.Id==MarkerId.Roll.ToString());
+        state.Availability(target,new(DeviceProbeStatus.Unreachable,"Очередь Windows"));
+        state.RequirePrinter(MarkerId.Roll);
+        printer.WindowsPrinterName="";
+        bool required=false;
+        try {state.RequirePrinter(MarkerId.Roll);}catch(IOException){required=true;}
+        Check(required,"Windows driver accepted printing without a selected queue.");
+        return Task.CompletedTask;
+    }
     public static async Task IndependentBoundedPolling() {
         var options=EquipmentSettingsChecks.Options(false);options.Availability.TimeoutMs=100;var state=new RuntimeState(options);
         state.SetMarking(UnitKind.Roll,false);state.SetMarking(UnitKind.Pallet,false);

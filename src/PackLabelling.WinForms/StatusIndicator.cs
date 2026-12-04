@@ -4,19 +4,43 @@ namespace PackLabelling.WinForms;
 
 internal enum StatusGlyph { Service, Mode, LocalDatabase, RemoteDatabase }
 internal sealed class StatusIndicator:Control {
-    private readonly StatusGlyph _glyph;
+    private StatusGlyph _glyph;
     private readonly ToolTip _hint=new();
     private Color _color=Color.DarkOrange;
-    internal StatusIndicator(StatusGlyph glyph) {
-        _glyph=glyph;DoubleBuffered=true;AccessibleRole=AccessibleRole.Indicator;
-        if(glyph==StatusGlyph.Service) {
-            SetStyle(ControlStyles.StandardClick|ControlStyles.StandardDoubleClick,true);
-            Cursor=Cursors.Hand;
-        }
-        AccessibleName=glyph switch{StatusGlyph.Service=>"Служба",StatusGlyph.Mode=>"Режим",StatusGlyph.LocalDatabase=>"Локальная база",_=>"ERP база"};
+    public StatusIndicator()
+    {
+        DoubleBuffered = true;
+        AccessibleRole = AccessibleRole.Indicator;
+        Glyph = StatusGlyph.Service;
     }
+
+    [System.ComponentModel.DefaultValue(StatusGlyph.Service)]
+    public StatusGlyph Glyph
+    {
+        get => _glyph;
+        set
+        {
+            _glyph = value;
+            SetStyle(ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, value == StatusGlyph.Service);
+            Cursor = value == StatusGlyph.Service ? Cursors.Hand : Cursors.Default;
+            AccessibleName = value switch
+            {
+                StatusGlyph.Service => "Служба",
+                StatusGlyph.Mode => "Режим",
+                StatusGlyph.LocalDatabase => "Локальная база",
+                _ => "1С база"
+            };
+            Invalidate();
+        }
+    }
+
     internal void ShowState(string description,Color color) {
-        AccessibleDescription=description;_hint.SetToolTip(this,description);_color=color;Invalidate();
+        if(AccessibleDescription!=description) {
+            AccessibleDescription=description;
+            _hint.SetToolTip(this,description);
+        }
+        if(_color==color)return;
+        _color=color;Invalidate();
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;

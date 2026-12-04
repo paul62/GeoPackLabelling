@@ -5,9 +5,16 @@ internal static class ProductionStartupChecks {
     private static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
     public static Task DefaultsAndConfiguration() {
         var defaults=new EquipmentOptions();
-        var empty=new RuntimeState(defaults).Snapshot();
+        var state=new RuntimeState(defaults);
+        var empty=state.Snapshot();
         Check(!defaults.Simulation&&defaults.InitialProductCode==""&&!empty.Simulation&&empty.Product.Code==""&&!empty.Running,
             "Production defaults exposed simulated SQL or a sample product.");
+        Check(!empty.DatabaseConnected&&empty.Problems?.Any(p=>p.Id=="local-sql")==false&&empty.Databases is null,
+            "An untested database was reported as ready or failed.");
+        state.SetDatabase(false);
+        Check(state.Snapshot().Problems?.Count(p=>p.Id=="local-sql")==1,"The first failed SQL probe must notify the operator.");
+        state.SetDatabase(true);
+        Check(state.Snapshot().Problems?.Any(p=>p.Id=="local-sql")==false,"A recovered SQL connection kept a stale alarm.");
         var options=EquipmentSettingsChecks.Options(simulation:false);
         options.ConnectionString="";
         options.LocalSqlConnectionString="Server=localhost;Database=PackLabelling;Integrated Security=True";

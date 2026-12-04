@@ -39,9 +39,9 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 if(article.Code!=code)throw new InvalidDataException("Локальная база вернула другой артикул.");
             }
         } else if(source==PreviewArticleSource.ErpCurrent) {
-            if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к ERP не настроено.");
-            article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции ERP.")).ReadCurrentArticleAsync(ct)
-                ??throw new InvalidDataException("В ERP нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
+            if(!options.ErpArticles.Enabled||string.IsNullOrWhiteSpace(options.ConnectionString))throw new InvalidDataException("Подключение к 1С не настроено.");
+            article=await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник не поддерживает чтение текущей продукции 1С.")).ReadCurrentArticleAsync(ct)
+                ??throw new InvalidDataException("В 1С нет текущей продукции. Создайте или смените партию в 1С либо выберите локальный артикул.");
             ArticleProductionRepository.RequireEkn(article.Ekn??"");
         } else throw new ArgumentException("Неизвестный источник артикула.");
         bool templateKnown=true;
@@ -59,7 +59,10 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 foreach(var mapped in options.ErpArticles.Templates.Values)Add(mapped);
             }
             if(candidates.Count>1)throw new InvalidDataException("Макет назначен и рулону, и поддону. Разделите назначения файлов для автоматического выбора данных.");
-            if(candidates.Count==1)marker=candidates.Single();else templateKnown=false;
+            if(candidates.Count==1){
+                var candidate=candidates.Single();
+                if(candidate==MarkerId.Roll||marker==MarkerId.Roll)marker=candidate;
+            } else templateKnown=false;
         }
         var product=selected??article.Product(requireBatch:false);var snapshot=state.Snapshot();
         var fields=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -95,12 +98,19 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         } catch(InvalidDataException) when(!string.IsNullOrWhiteSpace(previewTemplate)) {
             (templateFile,profileFile)=("","");
         }
-        if(!string.IsNullOrWhiteSpace(previewTemplate)&&
-            (!templateKnown||!templateFile.Replace('\\','/').Equals(previewTemplate.Replace('\\','/'),StringComparison.OrdinalIgnoreCase))) {
-            templateFile=previewTemplate;
-            profileFile="";
-            profileName=null;
+        if(!string.IsNullOrWhiteSpace(previewTemplate)&&(!templateKnown||!SameTemplate(templateFile,previewTemplate))) {
+            var (alternate,alternateProfile)=picks.For(marker,!localMode);
+            if(templateKnown&&alternate is not null&&SameTemplate(alternate,previewTemplate)){
+                (templateFile,profileFile)=ArticleTemplateCatalog.Resolve(options,configured,null,alternate,directory:directory);
+                profileName=alternateProfile;
+            } else {
+                templateFile=previewTemplate;
+                profileFile="";
+                profileName=null;
+            }
         }
+        if(templateKnown&&!string.IsNullOrWhiteSpace(templateFile))
+            profileName??=MxlDataProfiles.Assigned(options,templateFile);
         var warnings=new List<string>();
         string? json=options.MxlProfiles.GetValueOrDefault(profileFile);
         if(json is null&&!string.IsNullOrEmpty(profileFile)) {
@@ -146,6 +156,8 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         if(json is null)warnings.Add("Профиль маркиратора не найден. Используются размеры исходного просмотра и стандартные имена полей.");
         if(!templateKnown)warnings.Add("Открытый файл не найден в назначениях макетов. Используется контекст данных по умолчанию: "+marker+".");
         if(unit is null)warnings.Add("Нет данных текущего изделия. Номер изделия и новые QR/логистические коды для просмотра не создаются.");
-        return (new(product,marker,fields,json,warnings.ToArray(),source),templateFile);
+        return (new(product,marker,fields,json,warnings.ToArray(),source,templateFile,profileName),templateFile);
     }
+    private static bool SameTemplate(string a,string b)=>
+        string.Equals(a.Replace('\\','/'),b.Replace('\\','/'),StringComparison.OrdinalIgnoreCase);
 }

@@ -78,6 +78,8 @@ public sealed class ApplicationSettingsEditor {
         var value=JsonSerializer.Deserialize<LabelProfile>(json,WireJson.Options)??throw new InvalidDataException("Пустой профиль.");value.Validate();
         ((JsonObject)_root["profiles"]!)[name]=JsonSerializer.SerializeToNode(value,WireJson.Options);
     }
+    public void ImportFieldAliases(IReadOnlyDictionary<string,string> values) =>
+        _root["application"]!["articleFieldAliases"]=JsonSerializer.SerializeToNode(values,WireJson.Options);
     public void ImportBlowDurations(IReadOnlyDictionary<string,int> values) =>
         _root["application"]!["mxlTemplateBlowAfterSensorMs"]=JsonSerializer.SerializeToNode(values,WireJson.Options);
     public void ImportDataProfiles(EquipmentOptions options) {
@@ -94,10 +96,10 @@ public sealed class ApplicationSettingsEditor {
         var rows=new List<ApplicationSettingRow>();
         foreach(string name in new[]{"localDatabase","remoteDatabase"})Walk(Node([name]),[name],name=="localDatabase"?"Локальная SQL-база":"Удалённая SQL-база",rows);
         foreach(var pair in (JsonObject)_root["application"]!) {
-            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles" or "mxlTemplateBlowAfterSensorMs")continue;
+            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles" or "mxlTemplateBlowAfterSensorMs" or "articleFieldAliases")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
-            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles" or "lineNumber"=>"ERP и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
+            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles" or "lineNumber"=>"1С и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
         }
         foreach(var pair in (JsonObject)_root["profiles"]!)Walk(pair.Value,["profiles",pair.Key],"Профиль MXL: "+pair.Key,rows);
         return rows;
@@ -151,8 +153,8 @@ public sealed class ApplicationSettingsEditor {
     private static readonly Dictionary<string,string> Names=new(StringComparer.Ordinal) {
         ["qrErrorCorrection"]="Защита QR от повреждений",
         ["qrQuietZoneModules"]="Отступ QR, модулей",
-        ["qrErrorCorrectionField"]="Поле ERP для защиты QR (пусто — постоянный уровень)",
-        ["dayStart"]="Начало дневной смены, ЧЧ:ММ",["nightStart"]="Начало ночной смены, ЧЧ:ММ",["timeZoneId"]="Часовой пояс линии (Local — системный)",["allowOfflineBatchEntry"]="Разрешить ручной ввод партии без ERP",
+        ["qrErrorCorrectionField"]="Поле 1С для защиты QR (пусто — постоянный уровень)",
+        ["dayStart"]="Начало дневной смены, ЧЧ:ММ",["nightStart"]="Начало ночной смены, ЧЧ:ММ",["timeZoneId"]="Часовой пояс линии (Local — системный)",["allowOfflineBatchEntry"]="Разрешить ручной ввод партии без 1С",
         ["probeMode"]="Проверка сети (ICMP с резервом TCP / ICMP / TCP)",["availabilityMode"]="Проверка сети устройства (Default — общая)",["pollIntervalMs"]="Интервал проверки сети, мс",["timeoutMs"]="Ожидание проверки сети, мс",["expiryMs"]="Срок актуальности проверки сети, мс",
         ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",
         ["sourceMode"]="Источник",["sourceField"]="Имя поля",["constantValue"]="Постоянное значение",
@@ -165,7 +167,7 @@ public sealed class ApplicationSettingsEditor {
         ["cpuRunCodes"]="Коды ЦПУ RUN",["cpuStopCodes"]="Коды ЦПУ STOP",["cpuStartupCodes"]="Коды ЦПУ STARTUP",
         ["applicatorPlcId"]="ПЛК аппликатора",["host"]="IP принтера",["transport"]="Способ печати",["windowsPrinterName"]="Очередь печати Windows",["windowsDpi"]="Разрешение Windows, DPI",["port"]="Порт принтера",["remotePath"]="Путь FTP",["userEnvironment"]="Переменная Windows с логином FTP",["passwordEnvironment"]="Переменная Windows с паролем FTP",["templateFile"]="Макет",["mxlProfileFile"]="Профиль MXL",["encoding"]="Кодировка",["sendTimeoutMs"]="Ожидание отправки, мс",["maxPrintAttempts"]="Попыток печати",["printRetryDelayMs"]="Задержка повторной печати, мс",
         ["blowLeadMs"]="Поддув до печати, мс",["printTimeoutMs"]="Предельное время печати, мс",["labelArrivalTimeoutMs"]="Ожидание этикетки после печати, мс",["forwardTimeoutMs"]="Ход вперёд, мс",["returnTimeoutMs"]="Возврат, мс",["labelReleaseDelayMs"]="Задержка отпускания этикетки, мс",
-        ["enabled"]="Использовать ERP",["tableName"]="Таблица ERP",["offlineQr"]="Автономный QR",["qrAlphabet"]="Алфавит QR (порядок символов)",["qrUniqueLength"]="Длина кода времени QRUniqueLength",["qrLength"]="Общая длина QR (фиксированная)",["qrRandomLength"]="Длина случайной части (расчёт по артикулу)",["qrPattern"]="Формат онлайн QR",["unitBindings"]="Поля номера изделия",["templates"]="Привязки макетов ERP",["rollMxl"]="Макет рулона",["rollProfile"]="Профиль рулона",["palletMxl"]="Макет поддона",["palletProfile"]="Профиль поддона",
+        ["enabled"]="Использовать 1С",["tableName"]="Таблица 1С",["offlineQr"]="Автономный QR",["qrAlphabet"]="Алфавит QR (порядок символов)",["qrUniqueLength"]="Длина кода времени QRUniqueLength",["qrLength"]="Общая длина QR (фиксированная)",["qrRandomLength"]="Длина случайной части (расчёт по артикулу)",["qrPattern"]="Формат онлайн QR",["unitBindings"]="Поля номера изделия",["templates"]="Привязки макетов 1С",["rollMxl"]="Макет рулона",["rollProfile"]="Профиль рулона",["palletMxl"]="Макет поддона",["palletProfile"]="Профиль поддона",
         ["widthMm"]="Ширина, мм",["heightMm"]="Высота, мм",["marginMm"]="Поля, мм",["dpi"]="Разрешение, DPI",["pictureDpi"]="Исходные рисунки MXL: реальный размер, DPI",["language"]="Язык принтера",["rotation"]="Поворот, °",["allowFontSubstitution"]="Замена недоступных шрифтов",["minimumFontPoints"]="Минимальный кегль, pt",["jobBindings"]="Подстановка данных задания",["barcodes"]="Штрихкоды",["namedTextFields"]="Именованные поля",["useCellBounds"]="Использовать границы объединённой ячейки",["symbology"]="Тип штрихкода",["field"]="Поле данных"
     };
 }

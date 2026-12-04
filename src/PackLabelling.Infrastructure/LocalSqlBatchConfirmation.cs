@@ -63,7 +63,7 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
             throw new InvalidOperationException("Локальные поля артикула изменились. Повторите поиск и подтверждение партии.");
         if(replaceSource) {
             if(await StoreArticleInTransactionAsync(c,tx,expected,existing,ct,explicitErpRefresh:true)!=1)
-                throw new InvalidOperationException("Строка ERP устарела. Повторите выбор партии.");
+                throw new InvalidOperationException("Строка 1С устарела. Повторите выбор партии.");
             local=local.Remove(ArticleFields.ManualOriginKey);
         } else if(current is null||current.Code!=expected.Code||current.CachedUtc!=expected.CachedUtc||
             BatchCoordinator.Fingerprint(current)!=BatchCoordinator.Fingerprint(expected)) {

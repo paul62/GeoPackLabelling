@@ -3,19 +3,15 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 namespace PackLabelling.WinForms;
 
-internal sealed class ArticlesPanel : UserControl {
-    private readonly Func<int,int,CancellationToken,Task<ArticleTablePage>> _fetch;
-    private readonly CancellationToken _stop;
-    private readonly DataGridView _grid=new();
-    private readonly Label _heading=Theme.Label("АРТИКУЛЫ",24),_count=Theme.Label("",18),_cellCaption=Theme.Label("ЗНАЧЕНИЕ",18);
-    private readonly TextBox _value=new(){ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=Theme.Font(18),BackColor=Theme.Card,MaxLength=0};
-    private readonly Button _refresh=Theme.Button("ОБНОВИТЬ"),_add=Theme.Button("ДОБАВИТЬ"),_edit=Theme.Button("РЕДАКТИРОВАТЬ"),_copy=Theme.Button("КОПИРОВАТЬ"),_delete=Theme.Button("УДАЛИТЬ");
+internal sealed partial class ArticlesPanel : UserControl {
+    private readonly ResponsiveLayout _responsiveLayout = new();
+    private Func<int,int,CancellationToken,Task<ArticleTablePage>> _fetch = null!;
+    private CancellationToken _stop;
     private ArticleEditor? _editor;
     private Func<ManualArticleDraft,Task<UiReply>>? _create;
     private EquipmentClient? _client;
     private bool _editing;
-    private Func<bool> _administrator=()=>false;
-    private bool Administrator=>_administrator();
+    private bool _administrator;
     private readonly Dictionary<int,ArticleTablePage> _pages=[];
     private readonly HashSet<int> _pending=[],_failed=[];
     private string[] _columns=[];
@@ -24,33 +20,51 @@ internal sealed class ArticlesPanel : UserControl {
     private string? _loadError;
     private CancellationTokenSource? _read;
     private const int PageSize=100,MaximumCachedPages=16;
-    public ArticlesPanel(EquipmentClient client,CancellationToken stop)
-        :this(async(offset,size,ct)=> {
-            var reply=await client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalArticles,Offset:offset,PageSize:size),ct);
-            return reply.Accepted&&reply.Articles is not null?reply.Articles:throw new InvalidDataException(reply.Message);
-        },stop) {
+    public ArticlesPanel() => InitializeComponent();
+
+    internal void Connect(EquipmentClient client, CancellationToken stop)
+    {
+        Connect(async (offset, size, ct) =>
+        {
+            var reply = await client.SendAsync(new(Guid.NewGuid(), CommandKind.ListLocalArticles, Offset: offset, PageSize: size), ct);
+            return reply.Accepted && reply.Articles is not null ? reply.Articles : throw new InvalidDataException(reply.Message);
+        }, stop);
         _create=draft=>client.SendAsync(new(Guid.NewGuid(),CommandKind.CreateManualArticle,ManualArticle:draft),stop);
         _client=client;
-        _administrator=()=>client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
+        _administrator=client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
         UpdateButtons();
     }
-    private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch,CancellationToken stop) {
-        _fetch=fetch;_stop=stop;AutoScaleMode=AutoScaleMode.None;BackColor=Theme.Canvas;Name="ArticlesPage";
-        _grid.Name="AllLocalArticles";_grid.ReadOnly=true;_grid.VirtualMode=true;_grid.AllowUserToAddRows=false;_grid.AllowUserToDeleteRows=false;
-        _grid.AllowUserToResizeRows=false;_grid.RowHeadersVisible=false;_grid.MultiSelect=false;_grid.SelectionMode=DataGridViewSelectionMode.CellSelect;
-        _grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None;_grid.ScrollBars=ScrollBars.Both;_grid.ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText;
-        _grid.Font=Theme.Font(16);_grid.RowTemplate.Height=40;_grid.ColumnHeadersHeight=48;_grid.BackgroundColor=Theme.Widget;
-        _grid.DefaultCellStyle.NullValue="NULL";_grid.CellValueNeeded+=(_,e)=> {
+    private ArticlesPanel(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch, CancellationToken stop) : this()
+    {
+        Connect(fetch, stop);
+    }
+
+    private void Connect(Func<int,int,CancellationToken,Task<ArticleTablePage>> fetch, CancellationToken stop)
+    {
+        _fetch = fetch;
+        _stop = stop;
+        _grid.CellValueNeeded+=(_,e)=> {
             var row=Row(e.RowIndex);e.Value=row is not null&&e.ColumnIndex<row.Length?row[e.ColumnIndex]:_loadError is null?"…":"—";
             if(row is null)QueuePage(e.RowIndex);
         };
         _grid.CurrentCellChanged+=(_,_)=>{ShowCell();UpdateButtons();};
         _refresh.Click+=async(_,_)=>await RefreshAsync();
-        Controls.AddRange([_heading,_count,_grid,_cellCaption,_value,_refresh,_add,_edit,_copy,_delete]);
         _add.Click+=async(_,_)=>await NewArticleAsync();
         _edit.Click+=async(_,_)=>await EditAsync();
+        _grid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0&&_edit.Enabled)await EditAsync();};
         _copy.Click+=async(_,_)=>await EditAsync(copy:true);
         _delete.Click+=async(_,_)=>await EditAsync(delete:true);
+        _responsiveLayout.Start(
+            (_count, new Rectangle(16, 12, 158, 44)),
+            (_edit, new Rectangle(182, 6, 174, 56)),
+            (_copy, new Rectangle(364, 6, 174, 56)),
+            (_delete, new Rectangle(546, 6, 174, 56)),
+            (_add, new Rectangle(728, 6, 174, 56)),
+            (_refresh, new Rectangle(910, 6, 174, 56)),
+            (_grid, new Rectangle(12, 70, 1076, 388)),
+            (_cellCaption, new Rectangle(16, 466, 1068, 28)),
+            (_value, new Rectangle(12, 498, 1076, 136)));
+        PerformLayout();
         UpdateButtons();
     }
     public async Task RefreshAsync() {
@@ -112,7 +126,6 @@ internal sealed class ArticlesPanel : UserControl {
         _value.Text=row is null?_loadError??"Загрузка…":row[cell.ColumnIndex]??"NULL";
         if(row is null)QueuePage(cell.RowIndex);
     }
-    public void RefreshPermissions()=>UpdateButtons();
     private async Task NewArticleAsync() {
         if(_client is null||_editor is not null||_editing)return;
         _editing=true;UpdateButtons();
@@ -128,7 +141,7 @@ internal sealed class ArticlesPanel : UserControl {
         if(_editor is not null||_create is null)return;
         _editor=new ArticleEditor(_create,source,copy:source is not null,templates:templates){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
         _editor.Saved+=()=>_ = RefreshAsync();
-        _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();};
+        _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
         Controls.Add(_editor);_editor.BringToFront();
     }
     private string?[]? SelectedRow=>_grid.CurrentCell is {} cell?Row(cell.RowIndex):null;
@@ -143,7 +156,7 @@ internal sealed class ArticlesPanel : UserControl {
         }
     }
     private async Task EditAsync(bool delete=false,bool copy=false) {
-        if(!Administrator||_client is null||_editor is not null||_editing||SelectedCode is not {} code)return;
+        if(!_administrator||_client is null||_editor is not null||_editing||SelectedCode is not {} code)return;
         _editing=true;UpdateButtons();
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticleForEdit,ProductCode:code),_stop);
@@ -170,25 +183,24 @@ internal sealed class ArticlesPanel : UserControl {
     private void UpdateButtons() {
         if(IsDisposed)return;
         _refresh.Enabled=!_stop.IsCancellationRequested;
+        _add.Visible=_edit.Visible=_copy.Visible=_delete.Visible=_administrator;
         _add.Enabled=_create is not null&&!_editing&&_editor is null&&!_busy&&!_stop.IsCancellationRequested&&_columns.Length>0;
         bool selected=!_busy&&!_editing&&_editor is null&&!_stop.IsCancellationRequested&&SelectedCode is not null;
-        _edit.Enabled=_delete.Enabled=Administrator&&selected;
-        _copy.Enabled=_create is not null&&selected;
-        _edit.AccessibleDescription=Administrator?"Редактирование выбранного локального артикула":"Доступно только администратору компьютера. Запустите программу от имени администратора.";
+        _edit.Enabled=_delete.Enabled=_administrator&&selected;
+        _copy.Enabled=_administrator&&_create is not null&&selected;
     }
     protected override void OnLayout(LayoutEventArgs e) {
-        base.OnLayout(e);if(_grid is null)return;
-        _heading.SetBounds(16,8,Math.Max(1,Width-32),36);
-        Button[] buttons=[_edit,_copy,_delete,_add,_refresh];
+        base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
+        Button[] buttons=_administrator?[_edit,_copy,_delete,_add,_refresh]:[_refresh];
         int buttonWidth=174,x=Width-16-buttons.Length*buttonWidth-(buttons.Length-1)*8;
-        _count.SetBounds(16,54,Math.Max(1,x-24),44);
-        foreach(var button in buttons){button.SetBounds(x,48,buttonWidth,56);x+=buttonWidth+8;}
-        int gridTop=112,available=Math.Max(1,Height-gridTop-12);
+        _responsiveLayout.SetBounds(_count, 16,12,Math.Max(1,x-24),44);
+        foreach(var button in buttons){_responsiveLayout.SetBounds(button, x,6,buttonWidth,56);x+=buttonWidth+8;}
+        int gridTop=70,available=Math.Max(1,Height-gridTop-12);
         int valueHeight=Math.Min(136,Math.Max(32,(available-52)/2));
         int gridHeight=Math.Max(1,available-valueHeight-44);
-        _grid.SetBounds(12,gridTop,Math.Max(1,Width-24),gridHeight);
-        _cellCaption.SetBounds(16,_grid.Bottom+8,Math.Max(1,Width-32),28);
-        _value.SetBounds(12,_cellCaption.Bottom+4,Math.Max(1,Width-24),valueHeight);
+        _responsiveLayout.SetBounds(_grid, 12,gridTop,Math.Max(1,Width-24),gridHeight);
+        _responsiveLayout.SetBounds(_cellCaption, 16,_grid.Bottom+8,Math.Max(1,Width-32),28);
+        _responsiveLayout.SetBounds(_value, 12,_cellCaption.Bottom+4,Math.Max(1,Width-24),valueHeight);
     }
     internal static async Task CheckVirtualCatalogAsync() {
         string full=new string('Ж',12000)+"\nFULL END";
@@ -228,9 +240,9 @@ internal sealed class ArticlesPanel : UserControl {
         var before=(await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),default)).Snapshot;
         var savedPermission=_administrator;
         try {
-            _administrator=()=>false;UpdateButtons();await EditAsync();
-            if(_edit.Enabled||_editor is not null)throw new InvalidOperationException("An operator can open the article editor.");
-            _administrator=()=>true;UpdateButtons();string code=SelectedCode??throw new InvalidOperationException("No selected article.");
+            _administrator=false;UpdateButtons();await EditAsync();
+            if(_edit.Visible||_add.Visible||_delete.Visible||_copy.Visible||_editor is not null)throw new InvalidOperationException("The operator catalog exposes an administrator action.");
+            _administrator=true;UpdateButtons();string code=SelectedCode??throw new InvalidOperationException("No selected article.");
             await EditAsync();var editor=_editor??throw new InvalidOperationException("An administrator cannot open the article editor.");
             await editor.CheckEditingAsync(code);await RefreshAsync();
             var read=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticleForEdit,ProductCode:code),default);

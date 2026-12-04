@@ -65,7 +65,7 @@ internal static class ConnectionProbe {
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);timeout.CancelAfter(15000);
                 var remote=new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName);
                 if(!await remote.PingAsync(timeout.Token))throw new InvalidDataException("Не найдена схема источника/marking.StationPrintJobs; проверьте базу и SQL-скрипты.");
-                Add(new("REMOTE_SQL",true,false,options.ErpArticles.Enabled?"Доступны ERP "+options.ErpArticles.TableName+" и таблица результатов.":"Доступна схема удалённого производственного учёта."));
+                Add(new("REMOTE_SQL",true,false,options.ErpArticles.Enabled?"Доступны 1С "+options.ErpArticles.TableName+" и таблица результатов.":"Доступна схема удалённого производственного учёта."));
             } catch(Exception ex) {Add(new("REMOTE_SQL",false,false,SafeMessage(ex,options)));}
 
             if(skipPlc)Add(new("PLC",true,true,"Пропущено по --skip-plc."));
