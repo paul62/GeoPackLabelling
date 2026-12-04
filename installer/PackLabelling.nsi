@@ -169,6 +169,7 @@ Section "Полная установка" SEC_MAIN
   SetCompress off
   File /oname=SqlExpressMedia.exe "${SQL_MEDIA}"
   SetCompress auto
+  SetOutPath "$INSTDIR"
   DetailPrint "Установка SQL Server Express и настройка базы. Это может занять несколько минут..."
   nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\scripts\complete-install.ps1" -Action Install -InstallDirectory "$INSTDIR" -SqlMediaPath "$PLUGINSDIR\SqlExpressMedia.exe" -AcceptSqlLicense'
 !endif

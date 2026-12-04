@@ -12,6 +12,9 @@ $ErrorActionPreference='Stop'
 $serviceName='PackLabelling.Equipment'
 $root=[IO.Path]::GetFullPath($InstallDirectory).TrimEnd('\')
 if($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64'){throw 'Use Windows x64 and 64-bit Windows PowerShell.'}
+# NSIS extracts a 32-bit System.dll plugin into its working directory. Keep it
+# out of the reference search path of Windows PowerShell's Add-Type compiler.
+[Environment]::CurrentDirectory=$PSHOME
 $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if(!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Administrator privileges are required.'}
 if($root.StartsWith('\\') -or $root -eq [IO.Path]::GetPathRoot($root).TrimEnd('\') -or $root.Contains('"')){throw 'Choose a local application directory.'}
@@ -132,7 +135,7 @@ try {
             $unknown=Get-ChildItem -LiteralPath $root -File -Recurse -Force|Where-Object {!$_.FullName.StartsWith($preserved,[StringComparison]::OrdinalIgnoreCase) -and $_.FullName -ne (Join-Path $root 'Uninstall.exe')}
             if($unknown -and !(Test-Path (Join-Path $work 'installed.json'))){throw 'Choose an empty folder or the existing PackLabelling installation.'}
         }
-        $state=[ordered]@{InstallDirectory=$root;StationId=$station;HadService=[bool]$s;WasRunning=[bool]($s -and $s.State -eq 'Running');PreviousBinaryPath=if($s){$s.PathName}else{''};HadRegisteredSettings=$registered;HadLocalConfig=$hasLocalConfig;Backup=$backup;BackupComplete=$false;Completed=$false}
+        $state=[ordered]@{InstallDirectory=$root;StationId=$station;HadService=[bool]$s;WasRunning=[bool]($s -and $s.State -eq 'Running');HadRegisteredSettings=$registered;HadLocalConfig=$hasLocalConfig;Backup=$backup;BackupComplete=$false;Completed=$false}
         Write-State $state
         try {
             Stop-AppService
