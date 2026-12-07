@@ -6,7 +6,7 @@
   <ItemGroup><ProjectReference Include="../PackLabelling.Labels/PackLabelling.Labels.csproj" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../PackLabelling.Infrastructure/PackLabelling.Infrastructure.csproj" /></ItemGroup>
   <ItemGroup>
-    <Compile Update="*Form.cs;ArticlePreviewPicker.cs;PreviewCodeEditor.cs">
+    <Compile Update="*Form.cs;ArticlePreviewPicker.cs;PreviewCodeEditor.cs;PrintedRollBatchForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Update="AdministratorSettingsPanel.cs;ArticleEditor.cs;ArticlesPanel.cs;BatchesPanel.cs;ComputedFieldsPanel.cs;CpuIndicators.cs;LineSignalsPanel.cs;LineStatusCard.cs;MarkerControl.cs;PreviewsPanel.cs;ProductionPage.cs;ServiceEquipmentCard.cs;ServicePage.cs">

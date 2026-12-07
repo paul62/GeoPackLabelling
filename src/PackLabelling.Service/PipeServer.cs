@@ -8,7 +8,7 @@ using PackLabelling.Infrastructure;
 
 namespace PackLabelling.Service;
 
-public sealed class PipeServer(EquipmentOptions options,OperatorCommands commands,RuntimeState state) : BackgroundService {
+public sealed class PipeServer(EquipmentOptions options,OperatorCommands commands,RuntimeState state,PrintedRollSync? printedRolls=null) : BackgroundService {
     public event Action? ShutdownRequested;
     private readonly SemaphoreSlim _slots=new(4,4);
     private readonly List<Task> _clients=[];
@@ -54,6 +54,21 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 UiReply reply;
                 if(requiresAdmin&&!administrator)
                     reply=new(request.Id,false,"Эта операция доступна только администратору компьютера.",state.Snapshot());
+                else if(request.Kind==CommandKind.ReconcilePrintedRolls) {
+                    timeout.CancelAfter(TimeSpan.FromMinutes(2)+TimeSpan.FromSeconds(5));
+                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                    deadline.CancelAfter(TimeSpan.FromMinutes(2));
+                    try {
+                        if(printedRolls is null)throw new InvalidOperationException("Подключите удалённую БД.");
+                        if(request.ProductEkn is not {Length:>0} ekn||request.BatchDate is not {} date||
+                            !int.TryParse(request.BatchNumber,out int number))
+                            throw new ArgumentException("Выберите партию.");
+                        var result=await printedRolls.ReconcileAsync(new(ekn,number,date),deadline.Token);
+                        reply=new(request.Id,true,"",state.Snapshot(),PrintedRolls:result);
+                    } catch(Exception ex) when(!host.IsCancellationRequested) {
+                        reply=new(request.Id,false,ex is OperationCanceledException?"Истекло время сверки партии.":ex.Message,state.Snapshot());
+                    }
+                }
                 else if(request.Kind==CommandKind.CheckDatabaseConnections) {
                     var checks=await SqlConnectionDiagnostics.CheckConnectionsAsync(
                         ()=>options.LocalSqlConnectionString,()=>options.ConnectionString,timeout.Token);

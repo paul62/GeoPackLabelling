@@ -65,14 +65,15 @@ function Sql-Value($Statement, $Database='PackLabelling') {
     } finally { $connection.Dispose() }
 }
 
-function Read-DatabaseStatus {
+function Invoke-EquipmentRequest([hashtable]$Payload) {
     $requestId = [guid]::NewGuid().ToString()
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.','PackLabelling.Equipment',[IO.Pipes.PipeDirection]::InOut,
         [IO.Pipes.PipeOptions]::Asynchronous,[Security.Principal.TokenImpersonationLevel]::Identification)
     $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(10))
     try {
         $pipe.ConnectAsync($timeout.Token).GetAwaiter().GetResult()
-        $request = [Text.Encoding]::UTF8.GetBytes((@{id=$requestId;kind='CheckDatabaseConnections'} | ConvertTo-Json -Compress))
+        $Payload.id=$requestId
+        $request = [Text.Encoding]::UTF8.GetBytes(($Payload | ConvertTo-Json -Compress))
         $prefix = [BitConverter]::GetBytes([int]$request.Length)
         $pipe.Write($prefix,0,$prefix.Length)
         $pipe.Write($request,0,$request.Length)
@@ -85,8 +86,92 @@ function Read-DatabaseStatus {
         $pipe.ReadExactlyAsync($bytes,0,$length,$timeout.Token).AsTask().GetAwaiter().GetResult()
         $reply=[Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
         if (!$reply.accepted -or $reply.id -ne $requestId) { throw "Database check failed: $($reply.message)" }
-        return $reply.databaseConnections
+        return $reply
     } finally { $timeout.Dispose(); $pipe.Dispose() }
+}
+
+function Read-DatabaseStatus {
+    (Invoke-EquipmentRequest @{kind='CheckDatabaseConnections'}).databaseConnections
+}
+
+function Test-PrintedRollExport($ConfigPath,$OriginalConfig,$SqlInstance) {
+    $fixture='packlabelling_tests'
+    [void](Sql-Value "CREATE DATABASE [$fixture];" master)
+    [void](Sql-Value (Get-Content 'sql/008-mssql-erp-bench.sql' -Raw) $fixture)
+    [void](Sql-Value @'
+CREATE USER [NT AUTHORITY\SYSTEM] FOR LOGIN [NT AUTHORITY\SYSTEM];
+GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
+'@ $fixture)
+    function Add-PrintFixture([string]$Roll,[int]$Batch,[int]$Marker,[int]$Stage,[bool]$Qr,[bool]$Acknowledged) {
+        $qrCode=$Roll.PadRight(27,'Q')
+        $fields=@{ProductEKN='040041';ProductCode='ARTICLE';QREnabled=([int]$Qr).ToString()}
+        if($Qr){$fields['УникКод']=$qrCode}
+        $unit=@{kind=$(if($Marker -eq 0){'Roll'}else{'Pallet'});number=$Roll;lengthMetres=100;rollCount=1;labelFields=$fields;
+            product=@{code='040041';name='CI Article';batch=$Batch.ToString();batchDate='2026-12-07'}}
+        $json=($unit | ConvertTo-Json -Compress -Depth 8).Replace("'","''")
+        $printed=if($Stage -ge 3){'SYSUTCDATETIME()'}else{'NULL'}
+        [void](Sql-Value "INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,revision,synced_revision,created_utc,updated_utc,printed_utc) VALUES (NEWID(),N'msi-ci-01',N'fixture/$Roll',$Marker,N'$json',NEXT VALUE FOR marking.job_sequence,$Stage,1,$([int]$Acknowledged),SYSUTCDATETIME(),SYSUTCDATETIME(),$printed);")
+        return $qrCode
+    }
+    $auto=Add-PrintFixture '000001' 71 0 3 $true $false
+    $manual=Add-PrintFixture '000002' 71 0 4 $true $true
+    $noQr=Add-PrintFixture '000003' 71 0 3 $false $false
+    $unconfirmed=Add-PrintFixture '000004' 71 0 2 $true $false
+    $pallet=Add-PrintFixture '000005' 71 1 4 $true $false
+    $otherBatch=Add-PrintFixture '000006' 72 0 4 $true $true
+    $onlyRemote='OLD001'.PadRight(27,'Q')
+    $configuration=$OriginalConfig | ConvertFrom-Json
+    $server=if($SqlInstance -eq 'MSSQLSERVER'){'.'}else{'.'+$SqlInstance}
+    $configuration.ConnectionString="Server=$server;Database=$fixture;Integrated Security=true;Encrypt=true;TrustServerCertificate=true"
+    $configuration.ErpArticles.Enabled=$true
+    Set-Content -LiteralPath $ConfigPath -Value ($configuration | ConvertTo-Json -Depth 40)
+    try {
+        Restart-Service 'PackLabelling.Equipment'
+        Write-Host 'The catalogue remains reachable while legacy label output is unavailable.'
+        $deadline=[DateTime]::UtcNow.AddSeconds(35)
+        do {
+            $snapshot=(Invoke-EquipmentRequest @{kind='Snapshot'}).snapshot
+            if($snapshot.databases.articleSourceConnected -and !$snapshot.databases.remoteConnected){break}
+            Start-Sleep -Milliseconds 400
+        } while([DateTime]::UtcNow -lt $deadline)
+        if(!$snapshot.databases.articleSourceConnected -or $snapshot.databases.remoteConnected){
+            throw 'The catalogue connection incorrectly depends on the label output table.'
+        }
+        [void](Sql-Value @'
+CREATE TABLE dbo.BF_PrintedLabels
+(
+ ProductCode varchar(12) NOT NULL, ProductEKN varchar(8) NOT NULL, QREnabled bit NOT NULL,
+ QRCode varchar(27) NOT NULL PRIMARY KEY, BatchNumber int NOT NULL,
+ BatchDate varchar(10) NOT NULL, ProduceDate date NOT NULL, RollNumber varchar(16) NOT NULL, Registered bit NOT NULL
+);
+GRANT SELECT, INSERT ON dbo.BF_PrintedLabels TO [NT AUTHORITY\SYSTEM];
+'@ $fixture)
+        [void](Sql-Value "INSERT dbo.BF_PrintedLabels VALUES('OLDART','040041',1,'$onlyRemote',71,'07.12.2026','2026-12-07','000091',0);" $fixture)
+        Write-Host 'The previously queued QR label is sent automatically when the table returns.'
+        $deadline=[DateTime]::UtcNow.AddSeconds(35)
+        do {
+            $sent=Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode='$auto'" $fixture
+            if($sent -eq 1){break}
+            Start-Sleep -Milliseconds 400
+        } while([DateTime]::UtcNow -lt $deadline)
+        if($sent -ne 1){throw 'Automatic reconnect did not send the pending label.'}
+        $batch=@{kind='ReconcilePrintedRolls';productEkn='040041';batchNumber='71';batchDate='2026-12-07'}
+        $first=(Invoke-EquipmentRequest $batch).printedRolls
+        $again=(Invoke-EquipmentRequest $batch).printedRolls
+        if($first.local -ne 3 -or $first.withoutQr -ne 1 -or $first.added -ne 1 -or
+            $first.alreadyRecorded -ne 1 -or $first.remoteOnly -ne 1 -or $first.conflicts -ne 0 -or
+            $again.added -ne 0 -or $again.alreadyRecorded -ne 2){
+            throw "Unexpected reconciliation counts: $($first|ConvertTo-Json -Compress) / $($again|ConvertTo-Json -Compress)"
+        }
+        if((Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode IN ('$noQr','$unconfirmed','$pallet','$otherBatch')" $fixture) -ne 0 -or
+            (Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode='$manual'" $fixture) -ne 1 -or
+            (Sql-Value "SELECT COUNT(*) FROM sys.schemas WHERE name='marking'" $fixture) -ne 0){
+            throw 'The export included a non-eligible print or created a remote marking schema.'
+        }
+    } finally {
+        [IO.File]::WriteAllText($ConfigPath,$OriginalConfig,[Text.UTF8Encoding]::new($false))
+        Restart-Service 'PackLabelling.Equipment'
+    }
 }
 
 # The MSI must contain no script custom actions. PowerShell remains a test runner only.
@@ -177,6 +262,9 @@ try {
             if ($restarted.State -ne 'Running' -or $restarted.ProcessId -eq $pidBefore) {
                 throw 'The operator interface did not restart the registered service.'
             }
+            $view=Get-ItemPropertyValue 'HKLM:\SOFTWARE\PackLabelling\SettingsView' -Name View
+            if($view -match 'fixture_bad_password|Password=|User ID=') {throw 'Shared read-only settings leaked SQL credentials.'}
+            if(($view | ConvertFrom-Json).remoteDatabase.server -ne '.') {throw 'The read-only settings view did not preserve the server name.'}
             $checks = Read-DatabaseStatus
             if (!$checks.local.connected -or $checks.remote.connected -or !$checks.remote.error -or
                 $checks.remote.error -match 'fixture_bad_password|Подключение не настроено') {
@@ -190,6 +278,7 @@ try {
         [IO.File]::WriteAllText($localConfig,$config,[Text.UTF8Encoding]::new($false))
         Restart-Service 'PackLabelling.Equipment'
     }
+    Test-PrintedRollExport $localConfig $config $instance
     Set-Content -LiteralPath (Join-Path $shared 'MSI-preserve.txt') -Value 'preserve'
     New-ItemProperty -Path $legacy -Name 'MsiPreserveTest' -Value 39 -Force | Out-Null
     [void](Sql-Value "INSERT marking.requests(request_key,stage,updated_utc) VALUES(N'msi-preserve',0,SYSUTCDATETIME()); SELECT 1;")
@@ -217,7 +306,7 @@ try {
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Reinstallation did not use the saved configuration.' }
 
-    Write-Host 'Updating the published v0.3.39 MSI in place.'
+    Write-Host 'Updating the published v0.3.40 MSI in place.'
     Invoke-Msi /i Upgrade $properties
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or
@@ -235,7 +324,7 @@ try {
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local SQL and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'reinstall and upgrade from the released v0.3.39 MSI')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.40 MSI')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

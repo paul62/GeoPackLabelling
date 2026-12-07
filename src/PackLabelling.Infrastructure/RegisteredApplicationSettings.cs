@@ -16,6 +16,7 @@ public sealed class RegisteredApplicationSettings {
         Application.Simulation=false;
         Application.LocalSqlConnectionString=LocalDatabase.Build();Application.ConnectionString=RemoteDatabase.Build(allowEmpty:true);
         Application.Validate(allowUnconfiguredDevices:true);
+        _=ErpArticleSource.QuoteTable(Application.PrintedRollsTable,"Таблица напечатанных рулонов");
         ValidateProfiles();
     }
     public void ValidateProfiles() {
@@ -29,6 +30,19 @@ public sealed class RegisteredApplicationSettings {
         var result=new RegisteredApplicationSettings{Application=options,RemoteDatabase=SqlConnectionParameters.From(options.ConnectionString)};
         if(!string.IsNullOrWhiteSpace(options.LocalSqlConnectionString))result.LocalDatabase=SqlConnectionParameters.From(options.LocalSqlConnectionString);
         return result;
+    }
+    public RegisteredApplicationSettings ReadOnlyView() {
+        var view=Copy();
+        view.Application.ConnectionString="";
+        view.Application.LocalSqlConnectionString="";
+        foreach(var endpoint in new[]{view.LocalDatabase,view.RemoteDatabase}) {
+            endpoint.Password="";
+            endpoint.AdditionalParameters="";
+        }
+        foreach(var plc in view.Application.Plcs)
+            if(Uri.TryCreate(plc.EndpointUrl,UriKind.Absolute,out var address)&&address.UserInfo.Length>0)
+                plc.EndpointUrl=new UriBuilder(address){UserName="",Password=""}.Uri.ToString();
+        return view;
     }
     public RegisteredApplicationSettings Copy()=>JsonSerializer.Deserialize<RegisteredApplicationSettings>(JsonSerializer.Serialize(this,WireJson.Options),WireJson.Options)??throw new InvalidDataException("Пустые настройки.");
 }

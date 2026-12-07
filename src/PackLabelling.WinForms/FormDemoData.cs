@@ -80,6 +80,8 @@ internal sealed class FormDemoData {
                             })).Skip(request.Offset).Take(request.PageSize).ToArray()));
                     case CommandKind.ReadCurrentErpBatch:
                         return new(request.Id,true,"",SnapshotCore(),CurrentErpBatch:_product);
+                    case CommandKind.ReconcilePrintedRolls:
+                        return new(request.Id,true,"",SnapshotCore(),PrintedRolls:new(2,1,1,0,0,0));
                     case CommandKind.AddLocalBatch:
                         if(!int.TryParse(request.BatchNumber,out var batchNumber)||batchNumber<1||request.BatchDate is not {} batchDate||
                             !_articles.Any(article=>Field(article,"ProductEKN")==request.ProductEkn))

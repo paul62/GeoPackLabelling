@@ -21,6 +21,8 @@ partial class AdministratorSettingsPanel
         _add = new RoundedButton();
         _remove = new RoundedButton();
         _visual = new RoundedButton();
+        _editSettings = new RoundedButton();
+        _reconcileRolls = new RoundedButton();
         _key = new TextBox();
         _fixedKey = new ComboBox();
         _blowTemplate = new ComboBox();
@@ -78,6 +80,26 @@ partial class AdministratorSettingsPanel
         _databaseStatus.Size = new Size(1288, 48);
         _databaseStatus.Name = "databaseStatus";
         _databaseStatus.Visible = false;
+        _editSettings.Text = "Редактировать";
+        _editSettings.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _editSettings.ForeColor = Color.White;
+        _editSettings.BackColor = Color.FromArgb(32, 92, 164);
+        _editSettings.FlatStyle = FlatStyle.Flat;
+        _editSettings.FlatAppearance.BorderSize = 0;
+        _editSettings.Location = new Point(1040, 8);
+        _editSettings.Size = new Size(264, 40);
+        _editSettings.Name = "editSettings";
+        _editSettings.Visible = false;
+        _reconcileRolls.Text = "Сверить партию";
+        _reconcileRolls.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _reconcileRolls.ForeColor = Color.White;
+        _reconcileRolls.BackColor = Color.FromArgb(32, 92, 164);
+        _reconcileRolls.FlatStyle = FlatStyle.Flat;
+        _reconcileRolls.FlatAppearance.BorderSize = 0;
+        _reconcileRolls.Location = new Point(16, 550);
+        _reconcileRolls.Size = new Size(228, 56);
+        _reconcileRolls.Name = "reconcileRolls";
+        _reconcileRolls.Visible = false;
         _message.Text = "";
         _message.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _message.ForeColor = Color.FromArgb(32, 44, 60);
@@ -222,6 +244,8 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_add);
         this.Controls.Add(_remove);
         this.Controls.Add(_visual);
+        this.Controls.Add(_editSettings);
+        this.Controls.Add(_reconcileRolls);
         this.Controls.Add(_blowHost);
 
         this.Name = "SettingsPage";
@@ -248,6 +272,8 @@ partial class AdministratorSettingsPanel
     private RoundedButton _add;
     private RoundedButton _remove;
     private RoundedButton _visual;
+    private RoundedButton _editSettings;
+    private RoundedButton _reconcileRolls;
     private TextBox _key;
     private ComboBox _fixedKey;
     private ComboBox _blowTemplate;

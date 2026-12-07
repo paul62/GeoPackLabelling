@@ -39,6 +39,31 @@ public sealed class WindowsRegistrySettings {
             return settings;
         } finally {CryptographicOperations.ZeroMemory(plain);}
     }
+    private const string PublicKey=@"SOFTWARE\PackLabelling\SettingsView";
+    public static RegisteredApplicationSettings? ReadPublic() {
+        using var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64);
+        using var key=root.OpenSubKey(PublicKey,false);
+        return key?.GetValue("View") is string json?JsonSerializer.Deserialize<RegisteredApplicationSettings>(json,WireJson.Options):null;
+    }
+    public static void PublishPublic(RegisteredApplicationSettings settings) {
+        RequireAdministrator();
+        var publicSettings=settings.ReadOnlyView();
+        using var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64);
+        root.CreateSubKey(PublicKey,true)?.Dispose();
+        using var key=root.OpenSubKey(PublicKey,RegistryKeyPermissionCheck.ReadWriteSubTree,RegistryRights.FullControl)
+            ??throw new IOException("Не удалось сохранить копию настроек для просмотра.");
+        var acl=new RegistrySecurity();
+        acl.SetAccessRuleProtection(true,false);
+        var admin=new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null);
+        acl.SetOwner(admin);
+        acl.AddAccessRule(new RegistryAccessRule(admin,RegistryRights.FullControl,AccessControlType.Allow));
+        acl.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null),RegistryRights.FullControl,AccessControlType.Allow));
+        acl.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid,null),RegistryRights.ReadKey,AccessControlType.Allow));
+        key.SetAccessControl(acl);
+        if(key.GetValue("View") is string current&&JsonSerializer.Deserialize<RegisteredApplicationSettings>(current,WireJson.Options)?.Revision>publicSettings.Revision)
+            return;
+        key.SetValue("View",JsonSerializer.Serialize(publicSettings,WireJson.Options),RegistryValueKind.String);
+    }
     public void Save(RegisteredApplicationSettings settings,long expectedRevision) {
         RequireAdministrator();settings.Validate();
         using var mutex=new Mutex(false,@"Global\PackLabelling.Configuration");
@@ -48,6 +73,7 @@ public sealed class WindowsRegistrySettings {
             if(!owned)throw new IOException("Настройки сохраняются в другом окне. Повторите позже.");
             var current=Read();if((current?.Revision??0)!=expectedRevision)throw new InvalidOperationException("Настройки уже изменены. Нажмите «Обновить».");
             settings.Revision=checked(expectedRevision+1);Write(settings,"Active");
+            if(_path==KeyPath)PublishPublic(settings);
         } finally {if(owned)mutex.ReleaseMutex();}
     }
     public void StageRecovery(RegisteredApplicationSettings settings){RequireAdministrator();Write(settings,"PendingLocalRecovery");}

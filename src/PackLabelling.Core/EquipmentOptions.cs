@@ -26,6 +26,7 @@ public sealed class EquipmentOptions {
     public Dictionary<string,string> ArticleFieldAliases {get;set;}=[];
     public Dictionary<string,int> MxlTemplateBlowAfterSensorMs {get;set;}=[];
     public bool ReadLabelFields { get; set; }
+    public string PrintedRollsTable {get;set;}="dbo.BF_PrintedLabels";
     public ErpArticleOptions ErpArticles {get;set;}=new();
     public LogisticsCodeOptions Logistics {get;set;}=new();
     public DeviceAvailabilityOptions Availability {get;set;}=new();

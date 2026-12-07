@@ -10,6 +10,7 @@ namespace PackLabelling.Infrastructure;
 // Local SQL Server Express is authoritative for requests, sequence allocation, print jobs and their outbox.
 public sealed partial class LocalSqlRepository : IProductionRepository,ILocalReplicationStore,IPrintArtifactStore,IRollRecoveryStore,IAsyncDisposable {
     private readonly string _connectionString;
+    private readonly bool _printedRollExport;
     private readonly string _stationId;
     private readonly TimeSpan _maximumCacheAge;
     private readonly SemaphoreSlim _identityGate=new(1,1);
@@ -18,7 +19,7 @@ public sealed partial class LocalSqlRepository : IProductionRepository,ILocalRep
     private readonly ConcurrentDictionary<UnitReference,byte> _wantedUnits=new();
     public ReferenceDemand GetReferenceDemand()=>new(_wantedProducts.Keys.Take(32).ToArray(),_wantedUnits.Keys.Take(32).ToArray());
 
-    public LocalSqlRepository(string connectionString,string stationId,int cacheMaxAgeHours) {
+    public LocalSqlRepository(string connectionString,string stationId,int cacheMaxAgeHours,bool printedRollExport=false) {
         var settings=new SqlConnectionStringBuilder(connectionString) {
             ConnectTimeout=3,PersistSecurityInfo=false,ApplicationName="PackLabelling.Local",MultipleActiveResultSets=false
         };
@@ -28,6 +29,7 @@ public sealed partial class LocalSqlRepository : IProductionRepository,ILocalRep
         if(string.IsNullOrWhiteSpace(settings.InitialCatalog)||new[]{"master","model","msdb","tempdb"}.Contains(settings.InitialCatalog,StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Use a dedicated local application database.");
         _connectionString=settings.ConnectionString;
+        _printedRollExport=printedRollExport;
         _stationId=stationId;_maximumCacheAge=TimeSpan.FromHours(cacheMaxAgeHours);
     }
 
@@ -241,9 +243,12 @@ WHERE request_key=@key AND stage=4",tx)) {
     }
     public async Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST(CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END AS bit) FROM marking.print_jobs ORDER BY created_utc DESC");
+        string syncStatus=_printedRollExport
+            ?"CASE WHEN "+ExportablePrintedRoll+" THEN CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END END"
+            :"CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END";
+        await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST("+syncStatus+" AS bit) FROM marking.print_jobs ORDER BY created_utc DESC");
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<PrintHistoryRow>();
-        while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),(JobStage)r.GetInt32(4),r.GetBoolean(5)));
+        while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),(JobStage)r.GetInt32(4),r.IsDBNull(5)?null:r.GetBoolean(5)));
         return rows.ToArray();
     }
 
@@ -273,6 +278,9 @@ ELSE INSERT marking.unit_cache(kind,unit_number,payload,cached_utc) VALUES(@kind
         await using var q=Command(c,@"SELECT TOP(@limit) id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,updated_utc,sent_utc,printed_utc,applied_utc,error,manual_applied
 FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id");
         q.Parameters.AddWithValue("limit",limit);
+        return await ReadReplicationRowsAsync(q,ct);
+    }
+    private static async Task<ReplicatedPrintJob[]> ReadReplicationRowsAsync(SqlCommand q,CancellationToken ct) {
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<ReplicatedPrintJob>();
         while(await r.ReadAsync(ct)) {
             var job=new PrintJob(r.GetGuid(0),r.GetString(1),(MarkerId)r.GetInt32(2),JsonSerializer.Deserialize<UnitData>(r.GetString(3),WireJson.Options)!,checked((uint)r.GetInt64(4)),(JobStage)r.GetInt32(5),Utc(r.GetDateTime(6)));

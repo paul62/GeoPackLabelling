@@ -99,7 +99,10 @@ public sealed class ApplicationSettingsEditor {
             if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles" or "mxlTemplateBlowAfterSensorMs" or "articleFieldAliases")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
-            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles" or "lineNumber"=>"1С и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
+            } else if(pair.Key=="erpArticles"&&pair.Value is JsonObject articles) {
+                foreach(var field in articles)
+                    Walk(field.Value,["application",pair.Key,field.Key],field.Key=="tableName"?"Удалённая SQL-база":"1С и привязки",rows);
+            } else Walk(pair.Value,["application",pair.Key],pair.Key switch{"printedRollsTable"=>"Удалённая SQL-база","batchPolicy"=>"Смена партии и смены","availability"=>"Опрос устройств","applicatorCycle"=>"Цикл аппликатора","erpArticles" or "lineNumber"=>"1С и привязки","logistics"=>"Логистический код",_=>"Общие настройки"},rows);
         }
         foreach(var pair in (JsonObject)_root["profiles"]!)Walk(pair.Value,["profiles",pair.Key],"Профиль MXL: "+pair.Key,rows);
         return rows;
@@ -159,7 +162,7 @@ public sealed class ApplicationSettingsEditor {
         ["dateFormat"]="Формат дат (фиксированный)",["quantityRule"]="Дробное количество (фиксированное правило)",["codeLength"]="Длина логистического кода (фиксированная)",["captionPattern"]="Формат подписи под кодом",
         ["sourceMode"]="Источник",["sourceField"]="Имя поля",["constantValue"]="Постоянное значение",
         ["plantCode"]="Код завода (3)",["productionDate"]="Дата производства (6)",["batchNumber"]="Номер партии (5)",["batchOrdinal"]="Номер в партии (3)",["gcp"]="Идентификатор GCP (9)",["expiryDate"]="Дата окончания хранения (6)",["quantity"]="Количество (7)",["unitCode"]="Единица измерения (3)",["productCode"]="Код товара (6)",
-        ["server"]="Сервер",["database"]="База данных",["authentication"]="Авторизация",["login"]="Логин",["password"]="Пароль",["additionalParameters"]="Дополнительные параметры",
+        ["server"]="Сервер",["database"]="База данных",["authentication"]="Авторизация",["login"]="Логин",["password"]="Пароль",["additionalParameters"]="Дополнительные параметры",["printedRollsTable"]="Таблица напечатанных рулонов",
         ["simulation"]="Имитация (в рабочей версии отключена)",["pipeName"]="Канал связи интерфейса",["operatorGroup"]="Группа операторов Windows",["stationId"]="StationId существующей базы",["lineNumber"]="Номер линии",["initialProductCode"]="Артикул при запуске",["templatesDirectory"]="Папка макетов",
         ["syncPollMs"]="Период синхронизации, мс",["syncBatchSize"]="Пакет синхронизации, записей",["remoteOperationTimeoutMs"]="Ожидание удалённой БД, мс",["cacheRefreshMs"]="Обновление справочника, мс",["cacheMaxAgeHours"]="Срок кэша, ч",["cacheUnitLimitPerProduct"]="Изделий на артикул в кэше",["offlineProductCodes"]="Автономные артикулы через запятую",["readLabelFields"]="Читать поля этикетки из БД",
         ["printedTimeoutMs"]="Ожидание печати, мс",["prepareAckTimeoutMs"]="Ожидание разрешения печати, мс",["applyRequestTimeoutMs"]="Ожидание запроса нанесения, мс",["applyTimeoutMs"]="Ожидание нанесения, мс",

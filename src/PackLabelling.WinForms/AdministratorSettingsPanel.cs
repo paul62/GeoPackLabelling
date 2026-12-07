@@ -23,7 +23,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private string? _pendingServiceConfirmation;
     private readonly ToolTip _databaseStatusTip=new();
     private DatabaseConnectionChecks? _databaseChecks;
-    private bool _checkingDatabases,_databaseChecksFromClient;
+    private bool _checkingDatabases,_databaseChecksFromClient,_reconciling;
     private long _nextDatabaseCheck;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
@@ -31,6 +31,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private ApplicationSettingRow? _selected;
     private string[] _templates=[];
     private bool Administrator=>_client.IsFormTest||WindowsRegistrySettings.IsAdministrator;
+    internal event Action? EditRequested;
     public AdministratorSettingsPanel() => InitializeComponent();
 
     internal void Connect(EquipmentClient client, CancellationToken stop, Func<UiSnapshot?> snapshot)
@@ -42,6 +43,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.Start(
             (_title, new Rectangle(16, 8, 360, 36)),
             (_visual, new Rectangle(1040, 8, 264, 40)),
+            (_editSettings, new Rectangle(1040, 8, 264, 40)),
+            (_reconcileRolls, new Rectangle(16, 550, 228, 56)),
             (_settingsTabs, new Rectangle(16, 668, 1288, 54)),
             (_sectionTabs, new Rectangle(16, 614, 1288, 54)),
             (_blowHost, new Rectangle(16, 50, 1288, 33)),
@@ -68,6 +71,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _sectionTabs.SelectedIndexChanged+=(_,_)=>PopulateRows();
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
         _template.Click+=(_,_)=>ImportTemplate();
+        _editSettings.Click+=(_,_)=>EditRequested?.Invoke();
+        _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync();
         _blowTemplate.SelectedIndexChanged+=(_,_)=>{
             if(_model is not null&&_blowTemplate.SelectedItem is string file){
                 bool previous=_populating;_populating=true;
@@ -82,8 +87,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             _model.ImportBlowDurations(durations);
         };
         _visual.Click+=(_,_)=>EditVisualBindings();
-        _add.Click+=(_,_)=>{try{if(_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
-        _remove.Click+=(_,_)=>{try{if(_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
+        _add.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
+        _remove.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         UpdateEnabled();
     }
     private static void DrawNavigationTab(object? sender,DrawItemEventArgs e) {
@@ -111,7 +116,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         }
     }
     private bool CommitFields() {
-        if(_model is null)return true;
+        if(!Administrator||_model is null)return true;
         foreach(var (definition,input) in _inputs) {
             if(definition.ReadOnly||definition.Map)continue;
             string saved=_model.Value(definition);
@@ -131,6 +136,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             if(_message.Text=="Сохранено. "+NoServiceReply)Notice(completed);
         }
         if(!Visible)return;
+        UpdateReconciliationButton();
+        if(!Administrator)RenderDatabaseStatus();
         RefreshDerivedQr();
         RefreshDatabaseStatus();
     }
@@ -166,12 +173,19 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void RenderDatabaseStatus() {
         bool local=_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
         bool shown=local||_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
+        UpdateReconciliationButton();
         if(_databaseStatus.Visible!=shown) {
             _databaseStatus.Visible=shown;
             PerformLayout();
         }
         if(!shown)return;
         var check=local?_databaseChecks?.Local:_databaseChecks?.Remote;
+        if(!Administrator) {
+            var snapshot=_snapshot();
+            check=!_online||snapshot is null?new(false,"Служба недоступна."):
+                local?new(snapshot.DatabaseConnected,snapshot.DatabaseConnected?null:"Нет подключения."):
+                snapshot.Databases is {} sync?new(sync.ArticleSourceConnected??sync.RemoteConnected,sync.Error):new(false,"Подключение не настроено.");
+        }
         string? auth=local?_loaded?.LocalDatabase.Authentication:_loaded?.RemoteDatabase.Authentication;
         string account=_databaseChecksFromClient&&auth=="Windows"?" (текущий пользователь)":"";
         _databaseStatus.Text=check switch {
@@ -188,22 +202,29 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         return Task.CompletedTask;
     }
     private async Task LoadAsync() {
-        if(_busy||!Administrator)return;_busy=true;UpdateEnabled();
+        if(_busy)return;_busy=true;UpdateEnabled();
         try {
-            RegisteredApplicationSettings? registered=_client.IsFormTest?null:_registry.Read();
-            string path=Path.Combine(_serviceDirectory,"LocalConfig","appsettings.Local.json");if(!File.Exists(path))path=Path.Combine(_serviceDirectory,"appsettings.json");
-            var fallback=_client.IsFormTest?FormSettings():File.Exists(path)?JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path,_stop),WireJson.Options):null;
+            bool admin=Administrator;
+            RegisteredApplicationSettings? registered=_client.IsFormTest?null:admin?_registry.Read():WindowsRegistrySettings.ReadPublic();
+            string path=Path.Combine(_serviceDirectory,"appsettings.json");
+            if(admin) {
+                string protectedPath=Path.Combine(_serviceDirectory,"LocalConfig","appsettings.Local.json");
+                if(File.Exists(protectedPath))path=protectedPath;
+            }
+            var fallback=registered is not null?null:_client.IsFormTest?FormSettings():File.Exists(path)?
+                JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path,_stop),WireJson.Options):null;
             _loaded=registered??RegisteredApplicationSettings.From(fallback??new EquipmentOptions());
+            if(!admin)_loaded=_loaded.ReadOnlyView();
             if(_client.IsFormTest&&_loaded.Application.Plcs.Count==0)throw new InvalidDataException("Для проверки формы нужен полный комплект приложения.");
-            if(!_client.IsFormTest&&registered is null&&_registry.Read(pending:true) is {} pending)_loaded=pending;
-            if(registered is null&&_online) {
+            if(admin&&!_client.IsFormTest&&registered is null&&_registry.Read(pending:true) is {} pending)_loaded=pending;
+            if(admin&&registered is null&&_online) {
                 try {
                     var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.GetEquipmentSettings),_stop);
                     if(reply.Accepted&&reply.EquipmentSettings is {} saved)LocalConfigurationRecovery.ImportAddresses(_loaded.Application,saved.Values);
                 } catch(Exception ex) when(!_stop.IsCancellationRequested&&ex is IOException or TimeoutException or OperationCanceledException) {}
             }
             try {
-                if(!_client.IsFormTest)TemplateStorage.PrepareShared(_loaded.Application,_serviceDirectory);
+                if(admin&&!_client.IsFormTest)TemplateStorage.PrepareShared(_loaded.Application,_serviceDirectory);
                 LoadProfiles(_loaded.Application);
             } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException) {}
             foreach(var plc in _loaded.Application.Plcs)plc.PollMs=100;
@@ -216,7 +237,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
         RefreshDatabaseStatus();
-        if(_model is not null&&!IsDisposed&&!_stop.IsCancellationRequested)await PrintersAsync();
+        if(Administrator&&_model is not null&&!IsDisposed&&!_stop.IsCancellationRequested)await PrintersAsync();
     }
     private void LoadProfiles(EquipmentOptions options) {
         var paths=options.Markers.Select(m=>m.MxlProfileFile).Concat(options.ErpArticles.Templates.Values.SelectMany(t=>new[]{t.RollProfile,t.PalletProfile})).Where(s=>!string.IsNullOrWhiteSpace(s)).Distinct();
@@ -305,13 +326,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
                 caption.Margin=new(4,0,8,0);
                 string value=_model.Value(row);
                 Control input;
-                if(!row.ReadOnly&&!row.Map&&!row.Secret&&row.Choices is {Length:>0} choices) {
+                if(Administrator&&!row.ReadOnly&&!row.Map&&!row.Secret&&row.Choices is {Length:>0} choices) {
                     var list=new ComboBox{DropDownStyle=row.AllowCustom?ComboBoxStyle.DropDown:ComboBoxStyle.DropDownList,
                         MaxDropDownItems=10};
                     SetChoices(list,choices,value);
                     input=list;
                 } else {
-                    input=new TextBox{Text=value,ReadOnly=row.ReadOnly||row.Map,UseSystemPasswordChar=row.Secret};
+                    input=new TextBox{Text=value,ReadOnly=!Administrator||row.ReadOnly||row.Map,UseSystemPasswordChar=row.Secret};
                 }
                 input.Font=Theme.ActionFont;
                 input.AccessibleName=row.Caption;
@@ -344,16 +365,17 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void UpdateBindingControls() {
         _visual.Enabled=Administrator&&!_busy&&_model is not null;
         var row=_selected;bool fixedKey=row?.Map==true&&row.Path[^1]=="unitBindings";
-        bool add=row?.Map==true;
+        bool add=Administrator&&row?.Map==true;
         bool profile=row?.Path[0]=="profiles"&&!row.Path.Skip(2).Any(p=>p is "jobBindings" or "barcodes" or "namedTextFields" or "computedFields");
-        bool remove=profile||row is {ReadOnly:false}&&row.Path.Any(p=>p is "templates" or "unitBindings" or "jobBindings" or "barcodes" or "namedTextFields" or "computedFields");
-        _fixedKey.Visible=fixedKey;_key.Visible=add&&!fixedKey;
+        bool remove=Administrator&&(profile||row is {ReadOnly:false}&&row.Path.Any(p=>p is "templates" or "unitBindings" or "jobBindings" or "barcodes" or "namedTextFields" or "computedFields"));
+        _fixedKey.Visible=Administrator&&fixedKey;_key.Visible=add&&!fixedKey;
         _remove.Text=profile?"Удалить профиль":"Удалить привязку";
         _add.Visible=add;_remove.Visible=remove;
         _add.Enabled=_remove.Enabled=!_busy&&Administrator;
         bool layouts=_settingsTabs.SelectedTab?.Text=="Макеты";
-        _template.Visible=_visual.Visible=layouts;
+        _template.Visible=_visual.Visible=layouts&&Administrator;
         if(_blowHost is not null)_blowHost.Visible=layouts;
+        _blowDuration.Enabled=Administrator&&!_busy;
         if(layouts){
             string? selected=_blowTemplate.SelectedItem as string;
             var files=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -394,8 +416,38 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     }
     private void UpdateEnabled() {
         if(IsDisposed||_stop.IsCancellationRequested)return;
-        bool enabled=Administrator&&!_busy;_save.Enabled=enabled&&_model is not null;_reload.Enabled=enabled;_fieldHost.Enabled=enabled;_settingsTabs.Enabled=_sectionTabs.Enabled=enabled;
-        _template.Enabled=enabled&&_model is not null;UpdateBindingControls();
+        bool editable=Administrator&&!_busy;
+        _title.Text=Administrator?"Настройки администратора":"Настройки";
+        _editSettings.Visible=!Administrator;
+        _save.Visible=Administrator;
+        _save.Enabled=editable&&_model is not null;
+        _reload.Enabled=_fieldHost.Enabled=_settingsTabs.Enabled=_sectionTabs.Enabled=!_busy;
+        _template.Enabled=editable&&_model is not null;
+        UpdateBindingControls();
+        UpdateReconciliationButton();
+    }
+    private void UpdateReconciliationButton() {
+        _reconcileRolls.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
+        _reconcileRolls.Enabled=_online&&!_busy&&!_reconciling;
+    }
+    private async Task ReconcileRollsAsync() {
+        if(!Administrator||!_online||_reconciling)return;
+        using var picker=new PrintedRollBatchForm();
+        picker.Connect(_client,_stop);
+        if(picker.ShowDialog(this)!=DialogResult.OK||picker.SelectedBatch is not {} batch)return;
+        _reconciling=true;
+        UpdateReconciliationButton();
+        Notice("Сверка партии…");
+        try {
+            var result=await _client.ReconcilePrintedRollsAsync(batch,_stop);
+            Notice($"Партия {batch.Number} · добавлено {result.Added}.");
+            if(!IsDisposed&&!_stop.IsCancellationRequested)
+                MessageBox.Show(this,$"Локально: {result.Local}\nУже в базе: {result.AlreadyRecorded}\nДобавлено: {result.Added}\nТолько в удалённой БД: {result.RemoteOnly}\nБез QR: {result.WithoutQr}\nКонфликты QR: {result.Conflicts}",
+                    $"Сверка партии {batch.Number}",MessageBoxButtons.OK,result.Conflicts>0?MessageBoxIcon.Warning:MessageBoxIcon.Information);
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) {
+            Notice(ex is OperationCanceledException?"Истекло время сверки партии.":ex.Message,true);
+        } finally {_reconciling=false;UpdateReconciliationButton();}
     }
     private void Notice(string text,bool error=false){if(IsDisposed||_stop.IsCancellationRequested)return;_message.Text=text;_message.ForeColor=error?Theme.Red:Theme.Ink;}
     private async Task PrintersAsync() {
@@ -562,6 +614,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         int w=Width,h=Height;
         _responsiveLayout.SetBounds(_title, 16,8,360,36);
         _responsiveLayout.SetBounds(_visual, w-280,8,264,40);
+        _responsiveLayout.SetBounds(_editSettings, w-280,8,264,40);
         const int tabHeight=54;
         int tabsTop=h-2*tabHeight-8;
         _responsiveLayout.SetBounds(_settingsTabs, 16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
@@ -578,6 +631,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.SetBounds(_message, 16,tabsTop-108,Math.Max(1,w-32),38);
         const int buttonWidth=228,gap=8;
         _responsiveLayout.SetBounds(_template, 16,tabsTop-64,buttonWidth,56);
+        _responsiveLayout.SetBounds(_reconcileRolls, 16,tabsTop-64,buttonWidth,56);
         _responsiveLayout.SetBounds(_reload, w-16-2*buttonWidth-gap,tabsTop-64,buttonWidth,56);
         _responsiveLayout.SetBounds(_save, w-16-buttonWidth,tabsTop-64,buttonWidth,56);
     }

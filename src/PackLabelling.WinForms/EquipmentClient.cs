@@ -23,8 +23,15 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         var reply=await SendIndependentAsync(CommandKind.CheckDatabaseConnections,5500,ct);
         return reply.Accepted?reply.DatabaseConnections:null;
     }
-    private async Task<UiReply> SendIndependentAsync(CommandKind kind,int timeoutMs,CancellationToken ct) {
-        var request=new UiRequest(Guid.NewGuid(),kind);
+    internal async Task<PrintedRollReconciliation> ReconcilePrintedRollsAsync(PrintedRollBatch batch,CancellationToken ct) {
+        var request=new UiRequest(Guid.NewGuid(),CommandKind.ReconcilePrintedRolls,
+            ProductEkn:batch.Ekn,BatchNumber:batch.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:batch.Date);
+        var reply=await SendIndependentAsync(request,130000,ct);
+        return reply.Accepted&&reply.PrintedRolls is {} result?result:throw new InvalidDataException(reply.Message);
+    }
+    private Task<UiReply> SendIndependentAsync(CommandKind kind,int timeoutMs,CancellationToken ct)=>
+        SendIndependentAsync(new UiRequest(Guid.NewGuid(),kind),timeoutMs,ct);
+    private async Task<UiReply> SendIndependentAsync(UiRequest request,int timeoutMs,CancellationToken ct) {
         if(_formTest is not null)return _formTest.Handle(request);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(timeoutMs);

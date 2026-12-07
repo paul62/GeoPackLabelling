@@ -222,11 +222,21 @@ COMMIT;";
             }
         }
 
+        string executable=Path.Combine(root,ServiceExecutable);
+        if (!File.Exists(executable)) throw new FileNotFoundException("The installed service executable is missing.",executable);
+        using (var view=Process.Start(new ProcessStartInfo(executable,"--publish-settings-view")
+            { UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(executable) }))
+        {
+            if (!view.WaitForExit(15000))
+            {
+                view.Kill();
+                throw new InvalidOperationException("Settings view initialization timed out.");
+            }
+            if (view.ExitCode!=0) throw new InvalidOperationException("Settings view initialization failed. See the service log.");
+        }
         if (plan["Existing"] != "1")
         {
             string config = File.Exists(Path.Combine(root, ProtectedConfig)) ? ProtectedConfig : DefaultConfig;
-            string executable = Path.Combine(root, ServiceExecutable);
-            if (!File.Exists(executable)) throw new FileNotFoundException("The installed service executable is missing.", executable);
             string args = "\"" + executable + "\" --config \"" + config.Substring("Service\\".Length) + "\"";
             RegisterService(args, SqlService(plan["Sql"]));
         }

@@ -85,6 +85,7 @@ internal sealed partial class MainForm : Form {
         _client = new EquipmentClient(pipeName, formTest);
         _articles.Connect(_client, _stop.Token);
         _settings.Connect(_client, _stop.Token, () => _snapshot);
+        _settings.EditRequested+=OpenSettingsAsAdministrator;
         _batches.Connect(_client, _stop.Token);
         _rollPlcGroup.EnableRuntimeLayout();
         _palletPlcGroup.EnableRuntimeLayout();
@@ -310,15 +311,15 @@ internal sealed partial class MainForm : Form {
         for(int i=0;i<_tabs.Length;i++)_tabs[i].Selected=i==selected;
         if(_ready)PerformLayout();
     }
+    private void OpenSettingsAsAdministrator() {
+        try {
+            var start=new ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory};
+            start.ArgumentList.Add("--open-settings");
+            if(Process.Start(start) is not null)Close();
+        } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) { }
+        catch(Exception ex){ShowNotice(ex.Message,MessageBoxIcon.Error);}
+    }
     private async Task OpenTabAsync(int index) {
-        if(index==SettingsTab&&!_client.IsFormTest&&!WindowsRegistrySettings.IsAdministrator) {
-            try {
-                var start=new ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory};
-                start.ArgumentList.Add("--open-settings");
-                if(Process.Start(start) is not null)Close();
-            } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){ShowNotice("Открытие настроек отменено. Нужны права администратора компьютера.",MessageBoxIcon.Warning);}
-            return;
-        }
         SetTab(index);
         if(index==ArticlesTab)await _articles.RefreshAsync();
         if(index==ProductionTab&&_showBatches)await _batches.RefreshAsync();
@@ -543,7 +544,7 @@ internal sealed partial class MainForm : Form {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
             (s?.Simulation==true?" · ИМИТАЦИЯ":"")+(!_online?" · Нет связи со службой":"");
         _tabs[0].Enabled=!_sending;_tabs[ProductionTab].Enabled=_online&&s is not null;
-        _tabs[ArticlesTab].Enabled=_online&&s is not null;_tabs[SettingsTab].Enabled=!_sending;
+        _tabs[ArticlesTab].Enabled=_online&&s is not null;_tabs[SettingsTab].Enabled=true;
         _rollPreview.Enabled=_palletPreview.Enabled=_online&&_snapshotRevision>=0&&!string.IsNullOrWhiteSpace(s?.Product.Code);
         _startService.Enabled=!ServiceIsRunning()&&!_serviceStarting;
         var batchChanges=_online?s?.BatchChanges??[]:[];
@@ -747,7 +748,7 @@ internal sealed partial class MainForm : Form {
             remote.ShowState("1С: нет данных",Theme.Muted);
             return;
         }
-        string connection=sync.RemoteConnected?"1С на связи":"1С: автономный режим";
+        string connection=(sync.ArticleSourceConnected??sync.RemoteConnected)?"1С на связи":"1С: автономный режим";
         string queue=current.DatabaseConnected?$"К синхронизации: {sync.PendingRecords}":"Очередь синхронизации недоступна";
         string details=connection+Environment.NewLine+queue;
         if(failed)details+=Environment.NewLine+sync.Error;

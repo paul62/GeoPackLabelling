@@ -15,11 +15,21 @@ try {
     try { Console.OutputEncoding=new System.Text.UTF8Encoding(false); }
     catch(Exception ex){diagnostics.Write("WARNING","Console encoding could not be set; continuing with file diagnostics.",ex);}
     System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-    diagnostics.Stage("single-instance-mutex");
-    using var instance=new Mutex(false,@"Global\PackLabelling.Equipment");
-    if(!instance.WaitOne(0))throw new InvalidOperationException("Служба оборудования уже запущена.");
-    try { RunServiceAsync(args,diagnostics).GetAwaiter().GetResult(); }
-    finally { instance.ReleaseMutex(); }
+    if(args.SequenceEqual(new[]{"--publish-settings-view"})) {
+        WindowsRegistrySettings.RequireAdministrator();
+        var saved=new WindowsRegistrySettings().Read();
+        string config=Path.Combine(AppContext.BaseDirectory,"LocalConfig","appsettings.Local.json");
+        if(!File.Exists(config))config=Path.Combine(AppContext.BaseDirectory,"appsettings.json");
+        saved??=RegisteredApplicationSettings.From(JsonSerializer.Deserialize<EquipmentOptions>(File.ReadAllText(config),WireJson.Options)
+            ??throw new InvalidDataException("Пустые настройки."));
+        WindowsRegistrySettings.PublishPublic(saved);
+    } else {
+        diagnostics.Stage("single-instance-mutex");
+        using var instance=new Mutex(false,@"Global\PackLabelling.Equipment");
+        if(!instance.WaitOne(0))throw new InvalidOperationException("Служба оборудования уже запущена.");
+        try { RunServiceAsync(args,diagnostics).GetAwaiter().GetResult(); }
+        finally { instance.ReleaseMutex(); }
+    }
     diagnostics.Write("EXIT","Orderly completion; code="+Environment.ExitCode);
 } catch(Exception ex) {
     diagnostics.Failure("Service startup or host failed.",ex);
@@ -52,6 +62,10 @@ if(registered is not null) {
     options.LocalSqlConnectionString=Environment.GetEnvironmentVariable("PACKLABELLING_LOCAL_SQL_CONNECTION")??options.LocalSqlConnectionString;
 }
 diagnostics.Protect(options.ConnectionString,options.LocalSqlConnectionString);
+if(!diagnostic&&WindowsRegistrySettings.IsAdministrator) {
+    try {WindowsRegistrySettings.PublishPublic(registered??RegisteredApplicationSettings.From(options));}
+    catch(Exception ex){diagnostics.Write("WARNING","Не удалось обновить настройки для просмотра.",ex);}
+}
 foreach(var marker in options.Markers)if(!string.IsNullOrEmpty(marker.PasswordEnvironment))diagnostics.Protect(Environment.GetEnvironmentVariable(marker.PasswordEnvironment));
 if(args.Contains("--check-connections",StringComparer.OrdinalIgnoreCase)) {
     diagnostics.Stage("read-only-connection-check");
@@ -81,7 +95,7 @@ for(int i=0;i<args.Length;i++) {
         options.StationId=await RegistryApplicationConfigurationStore.ReadStationAsync(options.LocalSqlConnectionString,deadline.Token);
     }
     options.ValidateStationIdentity();
-    await using var localRepository=new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours);
+    await using var localRepository=new LocalSqlRepository(options.LocalSqlConnectionString,options.StationId,options.CacheMaxAgeHours,printedRollExport:true);
     string? settingsSchemaWarning=null;
     if(localRepository is not null&&(registered?.UseSavedDeviceAddresses??true)) {
         diagnostics.Stage("read-local-sql-equipment-settings");
@@ -112,7 +126,8 @@ for(int i=0;i<args.Length;i++) {
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
     if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
     diagnostics.Stage("construct-equipment-workers");
-    IProductionRepository repository=new ArticleProductionRepository(localRepository,localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),options,state);
+    var erp=new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName);
+    IProductionRepository repository=new ArticleProductionRepository(localRepository,localRepository,erp,options,state);
     IPrintArtifactStore artifacts=localRepository;
     IPreparedPrintRenderer preparing=new MxlPrintRenderer(options,AppContext.BaseDirectory);
     IPrintRenderer renderer=new ArchivedPrintRenderer(preparing,artifacts,state);
@@ -127,14 +142,15 @@ for(int i=0;i<args.Length;i++) {
     IRollRecoveryStore recoveryStore=localRepository;
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,recoveryStore)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,recoveryStore,new WindowsPrinterCatalog(),new RegistryApplicationConfigurationStore(new WindowsRegistrySettings()),
-        new SelectedArticlePreviewSource(localRepository,new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName),state,options,AppContext.BaseDirectory),
+        new SelectedArticlePreviewSource(localRepository,erp,state,options,AppContext.BaseDirectory),
         new ArticleTemplateCatalog(options,AppContext.BaseDirectory));
     var hosted=new List<IHostedService>{new DatabaseWorker(repository,state,options,recoveryStore)};
     hosted.Add(new DeviceAvailabilityWorker(options,state,new NetworkDeviceAvailabilityProbe()));
-    if(!string.IsNullOrWhiteSpace(options.ConnectionString))hosted.Add(new DatabaseReplicationWorker(localRepository,new MsSqlRemoteStore(options.ConnectionString,options.ReadLabelFields,options.ErpArticles.Enabled,options.ErpArticles.TableName),options,state));
+    var printedRolls=string.IsNullOrWhiteSpace(options.ConnectionString)?null:new PrintedRollSync(localRepository,erp,options,state);
+    if(printedRolls is not null)hosted.Add(printedRolls);
     hosted.AddRange(plcWorkers);hosted.AddRange(printers);hosted.AddRange(markers);
     hosted.AddRange(PlcAreas.Expand(options.Plcs).Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line).Select(p=>new LineWorker(p,options,state,repository,markers,bus)));
-    var pipeServer=new PipeServer(options,commands,state);hosted.Add(pipeServer);
+    var pipeServer=new PipeServer(options,commands,state,printedRolls);hosted.Add(pipeServer);
     foreach(var worker in hosted)builder.Services.AddSingleton<IHostedService>(sp=>new GuardedHostedService((BackgroundService)worker,sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GuardedHostedService>>(),diagnostics));
     state.Log("Система","Служба запущена.","Ожидание");
     diagnostics.Stage("build-windows-host");

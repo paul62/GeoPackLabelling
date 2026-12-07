@@ -8,10 +8,18 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Infrastructure;
 public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource,ICurrentErpArticleSource {
     private readonly string _table=QuoteTable(tableName);
-    internal static string QuoteTable(string table) {
+    internal static string QuoteTable(string table,string setting="ErpArticles.TableName") {
         if(!System.Text.RegularExpressions.Regex.IsMatch(table,@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}\z"))
-            throw new ArgumentException("ErpArticles.TableName: требуется имя schema.table без SQL-выражений.");
+            throw new ArgumentException(setting+": укажите схему и имя таблицы через точку.");
         return string.Join(".",table.Split('.').Select(part=>"["+part+"]"));
+    }
+    public async Task CheckAccessAsync(CancellationToken ct) {
+        var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
+        await using var connection=new SqlConnection(settings.ConnectionString);
+        await connection.OpenAsync(ct);
+        string columns=await ErpArticleColumns.ProjectionAsync(connection,_table,ct);
+        using var select=new SqlCommand("SELECT TOP(0) "+columns+" FROM "+_table,connection){CommandTimeout=3};
+        await using var reader=await select.ExecuteReaderAsync(ct);
     }
     public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct) {
         ArticleProductionRepository.RequireEkn(code);

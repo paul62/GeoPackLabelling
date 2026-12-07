@@ -220,7 +220,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         fields.Remove("УникКод");fields["UnitNumber"]=number;fields["UnitKind"]=kind.ToString();
         string pattern=options.ErpArticles.QrPattern;
         bool qrEnabled=QrEnabled(article.Value("QREnabled"));
-        if(qrEnabled && (_offline||state.Batches is not null&&state.Snapshot().Databases?.RemoteConnected!=true)) {
+        var databases=state.Snapshot().Databases;
+        if(qrEnabled && (_offline||state.Batches is not null&&(databases?.ArticleSourceConnected??databases?.RemoteConnected)!=true)) {
             fields["УникКод"]=OfflineQrCode.Generate(article.Value("QRSiteAddress"),article.Value("QRManufacturer"),(timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
         } else if(qrEnabled && !string.IsNullOrWhiteSpace(pattern)) {
             fields["УникКод"]=Regex.Replace(pattern,@"\{([A-Za-z0-9_]+)\}",m=>m.Groups[1].Value switch {
