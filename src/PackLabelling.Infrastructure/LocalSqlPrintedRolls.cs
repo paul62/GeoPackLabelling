@@ -9,7 +9,7 @@ public sealed partial class LocalSqlRepository {
     private const string PrintedRoll="marker=0 AND printed_utc IS NOT NULL";
     private const string ExportablePrintedRoll=PrintedRoll+
         " AND LOWER(JSON_VALUE(unit_json,'$.labelFields.QREnabled')) IN ('1','true')"+
-        " AND LEN(TRIM(JSON_VALUE(unit_json,'$.labelFields.\"УникКод\"')))=27";
+        " AND LEN(TRIM(JSON_VALUE(unit_json,N'$.labelFields.\"УникКод\"')))=27";
     private const string ReplicationColumns="id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,"+
         "updated_utc,sent_utc,printed_utc,applied_utc,error,manual_applied";
 

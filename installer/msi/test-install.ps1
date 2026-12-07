@@ -121,7 +121,7 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
     $otherBatch=Add-PrintFixture '000006' 72 0 4 $true $true
     $onlyRemote='OLD001'.PadRight(27,'Q')
     $configuration=$OriginalConfig | ConvertFrom-Json
-    $server=if($SqlInstance -eq 'MSSQLSERVER'){'.'}else{'.'+$SqlInstance}
+    $server=if($SqlInstance -eq 'MSSQLSERVER'){'.'}else{'.\'+$SqlInstance}
     $configuration.ConnectionString="Server=$server;Database=$fixture;Integrated Security=true;Encrypt=true;TrustServerCertificate=true"
     $configuration.ErpArticles.Enabled=$true
     Set-Content -LiteralPath $ConfigPath -Value ($configuration | ConvertTo-Json -Depth 40)
@@ -154,7 +154,10 @@ GRANT SELECT, INSERT ON dbo.BF_PrintedLabels TO [NT AUTHORITY\SYSTEM];
             if($sent -eq 1){break}
             Start-Sleep -Milliseconds 400
         } while([DateTime]::UtcNow -lt $deadline)
-        if($sent -ne 1){throw 'Automatic reconnect did not send the pending label.'}
+        if($sent -ne 1){
+            $databaseStatus=(Invoke-EquipmentRequest @{kind='Snapshot'}).snapshot.databases | ConvertTo-Json -Compress
+            throw "Automatic reconnect did not send the pending label. Database status: $databaseStatus"
+        }
         $batch=@{kind='ReconcilePrintedRolls';productEkn='040041';batchNumber='71';batchDate='2026-12-07'}
         $first=(Invoke-EquipmentRequest $batch).printedRolls
         $again=(Invoke-EquipmentRequest $batch).printedRolls
