@@ -166,7 +166,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void RenderDatabaseStatus() {
         bool local=_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
         bool shown=local||_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
-        _databaseStatus.Visible=shown;
+        if(_databaseStatus.Visible!=shown) {
+            _databaseStatus.Visible=shown;
+            PerformLayout();
+        }
         if(!shown)return;
         var check=local?_databaseChecks?.Local:_databaseChecks?.Remote;
         string? auth=local?_loaded?.LocalDatabase.Authentication:_loaded?.RemoteDatabase.Authentication;
@@ -590,6 +593,20 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             if(!CommitFields()||_model.Build().LocalDatabase.Password!=probe)throw new InvalidOperationException("Opening the password editor corrupted its value.");
         } finally {_model.Set(definition,original);ClearFields();SelectSection(selected);}
         CheckLayout();
+    }
+    internal async Task CheckDatabaseStatusAsync() {
+        string selected=_sectionTabs.SelectedTab?.Text??"Общие настройки";
+        try {
+            SelectSection("Локальная SQL-база");
+            await CheckDatabasesAsync(_loaded??throw new InvalidOperationException("Settings did not load."));
+            if(!_databaseStatus.Text.StartsWith("Connected",StringComparison.Ordinal)||
+                _databaseStatus.Bottom>_fieldHost.Top)
+                throw new InvalidOperationException("The local database status is missing or overlaps the settings.");
+            SelectSection("Удалённая SQL-база");
+            if(!_databaseStatus.Text.StartsWith("Error — ",StringComparison.Ordinal)||
+                _databaseStatus.Bottom>_fieldHost.Top)
+                throw new InvalidOperationException("The remote database error is missing or overlaps the settings.");
+        } finally {SelectSection(selected);}
     }
     internal void CheckLayout() {
         LayoutAudit.Check(this);

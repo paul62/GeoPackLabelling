@@ -954,7 +954,10 @@ internal sealed partial class MainForm : Form {
                     }
                 }
                 if(tab==ArticlesTab){await _articles.CheckEditingAsync();_articles.CheckLayout();}
-                if(tab==SettingsTab)_settings.CheckLayout();
+                if(tab==SettingsTab) {
+                    if(_client.IsFormTest)await _settings.CheckDatabaseStatusAsync();
+                    _settings.CheckLayout();
+                }
                 if(tab==ServiceTab) {
                     LayoutAudit.Check(_servicePage);
                     _winderService.CheckLayout();
