@@ -15,6 +15,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using WixToolset.Dtf.WindowsInstaller;
+using FileAttributes = System.IO.FileAttributes;
+using TimeoutException = System.TimeoutException;
 
 namespace PackLabelling.Installer;
 
