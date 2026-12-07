@@ -30,7 +30,7 @@ internal sealed class FormDemoData {
             new(1,DateTimeOffset.UtcNow,MarkerId.Roll,"Готово","034827 — нанесение подтверждено")]);
     private readonly PlcServiceIoView[] _io;
     private EquipmentConnectionSettings _settings;
-    internal static readonly string[] ArticleColumns=["LabelTemplate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
+    internal static readonly string[] ArticleColumns=["LabelTemplate","PalletLabelTemplate","QREnabled","QRSiteAddress","QRManufacturer","EANCodeSingle","EANCodeGroup","SinglePackQuantity","GroupPackQuantity","ProductCode","ProductEKN","ProductCategory","ProductMark","ProductType","Standart","StandartNotify","RollDimensions","ProductMaterial","Mass1sqm","PalletNotify","ProductCategoryEN","ProductMarkEN","ProductTypeEN","StandartEN","StandartNotifyEN","ProductMaterialEN","PalletNotifyEN","ExpDate","ExpDateEN","QRErrorCorrection","cached_utc","local_fields"];
     private readonly List<string?[]> _articles=Enumerable.Range(1,235).Select(ArticleRow).ToList();
     private readonly List<BatchTableRow> _addedBatches=[];
     public FormDemoData() {
@@ -90,12 +90,12 @@ internal sealed class FormDemoData {
                         if(!_addedBatches.Contains(added))_addedBatches.Insert(0,added);
                         return new(request.Id,true,"Партия добавлена.",SnapshotCore());
                     case CommandKind.ListArticleTemplates:
-                        return new(request.Id,true,"",SnapshotCore(),ArticleTemplates:new(["roll.mxl"],["pallet.mxl"]));
+                        return new(request.Id,true,"",SnapshotCore(),ArticleTemplates:new(["Roll/roll.mxl"],["Pallet/pallet.mxl"]));
                     case CommandKind.ReadArticleForEdit:
                         var editable=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
                         return new(request.Id,true,"",SnapshotCore(),ArticleEdit:new(Field(editable,"ProductEKN")!,LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(editable,WireJson.Options)),
                             ArticleFields.All.ToDictionary(f=>f.Name,f=>editable[Array.IndexOf(ArticleColumns,f.Name)],StringComparer.Ordinal)),
-                            ArticleTemplates:new(["roll.mxl"],["pallet.mxl"]));
+                            ArticleTemplates:new(["Roll/roll.mxl"],["Pallet/pallet.mxl"]));
                     case CommandKind.UpdateLocalArticle:
                         var edited=_articles.Single(r=>Field(r,"ProductEKN")==request.ProductCode);
                         if(request.ExpectedArticleVersion!=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(edited,WireJson.Options)))throw new InvalidOperationException("Тестовая версия артикула устарела.");
@@ -205,7 +205,7 @@ internal sealed class FormDemoData {
     }
     private static string?[] ArticleRow(int number) {
         var values=ArticleColumns.ToDictionary(c=>c,c=>(string?)null,StringComparer.Ordinal);
-        values["ProductCode"]=number.ToString("D8");values["LabelTemplate"]="FORM-TEST";
+        values["ProductCode"]=number.ToString("D8");values["LabelTemplate"]="FORM-TEST";values["PalletLabelTemplate"]="FORM-TEST-PALLET";
         values["QREnabled"]=number%2==0?"1":"0";values["QRErrorCorrection"]=number%2==0?"H":"M";values["ProductEKN"]=number.ToString("D6");values["ProductCategory"]="Тестовый материал";values["ProductMark"]="TEST-"+number.ToString("D3");
         values["ProductType"]="Для проверки интерфейса";values["Standart"]="Тестовый документ";values["RollDimensions"]="1000 × 850";values["ProductMaterial"]="Демонстрационные данные";
         values["Mass1sqm"]="3,5";values["SinglePackQuantity"]="1";values["GroupPackQuantity"]="24";values["ProductCategoryEN"]="Demo material";values["ProductMarkEN"]="TEST-"+number;
