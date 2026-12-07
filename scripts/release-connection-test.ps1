@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -43,6 +43,19 @@ $archive=(Resolve-Path $name).Path
 $hash=$name+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
 $receipt='release-build.json'
+$installerAssets=@()
+if($env:PACKLABELLING_MSI_PATH) {
+    $msi=(Resolve-Path -LiteralPath $env:PACKLABELLING_MSI_PATH).Path
+    $msiHash=(Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+    $msiTest=Get-Content -LiteralPath ($msi+'.test.json') -Raw|ConvertFrom-Json
+    if(!$msiTest.Passed -or $msiTest.Hash -cne $msiHash -or $msiTest.AppCommit -cne $source -or $msiTest.InstallerCommit -cne $source) {
+        throw 'Installer is missing its successful Windows validation or does not match the application.'
+    }
+    $msiChecksum=$msi+'.sha256'
+    Set-Content -LiteralPath $msiChecksum -Encoding ascii -Value ($msiHash+'  '+(Split-Path -Leaf $msi))
+    $installerAssets=@($msi,$msiChecksum,($msi+'.test.json'))
+}
+if($tag -eq 'v0.3.40' -and !$installerAssets.Count){throw 'This release requires the tested MSI.'}
 & python -B scripts/package-visual-studio-source.py --commit $source --output artifacts/Source --build
 if($LASTEXITCODE -ne 0){throw 'Visual Studio source archive verification failed.'}
 $sourceShort=$source.Substring(0,12)
@@ -57,7 +70,7 @@ if($LASTEXITCODE -ne 0){throw 'SCL archive creation failed.'}
 $sclArchives=@(Get-ChildItem artifacts/PLC -File -Filter 'PackLabelling-PLC-S7-v*-SCL.zip')
 if($sclArchives.Count -ne 1){throw 'Expected one versioned SCL archive.'}
 $sclArchive=$sclArchives[0]
-[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=$false;SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='WindowsDriver';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
+[ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=($installerAssets.Count -gt 0);SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='WindowsDriver';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
 if($LASTEXITCODE -eq 0) {
@@ -84,12 +97,16 @@ if($spec.visualReview) {
         (Resolve-Path $path).Path
     }
 }
-& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $sclArchive.FullName $editorShot $fieldsShot @reviewShots --repo $repo --clobber
+& gh release upload $tag $archive $hash $receipt $sourceArchive $sourceHash $sclArchive.FullName $editorShot $fieldsShot @reviewShots @installerAssets --repo $repo --clobber
 if($LASTEXITCODE -ne 0){throw 'Connection ZIP upload failed; draft preserved.'}
 $verify=Join-Path (Get-Location) 'verify-connection-release'
 & gh release download $tag --repo $repo --dir $verify
 if($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $verify $name) -Algorithm SHA256).Hash -cne (Get-FileHash $archive -Algorithm SHA256).Hash){throw 'Downloaded ZIP checksum differs.'}
 if((Get-FileHash (Join-Path $verify $sourceName) -Algorithm SHA256).Hash -cne (Get-FileHash $sourceArchive -Algorithm SHA256).Hash){throw 'Downloaded Visual Studio archive checksum differs.'}
+if($installerAssets.Count -gt 0 -and
+   (Get-FileHash -LiteralPath (Join-Path $verify (Split-Path -Leaf $msi)) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $msiHash) {
+    throw 'Downloaded MSI checksum differs.'
+}
 if((Get-FileHash (Join-Path $verify $sclArchive.Name) -Algorithm SHA256).Hash -cne (Get-FileHash $sclArchive.FullName -Algorithm SHA256).Hash){throw 'Downloaded SCL archive checksum differs.'}
 $unpacked=Join-Path (Get-Location) 'verify-connection-files'
 Expand-Archive -LiteralPath (Join-Path $verify $name) -DestinationPath $unpacked

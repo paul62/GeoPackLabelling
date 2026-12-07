@@ -1,0 +1,248 @@
+#Requires -Version 7.0
+param([Parameter(Mandatory)][string]$Msi,[Parameter(Mandatory)][string]$PreviousMsi)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:OS -ne 'Windows_NT') {
+    throw 'Run this test only on a disposable Windows CI runner.'
+}
+$Msi = (Resolve-Path -LiteralPath $Msi).Path
+$PreviousMsi = (Resolve-Path -LiteralPath $PreviousMsi).Path
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'CI must be elevated.' }
+
+function Prepare-Sql {
+    $directory = Join-Path $env:RUNNER_TEMP 'packlabelling-test-sql'
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    $download = Join-Path $directory 'SQL-SSEI-Expr.exe'
+    Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2216019&clcid=0x409' -OutFile $download
+    function Assert-Microsoft($File) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $File
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw 'The SQL test prerequisite must be signed by Microsoft.'
+        }
+    }
+    function Run-Checked($File, $Arguments) {
+        $process = Start-Process -FilePath $File -ArgumentList $Arguments -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "SQL test prerequisite failed ($($process.ExitCode))." }
+    }
+    Assert-Microsoft $download
+    Run-Checked $download @('/Action=Download','/MediaType=Core',('/MediaPath="' + $directory + '"'),'/Quiet','/Language=en-US')
+    $media = Get-ChildItem -LiteralPath $directory -Filter 'SQLEXPR*.exe' | Select-Object -First 1
+    if (!$media) { throw 'SQL Express full test prerequisite was not downloaded.' }
+    Assert-Microsoft $media.FullName
+    $files = Join-Path $directory 'media'
+    Run-Checked $media.FullName @('/q',('/x:"' + $files + '"'))
+    $setup = Join-Path $files 'setup.exe'
+    Assert-Microsoft $setup
+    $name = if (Get-Service MSSQLSERVER -ErrorAction SilentlyContinue) { 'PACKTEST' } else { 'MSSQLSERVER' }
+    Run-Checked $setup @('/Q','/ACTION=Install','/FEATURES=SQLENGINE',("/INSTANCENAME="+$name),
+        ('/SQLSYSADMINACCOUNTS="' + $identity.Name + '"'),'/SQLSVCSTARTUPTYPE=Automatic',
+        '/TCPENABLED=0','/NPENABLED=0','/UpdateEnabled=False','/IACCEPTSQLSERVERLICENSETERMS')
+    return $name
+}
+
+function Invoke-Msi($Action, $Log, $Options=@(), $AcceptedCodes=@(0), $Package=$Msi) {
+    $logPath = Join-Path $env:RUNNER_TEMP "PackLabelling-msi-$Log.log"
+    $process = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -Wait -PassThru -ArgumentList (
+        @($Action, ('"' + $Package + '"'), '/qn', '/norestart', '/l*v', ('"' + $logPath + '"')) + $Options)
+    if ($process.ExitCode -notin $AcceptedCodes) {
+        Get-Content -LiteralPath $logPath -Tail 100 | Write-Host
+        throw "$Log failed with Windows Installer code $($process.ExitCode)."
+    }
+}
+
+function Sql-Value($Statement, $Database='PackLabelling') {
+    $server = if ($instance -eq 'MSSQLSERVER') {'lpc:.'} else {'lpc:.\'+$instance}
+    $connection = [System.Data.SqlClient.SqlConnection]::new(
+        "Server=$server;Database=$Database;Integrated Security=true;Encrypt=true;TrustServerCertificate=true")
+    try {
+        $connection.Open()
+        $command = $connection.CreateCommand()
+        try {
+            $command.CommandText = $Statement
+            $command.ExecuteScalar()
+        } finally { $command.Dispose() }
+    } finally { $connection.Dispose() }
+}
+
+function Read-DatabaseStatus {
+    $requestId = [guid]::NewGuid().ToString()
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.','PackLabelling.Equipment',[IO.Pipes.PipeDirection]::InOut,
+        [IO.Pipes.PipeOptions]::Asynchronous,[Security.Principal.TokenImpersonationLevel]::Identification)
+    $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(10))
+    try {
+        $pipe.ConnectAsync($timeout.Token).GetAwaiter().GetResult()
+        $request = [Text.Encoding]::UTF8.GetBytes((@{id=$requestId;kind='CheckDatabaseConnections'} | ConvertTo-Json -Compress))
+        $prefix = [BitConverter]::GetBytes([int]$request.Length)
+        $pipe.Write($prefix,0,$prefix.Length)
+        $pipe.Write($request,0,$request.Length)
+        $pipe.Flush()
+        $header = [byte[]]::new(4)
+        $pipe.ReadExactlyAsync($header,0,4,$timeout.Token).AsTask().GetAwaiter().GetResult()
+        $length=[BitConverter]::ToInt32($header,0)
+        if ($length -lt 1 -or $length -gt 8388608) { throw 'Invalid database diagnostics response size.' }
+        $bytes = [byte[]]::new($length)
+        $pipe.ReadExactlyAsync($bytes,0,$length,$timeout.Token).AsTask().GetAwaiter().GetResult()
+        $reply=[Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+        if (!$reply.accepted -or $reply.id -ne $requestId) { throw "Database check failed: $($reply.message)" }
+        return $reply.databaseConnections
+    } finally { $timeout.Dispose(); $pipe.Dispose() }
+}
+
+# The MSI must contain no script custom actions. PowerShell remains a test runner only.
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$database = $installer.OpenDatabase($Msi, 0)
+$view = $database.OpenView('SELECT `Action`, `Type` FROM `CustomAction`')
+$view.Execute()
+while ($record = $view.Fetch()) {
+    if (($record.IntegerData(2) -band 0x3f) -in 5,6,21,22,37,38,53,54) {
+        throw "Script custom action found $($record.StringData(1))."
+    }
+}
+$view.Close()
+[void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+[void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($database)
+[void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
+
+Write-Host 'Checking how the MSI reports a missing SQL prerequisite.'
+$prerequisite = Join-Path $env:RUNNER_TEMP 'PackLabelling-msi-Prerequisite.log'
+Invoke-Msi /i Prerequisite @('SQLINSTANCE=NoSuchInstance39') @(1603)
+if (!(Select-String -LiteralPath $prerequisite -SimpleMatch 'No local SQL Server instance was found.')) {
+    throw 'The missing SQL prerequisite was not reported by the MSI.'
+}
+
+Write-Host 'Installing prerequisite SQL Express in Windows Authentication mode.'
+$instance = Prepare-Sql
+$sqlService = if ($instance -eq 'MSSQLSERVER') {'MSSQLSERVER'} else {'MSSQL$'+$instance}
+$beforeAuth = Sql-Value "SELECT CONVERT(int,SERVERPROPERTY('IsIntegratedSecurityOnly'))" master
+$beforeSqlStart = Sql-Value 'SELECT sqlserver_start_time FROM sys.dm_os_sys_info' master
+if ($beforeAuth -ne 1 -or (Sql-Value "SELECT DB_ID(N'PackLabelling')" master) -isnot [System.DBNull]) {
+    throw 'The CI SQL instance must be unconfigured and use Windows authentication.'
+}
+$policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
+$hadPolicy = Test-Path $policy
+$previousPolicy = (Get-ItemProperty $policy -ErrorAction SilentlyContinue).EnableScripts
+if (!$hadPolicy) { New-Item $policy -Force | Out-Null }
+New-ItemProperty -Path $policy -Name EnableScripts -Value 0 -PropertyType DWord -Force | Out-Null
+$blockedCheck = Join-Path $env:RUNNER_TEMP 'PackLabelling-msi-policy-test.ps1'
+Set-Content -LiteralPath $blockedCheck -Value 'exit 44'
+$legacy = 'HKLM:\SOFTWARE\PackLabelling'
+$application = Join-Path $env:ProgramFiles 'PackLabelling Installer CI'
+$localConfig = Join-Path $application 'Service/LocalConfig/appsettings.Local.json'
+$shared = Join-Path $env:ProgramData 'PackLabelling/Templates'
+try {
+    $probe = Start-Process -FilePath "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Wait -PassThru -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $blockedCheck + '"'))
+    if ($probe.ExitCode -eq 44 -or $probe.ExitCode -eq 0) { throw 'Machine policy did not block PowerShell scripts.' }
+
+    Write-Host 'MSI clean installation with PowerShell blocked.'
+    $properties = @('STATIONID=msi-ci-01', ('INSTALLFOLDER="' + $application + '"'))
+    if ($instance -ne 'MSSQLSERVER') { $properties += "SQLINSTANCE=$instance" }
+    Invoke-Msi /i Fresh $properties
+    $service = Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'"
+    if ($service.State -ne 'Running' -or $service.StartMode -ne 'Auto' -or $service.StartName -ne 'LocalSystem') {
+        throw 'Fresh service does not start automatically as LocalSystem.'
+    }
+    if ($sqlService -notin (Get-Service 'PackLabelling.Equipment').RequiredServices.Name) { throw 'SQL service dependency was not registered.' }
+    if ((Sql-Value "SELECT station_id FROM marking.station_settings WHERE id=1") -ne 'msi-ci-01') { throw 'SQL station setup failed.' }
+    if ((Sql-Value "SELECT IS_SRVROLEMEMBER('sysadmin',N'NT AUTHORITY\SYSTEM')" master) -ne 0) { throw 'The installer elevated the service SQL account.' }
+    if ((Sql-Value "SELECT IS_ROLEMEMBER('packlabelling_runtime',N'NT AUTHORITY\SYSTEM')") -ne 1) { throw 'The service does not have the PackLabelling database role.' }
+    if ((Sql-Value "SELECT CONVERT(int,SERVERPROPERTY('IsIntegratedSecurityOnly'))" master) -ne $beforeAuth -or
+        (Sql-Value 'SELECT sqlserver_start_time FROM sys.dm_os_sys_info' master) -ne $beforeSqlStart) { throw 'The installer changed SQL server authentication or restarted it.' }
+    $binary = $service.PathName
+    $config = Get-Content -LiteralPath $localConfig -Raw
+    if ($config -notmatch '(?i)Integrated Security=True' -or $config -match '(?i)password=') { throw 'Wrong default SQL authentication.' }
+    $serviceExe = Join-Path $application 'Service/PackLabelling.Service.exe'
+    $releaseExe = 'artifacts/Windows-x64/Service/PackLabelling.Service.exe'
+    if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Installed service differs from published v0.3.39.' }
+    $font = Get-ChildItem -LiteralPath (Join-Path $application 'Fonts') -Recurse -Filter '*.ttf' | Select-Object -First 1
+    if (!$font -or !(Test-Path -LiteralPath (Join-Path "$env:windir\Fonts" $font.Name))) { throw 'Label fonts did not install.' }
+    if (Get-ChildItem -LiteralPath $application -Recurse -File | Where-Object Extension -in '.ps1','.cmd','.bat','.md','.pdb','.sql','.scl','.mxl','.nuspec') {
+        throw 'Extra files were installed by the MSI.'
+    }
+    $checks = Read-DatabaseStatus
+    if (!$checks.local.connected -or $checks.local.error -or $checks.remote.connected -or !$checks.remote.error) {
+        throw 'Independent database checks did not report the working local and unconfigured remote connections.'
+    }
+
+    $localSettings = $config | ConvertFrom-Json
+    $localSettings.ConnectionString = "Server=.;Database=PackLabelling;User ID=packlabelling_ci_no_such_login;Password=fixture_bad_password;Encrypt=True;TrustServerCertificate=True"
+    Set-Content -LiteralPath $localConfig -Value ($localSettings | ConvertTo-Json -Depth 40)
+    try {
+        $operator = Join-Path $application 'WinForms/PackLabelling.WinForms.exe'
+        $pidBefore = (Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'").ProcessId
+        $process = Start-Process -FilePath $operator -PassThru -ArgumentList @('--service-action','--pipe','PackLabelling.Equipment')
+        try {
+            if (!$process.WaitForExit(45000)) { throw 'The operator interface did not finish its native service restart.' }
+            $restarted = Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'"
+            if ($restarted.State -ne 'Running' -or $restarted.ProcessId -eq $pidBefore) {
+                throw 'The operator interface did not restart the registered service.'
+            }
+            $checks = Read-DatabaseStatus
+            if (!$checks.local.connected -or $checks.remote.connected -or !$checks.remote.error -or
+                $checks.remote.error -match 'fixture_bad_password|Подключение не настроено') {
+                throw 'A rejected remote login did not return a useful independent database error.'
+            }
+        } finally {
+            if (!$process.HasExited) { $process.Kill() }
+            $process.Dispose()
+        }
+    } finally {
+        [IO.File]::WriteAllText($localConfig,$config,[Text.UTF8Encoding]::new($false))
+        Restart-Service 'PackLabelling.Equipment'
+    }
+    Set-Content -LiteralPath (Join-Path $shared 'MSI-preserve.txt') -Value 'preserve'
+    New-ItemProperty -Path $legacy -Name 'MsiPreserveTest' -Value 39 -Force | Out-Null
+    [void](Sql-Value "INSERT marking.requests(request_key,stage,updated_utc) VALUES(N'msi-preserve',0,SYSUTCDATETIME()); SELECT 1;")
+
+    Write-Host 'Repair while the service is running.'
+    Invoke-Msi /fa RunningRepair
+    if ((Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Repair did not restore the running service.' }
+
+    Write-Host 'Repair while the service is disabled and stopped.'
+    Stop-Service 'PackLabelling.Equipment'
+    Set-Service 'PackLabelling.Equipment' -StartupType Disabled
+    Invoke-Msi /fa StoppedRepair
+    $after = Get-CimInstance Win32_Service -Filter "Name='PackLabelling.Equipment'"
+    if ($after.State -ne 'Stopped' -or $after.StartMode -ne 'Disabled' -or $after.PathName -cne $binary) { throw 'Repair changed the existing service registration.' }
+    if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
+        (Sql-Value "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'msi-preserve'") -ne 1) { throw 'Repair lost configuration or production data.' }
+
+    Write-Host 'Uninstall and reinstall with the existing SQL database and settings.'
+    Invoke-Msi /x Uninstall
+    if (Get-Service 'PackLabelling.Equipment' -ErrorAction SilentlyContinue) { throw 'MSI left a stale service registration.' }
+    if (!(Test-Path -LiteralPath $localConfig) -or !(Test-Path -LiteralPath (Join-Path $shared 'MSI-preserve.txt')) -or
+        (Get-ItemPropertyValue -Path $legacy -Name 'MsiPreserveTest') -ne 39 -or
+        (Sql-Value "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'msi-preserve'") -ne 1) { throw 'MSI removed station data.' }
+    Invoke-Msi /i PreviousVersion $properties -Package $PreviousMsi
+    if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
+        (Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Reinstallation did not use the saved configuration.' }
+
+    Write-Host 'Updating the published v0.3.39 MSI in place.'
+    Invoke-Msi /i Upgrade $properties
+    if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
+        (Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or
+        (Sql-Value "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'msi-preserve'") -ne 1 -or
+        !(Test-Path -LiteralPath (Join-Path $shared 'MSI-preserve.txt'))) { throw 'Upgrade lost station data or did not restart the service.' }
+    if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Upgrade did not replace the old service binary.' }
+    if (Get-ChildItem -LiteralPath $application -Recurse -File | Where-Object Extension -in '.md','.cmd','.ps1','.pdb','.scl') {
+        throw 'Upgrade left old packaged documentation or scripts.'
+    }
+
+    $report = [ordered]@{
+        Passed=$true; InstallerCommit=$env:GITHUB_SHA; AppCommit=$env:APP_COMMIT;
+        Hash=(Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash.ToLowerInvariant();
+        SQL=$instance; Cases=@('Windows script execution blocked', 'existing Windows-authenticated SQL Express',
+            'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
+            'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
+            'native restart without PowerShell', 'independent local SQL and rejected remote login',
+            'uninstall retains SQL, configuration and shared templates', 'reinstall and upgrade from the released v0.3.39 MSI')
+    }
+    $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
+} finally {
+    if ($null -eq $previousPolicy) {
+        Remove-ItemProperty -Path $policy -Name EnableScripts -ErrorAction SilentlyContinue
+    } else {
+        Set-ItemProperty -Path $policy -Name EnableScripts -Value $previousPolicy
+    }
+    if (!$hadPolicy) { Remove-Item -LiteralPath $policy -ErrorAction SilentlyContinue }
+}

@@ -4,6 +4,7 @@ using System.Security.Principal;
 using Microsoft.Extensions.Hosting;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
+using PackLabelling.Infrastructure;
 
 namespace PackLabelling.Service;
 
@@ -50,7 +51,14 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 if(requiresAdmin)try {
                     pipe.RunAsClient(()=>{using var identity=WindowsIdentity.GetCurrent(true);administrator=identity is not null&&new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);});
                 } catch(UnauthorizedAccessException) { }
-                var reply=requiresAdmin&&!administrator?new UiReply(request.Id,false,"Эта операция доступна только администратору компьютера.",state.Snapshot()):await commands.ExecuteAsync(request,timeout.Token);
+                UiReply reply;
+                if(requiresAdmin&&!administrator)
+                    reply=new(request.Id,false,"Эта операция доступна только администратору компьютера.",state.Snapshot());
+                else if(request.Kind==CommandKind.CheckDatabaseConnections) {
+                    var checks=await SqlConnectionDiagnostics.CheckConnectionsAsync(
+                        ()=>options.LocalSqlConnectionString,()=>options.ConnectionString,timeout.Token);
+                    reply=new(request.Id,true,"",state.Snapshot(),DatabaseConnections:checks);
+                } else reply=await commands.ExecuteAsync(request,timeout.Token);
                 await PipeWire.WriteAsync(pipe,reply,timeout.Token);
                 if(reply.Accepted&&request.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService){ShutdownRequested?.Invoke();return;}
             }

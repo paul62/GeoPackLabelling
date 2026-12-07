@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
+using ServiceController = System.ServiceProcess.ServiceController;
+using ServiceControllerStatus = System.ServiceProcess.ServiceControllerStatus;
 using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Infrastructure;
@@ -16,6 +18,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private ApplicationSettingsEditor? _model;
     private RegisteredApplicationSettings? _loaded;
     private bool _busy,_populating,_online,_activated,_restarting,_restartAgain,_readingPrinters;
+    private const string ServiceName="PackLabelling.Equipment";
+    private const string NoServiceReply="Служба не ответила после запуска.";
+    private string? _pendingServiceConfirmation;
+    private readonly ToolTip _databaseStatusTip=new();
+    private DatabaseConnectionChecks? _databaseChecks;
+    private bool _checkingDatabases,_databaseChecksFromClient;
+    private long _nextDatabaseCheck;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
     private readonly List<(ApplicationSettingRow Definition,Control Input)> _inputs=[];
@@ -42,6 +51,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_add, new Rectangle(604, 450, 228, 44)),
             (_remove, new Rectangle(840, 450, 228, 44)),
             (_message, new Rectangle(16, 506, 1288, 38)),
+            (_databaseStatus, new Rectangle(16, 49, 1288, 48)),
             (_template, new Rectangle(16, 550, 228, 56)),
             (_reload, new Rectangle(840, 550, 228, 56)),
             (_save, new Rectangle(1076, 550, 228, 56)),
@@ -49,6 +59,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_timingCaption, new Rectangle(330, 0, 226, 32)),
             (_blowDuration, new Rectangle(562, 0, 150, 32)));
         PerformLayout();
+        Disposed+=(_,_)=>_databaseStatusTip.Dispose();
         _settingsTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _sectionTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _settingsTabs.DrawItem+=DrawNavigationTab;
@@ -112,7 +123,62 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         RefreshDerivedQr();
         return true;
     }
-    public void Observe(bool online){_online=online;if(Visible)RefreshDerivedQr();}
+    public void Observe(bool online) {
+        if(_online!=online)_nextDatabaseCheck=0;
+        _online=online;
+        if(online&&_pendingServiceConfirmation is {} completed) {
+            _pendingServiceConfirmation=null;
+            if(_message.Text=="Сохранено. "+NoServiceReply)Notice(completed);
+        }
+        if(!Visible)return;
+        RefreshDerivedQr();
+        RefreshDatabaseStatus();
+    }
+    private void RefreshDatabaseStatus() {
+        if(!Visible||!_databaseStatus.Visible||_checkingDatabases||_busy||_restarting||
+            _loaded is null||!Administrator||_stop.IsCancellationRequested||Environment.TickCount64<_nextDatabaseCheck)return;
+        _=CheckDatabasesAsync(_loaded);
+    }
+    private async Task CheckDatabasesAsync(RegisteredApplicationSettings settings) {
+        _checkingDatabases=true;
+        bool serviceOnline=_online;
+        try {
+            DatabaseConnectionChecks? checks=null;
+            if(_client.IsFormTest)checks=new(new(true),new(false,"Не удалось войти в SQL Server."));
+            else if(serviceOnline)try {checks=await _client.CheckDatabaseConnectionsAsync(_stop);}
+            catch(Exception ex) when(!_stop.IsCancellationRequested&&ex is (IOException or TimeoutException or OperationCanceledException or InvalidDataException)) {}
+            bool fromClient=checks is null;
+            checks??=await SqlConnectionDiagnostics.CheckConnectionsAsync(
+                ()=>settings.LocalDatabase.Build(),()=>settings.RemoteDatabase.Build(allowEmpty:true),_stop);
+            if(!ReferenceEquals(settings,_loaded)||serviceOnline!=_online||_restarting||IsDisposed)return;
+            _databaseChecks=checks;
+            _databaseChecksFromClient=fromClient;
+            _nextDatabaseCheck=Environment.TickCount64+5000;
+            RenderDatabaseStatus();
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex) {
+            if(!ReferenceEquals(settings,_loaded)||_stop.IsCancellationRequested||IsDisposed)return;
+            _databaseChecks=new(new(false,ex.Message),new(false,ex.Message));
+            _nextDatabaseCheck=Environment.TickCount64+5000;
+            RenderDatabaseStatus();
+        } finally {_checkingDatabases=false;}
+    }
+    private void RenderDatabaseStatus() {
+        bool local=_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
+        bool shown=local||_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
+        _databaseStatus.Visible=shown;
+        if(!shown)return;
+        var check=local?_databaseChecks?.Local:_databaseChecks?.Remote;
+        string? auth=local?_loaded?.LocalDatabase.Authentication:_loaded?.RemoteDatabase.Authentication;
+        string account=_databaseChecksFromClient&&auth=="Windows"?" (текущий пользователь)":"";
+        _databaseStatus.Text=check switch {
+            null=>"Проверка подключения…",
+            {Connected:true}=>"Connected"+account,
+            _=>"Error"+account+" — "+(check.Error??"Нет подключения.")
+        };
+        _databaseStatus.ForeColor=check is null?Theme.Ink:check.Connected?Theme.Green:Theme.Red;
+        _databaseStatusTip.SetToolTip(_databaseStatus,_databaseStatus.Text);
+    }
     public Task ActivateAsync() {
         if(!_activated)return LoadAsync();
         RefreshDerivedQr();
@@ -141,10 +207,12 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             ClearFields();_model=new(_loaded){PrinterNames=_queues};
             try {DiscoverTemplates();}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){_templates=[];}
             _model.TemplateNames=_templates;
+            _databaseChecks=null;_nextDatabaseCheck=0;
             PopulateSections();_activated=true;Notice("");
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
+        RefreshDatabaseStatus();
         if(_model is not null&&!IsDisposed&&!_stop.IsCancellationRequested)await PrintersAsync();
     }
     private void LoadProfiles(EquipmentOptions options) {
@@ -256,6 +324,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         } finally{_fields.ResumeLayout(true);_populating=false;UpdateBindingControls();}
         if(focused is not null)_inputs.FirstOrDefault(pair=>pair.Definition.Path.SequenceEqual(focused)).Input?.Focus();
         if(preserveScroll)_fieldHost.AutoScrollPosition=new(-offset.X,-offset.Y);
+        RenderDatabaseStatus();
+        RefreshDatabaseStatus();
     }
     private static void SetChoices(ComboBox list,string[] choices,string value) {
         list.BeginUpdate();
@@ -359,7 +429,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
                 catch(Exception ex) when(!_stop.IsCancellationRequested&&ex is IOException or Microsoft.Data.SqlClient.SqlException or OperationCanceledException) {}
             }
             await Task.Run(()=>_registry.Save(value,_loaded.Revision),_stop);
-            _loaded=value;
+            _loaded=value;_databaseChecks=null;_nextDatabaseCheck=0;
             _model=new(value){PrinterNames=_queues,TemplateNames=_templates};
             PopulateRows(preserveScroll:true);
             Notice("Сохранено.");
@@ -376,7 +446,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             } while(_restartAgain&&!_stop.IsCancellationRequested);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
         catch(Exception ex){Notice("Сохранено. "+ex.Message,true);}
-        finally{_restarting=false;}
+        finally{_restarting=false;RefreshDatabaseStatus();}
     }
     private static IDisposable TakeEquipmentStop(int timeoutMs=0) {
         var mutex=new Mutex(false,@"Global\PackLabelling.Equipment");bool owned=false;
@@ -400,8 +470,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         if(!Administrator)throw new UnauthorizedAccessException("Требуются права администратора.");
         if(_client.IsFormTest)return "Проверка формы.";
         if(!afterSave){_busy=true;UpdateEnabled();}
+        _pendingServiceConfirmation=null;
         try {
-            if(_registry.Read() is null)throw new InvalidDataException("Сначала сохраните подключение и настройки в реестре.");
+            if(_registry.Read() is null&&!File.Exists(Path.Combine(_serviceDirectory,"LocalConfig","appsettings.Local.json")))
+                throw new InvalidDataException("Сначала сохраните подключение и настройки.");
             string exe=Path.Combine(_serviceDirectory,"PackLabelling.Service.exe");if(!File.Exists(exe))throw new FileNotFoundException("Не найден исполняемый файл службы.");
             bool connected=_online;
             if(!connected) {
@@ -424,23 +496,47 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             }
             if(afterSave&&_registry.Read() is {} latest)
                 await _client.ChangePipeAsync(latest.Application.PipeName,_stop);
-            using var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PackLabelling.Equipment");
-            if(key is not null) {
-                var start=new ProcessStartInfo("powershell.exe"){UseShellExecute=false,CreateNoWindow=true};
-                start.ArgumentList.Add("-NoProfile");start.ArgumentList.Add("-Command");
-                start.ArgumentList.Add(connected
-                    ?"$ErrorActionPreference='Stop'; $service=Get-Service 'PackLabelling.Equipment'; $service.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(15)); Start-Service $service"
-                    :startOnly?"$ErrorActionPreference='Stop'; $service=Get-Service 'PackLabelling.Equipment'; if ($service.Status -eq 'Stopped') { Start-Service $service }"
-                    :"$ErrorActionPreference='Stop'; $service=Get-Service 'PackLabelling.Equipment'; if ($service.Status -eq 'Running') { Restart-Service $service } else { Start-Service $service }");
-                using var process=Process.Start(start)??throw new IOException("Не удалось запустить службу.");await process.WaitForExitAsync(_stop);if(process.ExitCode!=0)throw new IOException("Windows не запустила службу. Проверьте её регистрацию и учётную запись.");
-            } else {
+            using var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\"+ServiceName);
+            if(key is not null)
+                await Task.Run(()=>StartRegisteredService(connected,startOnly,_stop),_stop);
+            else {
                 using var exclusive=startOnly?TakeEquipmentStop():null;
                 using var process=Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,WorkingDirectory=_serviceDirectory})
                     ??throw new IOException("Не удалось запустить службу.");
             }
-            return connected?"Служба перезапускается.":"Служба запускается.";
+            string completed=connected?"Служба перезапущена.":"Служба запущена.";
+            if(await WaitForServiceAsync())return completed;
+            _pendingServiceConfirmation=completed;
+            throw new TimeoutException(NoServiceReply);
         }
         finally{if(!afterSave){_busy=false;UpdateEnabled();}}
+    }
+    private static void StartRegisteredService(bool requestedStop,bool startOnly,CancellationToken ct) {
+        using var service=new ServiceController(ServiceName);
+        if(requestedStop)service.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(15));
+        else {
+            if(service.Status==ServiceControllerStatus.Running&&!startOnly) {
+                service.Stop();
+                service.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(15));
+            } else if(service.Status==ServiceControllerStatus.StopPending)
+                service.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(15));
+        }
+        ct.ThrowIfCancellationRequested();
+        service.Refresh();
+        if(service.Status==ServiceControllerStatus.Stopped)service.Start();
+        service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(25));
+    }
+    private async Task<bool> WaitForServiceAsync() {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(_stop);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        try {
+            while(true) {
+                try {
+                    if((await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),timeout.Token)).Accepted)return true;
+                } catch(Exception ex) when(!timeout.IsCancellationRequested&&ex is (IOException or OperationCanceledException or TimeoutException)) { }
+                await Task.Delay(350,timeout.Token);
+            }
+        } catch(OperationCanceledException) when(!_stop.IsCancellationRequested) {return false;}
     }
     private void ImportTemplate() {
         if(_model is null||!Administrator)return;if(_client.IsFormTest){Notice("Проверка формы: файлы не копируются.");return;}
@@ -468,6 +564,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.SetBounds(_settingsTabs, 16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
         _responsiveLayout.SetBounds(_sectionTabs, 16,tabsTop,Math.Max(1,w-32),tabHeight);
         int fieldsTop=56;
+        if(_databaseStatus.Visible){_responsiveLayout.SetBounds(_databaseStatus,16,49,Math.Max(1,w-32),48);fieldsTop=103;}
         if(_blowHost?.Visible==true){_responsiveLayout.SetBounds(_blowHost, 16,50,Math.Max(1,w-32),33);fieldsTop=89;}
         int row=tabsTop-164;
         bool bindingActions=_key.Visible||_fixedKey.Visible||_add.Visible||_remove.Visible;

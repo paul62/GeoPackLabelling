@@ -8,7 +8,7 @@ public enum UnitKind { Roll, Pallet }
 public enum PlcRole { RollLine, PalletLine, RollApplicator, PalletSide1Applicator, PalletSide2Applicator, PalletSide2Line }
 public enum JobStage { Queued, Sending, Sent, Printed, Applied, Failed, Uncertain }
 public enum RequestStage { Queued, Running, Completed, Faulted, Uncertain }
-public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings, ReadArticlePreview, ReadArticleForEdit, UpdateLocalArticle, ReadPlcTrace, ReadApplicatorJournal, ListLocalBatches, DeleteLocalArticle, ReadPlcDb, ReadSelectedTemplatePreview, ListArticleTemplates, SetManualTemplateMode, RestartEquipmentService, ReadCurrentErpBatch, AddLocalBatch, PrintAndApply }
+public enum CommandKind { Snapshot, Start, Pause, Print, Apply, Reset, SelectProduct, Preview, SetMarking, LookupBatchProduct, ConfirmBatchProduct, GetEquipmentSettings, SaveEquipmentSettings, ListLocalArticles, SetServiceOutput, ConfirmManualRollApplied, ListWindowsPrinters, RetryApplication, CreateManualArticle, SaveApplicationSettings, StopForSettings, ReadArticlePreview, ReadArticleForEdit, UpdateLocalArticle, ReadPlcTrace, ReadApplicatorJournal, ListLocalBatches, DeleteLocalArticle, ReadPlcDb, ReadSelectedTemplatePreview, ListArticleTemplates, SetManualTemplateMode, RestartEquipmentService, ReadCurrentErpBatch, AddLocalBatch, PrintAndApply, CheckDatabaseConnections }
 public enum NetworkDeviceKind { Plc, Printer, WindowsPrinter }
 public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAddress,int Port);
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
@@ -25,6 +25,8 @@ public sealed record UnitData(UnitKind Kind, string Number, ProductData Product,
 }
 public sealed record JournalEntry(long Id, DateTimeOffset Time, string Zone, string Message, string State);
 public sealed record PrintHistoryRow(Guid Id,DateTimeOffset Time,MarkerId Marker,string UnitNumber,JobStage Stage,bool? Synchronized=null);
+public sealed record DatabaseConnectionCheck(bool Connected,string? Error=null);
+public sealed record DatabaseConnectionChecks(DatabaseConnectionCheck Local,DatabaseConnectionCheck Remote);
 public sealed record DatabaseSyncView(bool RemoteConnected,long PendingRecords,DateTimeOffset? LastSynchronizedUtc,string? Error);
 public sealed record DiscreteSignal(string Name,bool Active,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Requested=null);
 public enum PlcCpuMode { Unknown, Run, Stop, Startup }
@@ -77,7 +79,7 @@ public sealed record MarkingView(bool RollEnabled,bool PalletEnabled,bool RollCa
 public sealed record WindowsPrinterCatalogView(string[] Names,string Account);
 public enum PreviewArticleSource { Local, ErpCurrent }
 public sealed record ArticlePreviewData(ProductData Product,MarkerId Marker,Dictionary<string,string> Fields,string? ProfileJson,string[] Warnings,PreviewArticleSource Source=PreviewArticleSource.Local,string? TemplateFile=null,string? ProfileName=null);
-public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null,ArticlePreviewData? ArticlePreview=null,ArticleEditView? ArticleEdit=null, PlcTracePage? PlcTrace=null,ApplicatorJournalView? ApplicatorJournal=null,BatchTablePage? Batches=null,PlcDbSnapshot? PlcDb=null,ArticleTemplateChoices? ArticleTemplates=null,ProductData? CurrentErpBatch=null);
+public sealed record UiReply(Guid Id, bool Accepted, string Message, UiSnapshot Snapshot, LabelPreviewImage? Preview=null,BatchProductCandidate? BatchProduct=null,EquipmentSettingsView? EquipmentSettings=null,ArticleTablePage? Articles=null,WindowsPrinterCatalogView? WindowsPrinters=null,ArticlePreviewData? ArticlePreview=null,ArticleEditView? ArticleEdit=null, PlcTracePage? PlcTrace=null,ApplicatorJournalView? ApplicatorJournal=null,BatchTablePage? Batches=null,PlcDbSnapshot? PlcDb=null,ArticleTemplateChoices? ArticleTemplates=null,ProductData? CurrentErpBatch=null,DatabaseConnectionChecks? DatabaseConnections=null);
 
 public sealed record OperatorProblem(string Id,string Message);
 public sealed record PlcDbSnapshot(DateTimeOffset ReadUtc,Dictionary<string,Dictionary<string,string>> Blocks);

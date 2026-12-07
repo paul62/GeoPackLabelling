@@ -15,20 +15,25 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
     public event Action? PreviewReceived;
     public LabelPreviewImage? CachedPreview(Guid id)=>_images.GetValueOrDefault(id);
     internal async Task<ProductData?> ReadCurrentErpBatchAsync(CancellationToken ct) {
-        var request=new UiRequest(Guid.NewGuid(),CommandKind.ReadCurrentErpBatch);
-        UiReply reply;
-        if(_formTest is not null)reply=_formTest.Handle(request);
-        else {
-            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(4500);
-            using var pipe=new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
-            await pipe.ConnectAsync(timeout.Token);
-            await PipeWire.WriteAsync(pipe,request,timeout.Token);
-            reply=await PipeWire.ReadAsync<UiReply>(pipe,timeout.Token);
-            if(reply.Id!=request.Id)throw new InvalidDataException("Ответ службы не соответствует запросу.");
-        }
+        var reply=await SendIndependentAsync(CommandKind.ReadCurrentErpBatch,4500,ct);
         if(!reply.Accepted)throw new InvalidDataException(reply.Message);
         return reply.CurrentErpBatch;
+    }
+    internal async Task<DatabaseConnectionChecks?> CheckDatabaseConnectionsAsync(CancellationToken ct) {
+        var reply=await SendIndependentAsync(CommandKind.CheckDatabaseConnections,5500,ct);
+        return reply.Accepted?reply.DatabaseConnections:null;
+    }
+    private async Task<UiReply> SendIndependentAsync(CommandKind kind,int timeoutMs,CancellationToken ct) {
+        var request=new UiRequest(Guid.NewGuid(),kind);
+        if(_formTest is not null)return _formTest.Handle(request);
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(timeoutMs);
+        using var pipe=new NamedPipeClientStream(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
+        await pipe.ConnectAsync(timeout.Token);
+        await PipeWire.WriteAsync(pipe,request,timeout.Token);
+        var reply=await PipeWire.ReadAsync<UiReply>(pipe,timeout.Token);
+        if(reply.Id!=request.Id)throw new InvalidDataException("Ответ службы не соответствует запросу.");
+        return reply;
     }
     internal async Task ChangePipeAsync(string newName,CancellationToken ct) {
         await _gate.WaitAsync(ct);

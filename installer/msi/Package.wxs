@@ -1,0 +1,62 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="PackLabelling" Manufacturer="PackLabelling" Version="$(var.ProductVersion)" Language="1049" Codepage="1251"
+           Scope="perMachine" InstallerVersion="500" UpgradeCode="{3DA19108-0C4F-40F0-96D3-E91A8FB6C394}">
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия PackLabelling." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" MaximumUncompressedMediaSize="1000" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="SQLINSTANCE" Secure="yes" />
+    <Property Id="STATIONID" Secure="yes" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="PackLabelling">
+        <Component Id="InstallLocation" Permanent="yes">
+          <RegistryValue Root="HKLM" Key="SOFTWARE\PackLabelling" Name="InstallDirectory" Type="string"
+                         Value="[INSTALLFOLDER]" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="ApplicationShortcut">
+        <Shortcut Id="StartMenuPackLabelling" Name="PackLabelling" Target="[#AppMainExe]"
+                  WorkingDirectory="WinFormsFolder" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\PackLabelling\Installer" Name="Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Application" Title="PackLabelling" Level="1">
+      <ComponentGroupRef Id="ApplicationPayload" />
+      <ComponentRef Id="InstallLocation" />
+      <ComponentRef Id="ApplicationShortcut" />
+    </Feature>
+    <Binary Id="InstallerActions" SourceFile="$(var.ActionBinary)" />
+    <CustomAction Id="LocateStation" BinaryRef="InstallerActions" DllEntry="Locate" />
+    <CustomAction Id="PlanStation" BinaryRef="InstallerActions" DllEntry="Plan" />
+    <CustomAction Id="RollbackStation" BinaryRef="InstallerActions" DllEntry="Rollback"
+                  Execute="rollback" Impersonate="no" />
+    <CustomAction Id="PrepareStation" BinaryRef="InstallerActions" DllEntry="Prepare"
+                  Execute="deferred" Impersonate="no" />
+    <CustomAction Id="CreateDatabase" BinaryRef="InstallerActions" DllEntry="ConfigureDatabase"
+                  Execute="deferred" Impersonate="yes" />
+    <CustomAction Id="QuiesceRollback" BinaryRef="InstallerActions" DllEntry="RollbackStop"
+                  Execute="rollback" Impersonate="no" />
+    <CustomAction Id="CompleteStation" BinaryRef="InstallerActions" DllEntry="Complete"
+                  Execute="deferred" Impersonate="no" />
+    <CustomAction Id="RemoveService" BinaryRef="InstallerActions" DllEntry="Unregister"
+                  Execute="commit" Impersonate="no" />
+    <InstallUISequence>
+      <Custom Action="LocateStation" After="AppSearch" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="LocateStation" After="AppSearch" />
+      <Custom Action="PlanStation" After="InstallValidate" />
+      <Custom Action="RollbackStation" After="InstallInitialize" />
+      <Custom Action="PrepareStation" Before="RemoveFiles" />
+      <Custom Action="CreateDatabase" After="InstallFiles" Condition="CREATELOCALDATABASE = &quot;1&quot;" />
+      <Custom Action="QuiesceRollback" After="CreateDatabase" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="CompleteStation" After="QuiesceRollback" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RemoveService" After="CompleteStation" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

@@ -14,6 +14,7 @@ partial class AdministratorSettingsPanel
         _fields = new TableLayoutPanel();
         _title = new Label();
         _message = new Label();
+        _databaseStatus = new Label();
         _save = new RoundedButton();
         _reload = new RoundedButton();
         _template = new RoundedButton();
@@ -70,6 +71,13 @@ partial class AdministratorSettingsPanel
         _title.Location = new Point(16, 8);
         _title.Size = new Size(360, 36);
         _title.Name = "title";
+        _databaseStatus.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _databaseStatus.AutoEllipsis = true;
+        _databaseStatus.TextAlign = ContentAlignment.MiddleLeft;
+        _databaseStatus.Location = new Point(16, 49);
+        _databaseStatus.Size = new Size(1288, 48);
+        _databaseStatus.Name = "databaseStatus";
+        _databaseStatus.Visible = false;
         _message.Text = "";
         _message.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _message.ForeColor = Color.FromArgb(32, 44, 60);
@@ -205,6 +213,7 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_sectionTabs);
         this.Controls.Add(_fieldHost);
         this.Controls.Add(_message);
+        this.Controls.Add(_databaseStatus);
         this.Controls.Add(_save);
         this.Controls.Add(_reload);
         this.Controls.Add(_template);
@@ -232,6 +241,7 @@ partial class AdministratorSettingsPanel
     private TableLayoutPanel _fields;
     private Label _title;
     private Label _message;
+    private Label _databaseStatus;
     private RoundedButton _save;
     private RoundedButton _reload;
     private RoundedButton _template;

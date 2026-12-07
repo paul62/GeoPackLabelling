@@ -11,6 +11,31 @@ public sealed record LocalSqlConnectionReport(long ArticleRows,int ArticleColumn
 // Deliberately bypasses LocalSqlRepository.OpenAsync: that method can INSERT a
 // station identity. A connection test must never initialize or reassign a database.
 public static class SqlConnectionDiagnostics {
+    public static async Task<DatabaseConnectionChecks> CheckConnectionsAsync(Func<string> local,Func<string> remote,CancellationToken ct) {
+        var results=await Task.WhenAll(CheckAsync(local,ct),CheckAsync(remote,ct));
+        return new(results[0],results[1]);
+    }
+    private static async Task<DatabaseConnectionCheck> CheckAsync(Func<string> connectionString,CancellationToken ct) {
+        string password="";
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        try {
+            string value=connectionString();
+            if(string.IsNullOrWhiteSpace(value))return new(false,"Подключение не настроено.");
+            var builder=new SqlConnectionStringBuilder(value){ConnectTimeout=3,PersistSecurityInfo=false,
+                ApplicationName="PackLabelling.ConnectionCheck"};
+            password=builder.Password;
+            await using var connection=new SqlConnection(builder.ConnectionString);
+            await connection.OpenAsync(timeout.Token);
+            return new(true);
+        } catch(OperationCanceledException) when(!ct.IsCancellationRequested) {
+            return new(false,"Истекло время подключения.");
+        } catch(Exception ex) when(ex is SqlException or ArgumentException or InvalidOperationException or NotSupportedException) {
+            string message=password.Length==0?ex.Message:ex.Message.Replace(password,"[скрыто]",StringComparison.Ordinal);
+            return new(false,message);
+        }
+    }
+
     public static async Task<LocalSqlConnectionReport> ReadLocalAsync(string connectionString,string stationId,CancellationToken ct) {
         new EquipmentOptions{StationId=stationId}.ValidateStationIdentity();
         await using var validateHost=new LocalSqlRepository(connectionString,stationId,48);
