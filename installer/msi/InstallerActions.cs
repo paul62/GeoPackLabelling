@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -7,6 +8,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
@@ -223,10 +225,10 @@ COMMIT;";
         if (plan["Existing"] != "1")
         {
             string config = File.Exists(Path.Combine(root, ProtectedConfig)) ? ProtectedConfig : DefaultConfig;
-            string args = "\"" + Path.Combine(root, ServiceExecutable) + "\" --config \"" + config.Substring("Service\\".Length) + "\"";
-            Sc("create", ServiceName + " binPath= " + Argument(args) +
-                " start= auto depend= " + SqlService(plan["Sql"]) + " DisplayName= \"PackLabelling Equipment\"");
-            Sc("failure", ServiceName + " reset= 86400 actions= restart/5000/restart/15000/restart/60000");
+            string executable = Path.Combine(root, ServiceExecutable);
+            if (!File.Exists(executable)) throw new FileNotFoundException("The installed service executable is missing.", executable);
+            string args = "\"" + executable + "\" --config \"" + config.Substring("Service\\".Length) + "\"";
+            RegisterService(args, SqlService(plan["Sql"]));
         }
         if (plan["Existing"] != "1" || plan["Running"] == "1")
         {
@@ -261,7 +263,7 @@ COMMIT;";
         if (plan["Existing"] != "1" && InstalledService(plan["Root"]))
         {
             StopService();
-            Sc("delete", ServiceName);
+            DeleteRegistration();
         }
         else if (plan["Running"] == "1")
         {
@@ -276,7 +278,7 @@ COMMIT;";
         if (InstalledService(plan["Root"]))
         {
             StopService();
-            Sc("delete", ServiceName);
+            DeleteRegistration();
         }
     });
 
@@ -291,7 +293,7 @@ COMMIT;";
         }
         catch (Exception ex)
         {
-            session.Log("PackLabelling installer: " + ex.Message);
+            session.Log("PackLabelling installer: " + ex);
             using var record = new Record(1);
             record[0] = "[1]";
             record[1] = ex.Message;
@@ -432,23 +434,95 @@ COMMIT;";
         controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(45));
     }
 
-    private static string Argument(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
+    private const uint ScManagerConnect = 1;
+    private const uint ScManagerCreate = 2;
+    private const uint ServiceChangeConfig = 2;
+    private const uint ServiceStart = 16;
+    private const uint DeleteAccess = 0x10000;
+    private const uint ServiceWin32OwnProcess = 16;
+    private const uint ServiceAutoStart = 2;
+    private const uint ServiceErrorNormal = 1;
+    private const uint ServiceFailureActions = 2;
+    private const uint RestartServiceAction = 1;
 
-    private static void Sc(string operation, string arguments)
+    private static void RegisterService(string commandLine, string dependency)
     {
-        using var process = Process.Start(new ProcessStartInfo
+        using var manager = OpenSCManager(null, null, ScManagerCreate);
+        CheckHandle(manager);
+        using var service = CreateService(manager, ServiceName, "PackLabelling Equipment",
+            ServiceChangeConfig | ServiceStart, ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
+            commandLine, null, IntPtr.Zero, dependency + "\0", null, null);
+        CheckHandle(service);
+
+        int[] delays = { 5000, 15000, 60000 };
+        int size = Marshal.SizeOf(typeof(RecoveryAction));
+        IntPtr recovery = Marshal.AllocHGlobal(size * delays.Length);
+        try
         {
-            FileName = Path.Combine(Environment.SystemDirectory, "sc.exe"),
-            Arguments = operation + " " + arguments, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true
-        });
-        if (!process.WaitForExit(15000))
-        {
-            process.Kill();
-            throw new InvalidOperationException("Windows service registration timed out.");
+            for (int i = 0; i < delays.Length; i++)
+                Marshal.StructureToPtr(new RecoveryAction
+                    { Type = RestartServiceAction, Delay = (uint)delays[i] }, IntPtr.Add(recovery, i * size), false);
+            var actions = new FailureActions { ResetPeriod = 86400, Count = (uint)delays.Length, Actions = recovery };
+            if (!ChangeServiceConfig2(service, ServiceFailureActions, ref actions))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
         }
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException("Windows service operation " + operation + " failed: " +
-                process.StandardOutput.ReadToEnd().Trim() + process.StandardError.ReadToEnd().Trim());
+        finally { Marshal.FreeHGlobal(recovery); }
     }
+
+    private static void DeleteRegistration()
+    {
+        using var manager = OpenSCManager(null, null, ScManagerConnect);
+        CheckHandle(manager);
+        using var service = OpenService(manager, ServiceName, DeleteAccess);
+        CheckHandle(service);
+        if (!DeleteService(service)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    private static void CheckHandle(ServiceHandle handle)
+    {
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FailureActions
+    {
+        public uint ResetPeriod;
+        public IntPtr RebootMessage;
+        public IntPtr Command;
+        public uint Count;
+        public IntPtr Actions;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RecoveryAction
+    {
+        public uint Type;
+        public uint Delay;
+    }
+
+    private sealed class ServiceHandle : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        public ServiceHandle() : base(true) { }
+        protected override bool ReleaseHandle() => CloseServiceHandle(handle);
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern ServiceHandle OpenSCManager(string machine, string database, uint access);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern ServiceHandle OpenService(ServiceHandle manager, string name, uint access);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern ServiceHandle CreateService(ServiceHandle manager, string name, string displayName,
+        uint access, uint type, uint start, uint error, string commandLine, string group, IntPtr tag,
+        string dependencies, string account, string password);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool ChangeServiceConfig2(ServiceHandle service, uint level, ref FailureActions actions);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool DeleteService(ServiceHandle service);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
 }
