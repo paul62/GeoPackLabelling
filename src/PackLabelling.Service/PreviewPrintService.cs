@@ -13,6 +13,7 @@ internal sealed class PreviewPrintService(EquipmentOptions options,RuntimeState 
         marker.Id,$"{Caption(marker.Id)} · {(marker.Transport=="WindowsDriver"?marker.WindowsPrinterName:marker.Host)}")).ToArray();
 
     internal async Task PrintAsync(MarkerId id,LabelPreviewImage image,CancellationToken ct) {
+        if(options.Simulation)throw new InvalidOperationException("Печать в режиме имитации отключена.");
         var marker=options.Markers.SingleOrDefault(m=>m.Id==id&&IsConfigured(m))
             ??throw new InvalidOperationException("Принтер не настроен.");
         int sourceDpi=image.Info.Dpi;

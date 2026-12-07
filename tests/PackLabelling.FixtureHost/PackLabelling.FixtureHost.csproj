@@ -7,6 +7,8 @@
     <Compile Include="../../src/PackLabelling.Service/ServiceDiagnostics.cs" Link="ServiceDiagnostics.cs" />
     <Compile Include="../../src/PackLabelling.Service/GuardedHostedService.cs" Link="GuardedHostedService.cs" />
     <Compile Include="../../src/PackLabelling.Service/PipeServer.cs" Link="PipeServer.cs" />
+    <Compile Include="../../src/PackLabelling.Service/PreviewPrintService.cs" Link="PreviewPrintService.cs" />
+    <Compile Include="../../src/PackLabelling.Service/WindowsGdiPrinterTransport.cs" Link="WindowsGdiPrinterTransport.cs" />
     <Compile Include="../../src/PackLabelling.Service/WindowsPrinterCatalog.cs" Link="WindowsPrinterCatalog.cs" />
   </ItemGroup>
 </Project>
