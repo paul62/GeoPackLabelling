@@ -334,7 +334,9 @@ COMMIT;";
 
     private static string Connection(string instance, string database) => new SqlConnectionStringBuilder
     {
-        DataSource = instance.Equals("MSSQLSERVER", StringComparison.OrdinalIgnoreCase) ? "lpc:." : @"lpc:.\" + instance,
+        // The released app accepts local host names without a protocol prefix.
+        // SQL Client selects shared memory first for these local endpoints.
+        DataSource = instance.Equals("MSSQLSERVER", StringComparison.OrdinalIgnoreCase) ? "." : @".\" + instance,
         InitialCatalog = database, IntegratedSecurity = true, ConnectTimeout = 5, Encrypt = true,
         TrustServerCertificate = true, PersistSecurityInfo = false, ApplicationName = "PackLabelling"
     }.ConnectionString;
