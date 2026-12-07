@@ -11,10 +11,14 @@ internal sealed partial class MxlBindingsForm:Form {
     private byte[] _bytes = [];
     private readonly EquipmentClient _client = null!;
     private readonly MarkerId _marker;
+    private MarkerId _editorMarker;
     private readonly bool _preview,_shared,_requireNamedProfile;
+    private readonly bool _commonMode,_canEditBindings;
     private ArticlePreviewData? _data;
     private readonly CancellationTokenSource _stop=new();
     private bool _refreshing,_rendering,_renderAgain;
+    private bool _printing;
+    private LabelPreviewImage? _printImage;
     private readonly Action<IReadOnlyDictionary<string,int>>? _saveBlowDurations;
     private readonly Action<IReadOnlyDictionary<string,string>>? _saveAliases;
     private readonly Dictionary<string,string> _aliases = null!;
@@ -31,7 +35,15 @@ internal sealed partial class MxlBindingsForm:Form {
     internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null,Action<IReadOnlyDictionary<string,string>>? saveAliases=null) : this() {
         _saveBlowDurations=saveBlowDurations;_saveAliases=saveAliases;
         _aliases=new(options?.ArticleFieldAliases??new(),StringComparer.Ordinal);
-        _bytes=mxl.ToArray();_model=new(_bytes,profileJson,shared);_client=client;_marker=marker;_preview=preview;_shared=shared;_requireNamedProfile=options is not null;_data=data;_templateFile=templateFile??(Path.GetExtension(caption).Equals(".mxl",StringComparison.OrdinalIgnoreCase)?caption:null);
+        _bytes=mxl.ToArray();_model=new(_bytes,profileJson,shared);_client=client;_marker=_editorMarker=marker;_preview=preview;_shared=shared;_requireNamedProfile=options is not null;_data=data;_templateFile=templateFile??(Path.GetExtension(caption).Equals(".mxl",StringComparison.OrdinalIgnoreCase)?caption:null);
+        _commonMode=options is not null&&_templateFile is not null&&!client.IsFormTest;
+        _canEditBindings=!_commonMode||WindowsRegistrySettings.IsAdministrator;
+        _deleteProfile.Visible=_commonMode&&_canEditBindings;
+        if(_commonMode) {
+            _newProfile.Text="Переименовать";
+            _newProfile.Visible=_canEditBindings;
+            _source.Enabled=_type.Enabled=_qrLevel.Enabled=_qrMargin.Enabled=_qrSource.Enabled=_computed.Enabled=_canEditBindings;
+        }
         _blowDuration.Enabled=_saveBlowDurations is not null;
         _aliasTableColumn1.ReadOnly=_saveAliases is null;
         _aliasTable.CellEndEdit+=(_,e)=>{
@@ -54,8 +66,10 @@ internal sealed partial class MxlBindingsForm:Form {
         _computed.Changed+=async()=>{try{_model.ConfigureComputedFields(_computed.Definitions);PopulateSources();RebuildTable();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}};
         _templates.SelectedIndexChanged+=async(_,_)=>await ChangeTemplateAsync();_profiles.SelectedIndexChanged+=async(_,_)=>await ChangeProfileAsync();_articles.SelectedIndexChanged+=async(_,_)=>await ChooseArticleAsync();_newProfile.Click+=async(_,_)=>await CreateProfileAsync();
         _newProfileName.KeyDown+=async(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;await CreateProfileAsync();}};
+        _deleteProfile.Click+=async(_,_)=>await DeleteCommonProfileAsync();
         _blowDuration.ValueChanged+=(_,_)=>ChangeBlowDuration();
         _rotate.Click+=(_,_)=>_canvas.Rotate();
+        _print.Click+=async(_,_)=>await PrintAsync();
         _cancel.Click+=(_,_)=>Close();
         _apply.Click+=(_,_)=>ApplyChanges();
         Shown+=async(_,_)=>{await RenderAsync();await LoadArticlesAsync();};
@@ -110,7 +124,7 @@ internal sealed partial class MxlBindingsForm:Form {
     }
     private void SelectTarget(bool syncTableSelection=true) {
         if(_refreshing)return;_refreshing=true;try {
-            var target=Selected;_canvas.Selected=target;_canvas.Invalidate();_remove.Enabled=target is not null&&_model.IsBound(target);
+            var target=Selected;_canvas.Selected=target;_canvas.Invalidate();_remove.Enabled=_canEditBindings&&target is not null&&_model.IsBound(target);
             string source=target is null||!_model.IsBound(target)?"":_model.Source(target);_source.SelectedItem=_source.Items.Cast<FieldChoice>().FirstOrDefault(f=>f.Name==source)??_source.Items[0];
             _type.SelectedIndex=target?.Kind!=MxlBindingKind.Barcode?0:!_model.IsBound(target)?Math.Max(1,_type.SelectedIndex):_model.Symbology(target) switch{"Ean13"=>2,"Code128"=>3,_=>1};
             if(syncTableSelection&&(_table.CurrentRow?.Tag as MxlBindingTarget)!=target) {
@@ -139,20 +153,34 @@ internal sealed partial class MxlBindingsForm:Form {
     }
     private async Task ChangeQrAsync(){if(_refreshing)return;try{_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},(_qrSource.SelectedItem as FieldChoice)?.Name??"",(int)_qrMargin.Value);await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}}
     private async Task RenderAsync() {
-        if(IsDisposed)return;_renderAgain=true;if(_rendering)return;_rendering=true;UpdateApplyButton();
+        if(IsDisposed)return;_renderAgain=true;_printImage=null;_print.Enabled=false;if(_rendering)return;_rendering=true;UpdateApplyButton();
         try {
             do {
                 _renderAgain=false;var bytes=_bytes.ToArray();string profile=ProfileJson;var data=_data;var ct=_stop.Token;
-                try{var image=await Task.Run(()=>new MxlBindingEditor(bytes,profile,_shared).Render(data,ct),ct);if(IsDisposed)return;if(_renderAgain)continue;_canvas.ShowImage(image.Png);_status.Text="";}
+                try {
+                    var image=await Task.Run(()=>new MxlBindingEditor(bytes,profile,_shared).Render(data,ct),ct);
+                    if(IsDisposed)return;
+                    if(_renderAgain)continue;
+                    int dpi=data is null?203:MxlFilePreview.ProfileFor(MxlDocument.Load(bytes)).Dpi;
+                    _printImage=new(new(Guid.NewGuid(),_editorMarker,_templateFile??"",data?.Product.Code??"","",0,DateTimeOffset.UtcNow,
+                        image.Raster.Width,image.Raster.Height,dpi,0,"MXL",[],"",LabelIdentity.Hash(image.Png)),image.Png);
+                    _canvas.ShowImage(image.Png);_status.Text="";
+                }
                 catch(OperationCanceledException) when(ct.IsCancellationRequested){return;}
                 catch(Exception ex){if(!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
             }while(_renderAgain&&!IsDisposed);
-        }finally{_rendering=false;UpdateApplyButton();}
+        }finally{_rendering=false;if(!IsDisposed)_print.Enabled=_printImage is not null&&!_printing;UpdateApplyButton();}
+    }
+    private async Task PrintAsync() {
+        if(_printImage is not {} image||_printing)return;
+        _printing=true;_print.Enabled=false;
+        try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,image.Info.Dpi,_stop.Token);}
+        finally{_printing=false;if(!IsDisposed)_print.Enabled=_printImage is not null;}
     }
     private void ApplyChanges() {
-        if(!HasChanges())return;
+        if(!_canEditBindings||!HasChanges())return;
         try {
-            if(_requireNamedProfile&&_profileName is null&&HasLooseChanges())
+            if(!_commonMode&&_requireNamedProfile&&_profileName is null&&HasLooseChanges())
                 throw new InvalidOperationException("Выберите или создайте профиль.");
             _computed.ValidateDefinitions();
             _model.ConfigureComputedFields(_computed.Definitions);

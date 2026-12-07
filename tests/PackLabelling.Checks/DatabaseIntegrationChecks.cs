@@ -476,10 +476,13 @@ VALUES('00001234','001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','
                 await c.OpenAsync();await using var q=new SqlCommand("UPDATE dbo.LabelData SET local_fields=N'{"+"\"Бригада\":\"2\""+"}' WHERE [ProductCode]='00001234'",c);await q.ExecuteNonQueryAsync();
             }
             await using(var c=new SqlConnection(ms)) {
-                await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.BF_LabelData SET Mass1sqm='5,0',StandartNotify=NULL,QRErrorCorrection=N'L' WHERE ProductCode='00001234'",c);await q.ExecuteNonQueryAsync();
+                await c.OpenAsync();using var q=new SqlCommand("UPDATE dbo.BF_LabelData SET Mass1sqm='5,0',StandartNotify=NULL,QRErrorCorrection=N'L',EANCodeSingle='012345678901',EANCodeGroup='460123456789' WHERE ProductCode='00001234'",c);await q.ExecuteNonQueryAsync();
             }
             await repository.GetProductAsync(record.Code,default);
-            Check((await local.ReadArticleAsync(record.Code,default))!.Value("Mass1sqm")=="5,0","Online reselect did not upsert the article.");
+            var refreshed=(await local.ReadArticleAsync(record.Code,default))!;
+            Check(refreshed.Value("Mass1sqm")=="5,0","Online reselect did not upsert the article.");
+            Check(refreshed.Value("EANCodeSingle")=="0123456789012"&&refreshed.Value("EANCodeGroup")=="4601234567893",
+                "ERP refresh did not store complete EANs for both package types.");
             var unavailable=new SqlConnectionStringBuilder(ms){DataSource="localhost,1",ConnectTimeout=1};
             await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
             var offline=new ArticleProductionRepository(restarted,restarted,new ErpArticleSource(unavailable.ConnectionString),settings,state);

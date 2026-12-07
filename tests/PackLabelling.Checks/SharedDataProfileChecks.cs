@@ -59,6 +59,49 @@ internal static class SharedDataProfileChecks {
             Check(LabelIdentity.Hash(await File.ReadAllBytesAsync(Path.Combine(root,"Templates","a.mxl")))==hash,"Editing the catalog changed the 1C file.");
         } finally{Directory.Delete(root,true);}
     }
+    public static async Task SeparateRollAndPalletBindings() {
+        string root=Path.Combine(Path.GetTempPath(),"MxlKinds-"+Guid.NewGuid().ToString("N"));
+        string templates=Path.Combine(root,"Templates");
+        try {
+            Directory.CreateDirectory(Path.Combine(templates,"Roll"));
+            Directory.CreateDirectory(Path.Combine(templates,"Pallet"));
+            foreach(var path in new[]{"Roll/A.mxl","Roll/B.mxl","Pallet/A.mxl"})
+                await File.WriteAllBytesAsync(Path.Combine(templates,path),LabelChecks.Source());
+            var data=MxlDataProfile.Read(JsonSerializer.Serialize(LabelChecks.Profile(203,"WindowsDriver")));
+            data.JobBindings["Номенклатура"]="RollName";
+            MxlProfileFiles.SaveForKind(templates,MarkerId.Roll,"Рулон",data);
+            data.JobBindings["Номенклатура"]="PalletName";
+            MxlProfileFiles.SaveForKind(templates,MarkerId.PalletSide2,"Поддон",data);
+            MxlProfileFiles.SaveForKind(templates,MarkerId.Roll,"Рулон 100×75",MxlProfileFiles.ReadForKind(templates,MarkerId.Roll)!.Data);
+            Check(MxlProfileFiles.ReadForKind(templates,MarkerId.PalletSide1)?.Data?.JobBindings["Номенклатура"]=="PalletName",
+                "The two pallet sides did not share their bindings or a roll rename changed them.");
+            var options=new EquipmentOptions{Markers=[
+                new(){Id=MarkerId.Roll,Transport="WindowsDriver",WindowsDpi=203},
+                new(){Id=MarkerId.PalletSide1,Transport="WindowsDriver",WindowsDpi=203}
+            ]};
+            var choices=new ArticleTemplateCatalog(options,root).List(default);
+            Check(choices.Roll.SequenceEqual(new[]{"Roll/A.mxl","Roll/B.mxl"})&&choices.Pallet.SequenceEqual(new[]{"Pallet/A.mxl"}),
+                "The article selector mixed roll and pallet templates.");
+            var fields=LabelChecks.Values();
+            fields["RollName"]="ROLL PRINT";
+            fields["PalletName"]="PALLET PRINT";
+            fields["PalletLabelTemplate"]="A";
+            var product=new ProductData("100241",fields["Номенклатура"],fields["НомерПартии"],new(2026,10,16));
+            var renderer=new MxlPrintRenderer(options,root);
+            async Task<byte[]> Print(MarkerId marker,string template) {
+                var kind=marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
+                fields["LabelTemplate"]=template;
+                var unit=new UnitData(kind,"000001",product,10,0){LabelFields=LabelFieldsConverter.Parse(JsonSerializer.Serialize(fields))};
+                var job=new PrintJob(Guid.NewGuid(),template,marker,unit,1,JobStage.Queued);
+                return (await renderer.PrepareAsync(job,default)).Png!;
+            }
+            var rollA=await Print(MarkerId.Roll,"A");
+            var rollB=await Print(MarkerId.Roll,"B.mxl");
+            var pallet=await Print(MarkerId.PalletSide1,"missing-roll");
+            Check(rollA.AsSpan().SequenceEqual(rollB),"Different roll templates did not use the same roll bindings.");
+            Check(!rollA.AsSpan().SequenceEqual(pallet),"The pallet must use its own ERP template and bindings.");
+        } finally {Directory.Delete(root,true);}
+    }
     public static Task ErpQrProtection() {
         var document=MxlDocument.Load(LabelChecks.Source());var fields=LabelChecks.Values();var printing=LabelChecks.Profile(203,"WindowsDriver");
         printing.QrErrorCorrectionField="QRErrorCorrection";

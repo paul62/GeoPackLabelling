@@ -20,7 +20,8 @@ public sealed partial class LocalSqlRepository : IArticleStore, ILocalArticleCat
         var current=await RequireCurrentArticleAsync(c,tx,key,expectedVersion,ct);
         if(current.Ekn!=updated.Ekn&&await FindArticleForRefreshAsync(c,tx,updated,ct) is not null)
             throw new InvalidOperationException("Артикул с таким EKN уже существует.");
-        updated=updated with{Fields=updated.Fields.SetItem("ProductCode",current.LegacyCode).SetItem("LabelTemplate",current.Value("LabelTemplate"))};
+        updated=updated with{Fields=updated.Fields.SetItem("ProductCode",current.LegacyCode)
+            .SetItem("LabelTemplate",current.Value("LabelTemplate")).SetItem("PalletLabelTemplate",current.Value("PalletLabelTemplate"))};
         bool fieldsChanged=!current.Fields.SequenceEqual(updated.Fields);
         var previousLocal=ArticleLocalFields(current.LocalFields);
         var local=ManualArticles.WithTemplates(previousLocal,draft.Templates);

@@ -11,6 +11,7 @@ var cases=new (string,Func<Task>)[] {
     ("Template import preserves names and replaces an existing file only after confirmation",TemplateStorageChecks.ImportPreservesName),
     ("Shared data profiles migrate independently of printer geometry and retain template references",SharedDataProfileChecks.CatalogAndMigration),
     ("Offline articles choose their layouts with shared scoped substitutions and require assignments",SharedDataProfileChecks.SharedProfileInProduction),
+    ("Roll and pallet templates use independent reusable binding sets",SharedDataProfileChecks.SeparateRollAndPalletBindings),
     ("ERP QR protection overrides the profile without changing its fallback and rejects invalid levels",SharedDataProfileChecks.ErpQrProtection),
     ("Preview printing permits white hardware margins and rejects clipped content or wrong paper",PreviewPrintChecks.HardwareMarginsAndWrongMedia),
     ("Visual MXL bindings preserve 1C source bytes, hit regions and legacy profile compatibility",MxlBindingChecks.GeometryAndCompatibility),
@@ -191,9 +192,14 @@ static async Task MarkingSwitches() {
     Check((await Toggle(UnitKind.Pallet,false)).Accepted,"Pallet disable rejected.");
     foreach(var id in new[]{MarkerId.PalletSide1,MarkerId.PalletSide2}) {
         Check(!f.Markers[id].TryQueue(MarkerAction.PrintAndApply,"disabled",f.Pallet,out _),"Disabled pallet side admitted direct work.");
-        Check(!(await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,id),default)).Accepted,"Disabled pallet side admitted manual print.");
+        f.Plcs[id].ConfirmPrint=false;
+        var sent=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,id),default);
+        f.Plcs[id].ConfirmPrint=true;
+        Check(sent.Accepted&&f.Printers[id].Calls==1&&f.Plcs[id].Applications==0&&f.Plcs[id].Preparations==0,
+            "Manual print while bypassed did not send exactly one label without moving the applicator.");
+        Check(f.Repository.Jobs.Single(job=>job.Marker==id).Stage==JobStage.Sent,"Unconfirmed manual output was marked printed.");
     }
-    Check(f.Printers.Values.All(p=>p.Calls==0),"Disabled pallet produced output.");
+    Check(f.Printers[MarkerId.Roll].Calls==0,"A pallet print was sent to the roll printer.");
     Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintOnly,"roll-enabled",f.Roll,out var printed),"Pallet disable blocked rolls.");
     await printed.WaitAsync(TimeSpan.FromSeconds(3));
     Check((await Toggle(UnitKind.Roll,false)).Accepted,"Disable was rejected while a label was held.");

@@ -41,7 +41,7 @@ internal sealed partial class PreviewsPanel : UserControl {
         _editCodes.Click+=async(_,_)=>await EditCodesAsync();
         _bindings.Click+=async(_,_)=>await EditBindingsAsync();
         _rotate.Click+=(_,_)=>{_focused.RotateView();_rotate.Text="ПОВЕРНУТЬ ВИД · "+_focused.ViewRotation+"°";};
-        _print.Click+=(_,_)=>Print();_prnDpi.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
+        _print.Click+=async(_,_)=>await PrintAsync();_prnDpi.SelectedIndexChanged+=(_,_)=>UpdateMode();UpdateMode();
     }
     public void ShowImage(LabelPreviewImage image) {
         _mxl=null;_data=null;_codes=[];_fileName=null;_bindingProfile=null;ResetOrientation();Show(image,$"{DisplayNames.Marker(image.Info.Marker)} · {image.Info.UnitNumber}");
@@ -130,23 +130,13 @@ internal sealed partial class PreviewsPanel : UserControl {
     }
     private int PrintDpi=>_selected?.Info.Dpi is 203 or 300 or 406?_selected.Info.Dpi:_prnDpi.SelectedIndex switch{1=>203,2=>300,3=>406,_=>0};
     private string PhysicalSize=>_selected is null||PrintDpi==0?"":$"{_selected.Info.Width*25.4/PrintDpi:0.##} × {_selected.Info.Height*25.4/PrintDpi:0.##} мм · {PrintDpi} dpi";
-    private void Print() {
-        var image=_selected;if(_loading||image is null||PrintDpi==0)return;
+    private async Task PrintAsync() {
+        var image=_selected;
+        int dpi=PrintDpi;
+        if(_loading||image is null||dpi==0)return;
         _loading=true;UpdateMode();
-        try {
-            // Freeze the displayed PNG before opening the modal printer dialog.
-            using var frozen=new PreviewPrinting(image,PrintDpi);using var document=frozen.CreateDocument(_heading.Text+(_data is null?"":" · "+_data.Product.Code+" · партия "+_data.Product.Batch)+" · "+PhysicalSize);
-            using var dialog=new PrintDialog{Document=document,UseEXDialog=true,AllowSomePages=false,AllowSelection=false,AllowCurrentPage=false};
-            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-            if(!document.PrinterSettings.IsValid)throw new InvalidOperationException("Выбранный принтер Windows недоступен. Проверьте очередь и установленный драйвер.");
-            frozen.ValidatePage(document.DefaultPageSettings);
-            document.Print();PrintNotice("Передано в очередь «"+document.PrinterSettings.PrinterName+"».");
-        } catch(Exception ex){if(!IsDisposed)MessageBox.Show(this,ex.Message,"Ошибка печати",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,dpi,_filesStop.Token);}
         finally{if(!IsDisposed){_loading=false;UpdateMode();}}
-    }
-    private void PrintNotice(string message) {
-        _notes.AppendText("\r\n"+message);_notes.Visible=true;PerformLayout();
-        _actions.ScrollControlIntoView(_notes);_notes.SelectionStart=_notes.TextLength;_notes.ScrollToCaret();
     }
     public void SetOnline(bool online) {
         if(_online==online)return;

@@ -13,6 +13,14 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,LabelPreviewImage> _images=new();
     private readonly Dictionary<Guid,DateTimeOffset> _retry=new();
     public event Action? PreviewReceived;
+    internal async Task<PreviewPrinterChoice[]> ListPreviewPrintersAsync(CancellationToken ct) {
+        var reply=await SendIndependentAsync(CommandKind.ListPreviewPrinters,5000,ct);
+        return reply.Accepted&&reply.PreviewPrinters is {} printers?printers:throw new InvalidDataException("Список принтеров недоступен.");
+    }
+    internal async Task PrintPreviewAsync(MarkerId printer,LabelPreviewImage preview,CancellationToken ct) {
+        var reply=await SendIndependentAsync(new UiRequest(Guid.NewGuid(),CommandKind.PrintPreviewImage,Marker:printer,PreviewToPrint:preview),21000,ct);
+        if(!reply.Accepted)throw new IOException(reply.Message);
+    }
     public LabelPreviewImage? CachedPreview(Guid id)=>_images.GetValueOrDefault(id);
     internal async Task<ProductData?> ReadCurrentErpBatchAsync(CancellationToken ct) {
         var reply=await SendIndependentAsync(CommandKind.ReadCurrentErpBatch,4500,ct);
@@ -73,6 +81,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         await _gate.WaitAsync(ct);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(request.Kind==CommandKind.ListWindowsPrinters?5000:request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings or CommandKind.ListLocalArticles or CommandKind.ListArticleTemplates or CommandKind.CreateManualArticle or CommandKind.ReadArticleForEdit or CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle or CommandKind.SaveApplicationSettings?15000:
+            request.Kind==CommandKind.Print?21000:
             request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct or CommandKind.AddLocalBatch?10000:3000);
         try {
             if(_pipe is null||!_pipe.IsConnected) {

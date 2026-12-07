@@ -17,7 +17,6 @@ partial class AdministratorSettingsPanel
         _databaseStatus = new Label();
         _save = new RoundedButton();
         _reload = new RoundedButton();
-        _template = new RoundedButton();
         _add = new RoundedButton();
         _remove = new RoundedButton();
         _visual = new RoundedButton();
@@ -60,7 +59,7 @@ partial class AdministratorSettingsPanel
         _fields.Dock = DockStyle.Top;
         _fields.AutoSize = true;
         _fields.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _fields.ColumnCount = 2;
+        _fields.ColumnCount = 5;
         _fields.Padding = new Padding(8,4,12,4);
         _fields.Name = "fields";
         _title.Text = "Настройки администратора";
@@ -134,18 +133,6 @@ partial class AdministratorSettingsPanel
         _reload.Location = new Point(840, 550);
         _reload.Size = new Size(228, 56);
         _reload.Name = "reload";
-        _template.Text = "Добавить макет";
-        _template.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _template.ForeColor = Color.White;
-        _template.BackColor = Color.FromArgb(32, 92, 164);
-        _template.FlatStyle = FlatStyle.Flat;
-        _template.Height = 56;
-        _template.Cursor = Cursors.Hand;
-        _template.UseVisualStyleBackColor = false;
-        _template.FlatAppearance.BorderSize = 0;
-        _template.Location = new Point(16, 550);
-        _template.Size = new Size(228, 56);
-        _template.Name = "template";
         _add.Text = "Добавить привязку";
         _add.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _add.ForeColor = Color.White;
@@ -222,8 +209,11 @@ partial class AdministratorSettingsPanel
         _timingCaption.Size = new Size(226, 32);
         _timingCaption.Name = "timingCaption";
 
-        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 31F));
-        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 69F));
+        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21F));
+        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29F));
+        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 24F));
+        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21F));
+        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29F));
         _fixedKey.Items.AddRange(new object[] { "Roll", "Pallet" });
         _fixedKey.SelectedIndex = 0;
         _fieldHost.Controls.Add(_fields);
@@ -238,7 +228,6 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_databaseStatus);
         this.Controls.Add(_save);
         this.Controls.Add(_reload);
-        this.Controls.Add(_template);
         this.Controls.Add(_key);
         this.Controls.Add(_fixedKey);
         this.Controls.Add(_add);
@@ -268,7 +257,6 @@ partial class AdministratorSettingsPanel
     private Label _databaseStatus;
     private RoundedButton _save;
     private RoundedButton _reload;
-    private RoundedButton _template;
     private RoundedButton _add;
     private RoundedButton _remove;
     private RoundedButton _visual;

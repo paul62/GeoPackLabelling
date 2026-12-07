@@ -64,6 +64,8 @@ public static class TemplateStorage {
             }
         }
         if(OperatingSystem.IsWindows())AllowUsersToRead(target);
+        Directory.CreateDirectory(Path.Combine(target,ArticleTemplateCatalog.RollFolder));
+        Directory.CreateDirectory(Path.Combine(target,ArticleTemplateCatalog.PalletFolder));
         options.TemplatesDirectory=target;
     }
     private static bool Same(string first,string second) {

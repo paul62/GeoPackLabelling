@@ -4,9 +4,11 @@ using System.Globalization;
 using Microsoft.Data.SqlClient;
 using PackLabelling.Core;
 using PackLabelling.Contracts;
+using PackLabelling.Labels;
 
 namespace PackLabelling.Infrastructure;
-public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData") : IErpArticleSource,ICurrentErpArticleSource {
+public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData",
+    string rollTemplateColumn="LabelTemplate",string palletTemplateColumn="PalletLabelTemplate") : IErpArticleSource,ICurrentErpArticleSource {
     private readonly string _table=QuoteTable(tableName);
     internal static string QuoteTable(string table,string setting="ErpArticles.TableName") {
         if(!System.Text.RegularExpressions.Regex.IsMatch(table,@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}\z"))
@@ -17,7 +19,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
         var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
         await using var connection=new SqlConnection(settings.ConnectionString);
         await connection.OpenAsync(ct);
-        string columns=await ErpArticleColumns.ProjectionAsync(connection,_table,ct);
+        string columns=await ErpArticleColumns.ProjectionAsync(connection,_table,ct,rollTemplateColumn:rollTemplateColumn,palletTemplateColumn:palletTemplateColumn);
         using var select=new SqlCommand("SELECT TOP(0) "+columns+" FROM "+_table,connection){CommandTimeout=3};
         await using var reader=await select.ExecuteReaderAsync(ct);
     }
@@ -33,7 +35,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
             // Older ERP installations need not add the optional QR field immediately.
-            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token,includeBatchTimestamp:true);
+            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token,true,rollTemplateColumn,palletTemplateColumn);
             using var q=new SqlCommand("SELECT TOP(2) "+columns+" FROM "+_table+(code is null?"":" WHERE ProductEKN COLLATE Latin1_General_100_BIN2=@code"),c){CommandTimeout=2};
             if(code is not null)q.Parameters.Add("@code",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=code;
             var fetched=DateTimeOffset.UtcNow;
@@ -46,6 +48,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
                     "date"=>r.GetDateTime(i).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
                     "int"=>r.GetInt32(i).ToString(CultureInfo.InvariantCulture),
                     _ when column.Name=="ProductEKN"=>r.GetString(i).Trim() is {Length:>0} ekn?ekn:null,
+                    _ when column.Name is "EANCodeSingle" or "EANCodeGroup"=>CompleteEan(r.GetString(i)),
                     _=>r.GetString(i).TrimEnd(' ')
                 };
             }
@@ -60,6 +63,11 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
           catch(SqlException ex) when(!connected||ex.Errors.Cast<SqlError>().Any(e=>e.Number is -2 or 2 or 53 or 64 or 121 or 233 or 258 or 10053 or 10054 or 10060 or 11001 or 40197 or 40501 or 40613)) {
             throw new ErpUnavailableException("Нет связи с 1С.",ex);
         }
+    }
+
+    private static string CompleteEan(string value) {
+        string digits=value.TrimEnd(' ');
+        return MxlConverter.TryCompleteEan13(digits)??digits;
     }
 }
 

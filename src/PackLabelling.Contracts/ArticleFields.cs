@@ -19,7 +19,8 @@ public static class ArticleFields {
     public static readonly ArticleField[] All=[
         new("ProductEKN","EKN","text",EknMaxLength,true),new("ProductCategory","Наименование или категория","text",100,true),
         new("ProductMark","Марка","text",100),new("ProductType","Тип продукции","text",100),
-        new("LabelTemplate","Макет этикетки","text",100),new("QREnabled","QR включён 0 или 1","bool"),
+        new("LabelTemplate","Макет рулона из 1С","text",100),new("PalletLabelTemplate","Макет поддона из 1С","text",100),
+        new("QREnabled","QR включён 0 или 1","bool"),
         new("QRErrorCorrection","Защита QR: L, M, Q или H","text",1),
         new("QRSiteAddress","Адрес сайта для QR","text",15),new("QRManufacturer","Производитель для QR","text",2),
         new("EANCodeSingle","EAN одиночной упаковки","ean",13),new("EANCodeGroup","EAN групповой упаковки","ean",13),

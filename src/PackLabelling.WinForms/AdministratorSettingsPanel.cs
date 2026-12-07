@@ -20,6 +20,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private bool _busy,_populating,_online,_activated,_restarting,_restartAgain,_readingPrinters;
     private const string ServiceName="PackLabelling.Equipment";
     private const string NoServiceReply="Служба не ответила после запуска.";
+    private const string LayoutsTab="Макеты";
     private string? _pendingServiceConfirmation;
     private readonly ToolTip _databaseStatusTip=new();
     private DatabaseConnectionChecks? _databaseChecks;
@@ -55,7 +56,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_remove, new Rectangle(840, 450, 228, 44)),
             (_message, new Rectangle(16, 506, 1288, 38)),
             (_databaseStatus, new Rectangle(16, 49, 1288, 48)),
-            (_template, new Rectangle(16, 550, 228, 56)),
             (_reload, new Rectangle(840, 550, 228, 56)),
             (_save, new Rectangle(1076, 550, 228, 56)),
             (_blowTemplate, new Rectangle(0, 0, 318, 32)),
@@ -67,10 +67,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _sectionTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
         _settingsTabs.DrawItem+=DrawNavigationTab;
         _sectionTabs.DrawItem+=DrawNavigationTab;
-        _settingsTabs.SelectedIndexChanged+=(_,_)=>PopulateGroupChoices();
+        _settingsTabs.SelectedIndexChanged+=(_,_)=>SettingsTabChanged();
         _sectionTabs.SelectedIndexChanged+=(_,_)=>PopulateRows();
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
-        _template.Click+=(_,_)=>ImportTemplate();
         _editSettings.Click+=(_,_)=>EditRequested?.Invoke();
         _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync();
         _blowTemplate.SelectedIndexChanged+=(_,_)=>{
@@ -100,6 +99,16 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             !tabs.Enabled?Color.Silver:selected?Theme.Ink:Color.White,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
         if(selected&&tabs.Focused)e.DrawFocusRectangle();
+    }
+    private void SettingsTabChanged() {
+        if(_populating)return;
+        PopulateGroupChoices();
+        if(_settingsTabs.SelectedTab?.Text!=LayoutsTab||!Administrator||!IsHandleCreated)return;
+
+        BeginInvoke(new Action(()=>{
+            if(Visible&&!_stop.IsCancellationRequested&&_settingsTabs.SelectedTab?.Text==LayoutsTab)
+                EditVisualBindings();
+        }));
     }
     private void UpdateQrContext() {
         if(_model is null)return;var snapshot=_snapshot();
@@ -255,7 +264,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         return options;
     }
     private void DiscoverTemplates() {
-        if(_model is null)return;if(_client.IsFormTest){_templates=["roll.mxl","pallet.mxl"];return;}string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);
+        if(_model is null)return;if(_client.IsFormTest){_templates=["Roll/roll.mxl","Pallet/pallet.mxl"];return;}string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);
         _templates=Directory.Exists(root)?Directory.EnumerateFiles(root,"*",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Take(4000).Where(p=>Path.GetExtension(p).Equals(".mxl",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(p).Equals(".prn",StringComparison.OrdinalIgnoreCase)).Take(1000).Select(p=>Path.GetRelativePath(root,p)).ToArray():[];
     }
     private static string Category(string group) => group switch {
@@ -264,7 +273,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         "Цикл аппликатора" or "Опрос устройств"=>"ПЛК",
         _ when group.StartsWith("ПЛК: ",StringComparison.Ordinal)=>"ПЛК",
         _ when group.StartsWith("Принтер: ",StringComparison.Ordinal)=>"Печать",
-        _ when group.StartsWith("Профиль MXL: ",StringComparison.Ordinal)=>"Макеты",
+        _ when group.StartsWith("Профиль MXL: ",StringComparison.Ordinal)=>LayoutsTab,
         _=>"Общие"
     };
     private IEnumerable<ApplicationSettingRow> VisibleRows() => _model!.Rows().Where(row=>
@@ -275,7 +284,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         if(_model is null)return;
         selected??=_sectionTabs.SelectedTab?.Text;
         if(_settingsTabs.TabPages.Count==0)
-            foreach(string name in new[]{"Общие","Базы данных","ПЛК","Печать","1С","Макеты"})_settingsTabs.TabPages.Add(name);
+            foreach(string name in new[]{"Общие","Базы данных","ПЛК","Печать","1С",LayoutsTab})_settingsTabs.TabPages.Add(name);
         SelectSection(string.IsNullOrEmpty(selected)?"Общие настройки":selected);
     }
     private void SelectSection(string group) {
@@ -318,8 +327,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             _fieldHost.AutoScrollPosition=Point.Empty;
             UpdateQrContext();
             foreach(var row in VisibleRows().Where(r=>r.Group==_sectionTabs.SelectedTab?.Text)) {
-                int index=_fields.RowCount++;
-                _fields.RowStyles.Add(new(SizeType.Absolute,42));
+                int fieldIndex=_inputs.Count;
+                int gridRow=fieldIndex/2;
+                int labelColumn=fieldIndex%2==0?0:3;
+                if(gridRow==_fields.RowCount) {
+                    _fields.RowCount++;
+                    _fields.RowStyles.Add(new(SizeType.Absolute,42));
+                }
                 var caption=Theme.Label(row.Caption,17);
                 caption.Dock=DockStyle.Fill;
                 caption.TextAlign=ContentAlignment.MiddleRight;
@@ -336,12 +350,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
                 }
                 input.Font=Theme.ActionFont;
                 input.AccessibleName=row.Caption;
+                input.TabIndex=fieldIndex;
                 input.Anchor=AnchorStyles.Left|AnchorStyles.Right;
                 input.Margin=new(0,4,4,4);
                 input.Enter+=(_,_)=>{_selected=row;UpdateBindingControls();};
                 caption.Click+=(_,_)=>input.Focus();
-                _fields.Controls.Add(caption,0,index);
-                _fields.Controls.Add(input,1,index);
+                _fields.Controls.Add(caption,labelColumn,gridRow);
+                _fields.Controls.Add(input,labelColumn+1,gridRow);
                 _inputs.Add((row,input));
             }
             if(_inputs.Count>0)_selected=_inputs[0].Definition;
@@ -372,13 +387,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _remove.Text=profile?"Удалить профиль":"Удалить привязку";
         _add.Visible=add;_remove.Visible=remove;
         _add.Enabled=_remove.Enabled=!_busy&&Administrator;
-        bool layouts=_settingsTabs.SelectedTab?.Text=="Макеты";
-        _template.Visible=_visual.Visible=layouts&&Administrator;
+        bool layouts=_settingsTabs.SelectedTab?.Text==LayoutsTab;
+        _visual.Visible=layouts&&Administrator;
         if(_blowHost is not null)_blowHost.Visible=layouts;
         _blowDuration.Enabled=Administrator&&!_busy;
         if(layouts){
             string? selected=_blowTemplate.SelectedItem as string;
-            var files=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).ToArray();
+            var files=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             if(!_blowTemplate.Items.Cast<string>().SequenceEqual(files)){
                 _blowTemplate.Items.Clear();_blowTemplate.Items.AddRange(files);
                 if(files.Length>0)_blowTemplate.SelectedItem=files.Contains(selected)?selected:files[0];
@@ -393,7 +408,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             var options=_model.Build().Application;
             string root=TemplateStorage.Resolve(options,_serviceDirectory);
             string file=_blowTemplate.SelectedItem as string??_templates.FirstOrDefault(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
-                ??throw new InvalidDataException("Добавьте макет MXL.");
+                ??throw new InvalidDataException("Поместите макет MXL в папку Roll или Pallet.");
             var info=new FileInfo(Path.Combine(root,file));
             if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
             using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
@@ -403,7 +418,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         } catch(Exception ex){Notice(ex.Message,true);}
     }
     internal void OpenTemplateEditor(string file,MarkerId marker,ArticlePreviewData? data,IWin32Window owner) {
-        var options=_model?.Build().Application??_registry.Read()?.Application
+        var options=_model?.Build().Application??(Administrator?_registry.Read():WindowsRegistrySettings.ReadPublic())?.Application
             ??throw new InvalidDataException("Настройки макетов недоступны.");
         string root=TemplateStorage.Resolve(options,_serviceDirectory);
         string path=Path.Combine(root,MxlDataProfiles.TemplateKey(file));
@@ -422,7 +437,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _save.Visible=Administrator;
         _save.Enabled=editable&&_model is not null;
         _reload.Enabled=_fieldHost.Enabled=_settingsTabs.Enabled=_sectionTabs.Enabled=!_busy;
-        _template.Enabled=editable&&_model is not null;
         UpdateBindingControls();
         UpdateReconciliationButton();
     }
@@ -593,22 +607,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             }
         } catch(OperationCanceledException) when(!_stop.IsCancellationRequested) {return false;}
     }
-    private void ImportTemplate() {
-        if(_model is null||!Administrator)return;if(_client.IsFormTest){Notice("Проверка формы: файлы не копируются.");return;}
-        using var dialog=new OpenFileDialog{Filter="Макеты (*.mxl;*.prn)|*.mxl;*.prn",CheckFileExists=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        try {
-            string root=TemplateStorage.Resolve(_model.Build().Application,_serviceDirectory);
-            bool replaced=false;
-            string? imported=TemplateStorage.Import(root,dialog.FileName,name=>{
-                replaced=MessageBox.Show(this,$"Перезаписать макет «{name}»?","Импорт макета",
-                    MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
-                return replaced;
-            });
-            if(imported is null)return;
-            DiscoverTemplates();_model.TemplateNames=_templates;PopulateRows();
-            Notice(replaced?"Макет обновлён.":"Макет добавлен. Назначьте его артикулу.");
-        } catch(Exception ex){Notice(ex.Message,true);}
-    }
     protected override void OnLayout(LayoutEventArgs e) {
         base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         int w=Width,h=Height;
@@ -630,7 +628,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         int actionX=w-716;foreach(var button in new[]{_add,_remove}){_responsiveLayout.SetBounds(button, actionX,row,228,44);actionX+=236;}
         _responsiveLayout.SetBounds(_message, 16,tabsTop-108,Math.Max(1,w-32),38);
         const int buttonWidth=228,gap=8;
-        _responsiveLayout.SetBounds(_template, 16,tabsTop-64,buttonWidth,56);
         _responsiveLayout.SetBounds(_reconcileRolls, 16,tabsTop-64,buttonWidth,56);
         _responsiveLayout.SetBounds(_reload, w-16-2*buttonWidth-gap,tabsTop-64,buttonWidth,56);
         _responsiveLayout.SetBounds(_save, w-16-buttonWidth,tabsTop-64,buttonWidth,56);
@@ -664,6 +661,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     }
     internal void CheckLayout() {
         LayoutAudit.Check(this);
+        LayoutAudit.Check(_fields);
+        if(_fields.RowCount!=(_inputs.Count+1)/2)
+            throw new InvalidOperationException("Settings must display two fields per row.");
         PerformLayout();foreach(var c in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(c.Bounds))throw new InvalidOperationException("Administrator settings controls are clipped.");
         if(_settingsTabs.ItemSize.Height<40||_settingsTabs.Top<=_save.Bottom||_sectionTabs.Top<=_save.Bottom||_save.Height<56)
             throw new InvalidOperationException("Settings tabs must remain large and below the controls.");

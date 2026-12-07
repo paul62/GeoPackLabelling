@@ -254,7 +254,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(state.ConfigurationBlocked)throw new InvalidOperationException("Перезапустите службу.");
                 if(r.Kind!=CommandKind.Reset&&!snapshot.DatabaseConnected)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
                 var id=r.Marker??throw new ArgumentException("Маркиратор не указан.");
-                if(r.Kind!=CommandKind.Reset&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
+                bool standalonePrint=r.Kind==CommandKind.Print&&!state.MarkingEnabled(id);
+                if(r.Kind!=CommandKind.Reset&&!standalonePrint&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
                 if(r.Kind==CommandKind.Print) {
                     if(snapshot.Markers.Single(m=>m.Id==id).CanApply)
@@ -262,11 +263,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     if(state.Batches?.AdmissionReason(snapshot.Product) is {} batchReason)throw new InvalidOperationException(batchReason);
                     var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
-                    if(line is not null&&state.Frame(line.Id) is {Request:true} offered&&offered.ProductCode.Trim()!=snapshot.Product.Code.Trim()) {
+                    if(!standalonePrint&&line is not null&&state.Frame(line.Id) is {Request:true} offered&&offered.ProductCode.Trim()!=snapshot.Product.Code.Trim()) {
                         state.RequireBatchChange(line.Id,kind,offered.RequestSequence,offered.ProductCode.Trim());
                         throw new InvalidOperationException("Смените партию: код продукта линии не совпадает с выбранным.");
                     }
-                    if(snapshot.BatchChanges?.Any(x=>x.Kind==kind)==true)throw new InvalidOperationException("Смените партию перед печатью.");
+                    if(!standalonePrint&&snapshot.BatchChanges?.Any(x=>x.Kind==kind)==true)throw new InvalidOperationException("Смените партию перед печатью.");
                 }
                 if(r.Kind==CommandKind.Reset&&options is not null){
                     var marker=options.Markers.Single(m=>m.Id==id);
@@ -308,7 +309,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 }
                 if(r.Kind==CommandKind.Print&&unit is null)throw new InvalidOperationException(string.IsNullOrWhiteSpace(snapshot.Product.Code)?
                     "Нет данных для печати: артикул EKN и партия.":id==MarkerId.Roll?"Нет данных для печати: номер рулона.":"Нет данных для печати: номер поддона.");
-                if(unit is not null&&r.Kind is (CommandKind.Print or CommandKind.Apply)) {
+                if(!standalonePrint&&unit is not null&&r.Kind is (CommandKind.Print or CommandKind.Apply)) {
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==(unit.Kind==UnitKind.Roll?PlcRole.RollLine:PlcRole.PalletLine));
                     if(line is not null&&state.Frame(line.Id) is {Request:true} offered) {
                         string format=options?.Plcs.SingleOrDefault(p=>p.Id==line.Id)?.NumberFormat??"D6";
@@ -328,6 +329,10 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     unit=unit with{LabelFields=state.FreezeArticleLayout(id,unit.Product.Code,
                         fields.ToImmutable())};
                     _markers[id].ValidateTemplate(unit);
+                }
+                if(standalonePrint&&unit is not null) {
+                    await _markers[id].PrintWithoutApplicatorAsync("manual/"+r.Id,unit,ct);
+                    return new(r.Id,true,"Этикетка отправлена.",state.Snapshot());
                 }
                 var action=r.Kind switch {
                     CommandKind.Print=>MarkerAction.PrintOnly,CommandKind.Apply=>MarkerAction.ApplyLast,CommandKind.PrintAndApply=>MarkerAction.PrintAndApply,

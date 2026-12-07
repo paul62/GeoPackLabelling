@@ -89,6 +89,8 @@ CREATE TABLE dbo.LabelData(
  local_fields nvarchar(max) NOT NULL DEFAULT(N'{}') CHECK(ISJSON(local_fields)=1 AND LEFT(LTRIM(local_fields),1)=N'{'));
 IF COL_LENGTH(N'dbo.LabelData',N'QRErrorCorrection') IS NULL
  ALTER TABLE dbo.LabelData ADD [QRErrorCorrection] nvarchar(1) NULL;
+IF COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL
+ ALTER TABLE dbo.LabelData ADD [PalletLabelTemplate] nvarchar(100) NULL;
 -- Move batches and their confirmations out of the article cache in the same transaction.
 IF OBJECT_ID(N'marking.batches',N'U') IS NULL
 BEGIN

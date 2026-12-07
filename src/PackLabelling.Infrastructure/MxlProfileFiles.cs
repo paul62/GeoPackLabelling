@@ -1,10 +1,36 @@
 using System.Text;
+using System.Text.Json;
+using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Labels;
 
 namespace PackLabelling.Infrastructure;
 
 public static class MxlProfileFiles {
+    public sealed record BindingSet(string Name, MxlDataProfile? Data);
+
+    private static string SetFileFor(string root,MarkerId marker) =>
+        Path.Combine(root,ArticleTemplateCatalog.Folder(marker),".bindings.json");
+
+    public static BindingSet? ReadForKind(string root,MarkerId marker) {
+        var file=new FileInfo(SetFileFor(root,marker));
+        if(!file.Exists)return null;
+        if(file.Length is <1 or >65536||file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException("Недопустимый комплект привязок: "+ArticleTemplateCatalog.Folder(marker));
+        using var stream=file.OpenRead();
+        if(stream.Length>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
+        var profile=JsonSerializer.Deserialize<BindingSet>(stream,WireJson.Options)
+            ??throw new InvalidDataException("Пустой профиль макета.");
+        MxlDataProfiles.RequireName(profile.Name);
+        profile.Data?.Validate();
+        return profile;
+    }
+
+    public static void SaveForKind(string root,MarkerId marker,string name,MxlDataProfile? data) {
+        MxlDataProfiles.RequireName(name);
+        data?.Validate();
+        SaveFile(SetFileFor(root,marker),JsonSerializer.SerializeToUtf8Bytes(new BindingSet(name,data),WireJson.Options),true);
+    }
     private static string DirectoryFor(string root)=>Path.Combine(root,"Profiles");
     public static string[] Names(EquipmentOptions options,string root) {
         var directory=DirectoryFor(root);
@@ -41,9 +67,12 @@ public static class MxlProfileFiles {
         string path=FileFor(root,name);
         var profile=MxlDataProfile.Read(json);
         profile.Validate();
-        byte[] bytes=Encoding.UTF8.GetBytes(profile.Json());
+        SaveFile(path,Encoding.UTF8.GetBytes(profile.Json()),replace);
+    }
+
+    private static void SaveFile(string path,byte[] bytes,bool replace) {
         if(bytes.Length>65536)throw new InvalidDataException("Профиль превышает 64 КБ.");
-        Directory.CreateDirectory(DirectoryFor(root));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try {
             File.WriteAllBytes(temporary,bytes);
@@ -57,7 +86,9 @@ public static class MxlProfileFiles {
             if(!File.Exists(FileFor(root,name)))Save(root,name,json,replace:false);
     }
 
-    internal static LabelProfile Apply(EquipmentOptions options,string root,string template,string? selected,LabelProfile printing,MxlDocument? document=null) {
+    internal static LabelProfile Apply(EquipmentOptions options,string root,MarkerId marker,string template,string? selected,LabelProfile printing,MxlDocument? document=null) {
+        if(ReadForKind(root,marker) is {} assigned)
+            return (assigned.Data??new()).Apply(printing,document,allowOverrides:true);
         string? name=selected??MxlDataProfiles.Assigned(options,template);
         if(name is null) {
             if(options.MxlTemplateProfiles.Count>0&&options.MxlDataProfiles.Count>0)

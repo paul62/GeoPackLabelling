@@ -109,7 +109,7 @@ partial class PlcExchangeForm
         _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106F));
         _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144F));
-        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 152F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));

@@ -309,7 +309,7 @@ try {
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Reinstallation did not use the saved configuration.' }
 
-    Write-Host 'Updating the published v0.3.40 MSI in place.'
+    Write-Host 'Updating the published v0.3.41 MSI in place.'
     Invoke-Msi /i Upgrade $properties
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or
@@ -327,7 +327,7 @@ try {
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local SQL and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.40 MSI')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.41 MSI')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

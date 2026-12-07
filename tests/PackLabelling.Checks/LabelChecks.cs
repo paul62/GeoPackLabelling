@@ -143,7 +143,11 @@ internal static class LabelChecks {
         Fails(()=>new MxlConverter().Convert(d,Profile(),values),"УникКод");values=Values();values["EAN13"]="1478523697895";
         Fails(()=>new MxlConverter().Convert(d,Profile(),values),"контрольной");
         values=Values();values["НормативныйДокумент"]=new string('Ж',1000);Fails(()=>new MxlConverter().Convert(d,Profile(),values),"не помещается");
-        Check(MxlConverter.ValidEan13("4601234567893") && !MxlConverter.ValidEan13("4601234567894"),"EAN checksum is incorrect.");return Task.CompletedTask;
+        Check(MxlConverter.ValidEan13("4601234567893") && !MxlConverter.ValidEan13("4601234567894"),"EAN checksum is incorrect.");
+        Check(MxlConverter.TryCompleteEan13("012345678901")=="0123456789012"&&
+            MxlConverter.TryCompleteEan13("4601234567893") is null&&MxlConverter.TryCompleteEan13("01234567890A") is null,
+            "EAN completion must preserve leading zeroes and accept only twelve ASCII digits.");
+        return Task.CompletedTask;
     }
     public static Task FieldSerialization() {
         var unit=new UnitData(UnitKind.Roll,"1",new("p","n","b",new(2026,1,1)),10,0);

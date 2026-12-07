@@ -9,6 +9,7 @@ using PackLabelling.Infrastructure;
 namespace PackLabelling.Service;
 
 public sealed class PipeServer(EquipmentOptions options,OperatorCommands commands,RuntimeState state,PrintedRollSync? printedRolls=null) : BackgroundService {
+    private readonly PreviewPrintService _previewPrinting=new(options,state);
     public event Action? ShutdownRequested;
     private readonly SemaphoreSlim _slots=new(4,4);
     private readonly List<Task> _clients=[];
@@ -54,6 +55,18 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 UiReply reply;
                 if(requiresAdmin&&!administrator)
                     reply=new(request.Id,false,"Эта операция доступна только администратору компьютера.",state.Snapshot());
+                else if(request.Kind==CommandKind.ListPreviewPrinters)
+                    reply=new(request.Id,true,"",state.Snapshot(),PreviewPrinters:_previewPrinting.Choices());
+                else if(request.Kind==CommandKind.PrintPreviewImage) {
+                    try {
+                        if(request.Marker is not {} printer||request.PreviewToPrint is not {} preview)
+                            throw new ArgumentException("Выберите принтер и этикетку.");
+                        await _previewPrinting.PrintAsync(printer,preview,timeout.Token);
+                        reply=new(request.Id,true,"Этикетка отправлена.",state.Snapshot());
+                    } catch(Exception ex) when(!host.IsCancellationRequested) {
+                        reply=new(request.Id,false,ex is OperationCanceledException?"Принтер не ответил вовремя.":ex.Message,state.Snapshot());
+                    }
+                }
                 else if(request.Kind==CommandKind.ReconcilePrintedRolls) {
                     timeout.CancelAfter(TimeSpan.FromMinutes(2)+TimeSpan.FromSeconds(5));
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);

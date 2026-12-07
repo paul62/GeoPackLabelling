@@ -22,6 +22,14 @@ internal sealed partial class MxlBindingsForm {
     private bool _articlesLoaded;
     private int _articleLoads;
     private readonly SemaphoreSlim _articleGate=new(1,1);
+    private readonly Dictionary<MarkerId,MxlProfileFiles.BindingSet> _commonDrafts=[];
+    private string _commonName="";
+    private string _commonBaseline="";
+    private bool _saveCommon;
+    private bool _hasCommon;
+    private MarkerId CommonKind=>_editorMarker==MarkerId.Roll?MarkerId.Roll:MarkerId.PalletSide1;
+    private string DefaultCommonName=>CommonKind==MarkerId.Roll?"Рулон":"Поддон";
+    private MxlDataProfile CurrentBindings=>MxlDataProfile.Read(ProfileJson);
     private void InitializeCatalog(EquipmentOptions? options,string? root) {
         if(options is null&&!_client.IsFormTest)try{options=new WindowsRegistrySettings().Read()?.Application;}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or JsonException){_status.Text=ex.Message;}
         _catalog=new(options??new());_templateRoot=Path.GetFullPath(root??(options is null?TemplateStorage.SharedDirectory:TemplateStorage.Resolve(options,Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service")))));
@@ -34,7 +42,10 @@ internal sealed partial class MxlBindingsForm {
         _refreshing=true;try {
             _templates.Items.Add(new TemplateChoice(_templateFile??"Макет",null));
             if(Directory.Exists(_templateRoot))foreach(string path in Directory.EnumerateFiles(_templateRoot,"*.mxl",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Order(StringComparer.OrdinalIgnoreCase)) {
-                string name=Path.GetRelativePath(_templateRoot,path);if(!string.Equals(name,_templateFile,StringComparison.OrdinalIgnoreCase))_templates.Items.Add(new TemplateChoice(name,path));
+                string name=Path.GetRelativePath(_templateRoot,path).Replace('\\','/');
+                if(!string.Equals(name,_templateFile?.Replace('\\','/'),StringComparison.OrdinalIgnoreCase)&&
+                    (!_commonMode||ArticleTemplateCatalog.IsFor(name,MarkerId.Roll)||ArticleTemplateCatalog.IsFor(name,MarkerId.PalletSide1)))
+                    _templates.Items.Add(new TemplateChoice(name,path));
             }
             _templates.SelectedIndex=0;
             string? assigned=_data?.ProfileName??(_templateFile is null?null:_catalog.Assigned(_templateFile));
@@ -42,9 +53,28 @@ internal sealed partial class MxlBindingsForm {
         }finally{_refreshing=false;}
     }
     private void PopulateProfiles() {
+        if(_commonMode) {
+            bool updating=_refreshing;_refreshing=true;
+            try {
+                _profiles.Items.Clear();
+                _profiles.Items.Add(new ProfileChoice(_commonName));
+                if(!_hasCommon&&_canEditBindings)
+                    _profiles.Items.AddRange(_catalog!.Names.Where(name=>name!=_commonName).Select(name=>new ProfileChoice(name)).Cast<object>().ToArray());
+                _profiles.SelectedIndex=0;
+                _profiles.Enabled=_profiles.Items.Count>1;
+                _deleteProfile.Enabled=_hasCommon&&MxlProfileFiles.ReadForKind(_templateRoot,CommonKind)?.Data is not null;
+                if(_templateFile is not null)_blowDuration.Value=_catalog!.BlowAfterSensorMs(_templateFile);
+            } finally {_refreshing=updating;}
+            return;
+        }
         bool previous=_refreshing;_refreshing=true;try{_profiles.Items.Clear();_profiles.Items.Add(new ProfileChoice(null));_profiles.Items.AddRange((_catalog?.Names??[]).Select(n=>new ProfileChoice(n)).Cast<object>().ToArray());_profiles.SelectedItem=_profiles.Items.Cast<ProfileChoice>().FirstOrDefault(p=>p.Name==_profileName)??_profiles.Items[0];if(_templateFile is not null)_blowDuration.Value=_catalog!.BlowAfterSensorMs(_templateFile);}finally{_refreshing=previous;}
     }
     private void SaveDraft() {
+        if(_commonMode) {
+            if(_canEditBindings&&(_saveCommon||CurrentBindings.Json()!=_commonBaseline))
+                _commonDrafts[CommonKind]=new(_commonName,CurrentBindings);
+            return;
+        }
         if(_profileName is not null) {
             string json=MxlDataProfile.Read(ProfileJson).Json();
             if(json!=_catalog!.Read(_profileName))_catalog.Save(_profileName,json);
@@ -57,6 +87,23 @@ internal sealed partial class MxlBindingsForm {
     private void LoadModel(string? profileName) {
         _profileName=profileName;
         var physical=MxlFilePreview.ProfileFor(MxlDocument.Load(_bytes));
+        if(_commonMode) {
+            _editorMarker=ArticleTemplateCatalog.IsFor(_templateFile!,MarkerId.Roll)?MarkerId.Roll:
+                ArticleTemplateCatalog.IsFor(_templateFile!,MarkerId.PalletSide1)?MarkerId.PalletSide1:_marker;
+            var profile=_commonDrafts.GetValueOrDefault(CommonKind)??MxlProfileFiles.ReadForKind(_templateRoot,CommonKind);
+            _hasCommon=profile is not null;
+            _commonName=profile?.Name??DefaultCommonName;
+            var data=profile is not null?profile.Data??new():
+                profileName is not null?MxlDataProfile.Read(_catalog!.Read(profileName)):
+                _loose.TryGetValue(_templateFile!,out var previous)?MxlDataProfile.Read(previous.Profile):new();
+            _model=new(_bytes,JsonSerializer.Serialize(data.Apply(physical)),_shared);
+            _commonBaseline=CurrentBindings.Json();
+            _saveCommon=false;
+            _newProfileName.Visible=false;
+            _profiles.Visible=true;
+            PopulateProfiles();
+            return;
+        }
         string json=profileName is not null?JsonSerializer.Serialize(MxlDataProfile.Read(_catalog!.Read(profileName)).Apply(physical)):
             _loose.TryGetValue(_templateFile??"Макет",out var draft)?draft.Profile:JsonSerializer.Serialize(physical);
         _model=new(_bytes,json,_shared);
@@ -77,7 +124,7 @@ internal sealed partial class MxlBindingsForm {
                 bytes=await File.ReadAllBytesAsync(path,_stop.Token);
             }
             if(version!=_templateVersion||IsDisposed)return;
-            MxlDocument.Load(bytes);_bytes=bytes.ToArray();_templateFile=choice.Name;LoadModel(_profileName);Populate();
+            MxlDocument.Load(bytes);_bytes=bytes.ToArray();_templateFile=choice.Name;LoadModel(_commonMode?_catalog!.Assigned(choice.Name):_profileName);Populate();
             if(_articles.SelectedItem is ArticleChoice)await ChooseArticleAsync();else await RenderAsync();
         }catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
         catch(Exception ex){if(version==_templateVersion&&!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
@@ -85,9 +132,32 @@ internal sealed partial class MxlBindingsForm {
     }
     private async Task ChangeProfileAsync() {
         if(_refreshing||_profiles.SelectedItem is not ProfileChoice choice)return;
+        if(_commonMode) {
+            if(!_canEditBindings||_hasCommon||_profiles.SelectedIndex==0||choice.Name is null)return;
+            LoadModel(choice.Name);
+            _saveCommon=true;
+            Populate();
+            await RenderAsync();
+            return;
+        }
         try{SaveDraft();LoadModel(choice.Name);Populate();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}
     }
     private async Task CreateProfileAsync() {
+        if(_commonMode) {
+            if(!_canEditBindings)return;
+            if(!_newProfileName.Visible) {
+                _newProfileName.Text=_commonName;_profiles.Visible=false;_newProfileName.Visible=true;
+                _newProfileName.Focus();_newProfileName.SelectAll();
+                return;
+            }
+            try {
+                string name=_newProfileName.Text.Trim();
+                MxlDataProfiles.RequireName(name);
+                _commonName=name;_saveCommon=true;
+                _newProfileName.Visible=false;_profiles.Visible=true;PopulateProfiles();UpdateApplyButton();
+            } catch(Exception ex){_status.Text=ex.Message;}
+            return;
+        }
         if(!_newProfileName.Visible) {
             _profiles.Visible=false;_newProfileName.Visible=true;_newProfileName.Focus();
             return;
@@ -104,12 +174,31 @@ internal sealed partial class MxlBindingsForm {
         } catch(Exception ex){_status.Text=ex.Message;}
     }
     private void SaveProfiles() {
+        if(_commonMode) {
+            foreach(var (marker,profile) in _commonDrafts)
+                MxlProfileFiles.SaveForKind(_templateRoot,marker,profile.Name,profile.Data);
+            _commonDrafts.Clear();
+            _commonBaseline=CurrentBindings.Json();_saveCommon=false;
+            _hasCommon=MxlProfileFiles.ReadForKind(_templateRoot,CommonKind) is not null;
+            PopulateProfiles();
+            return;
+        }
         foreach(var (name,json) in _changedProfiles) {
             MxlProfileFiles.Save(_templateRoot,name,json);
             _savedProfiles[name]=json;
         }
         _changedProfiles.Clear();
         if(_profileName is null)_savedLoose[_templateFile??"Макет"]=ProfileJson;
+    }
+    private async Task DeleteCommonProfileAsync() {
+        if(!_commonMode||!_canEditBindings||!_hasCommon)return;
+        if(MessageBox.Show(this,$"Удалить привязки «{_commonName}»?","Удаление профиля",
+            MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        try {
+            MxlProfileFiles.SaveForKind(_templateRoot,CommonKind,DefaultCommonName,null);
+            _commonDrafts.Remove(CommonKind);
+            LoadModel(null);Populate();await RenderAsync();
+        } catch(Exception ex){_status.Text=ex.Message;}
     }
     private void ChangeBlowDuration() {
         if(_refreshing||_saveBlowDurations is null||_templateFile is null)return;
@@ -129,13 +218,14 @@ internal sealed partial class MxlBindingsForm {
     }
 
     private bool HasChanges() {
+        if(_commonMode)return _aliasesChanged||_blowDurationsChanged||_commonDrafts.Count>0||_saveCommon||CurrentBindings.Json()!=_commonBaseline;
         if(_aliasesChanged||_blowDurationsChanged||_changedProfiles.Any(change=>change.Key!=_profileName))return true;
         if(_profileName is {} name)return _savedProfiles.GetValueOrDefault(name)!=MxlDataProfile.Read(ProfileJson).Json();
         return HasLooseChanges();
     }
     private bool HasLooseChanges()=>_savedLoose.GetValueOrDefault(_templateFile??"Макет")!=ProfileJson;
     private void UpdateApplyButton() {
-        if(!IsDisposed)_apply.Enabled=!_templateLoading&&_articleLoads==0&&HasChanges();
+        if(!IsDisposed)_apply.Enabled=_canEditBindings&&!_templateLoading&&_articleLoads==0&&HasChanges();
     }
 
     private async Task LoadArticlesAsync() {
@@ -160,14 +250,16 @@ internal sealed partial class MxlBindingsForm {
             await _articleGate.WaitAsync(ct);
             try {
                 if(!Equals(_articles.SelectedItem,choice))return;
-                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_marker,ProductEkn:choice.Source==PreviewArticleSource.Local?choice.Ekn:null,PreviewSource:choice.Source,PreviewTemplate:_templateFile),ct);
+                var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_editorMarker,ProductEkn:choice.Source==PreviewArticleSource.Local?choice.Ekn:null,PreviewSource:choice.Source,PreviewTemplate:_templateFile),ct);
                 if(IsDisposed||!Equals(_articles.SelectedItem,choice))return;
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
                 SaveDraft();
                 _data=reply.ArticlePreview;
                 string? assigned=_data.ProfileName;
                 if(assigned is not null&&!_catalog!.Names.Contains(assigned,StringComparer.OrdinalIgnoreCase))assigned=null;
-                if(!string.Equals(_profileName,assigned,StringComparison.OrdinalIgnoreCase))LoadModel(assigned);
+                if(!_commonMode&&!string.Equals(_profileName,assigned,StringComparison.OrdinalIgnoreCase)||
+                    _commonMode&&!_hasCommon&&!_commonDrafts.ContainsKey(CommonKind)&&assigned is not null)
+                    LoadModel(assigned);
                 PopulateSources();_computed.SetData(_data.Fields);RebuildTable();SelectTarget();await RenderAsync();
             }finally{_articleGate.Release();}
         }catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch(Exception ex){if(!IsDisposed){_data=null;RebuildTable();await RenderAsync();_status.Text=ex.Message;}}

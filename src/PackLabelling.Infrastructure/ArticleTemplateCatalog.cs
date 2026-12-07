@@ -4,6 +4,19 @@ using PackLabelling.Core;
 namespace PackLabelling.Infrastructure;
 
 public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root) : IArticleTemplateCatalog {
+    public const string RollFolder="Roll";
+    public const string PalletFolder="Pallet";
+    public static string Folder(MarkerId marker)=>marker==MarkerId.Roll?RollFolder:PalletFolder;
+
+    public static bool IsFor(string file,MarkerId marker) =>
+        file.Replace('\\','/').StartsWith(Folder(marker)+"/",StringComparison.OrdinalIgnoreCase);
+
+    internal static string? ErpTemplate(EquipmentOptions options,MarkerId marker,string? roll,string? pallet) {
+        if(marker==MarkerId.Roll)return roll;
+        if(!string.IsNullOrWhiteSpace(pallet))return pallet;
+        return roll is not null&&options.ErpArticles.Templates.TryGetValue(roll,out var mapping)&&
+            !string.IsNullOrWhiteSpace(mapping.PalletMxl)?roll:null;
+    }
 
     public ArticleTemplateChoices List(CancellationToken ct) {
         string directory=TemplateStorage.Resolve(options,root);
@@ -18,7 +31,8 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
             if(file.Length<=260&&new FileInfo(path).Length is >0 and <=5*1024*1024)files.Add(file);
         }
         string[] choices=files.Order(StringComparer.OrdinalIgnoreCase).Take(500).ToArray();
-        return new(choices,choices,MxlProfileFiles.Names(options,directory));
+        return new(choices.Where(f=>IsFor(f,MarkerId.Roll)).ToArray(),choices.Where(f=>IsFor(f,MarkerId.PalletSide1)).ToArray(),
+            MxlProfileFiles.Names(options,directory));
     }
 
     public void Validate(ArticleTemplateSelection templates,CancellationToken ct) {
@@ -28,9 +42,14 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
         foreach(bool local in new[]{false,true})
         foreach(var marker in new[]{MarkerId.Roll,MarkerId.PalletSide1}) {
             var (file,profile)=normalized.For(marker,local);
-            if(file is not null&&!choices.Roll.Contains(file,StringComparer.OrdinalIgnoreCase))
-                throw new InvalidDataException("Выберите доступный макет MXL из списка.");
-            if(profile is not null&&!(choices.Profiles??[]).Contains(profile,StringComparer.OrdinalIgnoreCase))
+            if(file is not null) {
+                var files=marker==MarkerId.Roll?choices.Roll:choices.Pallet;
+                bool legacy=!IsFor(file,MarkerId.Roll)&&!IsFor(file,MarkerId.PalletSide1)&&File.Exists(Inside(options,root,file));
+                if(!legacy&&!files.Contains(file,StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Выберите доступный макет MXL для этого типа изделия.");
+            }
+            if(profile is not null&&MxlProfileFiles.ReadForKind(TemplateStorage.Resolve(options,root),marker) is null&&
+                !(choices.Profiles??[]).Contains(profile,StringComparer.OrdinalIgnoreCase))
                 throw new InvalidDataException("Выберите доступный профиль из списка.");
         }
     }
@@ -41,16 +60,9 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
         var pallet=options.Markers.FirstOrDefault(m=>m.Id!=MarkerId.Roll);
         var layouts=options.ErpArticles.Templates.GetValueOrDefault(article.Fields.GetValueOrDefault("LabelTemplate")??"");
         string? Mxl(string? file)=>string.Equals(Path.GetExtension(file),".mxl",StringComparison.OrdinalIgnoreCase)?file:null;
-        string? Profile(string? file)=>string.IsNullOrEmpty(file)?null:MxlDataProfiles.Assigned(options,file);
         string? autoRoll=saved.AutoRollMxl??Mxl(roll?.TemplateFile);
         string? autoPallet=saved.AutoPalletMxl??Mxl(pallet?.TemplateFile);
-        return saved with {
-            AutoRollMxl=autoRoll, AutoPalletMxl=autoPallet,
-            AutoRollProfile=saved.AutoRollProfile??Profile(Mxl(layouts?.RollMxl)??autoRoll),
-            AutoPalletProfile=saved.AutoPalletProfile??Profile(Mxl(layouts?.PalletMxl)??autoPallet),
-            RollProfile=saved.RollProfile??Profile(saved.RollMxl),
-            PalletProfile=saved.PalletProfile??Profile(saved.PalletMxl)
-        };
+        return saved with {AutoRollMxl=Mxl(layouts?.RollMxl)??autoRoll,AutoPalletMxl=Mxl(layouts?.PalletMxl)??autoPallet};
     }
 
     internal static (string Template,string Profile) Resolve(EquipmentOptions options,MarkerOptions marker,string? erp,string? manual,string? automatic=null,string? directory=null) {
@@ -67,9 +79,14 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
         }
         if(string.IsNullOrWhiteSpace(erp))return(marker.TemplateFile,marker.MxlProfileFile);
         if(!options.ErpArticles.Templates.TryGetValue(erp,out var mapped)) {
-            if(directory is not null&&Path.GetExtension(erp).Equals(".mxl",StringComparison.OrdinalIgnoreCase)) {
-                string key=MxlDataProfiles.TemplateKey(erp);
-                if(File.Exists(Path.Combine(directory,key)))return Resolve(options,marker,null,key);
+            if(directory is not null&&!string.IsNullOrWhiteSpace(erp)) {
+                string key=MxlDataProfiles.TemplateKey(erp.EndsWith(".mxl",StringComparison.OrdinalIgnoreCase)?erp:erp+".mxl");
+                if(!key.Contains('/')) {
+                    string scoped=Folder(marker.Id)+"/"+key;
+                    if(File.Exists(Path.Combine(directory,scoped)))return Resolve(options,marker,null,scoped);
+                }
+                bool wrongFolder=IsFor(key,roll?MarkerId.PalletSide1:MarkerId.Roll);
+                if(!wrongFolder&&File.Exists(Path.Combine(directory,key)))return Resolve(options,marker,null,key);
             }
             throw new InvalidDataException("Нет макета 1С: "+erp);
         }

@@ -66,9 +66,7 @@ public static class MxlCodePreview {
             return qrPrefix+Random(QrRules.Length-qrPrefix.Length,"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
         }
         if(symbology=="Code128")return Random(LogisticsRules.Length,"0123456789");
-        if(symbology=="Ean13") {
-            string digits=Random(12,"0123456789");int sum=digits.Select((c,i)=>(c-'0')*(i%2==0?1:3)).Sum();return digits+((10-sum%10)%10).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
+        if(symbology=="Ean13")return MxlConverter.TryCompleteEan13(Random(12,"0123456789"))!;
         throw new InvalidDataException("Сначала выберите тип кода.");
     }
     internal static HashSet<string> Apply(MxlDocument document,LabelProfile profile,Dictionary<string,string> values,IReadOnlyList<PreviewCode>? codes) {

@@ -173,7 +173,7 @@ internal sealed partial class ArticlesPanel : UserControl {
             }
             if(copy){OpenEditor(article,reply.ArticleTemplates);return;}
             _editor=new ArticleEditor(draft=>_client.SendAsync(new(Guid.NewGuid(),CommandKind.UpdateLocalArticle,ProductCode:article.ProductCode,
-                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article,templates:reply.ArticleTemplates){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article,templates:reply.ArticleTemplates,preview:OpenArticlePreview){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
             _editor.Saved+=()=>_ = RefreshAsync();_editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
             Controls.Add(_editor);_editor.BringToFront();
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
@@ -227,6 +227,12 @@ internal sealed partial class ArticlesPanel : UserControl {
         late.SetResult(new(2,0,["ProductCode"],[["old-one"],["old-two"]]));await old;
         if(fresh._grid.RowCount!=1||fresh.Row(0)?[0]!="00000001")throw new InvalidOperationException("An obsolete article response replaced a refreshed catalog.");
     }
+    private void OpenArticlePreview(ArticleEditView article) {
+        if(_client is null)return;
+        using var form=new ArticleLabelsForm(_client,article.ProductCode);
+        form.ShowDialog(this);
+    }
+
     internal void CheckLayout() {
         PerformLayout();
         var controls=Controls.Cast<Control>().Where(c=>c.Visible&&c!=_editor).ToArray();

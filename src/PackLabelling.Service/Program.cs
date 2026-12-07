@@ -126,7 +126,8 @@ for(int i=0;i<args.Length;i++) {
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
     if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
     diagnostics.Stage("construct-equipment-workers");
-    var erp=new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName);
+    var erp=new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName,
+        options.ErpArticles.RollTemplateColumn,options.ErpArticles.PalletTemplateColumn);
     IProductionRepository repository=new ArticleProductionRepository(localRepository,localRepository,erp,options,state);
     IPrintArtifactStore artifacts=localRepository;
     IPreparedPrintRenderer preparing=new MxlPrintRenderer(options,AppContext.BaseDirectory);

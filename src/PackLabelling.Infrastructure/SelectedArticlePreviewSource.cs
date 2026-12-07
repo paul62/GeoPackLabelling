@@ -47,6 +47,10 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         bool templateKnown=true;
         if(!string.IsNullOrWhiteSpace(previewTemplate)) {
             if(previewTemplate.Length>260||previewTemplate.Any(char.IsControl))throw new InvalidDataException("Некорректное имя макета для просмотра.");
+            previewTemplate=MxlDataProfiles.TemplateKey(previewTemplate);
+            if(ArticleTemplateCatalog.IsFor(previewTemplate,MarkerId.Roll))marker=MarkerId.Roll;
+            else if(ArticleTemplateCatalog.IsFor(previewTemplate,MarkerId.PalletSide1))marker=marker==MarkerId.PalletSide2?marker:MarkerId.PalletSide1;
+            else {
             bool Same(string file)=>!string.IsNullOrWhiteSpace(file)&&string.Equals(Path.GetFileName(file.Replace('\\','/')),Path.GetFileName(previewTemplate.Replace('\\','/')),StringComparison.OrdinalIgnoreCase);
             var candidates=new HashSet<MarkerId>();
             void Add(ArticleTemplate mapped){if(Same(mapped.RollMxl))candidates.Add(MarkerId.Roll);if(Same(mapped.PalletMxl))candidates.Add(MarkerId.PalletSide1);}
@@ -63,6 +67,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 var candidate=candidates.Single();
                 if(candidate==MarkerId.Roll||marker==MarkerId.Roll)marker=candidate;
             } else templateKnown=false;
+            }
         }
         var product=selected??article.Product(requireBatch:false);var snapshot=state.Snapshot();
         var fields=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -93,7 +98,8 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         string directory=TemplateStorage.Resolve(options,root);
         string templateFile,profileFile;
         try {
-            (templateFile,profileFile)=ArticleTemplateCatalog.Resolve(options,configured,article.Value("LabelTemplate"),
+            var erp=ArticleTemplateCatalog.ErpTemplate(options,marker,article.Value("LabelTemplate"),article.Value("PalletLabelTemplate"));
+            (templateFile,profileFile)=ArticleTemplateCatalog.Resolve(options,configured,erp,
                 localMode?chosen:null,localMode?null:chosen,directory);
         } catch(InvalidDataException) when(!string.IsNullOrWhiteSpace(previewTemplate)) {
             (templateFile,profileFile)=("","");
@@ -111,6 +117,9 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         }
         if(templateKnown&&!string.IsNullOrWhiteSpace(templateFile))
             profileName??=MxlDataProfiles.Assigned(options,templateFile);
+        var templateProfile=Path.GetExtension(templateFile).Equals(".mxl",StringComparison.OrdinalIgnoreCase)
+            ?MxlProfileFiles.ReadForKind(directory,marker):null;
+        if(templateProfile is not null)profileName=templateProfile.Data is null?null:templateProfile.Name;
         var warnings=new List<string>();
         string? json=options.MxlProfiles.GetValueOrDefault(profileFile);
         if(json is null&&!string.IsNullOrEmpty(profileFile)) {
@@ -128,7 +137,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             PackLabelling.Labels.LabelProfile? printing=null;
             if(json is not null)printing=System.Text.Json.JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(
                 json,new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true});
-            else if(selected is not null||profileName is not null) {
+            else if(selected is not null||profileName is not null||templateProfile is not null) {
                 var file=new FileInfo(ArticleTemplateCatalog.Inside(options,root,templateFile));
                 if(file.Exists) {
                     if(file.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
@@ -139,7 +148,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
                 }
             }
             if(printing is not null)json=System.Text.Json.JsonSerializer.Serialize(
-                MxlProfileFiles.Apply(options,directory,templateFile,profileName,printing));
+                MxlProfileFiles.Apply(options,directory,marker,templateFile,profileName,printing));
         }
         var boundTargets=json is null?new HashSet<string>(StringComparer.Ordinal):
             (System.Text.Json.JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(json,new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true})

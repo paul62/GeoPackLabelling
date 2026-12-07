@@ -13,6 +13,7 @@ partial class ArticleEditor
         _message = new Label();
         _save = new RoundedButton();
         _cancel = new RoundedButton();
+        _preview = new RoundedButton();
         _fieldsColumn0 = new DataGridViewTextBoxColumn();
         _fieldsColumn1 = new DataGridViewTextBoxColumn();
         ((System.ComponentModel.ISupportInitialize)_fields).BeginInit();
@@ -80,6 +81,17 @@ partial class ArticleEditor
         _cancel.Size = new Size(256, 56);
         _cancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         _cancel.Name = "cancel";
+        _preview.Text = "ПРЕДПРОСМОТР";
+        _preview.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _preview.ForeColor = Color.White;
+        _preview.BackColor = Color.FromArgb(32, 92, 164);
+        _preview.FlatStyle = FlatStyle.Flat;
+        _preview.FlatAppearance.BorderSize = 0;
+        _preview.Location = new Point(296, 574);
+        _preview.Size = new Size(256, 56);
+        _preview.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        _preview.Visible = false;
+        _preview.Name = "preview";
         _fieldsColumn0.Name = "field";
         _fieldsColumn0.HeaderText = "ПОЛЕ";
         _fieldsColumn0.FillWeight = 45F;
@@ -95,6 +107,7 @@ partial class ArticleEditor
         this.Controls.Add(_message);
         this.Controls.Add(_save);
         this.Controls.Add(_cancel);
+        this.Controls.Add(_preview);
 
         this.Name = "ManualArticleEditor";
         this.AutoScaleMode = AutoScaleMode.None;
@@ -108,6 +121,7 @@ partial class ArticleEditor
     private Label _message;
     private RoundedButton _save;
     private RoundedButton _cancel;
+    private RoundedButton _preview;
     private DataGridViewTextBoxColumn _fieldsColumn0;
     private DataGridViewTextBoxColumn _fieldsColumn1;
 }

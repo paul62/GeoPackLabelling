@@ -42,6 +42,8 @@ public sealed class ErpUnavailableException(string message,Exception? inner=null
 public sealed class ErpArticleOptions {
     public bool Enabled {get;set;}
     public string TableName {get;set;}="dbo.BF_LabelData";
+    public string RollTemplateColumn {get;set;}="LabelTemplate";
+    public string PalletTemplateColumn {get;set;}="PalletLabelTemplate";
     public string QrPattern {get;set;}="";
     public OfflineQrOptions OfflineQr {get;set;}=new();
     public Dictionary<string,string> UnitBindings {get;set;}=[];

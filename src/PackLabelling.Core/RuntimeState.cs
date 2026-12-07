@@ -281,6 +281,11 @@ public sealed class RuntimeState {
                 "Завершите маркировку перед перезапуском службы.");
         _configurationChanging=true;_revision++;return new ConfigurationLease(this);
     }}
+    public IDisposable BeginPreviewPrint() {lock(_gate) {
+        if(ConfigurationBlocked||SettingsRestartPending||AnyBusy||_markers.Values.Any(m=>m.CanApply))
+            throw new InvalidOperationException("Дождитесь завершения маркировки.");
+        _configurationChanging=true;_revision++;return new ConfigurationLease(this);
+    }}
     private sealed class ConfigurationLease(RuntimeState owner):IDisposable {
         private int _disposed;
         public void Dispose(){if(Interlocked.Exchange(ref _disposed,1)!=0)return;lock(owner._gate){owner._configurationChanging=false;owner._revision++;}}

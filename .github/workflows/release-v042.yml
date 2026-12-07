@@ -1,0 +1,94 @@
+name: PackLabelling v0.3.42
+on:
+  push:
+    branches: [release/v0.3.42]
+concurrency:
+  group: release-v0.3.42
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: v0.3.42
+      PACKLABELLING_PREVIEW_DIRECTORY: artifacts/Labels
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Run application regression checks
+        run: |
+          dotnet build PackLabelling.slnx -c Release
+          if ($LASTEXITCODE -ne 0) {throw 'Application build failed.'}
+          dotnet run --project tests/PackLabelling.Checks -c Release --no-build
+          if ($LASTEXITCODE -ne 0) {throw 'Application checks failed.'}
+      - name: Publish and test the Windows application files
+        run: |
+          ./scripts/publish-windows.ps1 -SourceCommit $env:GITHUB_SHA
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1
+          if ($LASTEXITCODE -ne 0) {throw 'Windows package checks failed.'}
+      - name: Build the MSI without SQL Server media
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        run: |
+          function Get-WixPackage($name, $hash) {
+            $archive=Join-Path $env:RUNNER_TEMP "$name.4.0.6.nupkg"
+            $destination=Join-Path $env:RUNNER_TEMP "$name.4.0.6"
+            Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/$name/4.0.6/$name.4.0.6.nupkg" -OutFile $archive
+            if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) {throw "Unexpected WiX checksum: $name."}
+            [IO.Compression.ZipFile]::ExtractToDirectory($archive,$destination)
+            return $destination
+          }
+          $wixDir=Get-WixPackage wix a94dd42ae1fb56b32da180e2173ceda4f0d10b4c8871c5ee59ecb502131a1eb6
+          $uiDir=Get-WixPackage wixtoolset.ui.wixext e92c4ddac5d17f5360291ab856c676e19fd92af14daffb5d5d4b8e1e9c716b47
+          $wix=Join-Path $wixDir 'tools/net6.0/any/wix.dll'
+          $ui=Join-Path $uiDir 'wixext4/WixToolset.UI.wixext.dll'
+          dotnet build installer/msi/InstallerActions.csproj -c Release -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) {throw 'MSI action build failed.'}
+          $actions=Get-ChildItem installer/msi/bin -Recurse -Filter InstallerActions.CA.dll | Select-Object -First 1
+          if (!$actions) {throw 'Packaged MSI action DLL is missing.'}
+          New-Item artifacts/MSI -ItemType Directory -Force | Out-Null
+          python -B installer/msi/package.py artifacts/Windows-x64 artifacts/MSI/Payload.wxs
+          if ($LASTEXITCODE -ne 0) {throw 'File table generation failed.'}
+          $msi="artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi"
+          dotnet $wix build -arch x64 -ext $ui -culture ru-RU -d "ProductVersion=$($env:RELEASE_TAG.Substring(1))" -d "ActionBinary=$($actions.FullName)" -d "LicenseRtf=$(Resolve-Path installer/msi/License.rtf)" installer/msi/Package.wxs artifacts/MSI/Payload.wxs -o $msi
+          if ($LASTEXITCODE -ne 0) {throw 'MSI compilation failed.'}
+      - name: Verify blocked-script installation, database checks, restart and update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_COMMIT: ${{ github.sha }}
+        run: |
+          gh release download v0.3.41 --repo $env:GITHUB_REPOSITORY --pattern 'PackLabelling-v0.3.41-Setup-x64.msi' --dir artifacts/MSI
+          if ($LASTEXITCODE -ne 0) {throw 'Cannot acquire the previous MSI for the upgrade check.'}
+          $previous='artifacts/MSI/PackLabelling-v0.3.41-Setup-x64.msi'
+          if ((Get-FileHash -LiteralPath $previous).Hash.ToLowerInvariant() -cne 'bb1edbe1602c5996bc2b389f7a3f410d10a94ba22c2883c4683856bbdde32b65') {throw 'Unexpected previous MSI.'}
+          ./installer/msi/test-install.ps1 -Msi "artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi" -PreviousMsi $previous
+      - name: Show MSI diagnostics on failure
+        if: failure()
+        run: |
+          Get-ChildItem $env:RUNNER_TEMP -Filter PackLabelling-msi-*.log -ErrorAction SilentlyContinue |
+            ForEach-Object {
+              Write-Host $_.Name
+              Select-String -LiteralPath $_.FullName -Pattern 'PackLabelling installer:|SFXCA:|Return value 3|Error 17[0-9][0-9]' -Context 3,3 |
+                ForEach-Object {$_.ToString()}
+              Get-Content -LiteralPath $_.FullName -Tail 35
+            }
+          Get-ChildItem (Join-Path $env:ProgramData 'PackLabelling/Logs') -Filter 'service-*.log' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 3 |
+            ForEach-Object {Get-Content -LiteralPath $_.FullName -Tail 35}
+      - name: Publish verified Windows and source archives with the MSI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKLABELLING_SOURCE_SHA: ${{ github.sha }}
+          PACKLABELLING_SOURCE_BRANCH: ${{ github.ref_name }}
+        run: |
+          $env:PACKLABELLING_MSI_PATH="artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi"
+          ./scripts/release-connection-test.ps1

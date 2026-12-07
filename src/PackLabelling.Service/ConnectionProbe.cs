@@ -64,7 +64,8 @@ internal static class ConnectionProbe {
             else try {
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);timeout.CancelAfter(15000);
                 if(options.ErpArticles.Enabled)
-                    await new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName).CheckAccessAsync(timeout.Token);
+                    await new ErpArticleSource(options.ConnectionString,options.ErpArticles.TableName,
+        options.ErpArticles.RollTemplateColumn,options.ErpArticles.PalletTemplateColumn).CheckAccessAsync(timeout.Token);
                 await PrintedRollSync.CheckTargetAsync(options,timeout.Token);
                 Add(new("REMOTE_SQL",true,false,"Доступна таблица "+options.PrintedRollsTable+"."));
             } catch(Exception ex) {Add(new("REMOTE_SQL",false,false,SafeMessage(ex,options)));}

@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -55,7 +55,7 @@ if($env:PACKLABELLING_MSI_PATH) {
     Set-Content -LiteralPath $msiChecksum -Encoding ascii -Value ($msiHash+'  '+(Split-Path -Leaf $msi))
     $installerAssets=@($msi,$msiChecksum,($msi+'.test.json'))
 }
-if($tag -in @('v0.3.40','v0.3.41') -and !$installerAssets.Count){throw 'This release requires the tested MSI.'}
+if($tag -in @('v0.3.40','v0.3.41','v0.3.42') -and !$installerAssets.Count){throw 'This release requires the tested MSI.'}
 & python -B scripts/package-visual-studio-source.py --commit $source --output artifacts/Source --build
 if($LASTEXITCODE -ne 0){throw 'Visual Studio source archive verification failed.'}
 $sourceShort=$source.Substring(0,12)

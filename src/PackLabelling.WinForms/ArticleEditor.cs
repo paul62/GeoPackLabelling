@@ -4,13 +4,15 @@ namespace PackLabelling.WinForms;
 internal sealed partial class ArticleEditor : UserControl {
     private readonly Func<ManualArticleDraft,Task<UiReply>> _create = null!;
     private bool _busy;
-    private readonly DataGridViewComboBoxCell[] _layoutChoices=Enumerable.Range(0,8).Select(_=>new DataGridViewComboBoxCell()).ToArray();
+    private readonly DataGridViewComboBoxCell[] _layoutChoices=Enumerable.Range(0,4).Select(_=>new DataGridViewComboBoxCell()).ToArray();
+    private readonly ArticleTemplateSelection _savedTemplates=new();
     public event Action? Closed;
     public event Action? Saved;
     public ArticleEditor() => InitializeComponent();
 
-    internal ArticleEditor(Func<ManualArticleDraft,Task<UiReply>> create,ArticleEditView? article=null,bool copy=false,ArticleTemplateChoices? templates=null) : this() {
+    internal ArticleEditor(Func<ManualArticleDraft,Task<UiReply>> create,ArticleEditView? article=null,bool copy=false,ArticleTemplateChoices? templates=null,Action<ArticleEditView>? preview=null) : this() {
         _create=create;
+        _savedTemplates=article?.Templates??new();
         foreach(var field in ArticleFields.All) {
             int row=_fields.Rows.Add(field.Caption+(field.Required?" *":""));
             _fields.Rows[row].Cells[1].Value=article is null?(field.Type=="bool"?"0":""):copy&&field.Name=="ProductEKN"?null:article.Fields.GetValueOrDefault(field.Name);
@@ -18,18 +20,14 @@ internal sealed partial class ArticleEditor : UserControl {
             if(field.Type=="ean")
                 if(_fields.Rows[row].Cells[1] is DataGridViewTextBoxCell barcode)barcode.MaxInputLength=13;
             if(field.Name=="LabelTemplate") {
-                _fields.Rows[row].Cells[0].Value="Привязка 1С";
                 _fields.Rows[row].Cells[1].ReadOnly=true;
-                var saved=article?.Templates??new();
-                string[] profiles=templates?.Profiles??[];
+                var saved=_savedTemplates;
                 AddTemplate("Локальный макет рулона",_layoutChoices[0],templates?.Roll??[],saved.RollMxl);
                 AddTemplate("Локальный макет поддона",_layoutChoices[1],templates?.Pallet??[],saved.PalletMxl);
-                AddTemplate("Локальный профиль рулона",_layoutChoices[2],profiles,saved.RollProfile);
-                AddTemplate("Локальный профиль поддона",_layoutChoices[3],profiles,saved.PalletProfile);
-                AddTemplate("Макет рулона для авто",_layoutChoices[4],templates?.Roll??[],saved.AutoRollMxl);
-                AddTemplate("Макет поддона для авто",_layoutChoices[5],templates?.Pallet??[],saved.AutoPalletMxl);
-                AddTemplate("Профиль рулона для авто",_layoutChoices[6],profiles,saved.AutoRollProfile);
-                AddTemplate("Профиль поддона для авто",_layoutChoices[7],profiles,saved.AutoPalletProfile);
+                AddTemplate("Макет рулона при пустом поле 1С",_layoutChoices[2],templates?.Roll??[],saved.AutoRollMxl);
+                AddTemplate("Макет поддона при пустом поле 1С",_layoutChoices[3],templates?.Pallet??[],saved.AutoPalletMxl);
+            } else if(field.Name=="PalletLabelTemplate") {
+                _fields.Rows[row].Cells[1].ReadOnly=true;
             } else if(field.Name=="QREnabled") {
                 string value=Convert.ToString(_fields.Rows[row].Cells[1].Value)=="1"?"1":"0";
                 _fields.Rows[row].Cells[1]=new DataGridViewCheckBoxCell{TrueValue="1",FalseValue="0",Value=value};
@@ -42,6 +40,8 @@ internal sealed partial class ArticleEditor : UserControl {
             }
             _fields.Rows[row].Cells[1].ToolTipText=field.Type=="date"?"ГГГГ-ММ-ДД":field.Length>0?$"Не больше {field.Length} символов":field.Type is "int" or "bool"?"Целое неотрицательное число":"";
         }
+        _preview.Visible=article is not null&&!copy&&preview is not null;
+        _preview.Click+=(_,_)=>{if(article is not null&&!_busy)preview?.Invoke(article);};
         if(copy)_title.Text="КОПИЯ АРТИКУЛА";
         else if(article is not null)_title.Text="РЕДАКТИРОВАНИЕ АРТИКУЛА";
         _save.Click+=async(_,_)=>await SaveAsync();_cancel.Click+=(_,_)=>{if(!_busy)Closed?.Invoke();};
@@ -62,12 +62,19 @@ internal sealed partial class ArticleEditor : UserControl {
         _busy=true;_save.Enabled=_cancel.Enabled=_fields.Enabled=false;
         try {
             string? Value(int i)=>Convert.ToString(_layoutChoices[i].Value);
-            var reply=await _create(new(fields,new(Value(0),Value(1),Value(2),Value(3),Value(4),Value(5),Value(6),Value(7))));
+            var reply=await _create(new(fields,new(Value(0),Value(1),
+                KeepLegacy(Value(0),_savedTemplates.RollMxl,_savedTemplates.RollProfile),
+                KeepLegacy(Value(1),_savedTemplates.PalletMxl,_savedTemplates.PalletProfile),
+                Value(2),Value(3),
+                KeepLegacy(Value(2),_savedTemplates.AutoRollMxl,_savedTemplates.AutoRollProfile),
+                KeepLegacy(Value(3),_savedTemplates.AutoPalletMxl,_savedTemplates.AutoPalletProfile))));
             if(IsDisposed)return;
             if(reply.Accepted){Saved?.Invoke();Closed?.Invoke();}else _message.Text=reply.Message;
         } catch(Exception ex){if(!IsDisposed)_message.Text="Сохранение не подтверждено. Обновите список перед повтором. "+ex.Message;}
         finally{if(!IsDisposed){_busy=false;_save.Enabled=_cancel.Enabled=_fields.Enabled=true;}}
     }
+    private static string? KeepLegacy(string? current,string? previous,string? profile) =>
+        string.Equals(current??"",previous??"",StringComparison.OrdinalIgnoreCase)?profile:null;
     internal async Task CheckEditingAsync(string code) {
         PerformLayout();LayoutAudit.Check(this);
         var product=_fields.Rows.Cast<DataGridViewRow>().Single(r=>(string)r.Tag! =="ProductEKN");

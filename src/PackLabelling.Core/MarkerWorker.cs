@@ -24,6 +24,16 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     public void ValidateTemplate(UnitData unit) {
         if(renderer is IPrintTemplateValidator validator)validator.ValidateTemplate(unit,Id);
     }
+    public async Task PrintWithoutApplicatorAsync(string requestKey,UnitData unit,CancellationToken ct) {
+        state.RequirePrinter(Id);
+        if(!state.TryReserveMarker(Id,requiresMarking:false))throw new InvalidOperationException("Маркиратор занят.");
+        try {
+            var job=await repository.GetOrCreateJobAsync(requestKey,Id,unit,ct);
+            if(job.Stage!=JobStage.Queued)throw new InvalidOperationException("Проверьте результат предыдущей печати.");
+            var bytes=await renderer.RenderAsync(job,ct);
+            await printer.SendAsync(new(job,bytes),ct);
+        } finally {state.Marker(Id,v=>v with{Busy=false});}
+    }
     public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default,Action? verifyApply=null) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;

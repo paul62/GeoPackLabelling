@@ -5,6 +5,7 @@ namespace PackLabelling.Infrastructure;
 internal static class ErpArticleColumns {
     internal static readonly (string Name,string Type,int Length)[] All=[
         ("LabelTemplate","char",100),
+        ("PalletLabelTemplate","nvarchar",100),
         ("BatchNumber","int",0),
         ("BatchDate","date",0),
         ("QREnabled","int",0),
@@ -39,14 +40,21 @@ internal static class ErpArticleColumns {
     internal static string SqlList=>string.Join(",",All.Select(c=>"["+c.Name+"]"));
     internal static readonly (string Name,string Type,int Length)[] Local=All.Where(c=>c.Name is not ("BatchNumber" or "BatchDate")).ToArray();
     internal static string LocalList=>string.Join(",",Local.Select(c=>"["+c.Name+"]"));
-    internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct,bool includeBatchTimestamp=false) {
-        using var metadata=new SqlCommand("SELECT name,TYPE_NAME(system_type_id) FROM sys.columns WHERE object_id=OBJECT_ID(@table) AND name IN(N'QRErrorCorrection',N'ProductCode',N'BatchDate',N'BatchTimestamp')",connection){CommandTimeout=2};
+    internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct,bool includeBatchTimestamp=false,
+        string rollTemplateColumn="LabelTemplate",string palletTemplateColumn="PalletLabelTemplate") {
+        using var metadata=new SqlCommand("SELECT name,TYPE_NAME(system_type_id) FROM sys.columns WHERE object_id=OBJECT_ID(@table)",connection){CommandTimeout=2};
         metadata.Parameters.AddWithValue("@table",table);
         var types=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         await using var reader=await metadata.ExecuteReaderAsync(ct);
         while(await reader.ReadAsync(ct))types[reader.GetString(0)]=reader.GetString(1);
-        string columns=string.Join(",",All.Select(c=>(c.Name is "QRErrorCorrection" or "ProductCode")&&!types.ContainsKey(c.Name)
-            ?$"CAST(NULL AS {c.Type}({c.Length})) AS [{c.Name}]":$"[{c.Name}]"));
+        string Project(string name,string type,int length) {
+            string source=name switch {"LabelTemplate"=>rollTemplateColumn,"PalletLabelTemplate"=>palletTemplateColumn,_=>name};
+            bool optional=name is "QRErrorCorrection" or "ProductCode"||name=="PalletLabelTemplate"&&source==name;
+            return optional&&!types.ContainsKey(source)
+                ?$"CAST(NULL AS {type}({length})) AS [{name}]"
+                :$"[{source.Replace("]","]]")}] AS [{name}]";
+        }
+        string columns=string.Join(",",All.Select(c=>Project(c.Name,c.Type,c.Length)));
         if(!includeBatchTimestamp)return columns;
         static bool HasTime(string? type)=>type is "datetime" or "datetime2" or "smalldatetime";
         string timestamp=HasTime(types.GetValueOrDefault("BatchTimestamp"))?"[BatchTimestamp]":

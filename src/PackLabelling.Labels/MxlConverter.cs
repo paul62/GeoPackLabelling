@@ -287,8 +287,16 @@ public sealed class MxlConverter {
     }
     public static bool ValidEan13(string s) {
         if(s.Length!=13 || s.Any(c=>c is < '0' or > '9'))return false;
-        int sum=0;for(int i=0;i<12;i++)sum+=(s[i]-'0')*(i%2==0?1:3);
-        return (10-sum%10)%10==s[12]-'0';
+        return Ean13CheckDigit(s.AsSpan(0,12))==s[12];
+    }
+    public static string? TryCompleteEan13(string digits) {
+        if(digits.Length!=12||digits.Any(c=>c is < '0' or > '9'))return null;
+        return digits+Ean13CheckDigit(digits);
+    }
+    private static char Ean13CheckDigit(ReadOnlySpan<char> digits) {
+        int sum=0;
+        for(int i=0;i<digits.Length;i++)sum+=(digits[i]-'0')*(i%2==0?1:3);
+        return (char)('0'+(10-sum%10)%10);
     }
     private static MonochromeRaster ToRaster(SKBitmap bitmap) {
         int stride=(bitmap.Width+7)/8;byte[] packed=new byte[stride*bitmap.Height];var pixels=bitmap.Pixels;
