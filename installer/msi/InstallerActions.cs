@@ -60,7 +60,7 @@ public static class InstallerActions
 
         var remove = session["REMOVE"].Split(',').Contains("ALL");
         var installed = InstalledService(root);
-        bool wasRunning = ServiceStatus(ServiceName) == ServiceControllerStatus.Running;
+        bool wasRunning = installed && ServiceStatus(ServiceName) == ServiceControllerStatus.Running;
         bool createDatabase = false;
         if (!remove)
         {
@@ -112,7 +112,7 @@ public static class InstallerActions
             }
         }
 
-        if (ServiceStatus(ServiceName) == ServiceControllerStatus.Running)
+        if (plan["Existing"] == "1" && ServiceStatus(ServiceName) == ServiceControllerStatus.Running)
         {
             AssertIdle(ReadSnapshot(PipeName(root), 6000));
             StopService();
