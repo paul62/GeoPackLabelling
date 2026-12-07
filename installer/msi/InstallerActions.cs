@@ -133,7 +133,7 @@ public static class InstallerActions
             command.CommandText = @"IF CONVERT(int,SERVERPROPERTY('EngineEdition'))<>4
  OR CONVERT(int,SERVERPROPERTY('ProductMajorVersion')) NOT IN (16,17)
  THROW 51000,'Use the local SQL Server Express 2022 or 2025 instance.',1;
-IF IS_SRVROLEMEMBER('sysadmin')<>1
+IF COALESCE(IS_SRVROLEMEMBER('sysadmin'),0)<>1
  THROW 51000,'Run PackLabelling Setup as a SQL administrator of this instance.',1;
 IF DB_ID(N'PackLabelling') IS NULL
 BEGIN
@@ -175,7 +175,7 @@ IF NOT EXISTS(SELECT 1 FROM marking.station_settings WITH(UPDLOCK,HOLDLOCK) WHER
  INSERT marking.station_settings(id,station_id,schema_version) VALUES(1,@station,1);
 IF DATABASE_PRINCIPAL_ID(N'NT AUTHORITY\SYSTEM') IS NULL
  CREATE USER [NT AUTHORITY\SYSTEM] FOR LOGIN [NT AUTHORITY\SYSTEM];
-IF IS_ROLEMEMBER(N'packlabelling_runtime',N'NT AUTHORITY\SYSTEM')<>1
+IF COALESCE(IS_ROLEMEMBER(N'packlabelling_runtime',N'NT AUTHORITY\SYSTEM'),0)<>1
  ALTER ROLE [packlabelling_runtime] ADD MEMBER [NT AUTHORITY\SYSTEM];
 COMMIT;";
             command.Parameters.AddWithValue("@station", plan["Station"]);

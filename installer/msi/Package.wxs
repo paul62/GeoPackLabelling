@@ -1,10 +1,9 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="PackLabelling" Manufacturer="PackLabelling" Version="0.3.39" Language="1049"
+  <Package Name="PackLabelling" Manufacturer="PackLabelling" Version="0.3.39" Language="1049" Codepage="1251"
            Scope="perMachine" InstallerVersion="500" UpgradeCode="{3DA19108-0C4F-40F0-96D3-E91A8FB6C394}">
     <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия PackLabelling." Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="medium" MaximumUncompressedMediaSize="1000" />
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
-    <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="SQLINSTANCE" Secure="yes" />
     <Property Id="STATIONID" Secure="yes" />
     <Property Id="INSTALLFOLDER" Secure="yes" />
