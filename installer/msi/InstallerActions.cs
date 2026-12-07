@@ -395,7 +395,7 @@ COMMIT;";
     private static void AssertIdle(Dictionary<string, object> snapshot)
     {
         if (Flag(snapshot, "running") ||
-            snapshot["markers"] is object[] markers && markers.OfType<Dictionary<string, object>>().Any(m => Flag(m, "busy") || Flag(m, "canApply")) ||
+            snapshot["markers"] is System.Collections.IEnumerable markers && markers.OfType<Dictionary<string, object>>().Any(m => Flag(m, "busy") || Flag(m, "canApply")) ||
             snapshot.TryGetValue("marking", out var state) && state is Dictionary<string, object> marking &&
             (!Flag(marking, "rollCanChange") || !Flag(marking, "palletCanChange")))
             throw new InvalidOperationException("Finish the current marking cycle and pause marking before installation or removal.");

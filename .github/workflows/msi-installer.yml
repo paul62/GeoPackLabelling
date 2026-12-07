@@ -40,12 +40,18 @@ jobs:
         env:
           DOTNET_ROLL_FORWARD: LatestMajor
         run: |
-          $wixDir=Join-Path $env:RUNNER_TEMP 'packlabelling-wix'
-          dotnet tool install wix --version 4.0.6 --tool-path $wixDir
-          if ($LASTEXITCODE -ne 0) {throw 'WiX install failed.'}
-          $wix=Join-Path $wixDir 'wix.exe'
-          & $wix extension add WixToolset.UI.wixext/4.0.6
-          if ($LASTEXITCODE -ne 0) {throw 'WiX UI install failed.'}
+          function Get-WixPackage($name, $hash) {
+            $archive=Join-Path $env:RUNNER_TEMP "$name.4.0.6.nupkg"
+            $destination=Join-Path $env:RUNNER_TEMP "$name.4.0.6"
+            Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/$name/4.0.6/$name.4.0.6.nupkg" -OutFile $archive
+            if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) {throw "Unexpected WiX checksum: $name."}
+            [IO.Compression.ZipFile]::ExtractToDirectory($archive,$destination)
+            return $destination
+          }
+          $wixDir=Get-WixPackage wix a94dd42ae1fb56b32da180e2173ceda4f0d10b4c8871c5ee59ecb502131a1eb6
+          $uiDir=Get-WixPackage wixtoolset.ui.wixext e92c4ddac5d17f5360291ab856c676e19fd92af14daffb5d5d4b8e1e9c716b47
+          $wix=Join-Path $wixDir 'tools/net6.0/any/wix.dll'
+          $ui=Join-Path $uiDir 'wixext4/WixToolset.UI.wixext.dll'
           dotnet build installer/msi/InstallerActions.csproj -c Release -p:Platform=x64
           if ($LASTEXITCODE -ne 0) {throw 'MSI action build failed.'}
           $actions=Get-ChildItem installer/msi/bin -Recurse -Filter InstallerActions.CA.dll | Select-Object -First 1
@@ -54,7 +60,7 @@ jobs:
           python installer/msi/package.py artifacts/Windows-x64 artifacts/MSI/Payload.wxs
           if ($LASTEXITCODE -ne 0) {throw 'File table generation failed.'}
           $msi="artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi"
-          & $wix build -arch x64 -ext WixToolset.UI.wixext -culture ru-RU -d "ActionBinary=$($actions.FullName)" -d "LicenseRtf=$(Resolve-Path installer/msi/License.rtf)" installer/msi/Package.wxs artifacts/MSI/Payload.wxs -o $msi
+          dotnet $wix build -arch x64 -ext $ui -culture ru-RU -d "ActionBinary=$($actions.FullName)" -d "LicenseRtf=$(Resolve-Path installer/msi/License.rtf)" installer/msi/Package.wxs artifacts/MSI/Payload.wxs -o $msi
           if ($LASTEXITCODE -ne 0) {throw 'MSI compilation failed.'}
       - name: Verify install, upgrade and removal with script execution blocked
         run: |
