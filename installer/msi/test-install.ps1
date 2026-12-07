@@ -45,6 +45,7 @@ function Invoke-Msi($Action, $Log, $Options=@(), $AcceptedCodes=@(0)) {
     $process = Start-Process -FilePath "$env:windir\System32\msiexec.exe" -Wait -PassThru -ArgumentList (
         @($Action, ('"' + $Msi + '"'), '/qn', '/norestart', '/l*v', ('"' + $logPath + '"')) + $Options)
     if ($process.ExitCode -notin $AcceptedCodes) {
+        Get-Content -LiteralPath $logPath -Tail 100 | Write-Host
         throw "$Log failed with Windows Installer code $($process.ExitCode)."
     }
 }
@@ -77,6 +78,13 @@ $view.Close()
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($view)
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($database)
 [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
+
+Write-Host 'Checking how the MSI reports a missing SQL prerequisite.'
+$prerequisite = Join-Path $env:RUNNER_TEMP 'PackLabelling-msi-Prerequisite.log'
+Invoke-Msi /i Prerequisite @('SQLINSTANCE=NoSuchInstance39') @(1603)
+if (!(Select-String -LiteralPath $prerequisite -SimpleMatch 'No local SQL Server instance was found.')) {
+    throw 'The missing SQL prerequisite was not reported by the MSI.'
+}
 
 Write-Host 'Installing prerequisite SQL Express in Windows Authentication mode.'
 $instance = Prepare-Sql

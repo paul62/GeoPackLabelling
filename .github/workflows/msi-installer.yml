@@ -69,7 +69,13 @@ jobs:
         if: failure()
         run: |
           Get-ChildItem $env:RUNNER_TEMP -Filter PackLabelling-msi-*.log -ErrorAction SilentlyContinue |
-            ForEach-Object { Write-Host $_.Name; Select-String -LiteralPath $_.FullName -Pattern 'Action start|Action ended|PackLabelling installer:|Installation operation|Error 17[0-9][0-9]' | Select-Object -Last 80 }
+            ForEach-Object {
+              Write-Host $_.Name
+              Get-Content -LiteralPath $_.FullName -TotalCount 35
+              Get-Content -LiteralPath $_.FullName -Tail 160
+              Select-String -LiteralPath $_.FullName -Pattern 'PackLabelling installer:|SFXCA:|Return value 3|Error 17[0-9][0-9]' -Context 3,3 |
+                ForEach-Object {$_.ToString()}
+            }
       - name: Attach the tested MSI to the existing release
         env:
           GH_TOKEN: ${{ github.token }}
