@@ -1,0 +1,79 @@
+name: PackLabelling v0.3.39 Windows MSI
+on:
+  push:
+    branches: [installer/msi-v0.3.39]
+concurrency:
+  group: msi-installer-v0.3.39
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  msi:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      APP_COMMIT: 4d3def5461ac37ab442f094295171ea8515b033f
+      APP_ZIP_SHA256: 5b33f49ddb5c30fe5df0b848f45aeb39d51ca62046b0d2aa5ac1bc37cfa5e1a2
+      RELEASE_TAG: v0.3.39
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Fetch and verify Windows application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive="PackLabelling-$env:RELEASE_TAG-Windows-x64.zip"
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $archive
+          if ($LASTEXITCODE -ne 0) {throw 'Cannot download the released application.'}
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:APP_ZIP_SHA256) {throw 'Unexpected application ZIP hash.'}
+          Expand-Archive -LiteralPath $archive -DestinationPath artifacts/Windows-x64
+          $info=Get-Content artifacts/Windows-x64/build-info.json -Raw|ConvertFrom-Json
+          if ($info.Commit -cne $env:APP_COMMIT -or !$info.SelfContained -or $info.Platform -ne 'win-x64') {throw 'Unexpected application provenance.'}
+      - name: Build x64 MSI
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        run: |
+          $wixDir=Join-Path $env:RUNNER_TEMP 'packlabelling-wix'
+          dotnet tool install wix --version 4.0.6 --tool-path $wixDir
+          if ($LASTEXITCODE -ne 0) {throw 'WiX install failed.'}
+          $wix=Join-Path $wixDir 'wix.exe'
+          & $wix extension add WixToolset.UI.wixext/4.0.6
+          if ($LASTEXITCODE -ne 0) {throw 'WiX UI install failed.'}
+          dotnet build installer/msi/InstallerActions.csproj -c Release -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) {throw 'MSI action build failed.'}
+          $actions=Get-ChildItem installer/msi/bin -Recurse -Filter InstallerActions.CA.dll | Select-Object -First 1
+          if (!$actions) {throw 'Packaged MSI action DLL is missing.'}
+          New-Item artifacts/MSI -ItemType Directory -Force | Out-Null
+          python installer/msi/package.py artifacts/Windows-x64 artifacts/MSI/Payload.wxs
+          if ($LASTEXITCODE -ne 0) {throw 'File table generation failed.'}
+          $msi="artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi"
+          & $wix build -arch x64 -ext WixToolset.UI.wixext -culture ru-RU -d "ActionBinary=$($actions.FullName)" -d "LicenseRtf=$(Resolve-Path installer/msi/License.rtf)" installer/msi/Package.wxs artifacts/MSI/Payload.wxs -o $msi
+          if ($LASTEXITCODE -ne 0) {throw 'MSI compilation failed.'}
+      - name: Verify install, upgrade and removal with script execution blocked
+        run: |
+          ./installer/msi/test-install.ps1 -Msi "artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi"
+      - name: Show MSI diagnostics on failure
+        if: failure()
+        run: |
+          Get-ChildItem $env:RUNNER_TEMP -Filter PackLabelling-msi-*.log -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host $_.Name; Select-String -LiteralPath $_.FullName -Pattern 'Action start|Action ended|PackLabelling installer:|Installation operation|Error 17[0-9][0-9]' | Select-Object -Last 80 }
+      - name: Attach the tested MSI to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $path="artifacts/MSI/PackLabelling-$env:RELEASE_TAG-Setup-x64.msi"
+          $check=Get-Content "$path.test.json" -Raw|ConvertFrom-Json
+          $digest=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (!$check.Passed -or $check.Hash -cne $digest -or $check.InstallerCommit -cne $env:GITHUB_SHA) {throw 'The MSI was not verified.'}
+          $tagCommit=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" --jq .object.sha
+          if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $env:APP_COMMIT) {throw 'Release tag differs from the verified application.'}
+          Set-Content -LiteralPath "$path.sha256" -Encoding ascii -Value "$digest  $(Split-Path -Leaf $path)"
+          gh release upload $env:RELEASE_TAG $path "$path.sha256" "$path.test.json" --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) {throw 'MSI publication failed.'}
