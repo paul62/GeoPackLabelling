@@ -37,6 +37,7 @@ var cases=new (string,Func<Task>)[] {
     ("MXL border thickness uses points rather than quarter-points at three print resolutions",MxlReferenceBorderChecks.ThicknessUsesPoints),
     ("Preview selection reads local or current ERP data without changing production or creating identifiers",ArticlePreviewChecks.ReadOnlySources),
     ("Filled MXL preview uses the chosen fields and identifies missing values without generating QR",ArticlePreviewChecks.FilledRaster),
+    ("Manual print preview retains the archived QR when the catalogue batch differs",ArticlePreviewChecks.ManualPrintUsesFrozenBatch),
     ("Dotted MXL borders retain ink and gaps in preview and production at three print resolutions",MxlRegressionChecks.DottedBordersPreserveGaps),
     ("Installed fonts resolve by metadata independently of renamed files and share a conversion cache",FontDiscoveryChecks.RenamedFilesAndCache),
     ("TTC styles, DirectWrite width aliases and fresh font discovery preserve the original family",FontDiscoveryChecks.CollectionsAndMissingStyles),

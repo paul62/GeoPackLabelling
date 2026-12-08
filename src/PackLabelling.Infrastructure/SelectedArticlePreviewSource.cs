@@ -69,28 +69,6 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             } else templateKnown=false;
             }
         }
-        var product=selected??article.Product(requireBatch:false);var snapshot=state.Snapshot();
-        var fields=new Dictionary<string,string>(StringComparer.Ordinal);
-        foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
-        fields.TryAdd("ProductCode",product.Code);
-        foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
-        var unit=marker==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
-        // ERP's current row can differ from the production snapshot even if its
-        // code/batch match. Never graft an old unit's fields onto that row.
-        if(selected is not null||source!=PreviewArticleSource.Local||unit?.Product!=product||snapshot.Product!=product||
-            unit.LabelFields is not {} same||article.Fields.Any(p=>p.Value is not null&&same.GetValueOrDefault(p.Key)!=p.Value)||
-            article.LocalFields.Any(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(p.Key)&&same.GetValueOrDefault(p.Key)!=p.Value))unit=null;
-        if(unit?.LabelFields is {} frozen)foreach(var pair in frozen)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal))fields[pair.Key]=pair.Value;
-        fields["PRODUCT_CODE"]=product.Code;fields["PRODUCT_NAME"]=product.Name;
-        if(product.BatchDate!=DateOnly.MinValue) {
-            fields["BATCH"]=product.Batch;
-            fields["BATCH_DATE"]=product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture);
-            fields["BATCH_DATE_SHORT"]=product.BatchDate.ToString("dd.MM.yy",CultureInfo.InvariantCulture);
-        }
-        if(unit is not null) {
-            fields["UNIT_NUMBER"]=unit.Number;fields["UnitNumber"]=unit.Number;fields["UnitKind"]=unit.Kind.ToString();
-            fields["LENGTH_M"]=unit.LengthMetres.ToString("0.###",CultureInfo.InvariantCulture);fields["ROLL_COUNT"]=unit.RollCount.ToString(CultureInfo.InvariantCulture);
-        }
         var configured=options.Markers.SingleOrDefault(m=>m.Id==marker)??throw new InvalidDataException("Маркиратор не настроен.");
         var picks=ManualArticles.Templates(article.LocalFields);
         bool localMode=source==PreviewArticleSource.Local&&state.ActiveManualTemplate(marker,article.Code) is not null;
@@ -104,16 +82,47 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         } catch(InvalidDataException) when(!string.IsNullOrWhiteSpace(previewTemplate)) {
             (templateFile,profileFile)=("","");
         }
-        if(!string.IsNullOrWhiteSpace(previewTemplate)&&(!templateKnown||!SameTemplate(templateFile,previewTemplate))) {
+        bool otherTemplate=!string.IsNullOrWhiteSpace(previewTemplate)&&(!templateKnown||!SameTemplate(templateFile,previewTemplate));
+        if(otherTemplate) {
             var (alternate,alternateProfile)=picks.For(marker,!localMode);
-            if(templateKnown&&alternate is not null&&SameTemplate(alternate,previewTemplate)){
+            if(templateKnown&&alternate is not null&&SameTemplate(alternate,previewTemplate!)){
                 (templateFile,profileFile)=ArticleTemplateCatalog.Resolve(options,configured,null,alternate,directory:directory);
                 profileName=alternateProfile;
             } else {
-                templateFile=previewTemplate;
+                templateFile=previewTemplate!;
                 profileFile="";
                 profileName=null;
             }
+        }
+        var snapshot=state.Snapshot();
+        var unit=marker==MarkerId.Roll?snapshot.Roll:snapshot.Pallet;
+        // The catalogue can return a different batch for the same EKN. The current
+        // label must use the batch and fields frozen for its archived print job.
+        bool currentPrint=selected is null&&source==PreviewArticleSource.Local&&!otherTemplate&&
+            unit is not null&&unit.Product==snapshot.Product&&unit.Product.Code==article.Code&&
+            snapshot.Previews?.Any(p=>p.Marker==marker&&p.PngSha256 is not null&&p.UnitSha256==LabelIdentity.UnitHash(unit))==true;
+        var product=currentPrint?unit!.Product:selected??article.Product(requireBatch:false);
+        var fields=new Dictionary<string,string>(StringComparer.Ordinal);
+        if(!currentPrint) {
+            foreach(var pair in article.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+            fields.TryAdd("ProductCode",product.Code);
+            foreach(var pair in article.LocalFields)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(pair.Key))fields[pair.Key]=pair.Value;
+            // ERP's current row can differ from the production snapshot even if its code and batch match.
+            if(selected is not null||source!=PreviewArticleSource.Local||unit?.Product!=product||snapshot.Product!=product||
+                unit.LabelFields is not {} same||article.Fields.Any(p=>p.Value is not null&&same.GetValueOrDefault(p.Key)!=p.Value)||
+                article.LocalFields.Any(p=>!p.Key.StartsWith("__packlabelling_",StringComparison.Ordinal)&&!article.Fields.ContainsKey(p.Key)&&same.GetValueOrDefault(p.Key)!=p.Value))unit=null;
+        }
+        if(unit?.LabelFields is {} frozen)foreach(var pair in frozen)if(!pair.Key.StartsWith("__packlabelling_",StringComparison.Ordinal))fields[pair.Key]=pair.Value;
+        fields.TryAdd("ProductCode",product.Code);
+        fields["PRODUCT_CODE"]=product.Code;fields["PRODUCT_NAME"]=product.Name;
+        if(product.BatchDate!=DateOnly.MinValue) {
+            fields["BATCH"]=product.Batch;
+            fields["BATCH_DATE"]=product.BatchDate.ToString("dd.MM.yyyy",CultureInfo.InvariantCulture);
+            fields["BATCH_DATE_SHORT"]=product.BatchDate.ToString("dd.MM.yy",CultureInfo.InvariantCulture);
+        }
+        if(unit is not null) {
+            fields["UNIT_NUMBER"]=unit.Number;fields["UnitNumber"]=unit.Number;fields["UnitKind"]=unit.Kind.ToString();
+            fields["LENGTH_M"]=unit.LengthMetres.ToString("0.###",CultureInfo.InvariantCulture);fields["ROLL_COUNT"]=unit.RollCount.ToString(CultureInfo.InvariantCulture);
         }
         if(templateKnown&&!string.IsNullOrWhiteSpace(templateFile))
             profileName??=MxlDataProfiles.Assigned(options,templateFile);

@@ -65,9 +65,52 @@ internal static class ArticlePreviewChecks {
         Check(!missing.ContainsKey("УникКод")&&result.Image.Warnings.Any(w=>w.Contains("[?]",StringComparison.Ordinal)),"Preview generated a replacement QR or did not identify missing fields.");
         return Task.CompletedTask;
     }
+    public static async Task ManualPrintUsesFrozenBatch() {
+        var catalogArticle=ArticleChecks.Example();
+        var confirmed=BatchCoordinator.WithBatch(catalogArticle,"41",new(2026,10,15));
+        var local=new Store{Value=catalogArticle};
+        var remote=new Source{Value=confirmed};
+        string root=Directory.CreateTempSubdirectory("PackLabelling-ManualQr-").FullName;
+        try {
+            string templates=Directory.CreateDirectory(Path.Combine(root,"Templates")).FullName;
+            var bytes=LabelChecks.Source();
+            await File.WriteAllBytesAsync(Path.Combine(templates,"roll.mxl"),bytes);
+            var marker=new MarkerOptions{Id=MarkerId.Roll,Transport="WindowsDriver",WindowsDpi=203,TemplateFile="roll.mxl",MxlProfileFile="roll.json"};
+            var options=new EquipmentOptions{Markers=[marker],ConnectionString="configured-test-source",ErpArticles=new(){Enabled=true}};
+            var profile=LabelChecks.Profile(203,"WindowsDriver");profile.JobBindings.Clear();
+            options.MxlProfiles[marker.MxlProfileFile]=JsonSerializer.Serialize(profile);
+            var artifacts=new MemoryPrintArtifactStore();
+            await using var f=new Fixture(state=>new ArchivedPrintRenderer(new MxlPrintRenderer(options,root),artifacts,state));
+            await f.Start();f.State.SetDatabase(true);f.State.SetProduct(confirmed.Product());
+            var fields=LabelChecks.Values();
+            fields.Remove("УникКод");
+            foreach(var pair in confirmed.Fields)if(pair.Value is not null)fields[pair.Key]=pair.Value;
+            fields["НомерПартии"]="41";
+            f.State.SetUnit(f.Roll with{Product=confirmed.Product(),LabelFields=fields.ToImmutableSortedDictionary(StringComparer.Ordinal)});
+            var source=new SelectedArticlePreviewSource(local,remote,f.State,options,root);
+            var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,artifacts,articlePreview:source);
+            var openPreview=new UiRequest(Guid.NewGuid(),CommandKind.ReadArticlePreview,MarkerId.Roll,ProductEkn:confirmed.Code);
+            var before=await commands.ExecuteAsync(openPreview,default);
+            Check(before.Accepted&&before.ArticlePreview?.Fields.ContainsKey("УникКод")==false,"Opening the preview before printing generated a QR.");
+            var sent=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Print,MarkerId.Roll),default);
+            Check(sent.Accepted,"Manual print failed: "+sent.Message);
+            var job=f.Repository.Jobs.Single();
+            string qr=job.Unit.LabelFields!["УникКод"];
+            Check(sent.Snapshot.Previews?.Single().JobId==job.Id,"Manual print did not publish its archived PNG.");
+            var preview=await commands.ExecuteAsync(openPreview with{Id=Guid.NewGuid(),PreviewTemplate="roll.mxl"},default);
+            Check(preview.Accepted&&preview.ArticlePreview is {Product.Batch:"41"} data&&data.Fields.GetValueOrDefault("УникКод")==qr,
+                "The preview replaced the confirmed batch or dropped the manual print QR.");
+            var rendered=new MxlBindingEditor(bytes,preview.ArticlePreview!.ProfileJson,shared:true).Render(preview.ArticlePreview);
+            Check(LabelChecks.Decode(rendered.Raster,ZXing.BarcodeFormat.QR_CODE)==qr,"The displayed QR does not match the manual print job.");
+            var erp=await commands.ExecuteAsync(openPreview with{Id=Guid.NewGuid(),PreviewSource=PreviewArticleSource.ErpCurrent},default);
+            Check(erp.Accepted&&erp.ArticlePreview?.Fields.ContainsKey("УникКод")==false,"ERP preview inherited a production QR.");
+            Check(f.Repository.Jobs.Length==1&&f.Printers[MarkerId.Roll].Calls==1,"Opening a preview created or printed another job.");
+        } finally {Directory.Delete(root,true);}
+    }
     private sealed class Store:IArticleStore {
         public ArticleRecord Value=ArticleChecks.Example();public int Reads,Writes;
         public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct){Reads++;return Task.FromResult<ArticleRecord?>(Value.Code==code?Value:null);}
+        public Task<ArticleRecord?> ReadArticleByEknAsync(string ekn,CancellationToken ct)=>ReadArticleAsync(ekn,ct);
         public Task StoreArticleAsync(ArticleRecord article,CancellationToken ct){Writes++;Value=article;return Task.CompletedTask;}
     }
     private sealed class Source:IErpArticleSource,ICurrentErpArticleSource {
