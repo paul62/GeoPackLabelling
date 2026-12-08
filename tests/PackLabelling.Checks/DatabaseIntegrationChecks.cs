@@ -230,7 +230,12 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
                 await restarted.RecoverAsync(default);
                 var rows=(await restarted.ReadHistoryAsync(default)).Where(r=>ids.Contains(r.Id)).ToArray();
-                Check(rows.Count(r=>r.Stage==JobStage.Uncertain)==3&&rows.Count(r=>r.Stage==JobStage.Applied)==1,"Restart recovery lost confirmed/uncertain stages.");
+                Check(rows.Length==1&&rows[0].Stage==JobStage.Applied,"The production list included unconfirmed work.");
+                await using var connection=new SqlConnection(pg);
+                await connection.OpenAsync();
+                using var query=new SqlCommand("SELECT COUNT(*) FROM marking.print_jobs WHERE request_key LIKE N'restart/%' AND stage=@stage",connection);
+                query.Parameters.AddWithValue("@stage",(int)JobStage.Uncertain);
+                Check((int?)await query.ExecuteScalarAsync()==3,"Restart recovery lost the internal uncertain jobs.");
             }),
             ("Remote failure permits local work and later sync",async()=> {
                 var settings=new EquipmentOptions{Simulation=false,StationId="ci-station",SyncPollMs=500,CacheRefreshMs=1000,CacheUnitLimitPerProduct=100};
@@ -342,7 +347,9 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 await local.SetJobStageAsync(job.Id,JobStage.Uncertain,"No physical application confirmation",default);
                 Check((await local.ReadRollRecoveriesAsync(default)).Any(x=>x.JobId==job.Id&&x.QrCode=="MANUAL-QR-98234"),
                     "An uncertain printed QR cannot be found for manual confirmation.");
+                Check(!(await local.ReadHistoryAsync(default)).Any(x=>x.Id==job.Id),"Unconfirmed manual application appeared in production.");
                 await local.ConfirmManualRollAppliedAsync(job.Id,default);
+                Check((await local.ReadHistoryAsync(default)).Any(x=>x.Id==job.Id&&x.Stage==JobStage.Applied),"Confirmed manual application did not appear in production.");
                 await Fails<InvalidOperationException>(()=>local.ConfirmManualRollAppliedAsync(job.Id,default));
                 Check(!(await local.ReadRollRecoveriesAsync(default)).Any(x=>x.JobId==job.Id),"Confirmed manual label was still offered.");
                 await using(var c=new SqlConnection(pg)) {

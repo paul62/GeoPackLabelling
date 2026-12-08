@@ -253,7 +253,7 @@ WHERE request_key=@key AND (stage=4 OR (@held=1 AND stage=3))",tx)) {
         string syncStatus=_printedRollExport
             ?"CASE WHEN "+ExportablePrintedRoll+" THEN CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END END"
             :"CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END";
-        await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST("+syncStatus+" AS bit) FROM marking.print_jobs ORDER BY created_utc DESC");
+        await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST("+syncStatus+" AS bit) FROM marking.print_jobs WHERE "+AppliedJob+" ORDER BY created_utc DESC");
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<PrintHistoryRow>();
         while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),(JobStage)r.GetInt32(4),r.IsDBNull(5)?null:r.GetBoolean(5)));
         return rows.ToArray();

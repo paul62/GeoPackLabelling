@@ -142,7 +142,7 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
     public Task<bool> PingAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.FromResult(true);}
     public PrintJob[] Jobs {get{lock(_gate)return _jobs.Values.ToArray();}}
     public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct) {
-        ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(_jobs.Values.OrderByDescending(j=>j.CreatedUtc).Take(100).Select(j=>new PrintHistoryRow(j.Id,j.CreatedUtc,j.Marker,j.Unit.Number,j.Stage)).ToArray());
+        ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(_jobs.Values.Where(j=>j.Stage==JobStage.Applied).OrderByDescending(j=>j.CreatedUtc).Take(100).Select(j=>new PrintHistoryRow(j.Id,j.CreatedUtc,j.Marker,j.Unit.Number,j.Stage)).ToArray());
     }
 }
 

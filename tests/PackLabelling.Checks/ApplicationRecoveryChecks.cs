@@ -23,12 +23,15 @@ internal static class ApplicationRecoveryChecks {
             Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"retry-apply",unit,out var done),"Queue rejected.");
             await RequireRecovery(done);
             Check(f.Printers[MarkerId.Roll].Calls==1&&f.Plcs[MarkerId.Roll].Applications==1,"The failed cycle reprinted without a decision.");
+            Check((await f.Repository.ReadHistoryAsync(default)).Length==0,"An unconfirmed label appeared in production.");
             var retry=await Retry(f,MarkerId.Roll);
             if(failures==1)await retry.WaitAsync(TimeSpan.FromSeconds(6));else await RequireRecovery(retry);
             Check(f.Plcs[MarkerId.Roll].Applications==2&&f.Printers[MarkerId.Roll].Calls==2,"Wrong application/print attempt count.");
             Check(f.Repository.Jobs.All(j=>j.Unit.LabelFields!["УникКод"]=="UNCHANGED-QR000000000000000"),"Retry changed the code.");
             var pending=await f.Repository.ReadRollRecoveriesAsync(default);
             Check(failures==1?pending.Length==0:pending.Length==1&&pending[0].Attempts==2,"Wrong recovery prompt state.");
+            var history=await f.Repository.ReadHistoryAsync(default);
+            Check(failures==1?history is [{Stage:JobStage.Applied}]:history.Length==0,"Production did not reflect the confirmed result of the retry.");
         }
     }
     public static async Task ApplyDelivery() {
@@ -54,6 +57,15 @@ internal static class ApplicationRecoveryChecks {
             Check(recoveries.Length==(commitSent?1:0),"The operator was asked about an unsent application, or a lost response went unnoticed.");
             Check(request.Stage==(commitSent?RequestStage.Uncertain:RequestStage.Faulted),"The line did not retain the correct result.");
             Check(line.Rejections==(commitSent?0:1),"The line received the wrong failure response.");
+            if(commitSent) {
+                while(f.State.Frame(MarkerId.Roll.ToString()) is null)
+                    await Task.Delay(20,timeout.Token);
+                var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
+                var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),timeout.Token);
+                Check(reset.Accepted,"Applicator reset failed: "+reset.Message);
+                var pending=(await f.Repository.ReadRollRecoveriesAsync(default)).Single();
+                Check(pending.JobId==recoveries[0].JobId&&f.State.RollResume is null,"Reset replaced a job that still needed confirmation.");
+            }
         }
     }
     public static async Task PalletSides() {

@@ -10,7 +10,7 @@ internal sealed record PrintedRollLabel(PrintedRollBatch Batch,string ProductCod
     internal static PrintedRollLabel? From(ReplicatedPrintJob row) {
         var unit=row.Job.Unit;
         var fields=unit.LabelFields;
-        if(row.Job.Marker!=MarkerId.Roll||unit.Kind!=UnitKind.Roll||row.PrintedUtc is not {} printed||
+        if(row.Job.Stage!=JobStage.Applied||row.Job.Marker!=MarkerId.Roll||unit.Kind!=UnitKind.Roll||row.PrintedUtc is not {} printed||
             fields is null||fields.GetValueOrDefault("QREnabled")?.ToLowerInvariant() is not ("1" or "true")||
             fields.GetValueOrDefault("УникКод")?.Trim() is not {Length:QrRules.Length} qr)return null;
         string ekn=fields.GetValueOrDefault("ProductEKN")?.Trim()??unit.Product.Code;

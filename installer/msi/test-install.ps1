@@ -110,12 +110,13 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
             product=@{code='040041';name='CI Article';batch=$Batch.ToString();batchDate='2026-12-07'}}
         $json=($unit | ConvertTo-Json -Compress -Depth 8).Replace("'","''")
         $printed=if($Stage -ge 3){'SYSUTCDATETIME()'}else{'NULL'}
-        [void](Sql-Value "INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,revision,synced_revision,created_utc,updated_utc,printed_utc) VALUES (NEWID(),N'msi-ci-01',N'fixture/$Roll',$Marker,N'$json',NEXT VALUE FOR marking.job_sequence,$Stage,1,$([int]$Acknowledged),SYSUTCDATETIME(),SYSUTCDATETIME(),$printed);")
+        $applied=if($Stage -eq 4){'SYSUTCDATETIME()'}else{'NULL'}
+        [void](Sql-Value "INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,revision,synced_revision,created_utc,updated_utc,printed_utc,applied_utc) VALUES (NEWID(),N'msi-ci-01',N'fixture/$Roll',$Marker,N'$json',NEXT VALUE FOR marking.job_sequence,$Stage,1,$([int]$Acknowledged),SYSUTCDATETIME(),SYSUTCDATETIME(),$printed,$applied);")
         return $qrCode
     }
-    $auto=Add-PrintFixture '000001' 71 0 3 $true $false
+    $auto=Add-PrintFixture '000001' 71 0 4 $true $false
     $manual=Add-PrintFixture '000002' 71 0 4 $true $true
-    $noQr=Add-PrintFixture '000003' 71 0 3 $false $false
+    $noQr=Add-PrintFixture '000003' 71 0 4 $false $false
     $unconfirmed=Add-PrintFixture '000004' 71 0 2 $true $false
     $pallet=Add-PrintFixture '000005' 71 1 4 $true $false
     $otherBatch=Add-PrintFixture '000006' 72 0 4 $true $true
@@ -137,6 +138,7 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
         if(!$snapshot.databases.articleSourceConnected -or $snapshot.databases.remoteConnected){
             throw 'The catalogue connection incorrectly depends on the label output table.'
         }
+        $printedOnly=Add-PrintFixture '000007' 71 0 3 $true $false
         [void](Sql-Value @'
 CREATE TABLE dbo.BF_PrintedLabels
 (
@@ -166,7 +168,7 @@ GRANT SELECT, INSERT ON dbo.BF_PrintedLabels TO [NT AUTHORITY\SYSTEM];
             $again.added -ne 0 -or $again.alreadyRecorded -ne 2){
             throw "Unexpected reconciliation counts: $($first|ConvertTo-Json -Compress) / $($again|ConvertTo-Json -Compress)"
         }
-        if((Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode IN ('$noQr','$unconfirmed','$pallet','$otherBatch')" $fixture) -ne 0 -or
+        if((Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode IN ('$noQr','$unconfirmed','$pallet','$otherBatch','$printedOnly')" $fixture) -ne 0 -or
             (Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode='$manual'" $fixture) -ne 1 -or
             (Sql-Value "SELECT COUNT(*) FROM sys.schemas WHERE name='marking'" $fixture) -ne 0){
             throw 'The export included a non-eligible print or created a remote marking schema.'

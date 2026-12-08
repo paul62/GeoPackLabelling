@@ -280,18 +280,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                         !state.AutomaticEnabled(id)||before.Fault);
                     if(!_markers[id].TryQueue(MarkerAction.Reset,"reset/"+r.Id,null,out var reset))throw new InvalidOperationException("Маркиратор занят.");
                     await reset.WaitAsync(ct);
-                    if(recovering){
+                    if(recovering&&!state.ApplicationRecoveryPending(id)){
                         var line=options.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
                         if(snapshot.DatabaseConnected&&line is not null&&
                             state.Frame(line.Id) is {ApplyRequest:true,ApplyRequestSequence:>0,UnitNumber:>0,Fault:false} apply&&
                             !await IsRejectedApplicationRequestAsync(line,apply,ct)) {
-                            if(rollRecovery is not null){
-                                var recoveries=await rollRecovery.ReadRollRecoveriesAsync(ct);
-                                foreach(var item in recoveries.Where(x=>x.Marker==id))
-                                    await repository.SetJobStageAsync(item.JobId,JobStage.Failed,"Сброс оператором перед повторной подготовкой.",ct);
-                                state.RollRecoveries(await rollRecovery.ReadRollRecoveriesAsync(ct));
-                            }
-                            state.FinishApplicationRecovery(id);
                             state.ClearLineFailure(line.Id);
                             state.ResumeRollAtApply(apply);
                         }
