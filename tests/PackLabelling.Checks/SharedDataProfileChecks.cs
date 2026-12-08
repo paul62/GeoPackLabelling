@@ -102,6 +102,54 @@ internal static class SharedDataProfileChecks {
             Check(!rollA.AsSpan().SequenceEqual(pallet),"The pallet must use its own ERP template and bindings.");
         } finally {Directory.Delete(root,true);}
     }
+    public static async Task BindingsBesideTemplate() {
+        string root=Directory.CreateTempSubdirectory("PackLabelling-TemplateBindings-").FullName;
+        try {
+            string roll=Directory.CreateDirectory(Path.Combine(root,"RollCatalog")).FullName;
+            string pallet=Directory.CreateDirectory(Path.Combine(root,"PalletCatalog")).FullName;
+            byte[] mxl=LabelChecks.Source();
+            string rollFile=Path.Combine(roll,"Brand.mxl");
+            await File.WriteAllBytesAsync(rollFile,mxl);
+            await File.WriteAllBytesAsync(Path.Combine(pallet,"УЛ_Brand.mxl"),mxl);
+            var options=new EquipmentOptions {
+                RollTemplatesDirectory=roll,PalletTemplatesDirectory=pallet,
+                Markers=[new(){Id=MarkerId.Roll,Transport="WindowsDriver",WindowsDpi=203},
+                    new(){Id=MarkerId.PalletSide1,Transport="WindowsDriver",WindowsDpi=203}]
+            };
+            var data=MxlDataProfile.Read(JsonSerializer.Serialize(LabelChecks.Profile(203,"WindowsDriver")));
+            data.JobBindings["Номенклатура"]="ProductTypeEN";
+            var media=new WindowsMediaFormat("USER 4 × 3",1016,762);
+            MxlProfileFiles.SaveForTemplate(options,root,"Roll/Brand.mxl",new(data,800,media));
+            data.JobBindings["Номенклатура"]="ProductCategory";
+            MxlProfileFiles.SaveForTemplate(options,root,"Pallet/УЛ_Brand.mxl",new(data,1200,null));
+            var choices=new ArticleTemplateCatalog(options,root).List(default);
+            Check(choices.Roll.SequenceEqual(["Roll/Brand.mxl"])&&choices.Pallet.SequenceEqual(["Pallet/УЛ_Brand.mxl"]),
+                "The local selector did not use the separately configured directories.");
+            var fields=LabelChecks.Values();
+            fields["LabelTemplate"]="Brand";
+            fields["ProductCategory"]="PALLET";
+            var product=new ProductData("100241",fields["Номенклатура"],fields["НомерПартии"],new(2026,10,16));
+            var renderer=new MxlPrintRenderer(options,root);
+            Task<PreparedPrint> Prepare(MarkerId marker,UnitKind kind) {
+                var unit=new UnitData(kind,"000001",product,10,0){LabelFields=LabelFieldsConverter.Parse(JsonSerializer.Serialize(fields))};
+                return renderer.PrepareAsync(new(Guid.NewGuid(),"test",marker,unit,1,JobStage.Queued),default);
+            }
+            var rollPrint=await Prepare(MarkerId.Roll,UnitKind.Roll);
+            var palletPrint=await Prepare(MarkerId.PalletSide1,UnitKind.Pallet);
+            Check(rollPrint.BlowAfterSensorMs==800&&rollPrint.WindowsMedia==media&&rollPrint.Warnings!.Any(w=>w.Contains("Номенклатура",StringComparison.Ordinal)),
+                "An empty optional ERP text field blocked printing or lost the template settings.");
+            Check(palletPrint.BlowAfterSensorMs==1200&&palletPrint.WindowsMedia is null&&rollPrint.Png is {} raster&&
+                !raster.SequenceEqual(palletPrint.Png!),"The pallet did not resolve its prefixed template and independent bindings.");
+            Check((await File.ReadAllBytesAsync(rollFile)).SequenceEqual(mxl)&&File.Exists(Path.Combine(roll,"Brand.bindings.json")),
+                "Saving bindings modified the 1C template.");
+            fields.Remove("УникКод");
+            bool rejected=false;
+            try {await Prepare(MarkerId.Roll,UnitKind.Roll);}
+            catch(InvalidDataException ex){rejected=ex.Message.Contains("УникКод",StringComparison.Ordinal);}
+            Check(rejected,"A missing QR was treated as optional text.");
+        } finally {Directory.Delete(root,true);}
+    }
+
     public static Task ErpQrProtection() {
         var document=MxlDocument.Load(LabelChecks.Source());var fields=LabelChecks.Values();var printing=LabelChecks.Profile(203,"WindowsDriver");
         printing.QrErrorCorrectionField="QRErrorCorrection";

@@ -64,7 +64,20 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         };
         var sourceFields=new Dictionary<string,string>(values,StringComparer.Ordinal);
         foreach(var pair in common)sourceFields.TryAdd(pair.Key,pair.Value);
-        var sources=SubstitutionFields.Evaluate(profile.ComputedFields,sourceFields).Fields;
+        var sources=SubstitutionFields.Evaluate(profile.ComputedFields,sourceFields,blankMissing:templateBindings is not null).Fields;
+        var optionalText=new HashSet<string>(StringComparer.Ordinal);
+        if(templateBindings is not null) {
+            var codeFields=profile.Barcodes.Values.Select(barcode=>barcode.Field).ToHashSet(StringComparer.Ordinal);
+            foreach(string field in profile.RequiredFields(document)) {
+                if(codeFields.Contains(field))continue;
+                string source=profile.JobBindings.GetValueOrDefault(field,field);
+                if(profile.ComputedFields.ContainsKey(source)||ArticleFields.All.Any(erp=>erp.Name==source&&!erp.Required&&erp.Type=="text")) {
+                    optionalText.Add(field);
+                    if(!sources.ContainsKey(source))sources[source]="";
+                    if(!profile.JobBindings.ContainsKey(field))values.TryAdd(field,sources[source]);
+                }
+            }
+        }
         foreach(string computedName in profile.ComputedFields.Keys)values[computedName]=sources[computedName];
         foreach(var binding in profile.JobBindings) {
             if(binding.Value==PackLabelling.Contracts.QrRules.VariablePartField)continue;
@@ -81,8 +94,10 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
                 throw new InvalidDataException("SQL field conflicts with a job binding: "+binding.Key);
             values[binding.Key]=part;
         }
-        var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct),ct);
-        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray(),
+        var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct,optionalTextFields:optionalText),ct);
+        var empty=optionalText.Where(field=>string.IsNullOrWhiteSpace(values.GetValueOrDefault(field))).Order(StringComparer.Ordinal).ToArray();
+        string[] warnings=empty.Length==0?result.Warnings.ToArray():[..result.Warnings,"Пустые поля: "+string.Join(", ",empty)];
+        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,warnings,
             templateBindings?.BlowAfterSensorMs??MxlDataProfiles.BlowAfterSensorMs(options,templateFile),
             marker.Transport=="WindowsDriver"?(templateBindings is null?MxlDataProfiles.WindowsMedia(options,templateFile):templateBindings.WindowsMedia):null);
     }

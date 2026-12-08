@@ -39,6 +39,7 @@ internal sealed partial class LayoutsPage : UserControl {
             catch(Exception ex){if(!IsDisposed)_status.Text=ex.Message;return;}
             finally {_loading=false;if(!IsDisposed)_articles.Enabled=true;}
         }
+        if(!_roll.Dirty&&!_pallet.Dirty)_shownEkn=null;
         await ShowPairAsync();
     }
 

@@ -1,11 +1,11 @@
 using System.Drawing.Drawing2D;
 namespace PackLabelling.WinForms;
 internal static class Theme {
-    public static readonly Color Ink=ColorTranslator.FromHtml("#202c3c"),Muted=ColorTranslator.FromHtml("#586779"),
-        Canvas=ColorTranslator.FromHtml("#f1f4f8"),Edge=ColorTranslator.FromHtml("#d5dce5"),Blue=ColorTranslator.FromHtml("#205ca4"),
-        BlueFill=ColorTranslator.FromHtml("#e7f0fc"),Green=ColorTranslator.FromHtml("#207744"),Red=ColorTranslator.FromHtml("#b42d2d"),
-        Header=ColorTranslator.FromHtml("#23354b"),Card=Color.White;
-    public static readonly Color Widget=ColorTranslator.FromHtml("#f6f8fb"),InactiveTab=ColorTranslator.FromHtml("#344961"),ButtonHover=ColorTranslator.FromHtml("#174a85"),PreviewCanvas=ColorTranslator.FromHtml("#dde4ed");
+    public static readonly Color Ink=ColorTranslator.FromHtml("#202c3c"),Muted=ColorTranslator.FromHtml("#516176"),
+        Canvas=ColorTranslator.FromHtml("#eef2f7"),Edge=ColorTranslator.FromHtml("#cdd7e3"),Blue=ColorTranslator.FromHtml("#205ca4"),
+        BlueFill=ColorTranslator.FromHtml("#edf5ff"),Green=ColorTranslator.FromHtml("#23734c"),Red=ColorTranslator.FromHtml("#b42d2d"),
+        Header=ColorTranslator.FromHtml("#22354b"),Card=Color.White;
+    public static readonly Color Widget=ColorTranslator.FromHtml("#f6f8fb"),InactiveTab=ColorTranslator.FromHtml("#334960"),ButtonHover=ColorTranslator.FromHtml("#174a85"),PreviewCanvas=ColorTranslator.FromHtml("#dce4ee");
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control,object> Styled=new();
     public static void Install()=>Application.Idle+=(_,_)=>{foreach(Form form in Application.OpenForms)Apply(form);};
     internal static void Apply(Control control) {

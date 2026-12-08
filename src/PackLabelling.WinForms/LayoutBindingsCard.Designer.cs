@@ -12,6 +12,7 @@ internal sealed partial class LayoutBindingsCard
     private ComboBox _qrLevel = null!;
     private NumericUpDown _qrMargin = null!;
     private CheckBox _erpQr = null!;
+    private RoundedButton _samples = null!;
     private RoundedButton _fonts = null!;
     private RoundedButton _rotate = null!;
     private RoundedButton _print = null!;
@@ -93,6 +94,9 @@ internal sealed partial class LayoutBindingsCard
         _fonts=Theme.Button("Шрифты");
         _fonts.Size=new Size(106,34);
         _actions.Controls.Add(_fonts);
+        _samples=Theme.Button("Образец");
+        _samples.Size=new Size(104,34);
+        _actions.Controls.Add(_samples);
         _warning=Theme.Label("",14);
         _warning.Dock=DockStyle.Fill;
         _layout.Controls.Add(_header,0,0);

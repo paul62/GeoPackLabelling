@@ -193,8 +193,10 @@ internal sealed partial class MainForm : Form {
             var list=_templateFiles[(int)id];
             box.Click+=async(_,_)=>await ToggleLocalTemplateAsync(id);
             list.SelectionChangeCommitted+=async(_,_)=>{
-                if(list.SelectedItem is ManualTemplateChoice choice)
+                if(list.SelectedItem is ManualTemplateChoice choice) {
+                    if(id!=MarkerId.Roll)_palletPreviewMarker=id;
                     await SendAsync(CommandKind.SetManualTemplateMode,id,enabled:true,previewTemplate:choice.File);
+                }
             };
             list.DropDownClosed+=(_,_)=>{
                 _choosingTemplate.Remove(id);
@@ -669,7 +671,8 @@ internal sealed partial class MainForm : Form {
         RenderPreview(_rollPreview,s,MarkerId.Roll,s.CurrentPrintPreview(UnitKind.Roll));
         var palletPrint=s.CurrentPrintPreview(UnitKind.Pallet);
         _palletPreviewMarker=palletPrint?.Marker??
-            (s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2);
+            (s.Markers.Any(marker=>marker.Id==_palletPreviewMarker&&marker.UseManualTemplate)?_palletPreviewMarker:
+                s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2);
         RenderPreview(_palletPreview,s,_palletPreviewMarker,palletPrint);
         UpdateJournal();
         if(!_recentHistory.SequenceEqual(s.History)) {
@@ -1119,6 +1122,9 @@ internal sealed partial class MainForm : Form {
         var current=_snapshot?.CurrentPrintPreview(UnitKind.Roll);
         if(current is null||current.JobId==previous)throw new InvalidOperationException("Manual printing did not publish a new roll preview.");
         await _client.GetPreviewAsync(current.JobId,_stop.Token);
+        var wait=Stopwatch.StartNew();
+        while(_rollPreview.Preview?.Info.JobId!=current.JobId&&wait.Elapsed<TimeSpan.FromSeconds(2))
+            await Task.Delay(20,_stop.Token);
         if(_rollPreview.Preview is not {Png:{} png} image||image.Info.JobId!=current.JobId||LabelIdentity.Hash(png)!=current.PngSha256)
             throw new InvalidOperationException("The roll panel did not display the archived manual print.");
     }

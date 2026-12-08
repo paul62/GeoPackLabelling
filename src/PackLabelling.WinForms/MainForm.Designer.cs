@@ -104,7 +104,7 @@ partial class MainForm
         this.SuspendLayout();
         this.ClientSize = new Size(1920, 1000);
 
-        _toolbar.BackColor = Color.FromArgb(35, 53, 75);
+        _toolbar.BackColor = Color.FromArgb(34, 53, 75);
         _toolbar.Location = new Point(0, 0);
         _toolbar.Size = new Size(1920, 60);
         _toolbar.Name = "toolbar";
@@ -251,7 +251,7 @@ partial class MainForm
         _palletPreview.Location = new Point(148, 12);
         _palletPreview.Size = new Size(726, 484);
         _palletPreview.Name = "palletPreview";
-        _markerRow.BackColor = Color.FromArgb(241, 244, 248);
+        _markerRow.BackColor = Color.FromArgb(238, 242, 247);
         _markerRow.Location = new Point(9, 648);
         _markerRow.Size = new Size(1902, 170);
         _markerRow.Name = "markerRow";
@@ -355,7 +355,7 @@ partial class MainForm
         _manualApplied.Location = new Point(957, 64);
         _manualApplied.Size = new Size(933, 56);
         _manualApplied.Name = "manualApplied";
-        _tabSurface.BackColor = Color.FromArgb(241, 244, 248);
+        _tabSurface.BackColor = Color.FromArgb(238, 242, 247);
         _tabSurface.Visible = false;
         _tabSurface.Location = new Point(9, 66);
         _tabSurface.Size = new Size(1902, 888);
@@ -724,7 +724,7 @@ partial class MainForm
 
         this.Text = "PackLabelling — маркировка продукции";
         this.AutoScaleMode = AutoScaleMode.None;
-        this.BackColor = Color.FromArgb(241, 244, 248);
+        this.BackColor = Color.FromArgb(238, 242, 247);
         this.StartPosition = FormStartPosition.CenterScreen;
         this.MinimumSize = new Size(1600, 900);
         this.DoubleBuffered = true;

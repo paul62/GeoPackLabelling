@@ -16,6 +16,7 @@ internal sealed partial class LayoutBindingsCard : UserControl {
     private MxlBindingEditor? _model;
     private string? _saved;
     private byte[]? _bytes;
+    private PreviewCode[] _codes=[];
     private int _savedBlow;
     private WindowsMediaFormat? _savedMedia;
     private WindowsMediaFormat? SelectedMedia=>(_media.SelectedItem as MediaChoice)?.Format;
@@ -54,7 +55,7 @@ internal sealed partial class LayoutBindingsCard : UserControl {
                 if(source.Length==0)model.Remove(target);
                 else model.Bind(target,source,source=="EAN13"||source.StartsWith("EANCode",StringComparison.Ordinal)?"Ean13":
                     source==LogisticsRules.PayloadField?"Code128":model.Symbology(target));
-                UpdateValues();
+                _codes=[];UpdateValues();
                 await RenderAsync();
             } catch(Exception ex){ShowWarning(ex.Message);}
         };
@@ -66,6 +67,17 @@ internal sealed partial class LayoutBindingsCard : UserControl {
             catch(Exception ex){ShowWarning(ex.Message);}
         };
         _rotate.Click+=(_,_)=>_preview.Rotate();
+        _samples.Click+=async(_,_)=>{
+            if(_model is not {} model||_bytes is not {} bytes||_data is not {} data)return;
+            try {
+                var edited=model.ApplyTo(data);
+                using var dialog=new PreviewCodeEditor(MxlCodePreview.Describe(bytes,edited,_codes),edited,_codes);
+                dialog.ShowDialog(this);
+                if(dialog.Applied is not {} codes)return;
+                _codes=codes;
+                await RenderAsync();
+            } catch(Exception ex){if(!IsDisposed)ShowWarning(ex.Message);}
+        };
         _blow.ValueChanged+=(_,_)=>UpdateApply();
         _media.SelectionChangeCommitted+=(_,_)=>UpdateApply();
         _qrLevel.SelectionChangeCommitted+=async(_,_)=>await ChangeQrAsync();
@@ -102,7 +114,7 @@ internal sealed partial class LayoutBindingsCard : UserControl {
     }
 
     internal async Task LoadAsync(ArticlePreviewData data,byte[] bytes,EquipmentOptions options,string root) {
-        _data=data;_bytes=bytes;_options=options;_root=root;
+        _data=data;_bytes=bytes;_options=options;_root=root;_codes=[];
         _model=new(bytes,data.ProfileJson,shared:true);
         _saved=_model.ProfileJson;
         string file=data.TemplateFile!;
@@ -122,6 +134,7 @@ internal sealed partial class LayoutBindingsCard : UserControl {
         _formats.Enabled=CanEdit;
         _qrOptions.Enabled=CanEdit&&_model.Targets.Any(t=>t.Kind==MxlBindingKind.Barcode);
         _fonts.Enabled=_rotate.Enabled=true;
+        _samples.Enabled=_model.Targets.Any(t=>t.Kind==MxlBindingKind.Barcode);
         FillRows();
         await Task.WhenAll(RenderAsync(),ReadMediaAsync(options));
     }
@@ -131,7 +144,7 @@ internal sealed partial class LayoutBindingsCard : UserControl {
         _data=null;_bytes=null;_model=null;_image=null;_title.Text=_caption;
         _preview.ClearImage();_preview.Targets=[];
         _bindings.Rows.Clear();
-        _save.Enabled=_print.Enabled=_editFields.Enabled=_formats.Enabled=_qrOptions.Enabled=_fonts.Enabled=_rotate.Enabled=false;
+        _save.Enabled=_print.Enabled=_editFields.Enabled=_formats.Enabled=_qrOptions.Enabled=_fonts.Enabled=_rotate.Enabled=_samples.Enabled=false;
         ShowWarning(message);
     }
 
@@ -214,8 +227,9 @@ internal sealed partial class LayoutBindingsCard : UserControl {
         _image=null;_print.Enabled=false;
         try {
             var edited=model.ApplyTo(data);
-            var (canvas,result)=await Task.Run(()=>(model.Render(data,_stop,blankMissing:true),
-                ArticleMxlPreview.Render(bytes,edited,_stop,blankMissing:true)),_stop);
+            var codes=_codes;
+            var (canvas,result)=await Task.Run(()=>(model.Render(data,_stop,blankMissing:true,codes:codes),
+                ArticleMxlPreview.Render(bytes,edited,_stop,codes,blankMissing:true)),_stop);
             if(IsDisposed||render!=_render)return;
             var png=result.Image;
             var info=new LabelPreviewInfo(Guid.NewGuid(),_marker,data.TemplateFile??"",data.Product.Code,"",0,DateTimeOffset.UtcNow,

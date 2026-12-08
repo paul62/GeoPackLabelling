@@ -21,8 +21,9 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
         if(marker==MarkerId.Roll)return roll;
         if(!string.IsNullOrWhiteSpace(roll)&&ScopedFile(options,shared,marker,roll) is not null)return roll;
         if(!string.IsNullOrWhiteSpace(pallet))return pallet;
-        return roll is not null&&(options.ErpArticles.Templates.TryGetValue(roll,out var mapping)&&
-            !string.IsNullOrWhiteSpace(mapping.PalletMxl)||!string.IsNullOrWhiteSpace(options.PalletTemplatesDirectory))?roll:null;
+        if(string.IsNullOrWhiteSpace(roll))return null;
+        if(options.ErpArticles.Templates.TryGetValue(roll,out var mapping)&&!string.IsNullOrWhiteSpace(mapping.PalletMxl))return roll;
+        return roll.StartsWith("УЛ_",StringComparison.OrdinalIgnoreCase)?roll:"УЛ_"+roll;
     }
 
     public ArticleTemplateChoices List(CancellationToken ct) {
