@@ -21,14 +21,14 @@ public sealed partial class LocalSqlRepository : IArticleBatchStore, ILocalBatch
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM marking.batches",tx);
         long total=Convert.ToInt64(await totalQuery.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
-        await using var query=Command(c,@"SELECT product_ekn,product_code,batch_number,batch_date,is_active FROM marking.batches
+        await using var query=Command(c,@"SELECT product_ekn,product_code,batch_number,batch_date,is_active,id FROM marking.batches
 ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY",tx);
         query.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
         query.Parameters.Add("@size",SqlDbType.Int).Value=pageSize;
         var rows=new List<BatchTableRow>();
         await using(var r=await query.ExecuteReaderAsync(ct)) {
             while(await r.ReadAsync(ct))rows.Add(new(r.IsDBNull(0)?null:r.GetString(0),r.GetString(1),
-                r.IsDBNull(2)?null:r.GetInt32(2),r.IsDBNull(3)?null:DateOnly.FromDateTime(r.GetDateTime(3)),r.GetBoolean(4)));
+                r.IsDBNull(2)?null:r.GetInt32(2),r.IsDBNull(3)?null:DateOnly.FromDateTime(r.GetDateTime(3)),r.GetBoolean(4),r.GetInt64(5)));
         }
         await tx.CommitAsync(ct);
         return new(total,offset,rows.ToArray());
@@ -45,6 +45,20 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         }
         await StoreBatchAsync(c,tx,article,number,date,null,ct);
         await tx.CommitAsync(ct);
+    }
+    public async Task<bool> DeleteEmptyBatchAsync(long id,CancellationToken ct) {
+        await using var c=await OpenAsync(ct);
+        await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await LockArticleCatalogAsync(c,tx,ct);
+        using var delete=Command(c,"EXEC marking.delete_empty_batch @id",tx);
+        delete.Parameters.Add("@id",SqlDbType.BigInt).Value=id;
+        object? result;
+        try {result=await delete.ExecuteScalarAsync(ct);}
+        catch(SqlException ex) when(ex.Number==2812) {throw new InvalidOperationException("Обновите схему локальной базы.",ex);}
+        if(result is not bool wasActive)
+            throw new InvalidOperationException("В партии есть изделия, ожидается подтверждение или партия уже удалена.");
+        await tx.CommitAsync(ct);
+        return wasActive;
     }
     public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false,bool existingBatchOnly=false) {
         if(confirmation.Version!=1||confirmation.StationId!=_stationId||confirmation.Product.Code!=expected.Code||

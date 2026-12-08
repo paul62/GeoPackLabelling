@@ -20,12 +20,19 @@ internal static class BatchPolicyChecks {
         f.MoveTo(new(2026,11,10,0,15,0,TimeSpan.Zero));
         f.Require();
         var source=f.Remote.Article;
-        Check(!(await f.Lookup(currentErpOnly:true)).Accepted,"A date without a timestamp was accepted.");
+        Check(!(await f.Lookup(currentErpOnly:true)).Accepted,"A date from a different shift was accepted.");
         f.Remote.Article=source with{Fields=source.Fields.SetItem("BatchDate","2026-11-09"),BatchTimeLocal=new(2026,11,9,19,59,0)};
         Check((await f.Lookup(currentErpOnly:true)).Message.Contains("вне смены",StringComparison.Ordinal),"An earlier shift was accepted.");
         var overnight=f.Remote.Article with{BatchTimeLocal=new(2026,11,9,20,0,0)};
         f.Remote.Article=overnight with{Fields=overnight.Fields.SetItem("ProductEKN","001235")};
         Check(!(await f.Lookup(currentErpOnly:true)).Accepted,"The current 1C row for a different EKN was accepted.");
+        f.Remote.CurrentOverride=f.Remote.Article;
+        f.Remote.Article=overnight with{BatchTimeLocal=null};
+        Check((await f.Lookup(currentErpOnly:true)).Accepted,"An exact line EKN with a valid date was rejected when the global current row was different.");
+        f.Remote.Missing=true;
+        Check((await f.Lookup(currentErpOnly:true)).Message.Contains("Создайте или смените партию в 1С.",StringComparison.Ordinal),
+            "A missing line EKN did not direct the operator to 1C.");
+        f.Remote.Missing=false;
         f.Remote.Article=overnight;
         var lookup=await f.Lookup(currentErpOnly:true);
         Check(lookup.Accepted&&lookup.BatchProduct is {Offline:false},"A matching overnight batch was rejected: "+lookup.Message);
@@ -74,12 +81,23 @@ internal static class BatchPolicyChecks {
         int reads=f.Remote.Reads;f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("Mass1sqm","99")};
         var first=await f.Repository.GetUnitAsync(UnitKind.Roll,"000001",default);
         Check(first.LabelFields!["Масса1квм"]=="4,0"&&f.Remote.Reads==reads,"The active ERP snapshot was refreshed between units.");
-        var again=new Context(f.Store,f.Clock,rearm:false);await again.Repository.TryRestoreConfirmedProductAsync("001234",default);
+        var again=new Context(f.Store,f.Clock,rearm:false);
+        again.Feed(rollRequested:false);
+        using(var database=new DatabaseWorker(again.Repository,again.State,again.Options)) {
+            await database.StartAsync(default);
+            using var timeout=new CancellationTokenSource(3000);
+            while(string.IsNullOrEmpty(again.State.Snapshot().Product.Code))await Task.Delay(20,timeout.Token);
+            await database.StopAsync(default);
+        }
         Check(again.State.Snapshot().Product==f.State.Snapshot().Product&&again.Remote.Reads==0&&again.State.AutomaticEnabled(UnitKind.Roll),"Restart failed to restore the confirmed row locally without ERP.");
         var restored=await again.Repository.GetUnitAsync(UnitKind.Roll,"000002",default);
         Check(restored.LabelFields!["Масса1квм"]=="4,0","Restart changed frozen article fields.");
         f.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));again.Feed();
         Check(!f.State.AutomaticEnabled(UnitKind.Roll)&&!again.State.AutomaticEnabled(UnitKind.Roll),"08:00 did not require a new batch after restart.");
+        f.Feed(rollRequested:false);
+        Check(f.State.Snapshot().Problems?.Any(problem=>problem.Message=="Смените партию в 1С.")==true,
+            "The shift change waited for a print request to notify the operator.");
+        f.Feed();
         f.Require();var same=await f.Lookup();var rejected=await f.Confirm(same.BatchProduct!);
         Check(!rejected.Accepted&&rejected.Message.Contains("1С",StringComparison.Ordinal),"A new shift reused the previous ERP batch.");
         f.Remote.Article=f.Remote.Article with{Fields=f.Remote.Article.Fields.SetItem("BatchNumber","43"),CachedUtc=DateTimeOffset.UtcNow.AddMilliseconds(10)};
@@ -238,9 +256,10 @@ internal static class BatchPolicyChecks {
         }
     }
     private sealed class Remote:IErpArticleSource,ICurrentErpArticleSource {
-        public ArticleRecord Article=ArticleChecks.Example();public bool Offline,Missing;public int Reads;
+        public ArticleRecord Article=ArticleChecks.Example();public ArticleRecord? CurrentOverride;public bool Offline,Missing;public int Reads;
         public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct){Reads++;if(Offline)throw new ErpUnavailableException("ERP unavailable");return Task.FromResult(Missing?null:Article);}
-        public Task<ArticleRecord?> ReadCurrentArticleAsync(CancellationToken ct)=>ReadArticleAsync("",ct);
+        public Task<ArticleRecord?> ReadCurrentArticleAsync(CancellationToken ct)=>CurrentOverride is {} row?
+            Task.FromResult<ArticleRecord?>(row):ReadArticleAsync("",ct);
     }
     private sealed class Context {
         public readonly Store Store;public readonly Remote Remote=new();public readonly Clock Clock;public readonly EquipmentOptions Options;

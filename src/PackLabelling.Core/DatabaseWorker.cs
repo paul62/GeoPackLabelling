@@ -18,7 +18,10 @@ public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState
                     bool connected=await repository.PingAsync(check.Token);
                     if(connected) {
                         if(!initialSelected) {
-                            if(!string.IsNullOrWhiteSpace(state.Snapshot().Product.Code)&&!options.Simulation)initialSelected=true;
+                            if(!options.Simulation&&state.Batches is not null&&repository is ArticleProductionRepository articles) {
+                                await articles.TryRestoreConfirmedProductAsync(null,check.Token);
+                                initialSelected=true;
+                            } else if(!string.IsNullOrWhiteSpace(state.Snapshot().Product.Code)&&!options.Simulation)initialSelected=true;
                             else if(!string.IsNullOrWhiteSpace(options.InitialProductCode))try {
                                 state.SetProduct(await repository.GetProductAsync(options.InitialProductCode,check.Token));
                                 if(options.Simulation) {

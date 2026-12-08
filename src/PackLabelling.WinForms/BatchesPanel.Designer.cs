@@ -12,6 +12,7 @@ partial class BatchesPanel
         _next = new RoundedButton();
         _refresh = new RoundedButton();
         _add = new RoundedButton();
+        _delete = new RoundedButton();
         _checkBatch = new RoundedButton();
         _chooseErp = new RoundedButton();
         _chooseLocal = new RoundedButton();
@@ -39,7 +40,7 @@ partial class BatchesPanel
         _previous.UseVisualStyleBackColor = false;
         _previous.FlatAppearance.BorderSize = 0;
         _previous.Location = new Point(0, 598);
-        _previous.Size = new Size(156, 44);
+        _previous.Size = new Size(132, 44);
         _previous.Enabled = false;
         _previous.Name = "previous";
         _next.Text = "ДАЛЕЕ";
@@ -51,8 +52,8 @@ partial class BatchesPanel
         _next.Cursor = Cursors.Hand;
         _next.UseVisualStyleBackColor = false;
         _next.FlatAppearance.BorderSize = 0;
-        _next.Location = new Point(164, 598);
-        _next.Size = new Size(156, 44);
+        _next.Location = new Point(140, 598);
+        _next.Size = new Size(132, 44);
         _next.Enabled = false;
         _next.Name = "next";
         _refresh.Text = "ОБНОВИТЬ";
@@ -64,8 +65,8 @@ partial class BatchesPanel
         _refresh.Cursor = Cursors.Hand;
         _refresh.UseVisualStyleBackColor = false;
         _refresh.FlatAppearance.BorderSize = 0;
-        _refresh.Location = new Point(944, 598);
-        _refresh.Size = new Size(156, 44);
+        _refresh.Location = new Point(968, 598);
+        _refresh.Size = new Size(132, 44);
         _refresh.Name = "refresh";
         _add.Text = "ДОБАВИТЬ ПАРТИЮ";
         _add.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -76,9 +77,21 @@ partial class BatchesPanel
         _add.Cursor = Cursors.Hand;
         _add.UseVisualStyleBackColor = false;
         _add.FlatAppearance.BorderSize = 0;
-        _add.Location = new Point(714, 598);
-        _add.Size = new Size(222, 44);
+        _add.Location = new Point(632, 598);
+        _add.Size = new Size(188, 44);
         _add.Name = "add";
+        _delete.Text = "УДАЛИТЬ";
+        _delete.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _delete.ForeColor = Color.White;
+        _delete.BackColor = Color.FromArgb(32, 92, 164);
+        _delete.FlatStyle = FlatStyle.Flat;
+        _delete.Cursor = Cursors.Hand;
+        _delete.UseVisualStyleBackColor = false;
+        _delete.FlatAppearance.BorderSize = 0;
+        _delete.Location = new Point(828, 598);
+        _delete.Size = new Size(132, 44);
+        _delete.Enabled = false;
+        _delete.Name = "deleteBatch";
         _checkBatch.Text = "ПРОВЕРИТЬ ПАРТИЮ";
         _checkBatch.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _checkBatch.ForeColor = Color.White;
@@ -114,8 +127,8 @@ partial class BatchesPanel
         _chooseLocal.Cursor = Cursors.Hand;
         _chooseLocal.UseVisualStyleBackColor = false;
         _chooseLocal.FlatAppearance.BorderSize = 0;
-        _chooseLocal.Location = new Point(550, 598);
-        _chooseLocal.Size = new Size(156, 44);
+        _chooseLocal.Location = new Point(492, 598);
+        _chooseLocal.Size = new Size(132, 44);
         _chooseLocal.Enabled = false;
         _chooseLocal.Name = "chooseLocal";
         _erp.Name = "CurrentErpBatch";
@@ -148,8 +161,8 @@ partial class BatchesPanel
         _status.AutoSize = false;
         _status.AutoEllipsis = true;
         _status.TextAlign = ContentAlignment.MiddleLeft;
-        _status.Location = new Point(328, 598);
-        _status.Size = new Size(214, 44);
+        _status.Location = new Point(280, 598);
+        _status.Size = new Size(204, 44);
         _status.Name = "status";
         _grid.ReadOnly = true;
         _grid.AllowUserToAddRows = false;
@@ -189,6 +202,7 @@ partial class BatchesPanel
         this.Controls.Add(_status);
         this.Controls.Add(_refresh);
         this.Controls.Add(_add);
+        this.Controls.Add(_delete);
         this.Controls.Add(_chooseLocal);
 
         this.Name = "BatchesPanel";
@@ -202,6 +216,7 @@ partial class BatchesPanel
     private RoundedButton _next;
     private RoundedButton _refresh;
     private RoundedButton _add;
+    private RoundedButton _delete;
     private RoundedButton _checkBatch;
     private RoundedButton _chooseErp;
     private RoundedButton _chooseLocal;

@@ -259,6 +259,24 @@ BEGIN
  ELSE DELETE FROM dbo.LabelData WHERE ProductEKN IS NULL AND ProductCode=@legacy;
 END');
 GRANT EXECUTE ON OBJECT::marking.delete_article TO packlabelling_runtime;
+EXEC(N'CREATE OR ALTER PROCEDURE marking.delete_empty_batch @id bigint AS
+BEGIN
+ SET NOCOUNT ON;
+ DELETE b
+ OUTPUT deleted.is_active
+ FROM marking.batches b
+ WHERE b.id=@id AND NOT EXISTS(
+   SELECT 1 FROM marking.print_jobs p WITH(HOLDLOCK)
+   WHERE (p.stage=4 OR (p.stage IN(3,6) AND p.printed_utc IS NOT NULL))
+     AND (b.batch_number IS NULL OR TRY_CONVERT(int,JSON_VALUE(p.unit_json,''$.product.batch''))=b.batch_number)
+     AND (b.batch_date IS NULL OR TRY_CONVERT(date,JSON_VALUE(p.unit_json,''$.product.batchDate''),23)=b.batch_date)
+     AND (
+       LTRIM(RTRIM(JSON_VALUE(p.unit_json,''$.labelFields.ProductEKN''))) COLLATE Latin1_General_100_BIN2 IN
+         (b.product_ekn,b.product_code,JSON_VALUE(b.confirmation,''$.product.code''))
+       OR JSON_VALUE(p.unit_json,''$.product.code'') COLLATE Latin1_General_100_BIN2 IN
+         (b.product_ekn,b.product_code,JSON_VALUE(b.confirmation,''$.product.code''))));
+END');
+GRANT EXECUTE ON OBJECT::marking.delete_empty_batch TO packlabelling_runtime;
 GRANT EXECUTE ON OBJECT::marking.reserve_print_qr TO packlabelling_runtime;
 DENY INSERT,UPDATE,DELETE ON OBJECT::marking.print_qr_reservations TO packlabelling_runtime;
 -- Sequence NEXT VALUE FOR requires UPDATE; schema-level grant above covers it.

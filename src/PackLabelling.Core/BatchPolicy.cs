@@ -58,9 +58,13 @@ public sealed class BatchCoordinator {
     }
     public void ObserveSelection(ArticleRecord article){ObserveHistory(article);var stamp=Read(article);Volatile.Write(ref _selected,
         article.LocalFields.GetValueOrDefault(ActiveKey)=="1"&&stamp?.SourceHash==Fingerprint(article)?stamp:null);}
+    internal void ClearSelection()=>Volatile.Write(ref _selected,null);
+    internal bool SelectionExpired(ProductData product)=>Volatile.Read(ref _selected) is {} selected&&
+        selected.Product==product&&selected.ShiftStartLocal<Current.StartLocal;
     public string? AdmissionReason(ProductData product) {
         var selected=Volatile.Read(ref _selected);var shift=Current;
         if(Volatile.Read(ref _latest) is {} latest&&latest.ShiftStartLocal>shift.StartLocal)return "Время линии переведено назад. Проверьте часы перед маркировкой.";
+        if(selected is not null&&selected.Product==product&&selected.ShiftStartLocal<shift.StartLocal)return "Смените партию в 1С.";
         if(selected is null||selected.Product!=product||selected.ShiftKey!=shift.Key)return "Подтвердите новую партию: "+shift.Name.ToLowerInvariant()+" смена с "+shift.StartLocal.ToString("dd.MM HH:mm",CultureInfo.InvariantCulture)+".";
         return null;
     }

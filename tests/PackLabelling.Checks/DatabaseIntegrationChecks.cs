@@ -203,6 +203,23 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 Check(roll.Product.Code=="100241"&&roll.LengthMetres==850,"Cached unit differs from MS SQL.");
                 Check((await local.GetProductAsync("100241",default)).Code=="100241","Product cache missing.");
             }),
+            ("Only empty local batches can be deleted",async()=> {
+                var article=ArticleChecks.Example("DEL001");
+                var date=new DateOnly(2026,10,16);
+                await local.StoreArticleAsync(article,default);
+                await local.AddBatchAsync(article.Code,43,date,null,default);
+                await local.AddBatchAsync(article.Code,44,date,null,default);
+                var batches=(await local.ListBatchesAsync(0,200,default)).Rows.Where(row=>row.ProductEkn==article.Code).ToArray();
+                var empty=batches.Single(row=>row.BatchNumber==43);
+                var used=batches.Single(row=>row.BatchNumber==44);
+                var unit=new UnitData(UnitKind.Roll,"000001",BatchCoordinator.WithBatch(article,"44",date).Product(),0,0);
+                var job=await local.GetOrCreateJobAsync("batch-deletion/applied",MarkerId.Roll,unit,default);
+                await local.SetJobStageAsync(job.Id,JobStage.Applied,null,default);
+                Check(!await local.DeleteEmptyBatchAsync(empty.Id,default),"An inactive empty batch was reported as active.");
+                await Fails<InvalidOperationException>(()=>local.DeleteEmptyBatchAsync(used.Id,default));
+                var remaining=(await local.ListBatchesAsync(0,200,default)).Rows.Where(row=>row.ProductEkn==article.Code).ToArray();
+                Check(remaining.All(row=>row.Id!=empty.Id)&&remaining.Any(row=>row.Id==used.Id),"The used batch disappeared or the empty batch was retained.");
+            }),
             ("Missing and expired data block printing",async()=> {
                 await Fails<ReferenceDataUnavailableException>(async()=>{await local.GetUnitAsync(UnitKind.Roll,"missing",default);});
                 var expired=new ProductData("expired","Test","batch",new(2026,1,1));

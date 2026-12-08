@@ -199,15 +199,19 @@ internal sealed partial class MxlBindingsForm:Form {
     private async Task PrintAsync() {
         if(_printImage is not {} image||!_print.Enabled)return;
         _printing=true;_print.Enabled=false;
-        try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image with{Info=image.Info with{WindowsMedia=SelectedMedia}},image.Info.Dpi,_stop.Token);}
+        try {
+            var error=await ConfiguredPreviewPrinting.PrintAsync(this,_client,image with{Info=image.Info with{WindowsMedia=SelectedMedia}},image.Info.Dpi,_stop.Token);
+            if(!IsDisposed)_status.Text=error??"";
+        }
         finally{_printing=false;UpdatePrintButton();}
     }
     private async Task InstallFontsAsync() {
         _fonts.Enabled=false;
         try {
             var profile=JsonSerializer.Deserialize<LabelProfile>(ProfileJson,WireJson.Options)!;
-            await WindowsLabelFonts.InstallForTemplateAsync(this,_bytes.ToArray(),profile);
+            var status=await WindowsLabelFonts.InstallForTemplateAsync(this,_bytes.ToArray(),profile);
             await RenderAsync();
+            if(!IsDisposed&&status is not null)_status.Text=status;
         } finally {if(!IsDisposed)_fonts.Enabled=true;}
     }
     private void ApplyChanges() {

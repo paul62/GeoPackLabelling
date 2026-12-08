@@ -661,6 +661,8 @@ public sealed class RuntimeState {
         if(_options.Simulation)return [];
         var problems=_lineFailures.Values.ToList();
         if(_database==false)problems.Add(new("local-sql","Нет связи с локальной SQL-базой."));
+        if(_database==true&&(Enabled(UnitKind.Roll)||Enabled(UnitKind.Pallet))&&Batches is {} batches&&batches.SelectionExpired(_product))
+            problems.Add(new("batch-shift/"+batches.Current.Key,"Смените партию в 1С."));
         foreach(var line in _plcs.Values.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line)) {
             var marker=MarkerFor(line.Role);
             if(!_marking.IsEnabled(marker)||_lineFailures.ContainsKey(line.Id)||!_frames.TryGetValue(line.Id,out var request)||!request.Request)continue;

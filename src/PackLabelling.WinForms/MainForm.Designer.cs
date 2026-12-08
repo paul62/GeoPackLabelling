@@ -289,7 +289,7 @@ partial class MainForm
         _grid.Location = new Point(12, 40);
         _grid.Size = new Size(1878, 84);
         _grid.Name = "grid";
-        _rollRecoveryPanel.BackColor = Color.FromArgb(246, 248, 251);
+        _rollRecoveryPanel.BackColor = Color.FromArgb(255, 232, 197);
         _rollRecoveryPanel.Visible = false;
         _rollRecoveryPanel.Location = new Point(0, 0);
         _rollRecoveryPanel.Size = new Size(1902, 130);
@@ -304,9 +304,9 @@ partial class MainForm
         _rollRecoveryMessage.Location = new Point(12, 32);
         _rollRecoveryMessage.Size = new Size(1878, 24);
         _rollRecoveryMessage.Name = "rollRecoveryMessage";
-        _rollRecoveryTitle.Text = "НЕУДАЧНОЕ НАНЕСЕНИЕ · РУЛОН";
+        _rollRecoveryTitle.Text = "ОШИБКА ЦИКЛА";
         _rollRecoveryTitle.Font = new Font("Segoe UI", 19F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _rollRecoveryTitle.ForeColor = Color.FromArgb(32, 44, 60);
+        _rollRecoveryTitle.ForeColor = Color.FromArgb(127, 55, 0);
         _rollRecoveryTitle.BackColor = Color.Transparent;
         _rollRecoveryTitle.AutoSize = false;
         _rollRecoveryTitle.AutoEllipsis = true;
@@ -314,7 +314,7 @@ partial class MainForm
         _rollRecoveryTitle.Location = new Point(12, 4);
         _rollRecoveryTitle.Size = new Size(1878, 24);
         _rollRecoveryTitle.Name = "rollRecoveryTitle";
-        _retryApplication.Text = "ПОВТОРИТЬ";
+        _retryApplication.Text = "ПОВТОРИТЬ ЦИКЛ";
         _retryApplication.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _retryApplication.ForeColor = Color.White;
         _retryApplication.BackColor = Color.FromArgb(32, 92, 164);

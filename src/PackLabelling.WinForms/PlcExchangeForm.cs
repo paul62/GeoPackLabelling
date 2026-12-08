@@ -57,7 +57,7 @@ internal sealed partial class PlcExchangeForm : Form {
         if(text.Length==0)return;
         try {Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText,text),true,5,50);}
         catch(System.Runtime.InteropServices.ExternalException) {
-            MessageBox.Show(this,"Буфер обмена недоступен. Повторите копирование.","Копирование",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            _status.Text="Буфер обмена недоступен. Повторите копирование.";
         }
     }
 

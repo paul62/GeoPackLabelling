@@ -461,10 +461,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         Notice("Сверка партии…");
         try {
             var result=await _client.ReconcilePrintedRollsAsync(batch,_stop);
-            Notice($"Партия {batch.Number} · добавлено {result.Added}.");
-            if(!IsDisposed&&!_stop.IsCancellationRequested)
-                MessageBox.Show(this,$"Локально: {result.Local}\nУже в базе: {result.AlreadyRecorded}\nДобавлено: {result.Added}\nТолько в удалённой БД: {result.RemoteOnly}\nБез QR: {result.WithoutQr}\nКонфликты QR: {result.Conflicts}",
-                    $"Сверка партии {batch.Number}",MessageBoxButtons.OK,result.Conflicts>0?MessageBoxIcon.Warning:MessageBoxIcon.Information);
+            Notice($"Партия {batch.Number} · локально {result.Local} · в 1С {result.AlreadyRecorded} · добавлено {result.Added} · только в 1С {result.RemoteOnly} · без QR {result.WithoutQr} · конфликты {result.Conflicts}",
+                result.Conflicts>0);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) {
             Notice(ex is OperationCanceledException?"Истекло время сверки партии.":ex.Message,true);

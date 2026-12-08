@@ -14,16 +14,17 @@ internal sealed partial class PreviewPrinterForm : Form {
 }
 
 internal static class ConfiguredPreviewPrinting {
-    internal static async Task PrintAsync(Control owner,EquipmentClient client,LabelPreviewImage image,int dpi,CancellationToken ct) {
+    internal static async Task<string?> PrintAsync(Control owner,EquipmentClient client,LabelPreviewImage image,int dpi,CancellationToken ct) {
         try {
             var printers=await client.ListPreviewPrintersAsync(ct);
-            if(owner.IsDisposed||ct.IsCancellationRequested)return;
+            if(owner.IsDisposed||ct.IsCancellationRequested)return null;
             if(printers.Length==0)throw new InvalidOperationException("В программе нет настроенных принтеров.");
             using var picker=new PreviewPrinterForm(printers,image.Info.Marker);
-            if(picker.ShowDialog(owner)!=DialogResult.OK)return;
+            if(picker.ShowDialog(owner)!=DialogResult.OK)return null;
             await client.PrintPreviewAsync(picker.SelectedPrinter.Id,image with {Info=image.Info with{Dpi=dpi}},ct);
-            if(!owner.IsDisposed)MessageBox.Show(owner,"Этикетка отправлена.","Печать",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return null;
         } catch(OperationCanceledException) when(ct.IsCancellationRequested) { }
-        catch(Exception ex){if(!owner.IsDisposed)MessageBox.Show(owner,ex.Message,"Ошибка печати",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        catch(Exception ex){return ex.Message;}
+        return null;
     }
 }

@@ -244,6 +244,14 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 _batchCandidates.Remove(token);
                 await RefreshUnitsAsync(ct);
                 state.Log("Партия",$"{cached.Product().Batch} · EKN {selected.Candidate.Product.Code}","Подтверждена");
+            } else if(r.Kind==CommandKind.DeleteLocalBatch) {
+                if(catalog is not ILocalBatchCatalog batches||repository is not ArticleProductionRepository articles)
+                    throw new InvalidOperationException("Таблица партий недоступна.");
+                if(r.BatchId is not >0)throw new ArgumentException("Выберите партию.");
+                using var deletion=state.BeginManualBatchSelection();
+                if(await batches.DeleteEmptyBatchAsync(r.BatchId.Value,ct))
+                    state.ClearChangedArticle(snapshot.Product.Code,articles.ClearSelectedArticle);
+                return new(r.Id,true,"Партия удалена.",state.Snapshot());
             } else if(r.Kind==CommandKind.SelectManualBatch) {
                 var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Таблица партий недоступна.");
                 if(r.ProductEkn?.Trim() is not {Length:>0} ekn||r.BatchDate is not {} date||!int.TryParse(r.BatchNumber,out int number))

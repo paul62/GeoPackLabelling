@@ -56,6 +56,7 @@ internal sealed class RoundedButton : Button {
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
     protected override void OnMouseEnter(EventArgs e){_hover=true;Invalidate();base.OnMouseEnter(e);}
     protected override void OnMouseLeave(EventArgs e){_hover=false;Invalidate();base.OnMouseLeave(e);}
+    protected override void OnPaintBackground(PaintEventArgs e)=>e.Graphics.Clear(Parent?.BackColor??Theme.Canvas);
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Theme.Outline(new(0,0,Width-1,Height-1));

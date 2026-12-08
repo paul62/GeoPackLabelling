@@ -10,6 +10,7 @@ internal sealed partial class ServiceEquipmentCard : RoundedCard {
     private string[] _inputNames=[],_outputNames=[];
     private PlcServiceIoView? _view;
     private bool _canWrite;
+    private bool _canReset,_resetting;
     internal const int ContentHeight=338;
     private readonly ToolTip _notes=new();
     public Func<string,string,bool,Task>? OutputRequested;
@@ -54,7 +55,12 @@ internal sealed partial class ServiceEquipmentCard : RoundedCard {
         PerformLayout();
         Rebuild(["Дома","Этикетка","Подушка","Нижнее положение"],["Поддув","Вакуум","Вперёд","Назад"]);
         _manual.CheckedChanged+=(_,_)=>UpdateCommands();
-        _reset.Click+=async(_,_)=>{if(ResetRequested is {} reset)await reset();};
+        _reset.Click+=async(_,_)=>{
+            if(!_canReset||_resetting||ResetRequested is not {} reset)return;
+            _resetting=true;_reset.Enabled=false;
+            try {await reset();}
+            finally {_resetting=false;if(!IsDisposed)_reset.Enabled=_canReset;}
+        };
         _empty.Visible=false;
     }
     internal void SetCpuBlinkPhase(bool dimmed)=>_cpu.SetBlinkPhase(dimmed);
@@ -70,7 +76,8 @@ internal sealed partial class ServiceEquipmentCard : RoundedCard {
         bool retainNames=(!online||plc?.CanCommand!=true)&&inputNames.Length==0&&outputNames.Length==0;
         if(!retainNames&&(!_inputNames.SequenceEqual(inputNames)||!_outputNames.SequenceEqual(outputNames)))Rebuild(inputNames,outputNames);
         _view=io;_canWrite=canWrite;
-        _reset.Enabled=online&&plc?.CanCommand==true&&canReset;
+        _canReset=online&&plc?.CanCommand==true&&canReset;
+        _reset.Enabled=_canReset&&!_resetting;
         _manual.Enabled=online&&markingDisabled;
         if(!_manual.Enabled||plc?.CanCommand!=true)_manual.Checked=false;
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;

@@ -34,6 +34,7 @@ internal sealed partial class PrintedRollBatchForm : Form {
         if(_loading||_stop.IsCancellationRequested)return;
         _loading=true;
         _confirm.Enabled=_previous.Enabled=_next.Enabled=false;
+        bool retry=false;
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalBatches,Offset:Math.Max(0,offset),PageSize:PageSize),_stop);
             if(IsDisposed||_stop.IsCancellationRequested)return;
@@ -51,10 +52,11 @@ internal sealed partial class PrintedRollBatchForm : Form {
             _next.Enabled=_offset+page.Rows.Length<page.Total;
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) {
-            if(!IsDisposed)MessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if(!IsDisposed)retry=MessageBox.Show(this,ex.Message,Text,MessageBoxButtons.RetryCancel,MessageBoxIcon.Error)==DialogResult.Retry;
         } finally {
             _loading=false;
             if(!IsDisposed)_confirm.Enabled=_grid.CurrentRow?.Tag is PrintedRollBatch;
         }
+        if(retry)await LoadAsync(offset);
     }
 }

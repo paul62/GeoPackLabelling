@@ -135,7 +135,10 @@ internal sealed partial class PreviewsPanel : UserControl {
         int dpi=PrintDpi;
         if(_loading||image is null||dpi==0)return;
         _loading=true;UpdateMode();
-        try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,dpi,_filesStop.Token);}
+        try {
+            var error=await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,dpi,_filesStop.Token);
+            if(!IsDisposed&&error is not null)_notes.Text=error;
+        }
         finally{if(!IsDisposed){_loading=false;UpdateMode();}}
     }
     public void SetOnline(bool online) {

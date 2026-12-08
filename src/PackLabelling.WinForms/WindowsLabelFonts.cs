@@ -15,20 +15,14 @@ internal static class WindowsLabelFonts {
     private const string RegistryPath=@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
     private static readonly string[] Extensions=[".ttf",".otf",".ttc",".otc"];
 
-    internal static async Task InstallForTemplateAsync(Control owner,byte[] mxl,LabelProfile profile) {
+    internal static async Task<string?> InstallForTemplateAsync(Control owner,byte[] mxl,LabelProfile profile) {
         try {
             var required=await Task.Run(()=>RequiredFonts(MxlDocument.Load(mxl),profile));
             var missing=await Task.Run(()=>MxlFontResolver.MissingForService(required));
-            if(owner.IsDisposed)return;
-            if(missing.Length==0) {
-                MessageBox.Show(owner,"Все шрифты макета доступны службе.","Шрифты",MessageBoxButtons.OK,MessageBoxIcon.Information);
-                return;
-            }
+            if(owner.IsDisposed)return null;
+            if(missing.Length==0)return "Все шрифты макета доступны службе.";
 
-            if(WindowsRegistrySettings.IsAdministrator) {
-                Install(owner,missing);
-                return;
-            }
+            if(WindowsRegistrySettings.IsAdministrator)return Install(owner,missing);
 
             string argument=Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(missing));
             if(argument.Length>MaxArgumentLength)throw new InvalidOperationException("Откройте редактор макетов от имени администратора.");
@@ -39,8 +33,9 @@ internal static class WindowsLabelFonts {
             start.ArgumentList.Add(argument);
             using var process=Process.Start(start)??throw new InvalidOperationException("Установка шрифтов не запустилась.");
             await process.WaitForExitAsync();
-        } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) { }
-        catch(Exception ex){if(!owner.IsDisposed)ShowError(owner,ex);}
+            return process.ExitCode==0?null:"Не все шрифты установлены. Проверьте файлы и повторите установку.";
+        } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) {return null;}
+        catch(Exception ex){return ex.Message;}
     }
 
     internal static void RunElevated(string argument) {
@@ -51,8 +46,9 @@ internal static class WindowsLabelFonts {
             if(fonts is not {Length:>0 and <=128}||
                 fonts.Any(font=>font is null||string.IsNullOrWhiteSpace(font.Family)||font.Family.Length>128||font.Family.Any(char.IsControl)))
                 throw new InvalidDataException("Список шрифтов макета повреждён.");
-            Install(null,MxlFontResolver.MissingForService(fonts));
-        } catch(Exception ex){ShowError(null,ex);}
+            string? error=Install(null,MxlFontResolver.MissingForService(fonts));
+            if(error is not null)throw new IOException(error);
+        } catch(Exception ex){Console.Error.WriteLine(ex.Message);Environment.ExitCode=1;}
     }
 
     private static MxlFont[] RequiredFonts(MxlDocument document,LabelProfile profile) {
@@ -64,11 +60,11 @@ internal static class WindowsLabelFonts {
             .Select(cell=>document.Fonts[(int)document.CellValue(cell,0)]).Distinct().ToArray();
     }
 
-    private static void Install(IWin32Window? owner,MxlFont[] missing) {
+    private static string? Install(IWin32Window? owner,MxlFont[] missing) {
         WindowsRegistrySettings.RequireAdministrator();
-        if(missing.Length==0)return;
+        if(missing.Length==0)return null;
         if(MessageBox.Show(owner,"Недостающие шрифты:\r\n"+List(missing),"Установить шрифты для всех пользователей?",
-            MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+            MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return null;
 
         string bundled=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Fonts"));
         using var resolver=new MxlFontResolver(files:()=>[],system:_=>null);
@@ -106,13 +102,9 @@ internal static class WindowsLabelFonts {
         }
 
         if(installed>0)_=SendMessageTimeoutW(new IntPtr(0xffff),0x001d,UIntPtr.Zero,IntPtr.Zero,2,1000,out _);
-        if(remaining.Count==0) {
-            MessageBox.Show(owner,"Шрифты установлены.","Шрифты",MessageBoxButtons.OK,MessageBoxIcon.Information);
-        } else {
-            string details=errors.Count==0?"":"\r\n\r\n"+string.Join("\r\n",errors.Take(4));
-            MessageBox.Show(owner,"По-прежнему отсутствуют:\r\n"+List(remaining)+details,
-                "Шрифты",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-        }
+        if(remaining.Count==0)return null;
+        string details=errors.Count==0?"":"\r\n"+string.Join("\r\n",errors.Take(4));
+        return "Отсутствуют шрифты: "+List(remaining)+details;
     }
 
     private static bool IsLocalFont(string path) {
@@ -157,8 +149,6 @@ internal static class WindowsLabelFonts {
     }
 
     private static string List(IEnumerable<MxlFont> fonts)=>string.Join("\r\n",fonts.Select(MxlFontResolver.Describe).Distinct().Take(20));
-    private static void ShowError(IWin32Window? owner,Exception ex)=>
-        MessageBox.Show(owner,ex.Message,"Установка шрифтов",MessageBoxButtons.OK,MessageBoxIcon.Error);
 
     [DllImport("gdi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     private static extern int AddFontResourceW(string path);

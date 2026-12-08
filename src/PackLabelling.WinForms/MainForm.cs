@@ -37,7 +37,6 @@ internal sealed partial class MainForm : Form {
     private PlcExchangeForm? _plcExchangeForm;
     private PlcDbForm? _plcDbForm;
     private readonly Dictionary<MarkerId,(ProductData Product,DateTimeOffset? ArticleRevision,bool Manual,LabelPreviewImage? Image,string? Error)> _selectedTemplates=[];
-    private readonly Dictionary<string,string> _operatorProblems=[];
     private ApplicatorJournalForm? _applicatorJournalForm;
     private readonly ServiceEquipmentCard[] _serviceCards;
     private PreviewsPanel? _openPreview;
@@ -45,8 +44,7 @@ internal sealed partial class MainForm : Form {
     private bool _showBatches;
     private bool _returnToMarkingAfterBatch;
     private PrintHistoryRow[] _history=[];
-    private readonly Queue<(string Message,MessageBoxIcon Icon)> _notices=new();
-    private bool _noticeScheduled;
+    private (string Message,DateTimeOffset Until)? _commandStatus;
     private readonly System.Windows.Forms.Timer _clock=new(){Interval=50};
     private bool _cpuAlarmDimmed;
     private Label _historyHeading => _historyPage.HistoryHeading;
@@ -127,7 +125,7 @@ internal sealed partial class MainForm : Form {
             var card=_serviceCards[i];
             card.OutputRequested=(plc,output,active)=>SendAsync(CommandKind.SetServiceOutput,plcId:plc,outputName:output,outputState:active);
             var marker=(MarkerId)i;
-            card.ResetRequested=()=>SendAsync(CommandKind.Reset,marker);
+            card.ResetRequested=()=>ResetServiceApplicatorAsync(marker);
         }
         _historyGrid.CellValueNeeded+=(_,e)=>{
             if(e.RowIndex<0||e.RowIndex>=_history.Length)return;
@@ -170,11 +168,9 @@ internal sealed partial class MainForm : Form {
         _retryApplication.Click+=async(_,_)=>{var pending=_snapshot?.RollRecoveries?.FirstOrDefault();if(pending is not null)await SendAsync(CommandKind.RetryApplication,jobId:pending.JobId);};
         _manualApplied.Click+=async(_,_)=>{
             var recovery=_snapshot?.RollRecoveries?.FirstOrDefault();
-            if(recovery is null)return;
-            if(MessageBox.Show(this,"Этикетка наклеена?","Ручное нанесение",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            await SendAsync(CommandKind.ConfirmManualRollApplied,jobId:recovery.JobId);
+            if(recovery is not null)await SendAsync(CommandKind.ConfirmManualRollApplied,jobId:recovery.JobId);
         };
+        _syncError.Click+=(_,_)=>{if(_snapshot?.RollRecoveries is {Length:>0})SetTab(0);};
         _grid.CellValueNeeded+=(_,e)=>{if(e.RowIndex>=_rows.Length)return;var r=_rows[e.RowIndex];
             e.Value=e.ColumnIndex switch{0=>r.Time.ToLocalTime().ToString("HH:mm:ss"),1=>r.Zone,2=>r.Message,3=>r.State,_=>""};};
         for(int i=0;i<_tabs.Length;i++){int index=i;_tabs[i].Click+=async(_,_)=>await OpenTabAsync(index);}
@@ -212,7 +208,10 @@ internal sealed partial class MainForm : Form {
             _clockDisplay.Text=DateTime.Now.ToString("dd.MM.yyyy  HH:mm:ss");
             _clock.Start();Render();
             if(openSettings)await OpenTabAsync(SettingsTab);
-            if(serviceAction||startService){await StartOrRestartServiceAsync(pipeName,standalone:true,startOnly:startService);Close();}
+            if(serviceAction||startService) {
+                if(await StartOrRestartServiceAsync(pipeName,startOnly:startService))Close();
+                else SetTab(ServiceTab);
+            }
         };
         _ready=true;
         _responsiveLayout.Start(
@@ -322,7 +321,7 @@ internal sealed partial class MainForm : Form {
             start.ArgumentList.Add("--open-settings");
             if(Process.Start(start) is not null)Close();
         } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) { }
-        catch(Exception ex){ShowNotice(ex.Message,MessageBoxIcon.Error);}
+        catch(Exception ex){ShowNotice(ex.Message);}
     }
     private async Task OpenTabAsync(int index) {
         SetTab(index);
@@ -359,9 +358,9 @@ internal sealed partial class MainForm : Form {
                 _selectedTemplates.Remove(marker);
                 Render();
             } else if(view.Preview is {} image&&image.Info.Marker==marker)ShowImage(image);
-            else ShowNotice("Нет изображения макета.",MessageBoxIcon.Information);
+            else ShowNotice("Нет изображения макета.");
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
-        catch(Exception ex){ShowNotice(ex.Message,MessageBoxIcon.Warning);}
+        catch(Exception ex){ShowNotice(ex.Message);}
         finally {_openingTemplate=false;}
     }
     private bool ServiceIsRunning() {
@@ -382,7 +381,7 @@ internal sealed partial class MainForm : Form {
         try {await StartOrRestartServiceAsync(pipeName,startOnly:true);}
         finally {_serviceStarting=false;Render();}
     }
-    private async Task StartOrRestartServiceAsync(string pipeName,bool standalone=false,bool startOnly=false) {
+    private async Task<bool> StartOrRestartServiceAsync(string pipeName,bool startOnly=false) {
         try {
             if(!_client.IsFormTest&&!WindowsRegistrySettings.IsAdministrator) {
                 var start=new ProcessStartInfo(Environment.ProcessPath??throw new InvalidOperationException("Не найден путь программы.")){
@@ -392,13 +391,14 @@ internal sealed partial class MainForm : Form {
                 start.ArgumentList.Add("--pipe");
                 start.ArgumentList.Add(pipeName);
                 using var process=Process.Start(start);
-                return;
+                return true;
             }
             await _settings.StartOrRestartServiceAsync(startOnly:startOnly);
-        } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) {}
+            return true;
+        } catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223) {return false;}
         catch(Exception ex) when(!_stop.IsCancellationRequested) {
-            if(standalone)MessageBox.Show(this,ex.Message,"Служба PackLabelling",MessageBoxButtons.OK,MessageBoxIcon.Error);
-            else ShowNotice(ex.Message,MessageBoxIcon.Error);
+            ShowNotice(ex.Message);
+            return false;
         }
     }
     private void UpdateJournalVisibility() {
@@ -407,33 +407,10 @@ internal sealed partial class MainForm : Form {
         _rollRecoveryPanel.Visible=recovery;
         _journalTitle.Visible=_grid.Visible=!recovery;
     }
-    private void ShowNotice(string message,MessageBoxIcon icon) {
+    private void ShowNotice(string message) {
         if(IsDisposed||Disposing||_stop.IsCancellationRequested||string.IsNullOrWhiteSpace(message))return;
-        var notice=(message,icon);
-        if(!_notices.Contains(notice))_notices.Enqueue(notice);
-        ScheduleNotice();
-    }
-    private void ScheduleNotice() {
-        if(_noticeScheduled||_batchChecking||_notices.Count==0||!IsHandleCreated||IsDisposed||Disposing||_stop.IsCancellationRequested)return;
-        _noticeScheduled=true;
-        BeginInvoke(new Action(()=>{
-            try {
-                if(IsDisposed||Disposing||_stop.IsCancellationRequested)return;
-                var notice=_notices.Peek();
-                string title=notice.Icon switch {
-                    MessageBoxIcon.Error=>"Ошибка",
-                    MessageBoxIcon.Warning=>"Предупреждение",
-                    _=>"Сообщение"
-                };
-                MessageBox.Show(this,notice.Message,title,MessageBoxButtons.OK,notice.Icon);
-            } finally {
-                _notices.Dequeue();
-                _noticeScheduled=false;
-                if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested) {
-                    ScheduleNotice();
-                }
-            }
-        }));
+        _commandStatus=(message,DateTimeOffset.UtcNow.AddSeconds(15));
+        UpdateStatusBar(_online&&_snapshotRevision>=0?_snapshot:null);
     }
     private void UpdateHistoryButton()=>_historyOpen.Enabled=_online&&!_historyLoading&&_historyGrid.CurrentCell is {} cell&&cell.RowIndex<_history.Length;
     private async Task OpenHistoryPreviewAsync() {
@@ -444,7 +421,7 @@ internal sealed partial class MainForm : Form {
             if(!IsDisposed&&_selectedTab==ProductionTab&&!_showBatches)ShowImage(image);
         }
         catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
-        catch(Exception ex){if(!IsDisposed)ShowNotice(ex.Message,MessageBoxIcon.Error);}
+        catch(Exception ex){if(!IsDisposed)ShowNotice(ex.Message);}
         finally{if(!IsDisposed){_historyLoading=false;UpdateHistoryButton();}}
     }
     private void OnUi(Action action) {
@@ -561,8 +538,8 @@ internal sealed partial class MainForm : Form {
         var pending=s?.RollRecoveries?.FirstOrDefault();
         UpdateJournalVisibility();
         if(pending is not null) {
-            _rollRecoveryTitle.Text=DisplayNames.Marker(pending.Marker)+" · ОШИБКА НАНЕСЕНИЯ";
-            _rollRecoveryMessage.Text=$"Изделие № {pending.UnitNumber}";
+            _rollRecoveryTitle.Text=DisplayNames.Marker(pending.Marker)+" · ОШИБКА ЦИКЛА";
+            _rollRecoveryMessage.Text=$"Изделие № {pending.UnitNumber}. Повторить цикл или этикетка наклеена вручную?";
             _recoveryHints.SetToolTip(_rollRecoveryMessage,$"Попыток: {pending.Attempts} · QR: {pending.QrCode}");
 
             _manualApplied.Enabled=_online&&!_sending&&s?.DatabaseConnected==true&&s.Configuration?.Blocked!=true&&
@@ -575,7 +552,6 @@ internal sealed partial class MainForm : Form {
         UpdateMarkingCheckBox(_palletSide1Disabled,MarkerId.PalletSide1,s);
         UpdateMarkingCheckBox(_palletSide2Disabled,MarkerId.PalletSide2,s);
         UpdateEknAlert(s);
-        ShowOperatorProblems(s);
         foreach(var marker in _markers) {
             var id=Array.IndexOf(_markers,marker) switch{0=>MarkerId.Roll,1=>MarkerId.PalletSide1,_=>MarkerId.PalletSide2};
             var role=id switch{MarkerId.Roll=>PlcRole.RollApplicator,MarkerId.PalletSide1=>PlcRole.PalletSide1Applicator,_=>PlcRole.PalletSide2Applicator};
@@ -600,15 +576,11 @@ internal sealed partial class MainForm : Form {
         _productName.Text=s.Product.Name;_productValues[0].Text=string.IsNullOrWhiteSpace(s.Product.Code)?"—":s.Product.Code;_productValues[1].Text=s.Product.Batch;_productValues[2].Text=string.IsNullOrWhiteSpace(s.Product.Code)?"—":s.Product.BatchDate.ToString("dd.MM.yyyy");
         _rollValues[0].Text=s.Roll?.Number??"—";_rollValues[1].Text=s.Roll is null||s.Roll.LengthMetres<=0?"—":$"{s.Roll.LengthMetres:0.###}";
         _palletValues[0].Text=s.Pallet?.Number??"—";_palletValues[1].Text=s.Pallet is null||s.Pallet.RollCount<=0?"—":s.Pallet.RollCount.ToString();
-        RenderPreview(_rollPreview,s,MarkerId.Roll,s.Roll);
-        var side=s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2;
-        if(s.Pallet is {} pallet) {
-            string hash=LabelIdentity.UnitHash(pallet);
-            var latest=(s.Previews??[]).Where(p=>p.Marker!=MarkerId.Roll&&p.UnitSha256==hash).MaxBy(p=>p.CreatedUtc);
-            if(latest is not null)side=latest.Marker;
-        }
-        _palletPreviewMarker=side;
-        RenderPreview(_palletPreview,s,side,s.Pallet);
+        RenderPreview(_rollPreview,s,MarkerId.Roll,s.CurrentPrintPreview(UnitKind.Roll));
+        var palletPrint=s.CurrentPrintPreview(UnitKind.Pallet);
+        _palletPreviewMarker=palletPrint?.Marker??
+            (s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2);
+        RenderPreview(_palletPreview,s,_palletPreviewMarker,palletPrint);
         UpdateJournal();
         if(!_history.SequenceEqual(s.History)) {
             Guid? selected=_historyGrid.CurrentCell is {} old&&old.RowIndex<_history.Length?_history[old.RowIndex].Id:null;
@@ -625,7 +597,7 @@ internal sealed partial class MainForm : Form {
             break;
         }
     }
-    private bool CanCheckBatch()=>_online&&!_batchChecking&&!_sending&&!_noticeScheduled&&
+    private bool CanCheckBatch()=>_online&&!_batchChecking&&!_sending&&
         !IsDisposed&&!Disposing&&IsHandleCreated&&Enabled&&!_stop.IsCancellationRequested;
     private bool HasBatchRequest(BatchChangeRequest request)=>_snapshot?.BatchChanges?.Contains(request)==true;
 
@@ -633,21 +605,19 @@ internal sealed partial class MainForm : Form {
         if(!CanCheckBatch()||row is not {ProductEkn:{} ekn,BatchNumber:{} number,BatchDate:{} date})return;
         _batchChecking=true;
         _batches.ObserveBatchRequest(_snapshot?.BatchChanges is {Length:>0},true,true);
+        _batches.ShowBatchProblem(null);
         try {
-            string message=$"Выбрать партию?\n\nEKN {ekn} · партия {number} · {date:dd.MM.yyyy}";
-            if(MessageBox.Show(this,message,"Смена партии",MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||!_online)return;
             var selection=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SelectManualBatch,ProductEkn:ekn,
                 BatchNumber:number.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:date,CurrentErpBatchOnly:fromErp),_stop.Token);
             if(IsDisposed)return;
             ObserveSnapshot(selection.Snapshot);
             if(selection.Accepted)await _batches.RefreshAsync();
-            else ShowNotice(selection.Message,MessageBoxIcon.Warning);
+            else _batches.ShowBatchProblem(selection.Message);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
-        catch(Exception ex){ShowNotice(ex.Message,MessageBoxIcon.Error);}
+        catch(Exception ex){if(!IsDisposed)_batches.ShowBatchProblem(ex.Message);}
         finally {
             _batchChecking=false;
-            if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested){ScheduleNotice();Render();}
+            if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested)Render();
         }
     }
 
@@ -655,6 +625,7 @@ internal sealed partial class MainForm : Form {
         if(!CanCheckBatch()||!HasBatchRequest(request))return;
         _batchChecking=true;
         _batches.ObserveBatchRequest(true,true,true);
+        _batches.ShowBatchProblem(null);
         bool refreshBatches=_selectedTab!=ProductionTab||!_showBatches;
         try {
             if(refreshBatches) {
@@ -669,7 +640,7 @@ internal sealed partial class MainForm : Form {
             string mismatch=request.SelectedProductCode.Length>0&&request.SelectedProductCode!=request.LineProductCode?
                 $"Линия запрашивает EKN {request.LineProductCode}. Выбран EKN {request.SelectedProductCode}.\n\n":"";
             if(!lookup.Accepted||lookup.BatchProduct is not {} candidate) {
-                ShowNotice(mismatch+lookup.Message,MessageBoxIcon.Warning);
+                _batches.ShowBatchProblem(lookup.Message);
                 return;
             }
             var product=candidate.Product;
@@ -688,19 +659,19 @@ internal sealed partial class MainForm : Form {
             if(IsDisposed)return;
             ObserveSnapshot(confirmation.Snapshot);
             if(!confirmation.Accepted) {
-                ShowNotice(confirmation.Message,MessageBoxIcon.Warning);
+                _batches.ShowBatchProblem(confirmation.Message);
                 return;
             }
             if(_returnToMarkingAfterBatch&&_snapshot?.BatchChanges is not {Length:>0})
                 SetTab(0);
             else refreshBatches=true;
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) {}
-        catch(Exception ex){ShowNotice(ex.Message,MessageBoxIcon.Error);}
+        catch(Exception ex){if(!IsDisposed)_batches.ShowBatchProblem(ex.Message);}
         finally {
             if(refreshBatches&&_online&&_selectedTab==ProductionTab&&_showBatches&&!IsDisposed&&!_stop.IsCancellationRequested)
                 await _batches.RefreshAsync();
             _batchChecking=false;
-            if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested){ScheduleNotice();Render();}
+            if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested)Render();
         }
     }
     private bool ReadLocalBatch(BatchProductCandidate candidate,out string? number,out DateOnly? date) {
@@ -713,9 +684,10 @@ internal sealed partial class MainForm : Form {
     private void UpdateEknAlert(UiSnapshot? snapshot) {
         var mismatch=_online?snapshot?.BatchChanges?.FirstOrDefault(x=>x.Kind==UnitKind.Roll&&
             !string.Equals(x.LineProductCode.Trim(),x.SelectedProductCode.Trim(),StringComparison.Ordinal)):null;
-        _eknAlert.Text=mismatch is null?"":$"НАМОТЧИК · EKN не совпадает · линия {mismatch.LineProductCode} · выбран {mismatch.SelectedProductCode}";
+        var shiftProblem=_online?snapshot?.Problems?.FirstOrDefault(p=>p.Id.StartsWith("batch-shift/",StringComparison.Ordinal)):null;
+        _eknAlert.Text=mismatch is null?shiftProblem?.Message??"":$"НАМОТЧИК · EKN не совпадает · линия {mismatch.LineProductCode} · выбран {mismatch.SelectedProductCode}";
         _deviceNotes.SetToolTip(_eknAlert,_eknAlert.Text);
-        bool visible=mismatch is not null;
+        bool visible=_eknAlert.Text.Length>0;
         if(_eknAlert.Visible!=visible&&_selectedTab==0){_eknAlert.Visible=visible;PerformLayout();}
         else if(_selectedTab!=0)_eknAlert.Visible=visible;
     }
@@ -740,7 +712,7 @@ internal sealed partial class MainForm : Form {
             bool canWrite=_online&&!_sending&&s.Marking?.IsEnabled(marker)==false&&plc?.CanCommand==true&&
                 io?.ServiceModeActive==true&&idle&&s.Configuration?.Blocked!=true;
             _serviceCards[i].SetView(plc,io,_online,canWrite,s.Marking?.IsEnabled(marker)==false,
-                canReset:!_sending&&s.Configuration?.Blocked!=true);
+                canReset:s.Configuration?.Blocked!=true);
             _serviceCards[i].SetAlarm(s.ApplicatorAlarms?.FirstOrDefault(a=>a.Marker==(MarkerId)i),_online);
         }
     }
@@ -765,7 +737,15 @@ internal sealed partial class MainForm : Form {
         bool simulation=current?.Simulation==true;
         var sync=current?.Databases;
         bool failed=!simulation&&!string.IsNullOrWhiteSpace(sync?.Error);
-        _syncError.Visible=failed;
+        if(_commandStatus is {} status&&status.Until<=DateTimeOffset.UtcNow)_commandStatus=null;
+        bool recovery=current?.RollRecoveries is {Length:>0};
+        string? statusText=_commandStatus?.Message??(recovery?"Ошибка цикла. Выберите действие.":null)
+            ??current?.Problems?.FirstOrDefault(problem=>problem.Id!="local-sql"&&!problem.Id.StartsWith("batch-shift/",StringComparison.Ordinal))?.Message
+            ??(failed?"Ошибка синхронизации с 1С":null);
+        _syncError.Text=statusText??"";
+        _syncError.Cursor=recovery?Cursors.Hand:Cursors.Default;
+        _syncError.Visible=statusText is not null;
+        _deviceNotes.SetToolTip(_syncError,statusText);
         if(current is null||simulation) {
             string state=simulation?"имитация":"нет данных";
             local.ShowState("Локальная база: "+state,Theme.Muted);
@@ -788,10 +768,9 @@ internal sealed partial class MainForm : Form {
     private void UpdateExchangeAge() {
         if(_snapshot is {} snapshot)UpdateService(snapshot);
     }
-    private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,UnitData? unit) {
+    private void RenderPreview(LabelPreview control,UiSnapshot snapshot,MarkerId marker,LabelPreviewInfo? info) {
         if(!_online){_selectedTemplates.Clear();control.ShowPreview(null);return;}
-        var info=(snapshot.Previews??[]).SingleOrDefault(p=>p.Marker==marker);
-        if(unit is not null&&unit.Product==snapshot.Product&&info?.UnitSha256==LabelIdentity.UnitHash(unit)) {
+        if(info is not null) {
             var image=_client.CachedPreview(info.JobId);
             control.ShowPreview(image,image is null?"Загрузка этикетки…":null);return;
         }
@@ -819,13 +798,6 @@ internal sealed partial class MainForm : Form {
         _selectedTemplates[marker]=(product,articleRevision,manual,image,error);
         Render();
     }
-    private void ShowOperatorProblems(UiSnapshot? snapshot) {
-        if(!_online||_snapshotRevision<0||snapshot?.Problems is not {} problems)return;
-        foreach(string id in _operatorProblems.Keys.Where(k=>!problems.Any(p=>p.Id==k)).ToArray())_operatorProblems.Remove(id);
-        var changed=problems.Where(p=>_operatorProblems.GetValueOrDefault(p.Id)!=p.Message).ToArray();
-        foreach(var problem in changed)_operatorProblems[problem.Id]=problem.Message;
-        if(changed.Length>0)ShowNotice(string.Join(Environment.NewLine,changed.Select(p=>p.Message).Distinct()),MessageBoxIcon.Error);
-    }
     private void UpdateJournal() {
         if(_snapshot is null)return;long latest=_snapshot.Journal.FirstOrDefault()?.Id??0;if(latest==_journalVersion)return;
         _journalVersion=latest;_rows=_snapshot.Journal;int scroll=Math.Max(0,_grid.FirstDisplayedScrollingRowIndex);_grid.RowCount=_rows.Length;
@@ -838,17 +810,26 @@ internal sealed partial class MainForm : Form {
         if (dialog.ShowDialog(this) == DialogResult.OK)
             await SendAsync(kind, id, manualUnitNumber: dialog.UnitNumber);
     }
+    private async Task ResetServiceApplicatorAsync(MarkerId marker) {
+        try {
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.Reset,marker),_stop.Token);
+            if(IsDisposed)return;
+            ObserveSnapshot(reply.Snapshot);
+            if(!reply.Accepted)ShowNotice(reply.Message);
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception) {if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Нет ответа на сброс.");}
+    }
     private async Task SendAsync(CommandKind kind,MarkerId? marker=null,string? productCode=null,UnitKind? unitKind=null,bool? enabled=null,string? plcId=null,string? outputName=null,bool? outputState=null,Guid? jobId=null,string? manualUnitNumber=null) {
-        if(!_online) {if(kind is CommandKind.Reset or CommandKind.Print or CommandKind.PrintAndApply)ShowNotice("Нет связи со службой оборудования.",MessageBoxIcon.Error);return;}
-        if(_sending) {if(kind==CommandKind.Reset)ShowNotice("Выполняется предыдущая команда. Повторите сброс после её завершения.",MessageBoxIcon.Warning);return;}
+        if(!_online) {if(kind is CommandKind.Reset or CommandKind.Print or CommandKind.PrintAndApply)ShowNotice("Нет связи со службой оборудования.");return;}
+        if(_sending) {if(kind==CommandKind.Reset)ShowNotice("Выполняется предыдущая команда. Повторите сброс после её завершения.");return;}
         _sending=true;Render();
         try {var reply=await _client.SendAsync(new(Guid.NewGuid(),kind,marker,productCode,UnitKind:unitKind,Enabled:enabled,PlcId:plcId,OutputName:outputName,OutputState:outputState,JobId:jobId,ManualUnitNumber:manualUnitNumber),_stop.Token);
             if(!IsDisposed) {
                 ObserveSnapshot(reply.Snapshot);
-                if(!reply.Accepted)ShowNotice(reply.Message,MessageBoxIcon.Error);
+                if(!reply.Accepted)ShowNotice(reply.Message);
             }}
         catch(OperationCanceledException) when(_stop.IsCancellationRequested){ }
-        catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)ShowNotice("Связь со службой прервана. Проверьте журнал перед повтором команды.",MessageBoxIcon.Error);}
+        catch(Exception){if(!_stop.IsCancellationRequested&&!IsDisposed)ShowNotice("Связь со службой прервана. Проверьте журнал перед повтором команды.");}
         finally{if(!IsDisposed){_sending=false;Render();}}
     }
     private void ObserveSnapshot(UiSnapshot snapshot) {
@@ -861,9 +842,9 @@ internal sealed partial class MainForm : Form {
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SetMarking,Marker:marker,UnitKind:marker==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet,Enabled:enabled),_stop.Token);
             if(IsDisposed)return;ObserveSnapshot(reply.Snapshot);
-            if(!reply.Accepted)ShowNotice((enabled?"Маркировка не включена: ":"Маркировка не отключена: ")+reply.Message,MessageBoxIcon.Error);
+            if(!reply.Accepted)ShowNotice((enabled?"Маркировка не включена: ":"Маркировка не отключена: ")+reply.Message);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
-          catch(Exception){if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Переключение не подтверждено: нет ответа службы. Проверьте состояние и журнал перед повтором.",MessageBoxIcon.Error);}
+          catch(Exception){if(!IsDisposed&&!_stop.IsCancellationRequested)ShowNotice("Переключение не подтверждено: нет ответа службы. Проверьте состояние и журнал перед повтором.");}
         finally {
             if(!IsDisposed){box.EndChange(_snapshot?.Marking?.IsEnabled(marker)!=false,_snapshot?.Marking?.IsDisablePending(marker)==true);Render();}
         }
@@ -969,6 +950,7 @@ internal sealed partial class MainForm : Form {
         LineStatusCard.CheckRequestDisplay();
         SignalLamp.CheckStates();
         await CheckMarkingSwitchesAsync();
+        await CheckRollPrintPreviewAsync();
         LabelPreview.CheckReducedBorders(screenshot+".thin-borders");
         int windows=Application.OpenForms.Count;
         try {
@@ -1040,6 +1022,16 @@ internal sealed partial class MainForm : Form {
             await ChangeMarkingAsync(pair.Item1,pair.Item2);
             if(pair.Item2.Checked!=checkedBefore||pair.Item2.Pending)throw new InvalidOperationException("A marking checkbox could not switch back.");
         }
+    }
+    private async Task CheckRollPrintPreviewAsync() {
+        if(!_client.IsFormTest||_snapshot is null)return;
+        var previous=_snapshot.CurrentPrintPreview(UnitKind.Roll)?.JobId;
+        await MarkerCommandAsync(MarkerId.Roll,CommandKind.Print);
+        var current=_snapshot?.CurrentPrintPreview(UnitKind.Roll);
+        if(current is null||current.JobId==previous)throw new InvalidOperationException("Manual printing did not publish a new roll preview.");
+        await _client.GetPreviewAsync(current.JobId,_stop.Token);
+        if(_rollPreview.Preview is not {Png:{} png} image||image.Info.JobId!=current.JobId||LabelIdentity.Hash(png)!=current.PngSha256)
+            throw new InvalidOperationException("The roll panel did not display the archived manual print.");
     }
     protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_deviceNotes.Dispose();_stop.Cancel();_clock.Stop();_client?.Dispose();base.OnFormClosed(e);}
     protected override void Dispose(bool disposing){if(disposing){_labelActions.Dispose();_localDatabaseActions.Dispose();_clock.Dispose();_stop.Cancel();_client?.Dispose();}base.Dispose(disposing);if(disposing)_applicationIcon?.Dispose();}

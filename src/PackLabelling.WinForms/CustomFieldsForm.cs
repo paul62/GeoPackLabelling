@@ -7,7 +7,10 @@ internal sealed partial class CustomFieldsForm:Form {
 
         _editor.LoadDefinitions(definitions,data);
         _cancel.Click+=(_,_)=>Close();
-        _apply.Click+=(_,_)=>{try{_editor.ValidateDefinitions();Applied=new(_editor.Definitions,StringComparer.Ordinal);}catch(Exception ex){MessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Error);}};
+        _apply.Click+=(_,_)=>{
+            try {_editor.ValidateDefinitions();Applied=new(_editor.Definitions,StringComparer.Ordinal);}
+            catch(Exception ex){DialogResult=DialogResult.None;Text=ex.Message;}
+        };
     }
     internal void CheckEditing(){_editor.CheckEditing();foreach(var size in new[]{new Size(900,650),new Size(1100,760)}){ClientSize=size;PerformLayout();LayoutAudit.Check(Controls[0]);}}
 }

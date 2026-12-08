@@ -49,7 +49,14 @@ internal sealed partial class ArticleLabelsForm : Form {
     private async Task PrintAsync(EquipmentClient client,LabelPreview view) {
         if(_printing||view.Preview is not {} label)return;
         _printing=true;_printRoll.Enabled=_printPallet.Enabled=false;
-        try {await ConfiguredPreviewPrinting.PrintAsync(this,client,label,label.Info.Dpi,_stop.Token);}
+        try {
+            var error=await ConfiguredPreviewPrinting.PrintAsync(this,client,label,label.Info.Dpi,_stop.Token);
+            if(!IsDisposed) {
+                var heading=view==_roll?_rollTitle:_palletTitle;
+                heading.Text=error??(view==_roll?"РУЛОН":"ПОДДОН");
+                heading.ForeColor=error is null?Theme.Ink:Theme.Red;
+            }
+        }
         finally {
             _printing=false;
             if(!IsDisposed){_printRoll.Enabled=_roll.Preview is not null;_printPallet.Enabled=_pallet.Preview is not null;}

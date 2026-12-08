@@ -11,6 +11,7 @@ internal sealed partial class BatchesPanel : UserControl {
     private readonly System.Windows.Forms.Timer _erpTimer=new(){Interval=10000};
     private int _offset;
     private bool _loading;
+    private bool _deleting;
     private bool _readingErp;
     private bool _batchActionVisible;
     private bool _manualSelectionAvailable;
@@ -27,6 +28,7 @@ internal sealed partial class BatchesPanel : UserControl {
         _next.Click+=async(_,_)=>await LoadAsync(_offset+PageSize);
         _refresh.Click+=async(_,_)=>await Task.WhenAll(RefreshAsync(),RefreshErpAsync());
         _add.Click+=(_,_)=>AddBatch();
+        _delete.Click+=async(_,_)=>await DeleteBatchAsync();
         _checkBatch.Click+=async(_,_)=>{if(BatchCheckRequested is {} check)await check();};
         _chooseErp.Click+=async(_,_)=>await SelectAsync(CurrentErpRow,true);
         _chooseLocal.Click+=async(_,_)=>await SelectAsync(SelectedLocalRow,false);
@@ -40,12 +42,13 @@ internal sealed partial class BatchesPanel : UserControl {
             (_checkBatch, new Rectangle(816, 17, 272, 44)),
             (_chooseErp, new Rectangle(616, 17, 192, 44)),
             (_grid, new Rectangle(0, 86, 1100, 504)),
-            (_previous, new Rectangle(0, 598, 156, 44)),
-            (_next, new Rectangle(164, 598, 156, 44)),
-            (_status, new Rectangle(328, 598, 214, 44)),
-            (_chooseLocal, new Rectangle(550, 598, 156, 44)),
-            (_add, new Rectangle(714, 598, 222, 44)),
-            (_refresh, new Rectangle(944, 598, 156, 44)));
+            (_previous, new Rectangle(0, 598, 132, 44)),
+            (_next, new Rectangle(140, 598, 132, 44)),
+            (_status, new Rectangle(280, 598, 204, 44)),
+            (_chooseLocal, new Rectangle(492, 598, 132, 44)),
+            (_add, new Rectangle(632, 598, 188, 44)),
+            (_delete, new Rectangle(828, 598, 132, 44)),
+            (_refresh, new Rectangle(968, 598, 132, 44)));
         PerformLayout();
     }
 
@@ -53,10 +56,10 @@ internal sealed partial class BatchesPanel : UserControl {
         base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         const int gap=8,buttonHeight=44;
         const int erpHeight=78;
-        int buttonWidth=Math.Clamp((ClientSize.Width-5*gap)/6,1,156);
+        int buttonWidth=Math.Clamp((ClientSize.Width-6*gap-56)/7,1,156);
         int footerTop=ClientSize.Height-buttonHeight-gap;
         int nextLeft=buttonWidth+gap,refreshLeft=ClientSize.Width-buttonWidth;
-        int addWidth=Math.Min(222,Math.Max(buttonWidth,ClientSize.Width/4)),addLeft=refreshLeft-addWidth-gap;
+        int deleteLeft=refreshLeft-buttonWidth-gap,addWidth=buttonWidth+56,addLeft=deleteLeft-addWidth-gap;
         int statusLeft=nextLeft+buttonWidth+gap,chooseLeft=addLeft-buttonWidth-gap;
         _responsiveLayout.SetBounds(_erp, 0,0,ClientSize.Width,erpHeight);
         int checkLeft=ClientSize.Width-284;
@@ -72,6 +75,7 @@ internal sealed partial class BatchesPanel : UserControl {
         _responsiveLayout.SetBounds(_status, statusLeft,footerTop,Math.Max(1,chooseLeft-statusLeft-gap),buttonHeight);
         _responsiveLayout.SetBounds(_chooseLocal,chooseLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_add, addLeft,footerTop,addWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_delete, deleteLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_refresh, refreshLeft,footerTop,buttonWidth,buttonHeight);
     }
     internal void ObserveBatchRequest(bool available,bool busy,bool canSelect) {
@@ -87,12 +91,17 @@ internal sealed partial class BatchesPanel : UserControl {
     private BatchTableRow? CurrentErpRow=>_currentErpBatch is {} batch&&int.TryParse(batch.Batch,out int number)?
         new(batch.Code,batch.Code,number,batch.BatchDate,false):null;
     private static bool CanSelect(BatchTableRow? row)=>row is {ProductEkn.Length:>0,BatchNumber:>0,BatchDate:{} date}&&date!=DateOnly.MinValue;
+    internal void ShowBatchProblem(string? message) {
+        _erpTitle.Text=string.IsNullOrWhiteSpace(message)?"Текущая партия в 1С":message;
+        _erpTitle.ForeColor=string.IsNullOrWhiteSpace(message)?Theme.Ink:Theme.Red;
+    }
     private void UpdateSelectionActions() {
-        _chooseErp.Enabled=_manualSelectionAvailable&&CanSelect(CurrentErpRow);
-        _chooseLocal.Enabled=_manualSelectionAvailable&&!_loading&&CanSelect(SelectedLocalRow);
+        _chooseErp.Enabled=_manualSelectionAvailable&&!_deleting&&CanSelect(CurrentErpRow);
+        _chooseLocal.Enabled=_manualSelectionAvailable&&!_loading&&!_deleting&&CanSelect(SelectedLocalRow);
+        _delete.Enabled=_manualSelectionAvailable&&!_loading&&!_deleting&&SelectedLocalRow is {Id:>0};
     }
     private async Task SelectAsync(BatchTableRow? row,bool fromErp) {
-        if(_manualSelectionAvailable&&(fromErp||!_loading)&&row is not null&&CanSelect(row)&&BatchSelectionRequested is {} choose)
+        if(_manualSelectionAvailable&&!_deleting&&(fromErp||!_loading)&&row is not null&&CanSelect(row)&&BatchSelectionRequested is {} choose)
             await choose(row,fromErp);
     }
     internal void SetProductionActive(bool active) {
@@ -124,6 +133,20 @@ internal sealed partial class BatchesPanel : UserControl {
         using var form = new AddBatchForm(_client, _stop, _currentErpBatch, selectedEkn);
         if (form.ShowDialog(this) == DialogResult.OK)
             _ = RefreshAsync();
+    }
+    private async Task DeleteBatchAsync() {
+        if(!_delete.Enabled||SelectedLocalRow is not {Id:>0} row)return;
+        string message=$"Удалить партию {row.BatchNumber} от {row.BatchDate:dd.MM.yyyy}?\nEKN {row.ProductEkn??row.ProductCode}";
+        if(MessageBox.Show(this,message,"Удаление партии",MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        _deleting=true;UpdateSelectionActions();
+        try {
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.DeleteLocalBatch,BatchId:row.Id),_stop);
+            if(!reply.Accepted)throw new InvalidOperationException(reply.Message);
+            await RefreshAsync();
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex){if(!IsDisposed)ShowBatchProblem(ex.Message);}
+        finally{_deleting=false;if(!IsDisposed)UpdateSelectionActions();}
     }
 
     internal Task RefreshAsync()=>LoadAsync(0);

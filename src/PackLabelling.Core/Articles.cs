@@ -30,6 +30,7 @@ public interface ILocalArticleCatalog {
 public interface ILocalBatchCatalog {
     Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct);
     Task AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct);
+    Task<bool> DeleteEmptyBatchAsync(long id,CancellationToken ct);
 }
 public interface IArticleStore {
     Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct);
@@ -94,18 +95,20 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         _=article.Product();return article;
     }
     public Task<ArticleRecord> ReadCurrentBatchCandidateAsync(BatchChangeRequest request,CancellationToken ct)=>
-        ReadCurrentBatchCandidateAsync(request.LineProductCode,ct);
-    private async Task<ArticleRecord> ReadCurrentBatchCandidateAsync(string ekn,CancellationToken ct) {
+        ReadCurrentBatchCandidateAsync(request.LineProductCode,ct,matchLine:true);
+    private async Task<ArticleRecord> ReadCurrentBatchCandidateAsync(string ekn,CancellationToken ct,bool matchLine=false) {
         const string change="Создайте или смените партию в 1С.";
-        var source=options.ErpArticles.Enabled?remote as ICurrentErpArticleSource:null;
-        if(source is null)throw new InvalidOperationException("Источник 1С не настроен.");
-        var article=await source.ReadCurrentArticleAsync(ct);
+        if(!options.ErpArticles.Enabled)throw new ErpUnavailableException("Источник 1С не настроен.");
+        var article=matchLine?await remote.ReadArticleAsync(ekn,ct):
+            await (remote as ICurrentErpArticleSource??throw new InvalidOperationException("Источник 1С не настроен.")).ReadCurrentArticleAsync(ct);
         if(article is null||article.Ekn!=ekn||article.Batch() is not {Number:>0} batch)
-            throw new InvalidOperationException(change);
-        if(article.BatchTimeLocal is not {} timestamp||DateOnly.FromDateTime(timestamp)!=batch.Date)
-            throw new InvalidOperationException("В 1С нет времени партии. "+change);
+            throw new InvalidOperationException($"EKN {ekn}. {change}");
         var policy=options.BatchPolicy;
-        if(policy.ShiftAtLocal(timestamp).Key!=policy.Shift(state.Clock.GetUtcNow()).Key)
+        var shift=policy.Shift(state.Clock.GetUtcNow());
+        bool matchesShift=article.BatchTimeLocal is {} timestamp
+            ?DateOnly.FromDateTime(timestamp)==batch.Date&&policy.ShiftAtLocal(timestamp).Key==shift.Key
+            :batch.Date==DateOnly.FromDateTime(shift.StartLocal);
+        if(!matchesShift)
             throw new InvalidOperationException("Партия вне смены. "+change);
         var previous=await local.ReadArticleAsync(ekn,ct);
         return previous is null?article:article with{LocalFields=previous.LocalFields};
@@ -160,7 +163,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(!cached.Fields.Remove("ProductCode").SequenceEqual(article.Fields.Remove("ProductCode")))throw new InvalidDataException("Данные артикула изменились во время сохранения. Повторите поиск.");
         return cached;
     }
-    public void ClearSelectedArticle()=>_selected=null;
+    public void ClearSelectedArticle(){_selected=null;state.Batches?.ClearSelection();}
     public async Task RefreshSelectedTemplatesAsync(string code,CancellationToken ct) {
         if(_selected?.Code!=code)return;
         var saved=await local.ReadArticleAsync(code,ct);
@@ -208,11 +211,11 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(DateTimeOffset.UtcNow-article.CachedUtc>TimeSpan.FromHours(options.CacheMaxAgeHours))
             throw new ReferenceDataUnavailableException("Сохранённый артикул устарел. Требуется обновление из 1С: "+article.Code);
     }
-    public async Task TryRestoreConfirmedProductAsync(string code,CancellationToken ct) {
+    public async Task TryRestoreConfirmedProductAsync(string? code,CancellationToken ct) {
         var batches=state.Batches;
-        if(batches is null||!ValidEkn(code)||!state.NeedsConfirmedProductRestore(code))return;
+        if(batches is null||code is not null&&(!ValidEkn(code)||!state.NeedsConfirmedProductRestore(code)))return;
         var original=local is IArticleBatchStore history?await history.ReadActiveArticleAsync(ct):null;if(original is null)return;
-        batches.ObserveHistory(original);if(original.Ekn!=code)return;
+        batches.ObserveHistory(original);if(code is not null&&original.Ekn!=code)return;
         var active=batches.ApplyStoredManualBatch(original);var stamp=batches.Read(active);
         if(stamp is null||stamp.ShiftKey!=batches.Current.Key||stamp.Product!=active.Product()||stamp.SourceHash!=BatchCoordinator.Fingerprint(active))return;
         state.TryRestoreConfirmedProduct(active.Product(),()=>SelectArticle(active,stamp.Manual,snapshot:true));

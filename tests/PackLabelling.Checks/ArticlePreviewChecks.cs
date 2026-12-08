@@ -97,6 +97,17 @@ internal static class ArticlePreviewChecks {
             var job=f.Repository.Jobs.Single();
             string qr=job.Unit.LabelFields!["УникКод"];
             Check(sent.Snapshot.Previews?.Single().JobId==job.Id,"Manual print did not publish its archived PNG.");
+            // The main form must use the job image even when the displayed article
+            // and the frozen job have different descriptions for the same EKN.
+            var status=sent.Snapshot with{Product=sent.Snapshot.Product with{Name="Текущий артикул"}};
+            var wire=JsonSerializer.Deserialize<UiSnapshot>(JsonSerializer.Serialize(status,WireJson.Options),WireJson.Options)!;
+            var mainPreview=wire.CurrentPrintPreview(UnitKind.Roll);
+            Check(mainPreview?.JobId==job.Id,"The main form fell back to the catalogue template after manual printing.");
+            var png=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Preview,JobId:mainPreview!.JobId),default);
+            using var bitmap=SkiaSharp.SKBitmap.Decode(png.Preview?.Png??throw new InvalidDataException(png.Message));
+            var qrReader=new ZXing.BarcodeReaderGeneric{Options=new ZXing.Common.DecodingOptions{PossibleFormats=[ZXing.BarcodeFormat.QR_CODE]}};
+            var visibleQr=qrReader.Decode(bitmap.Pixels.Select(p=>p.Red).ToArray(),bitmap.Width,bitmap.Height,ZXing.RGBLuminanceSource.BitmapFormat.Gray8);
+            Check(visibleQr?.Text==qr,"The archived image used on the main form had no matching QR.");
             var preview=await commands.ExecuteAsync(openPreview with{Id=Guid.NewGuid(),PreviewTemplate="roll.mxl"},default);
             Check(preview.Accepted&&preview.ArticlePreview is {Product.Batch:"41"} data&&data.Fields.GetValueOrDefault("УникКод")==qr,
                 "The preview replaced the confirmed batch or dropped the manual print QR.");
