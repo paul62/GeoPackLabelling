@@ -1,6 +1,6 @@
 ﻿DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.6
+VERSION : 4.11
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
       LayoutVersion : UDInt := UDINT#2;
@@ -19,7 +19,7 @@ END_DATA_BLOCK
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.6
+VERSION : 4.11
 "FB_LABELLER"
 BEGIN
 END_DATA_BLOCK
@@ -27,7 +27,7 @@ END_DATA_BLOCK
 // Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.6
+VERSION : 4.11
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -48,6 +48,14 @@ VERSION : 4.6
       BackValve : Bool;
       PrintPermit : Bool; // Status/optional hardwired printer permit, NOT a print trigger.
    END_VAR
+   VAR_TEMP
+      NextStatus : "UDT_LABELLER_HMI_STS";
+      NextDiag : "UDT_LABELLER_HMI_DIAG";
+      Changed : Bool;
+      ReadBase : UDInt;
+      Preparing : UDInt;
+      Committed : UDInt;
+   END_VAR
 BEGIN
    "DB_LABELLER_INSTANCE"(
       FirstScan := #FirstScan,
@@ -58,6 +66,9 @@ BEGIN
       LowerLimit := #LowerLimit,
       HMI_SET := "DB_LABELLER_S7".HMI_SET,
       HMI_CMD := "DB_LABELLER_S7".HMI_CMD,
+      HMI_STS_PREVIOUS := "DB_LABELLER_S7".HMI_STS,
+      HMI_STS => #NextStatus,
+      HMI_DIAG => #NextDiag,
       Blow => #Blow,
       Vacuum => #Vacuum,
       ForwardValve => #ForwardValve,
@@ -68,4 +79,91 @@ BEGIN
       Fault => #Fault,
       PcConnected => #PcConnected,
       PcMarkingEnabled => #PcMarkingEnabled);
+
+   #Changed :=
+      ("DB_LABELLER_S7".HMI_STS.ContractVersion <> #NextStatus.ContractVersion) OR
+      ("DB_LABELLER_S7".HMI_STS.RequestSequence <> #NextStatus.RequestSequence) OR
+      ("DB_LABELLER_S7".HMI_STS.Request <> #NextStatus.Request) OR
+      ("DB_LABELLER_S7".HMI_STS.Ready <> #NextStatus.Ready) OR
+      ("DB_LABELLER_S7".HMI_STS.LabelReady <> #NextStatus.LabelReady) OR
+      ("DB_LABELLER_S7".HMI_STS.Fault <> #NextStatus.Fault) OR
+      ("DB_LABELLER_S7".HMI_STS.UnitNumber <> #NextStatus.UnitNumber) OR
+      ("DB_LABELLER_S7".HMI_STS.PrintedSequence <> #NextStatus.PrintedSequence) OR
+      ("DB_LABELLER_S7".HMI_STS.AppliedSequence <> #NextStatus.AppliedSequence) OR
+      ("DB_LABELLER_S7".HMI_STS.ProgramRunning <> #NextStatus.ProgramRunning) OR
+      ("DB_LABELLER_S7".HMI_STS.Heartbeat <> #NextStatus.Heartbeat) OR
+      ("DB_LABELLER_S7".HMI_STS.RunEpoch <> #NextStatus.RunEpoch) OR
+      ("DB_LABELLER_S7".HMI_STS.ProductCode <> #NextStatus.ProductCode) OR
+      ("DB_LABELLER_S7".HMI_STS.ApplyRequest <> #NextStatus.ApplyRequest) OR
+      ("DB_LABELLER_S7".HMI_STS.ApplyRequestSequence <> #NextStatus.ApplyRequestSequence) OR
+      ("DB_LABELLER_S7".HMI_STS.PrintPermitSequence <> #NextStatus.PrintPermitSequence) OR
+      ("DB_LABELLER_S7".HMI_STS.CycleState <> #NextStatus.CycleState) OR
+      ("DB_LABELLER_S7".HMI_STS.FaultCode <> #NextStatus.FaultCode) OR
+      ("DB_LABELLER_S7".HMI_STS.HomePosition <> #NextStatus.HomePosition) OR
+      ("DB_LABELLER_S7".HMI_STS.PadContact <> #NextStatus.PadContact) OR
+      ("DB_LABELLER_S7".HMI_STS.LowerPosition <> #NextStatus.LowerPosition) OR
+      ("DB_LABELLER_S7".HMI_STS.PrintFinished <> #NextStatus.PrintFinished) OR
+      ("DB_LABELLER_S7".HMI_STS.LabelPresent <> #NextStatus.LabelPresent) OR
+      ("DB_LABELLER_S7".HMI_STS.Busy <> #NextStatus.Busy) OR
+      ("DB_LABELLER_S7".HMI_STS.ActiveJobSequence <> #NextStatus.ActiveJobSequence) OR
+      ("DB_LABELLER_S7".HMI_STS.MachinePermit <> #NextStatus.MachinePermit) OR
+      ("DB_LABELLER_S7".HMI_STS.ApplyPermit <> #NextStatus.ApplyPermit) OR
+      ("DB_LABELLER_S7".HMI_STS.PrinterReady <> #NextStatus.PrinterReady) OR
+      ("DB_LABELLER_S7".HMI_STS.ServiceModeActive <> #NextStatus.ServiceModeActive) OR
+      ("DB_LABELLER_S7".HMI_STS.BlowActive <> #NextStatus.BlowActive) OR
+      ("DB_LABELLER_S7".HMI_STS.VacuumActive <> #NextStatus.VacuumActive) OR
+      ("DB_LABELLER_S7".HMI_STS.ForwardActive <> #NextStatus.ForwardActive) OR
+      ("DB_LABELLER_S7".HMI_STS.BackActive <> #NextStatus.BackActive) OR
+      ("DB_LABELLER_S7".HMI_DIAG.InterfaceVersion <> #NextDiag.InterfaceVersion) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FaultState <> #NextDiag.FaultState) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FaultJobSequence <> #NextDiag.FaultJobSequence) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FaultCount <> #NextDiag.FaultCount) OR
+      ("DB_LABELLER_S7".HMI_DIAG.CompletedCount <> #NextDiag.CompletedCount) OR
+      ("DB_LABELLER_S7".HMI_DIAG.LastCommandRevision <> #NextDiag.LastCommandRevision) OR
+      ("DB_LABELLER_S7".HMI_DIAG.AcceptedCommandRevision <> #NextDiag.AcceptedCommandRevision) OR
+      ("DB_LABELLER_S7".HMI_DIAG.LastCommandCode <> #NextDiag.LastCommandCode) OR
+      ("DB_LABELLER_S7".HMI_DIAG.LastCommandJob <> #NextDiag.LastCommandJob) OR
+      ("DB_LABELLER_S7".HMI_DIAG.CommandResult <> #NextDiag.CommandResult) OR
+      ("DB_LABELLER_S7".HMI_DIAG.RejectedCount <> #NextDiag.RejectedCount) OR
+      ("DB_LABELLER_S7".HMI_DIAG.SettingsAppliedRevision <> #NextDiag.SettingsAppliedRevision) OR
+      ("DB_LABELLER_S7".HMI_DIAG.SettingsPending <> #NextDiag.SettingsPending) OR
+      ("DB_LABELLER_S7".HMI_DIAG.SettingsRejected <> #NextDiag.SettingsRejected) OR
+      ("DB_LABELLER_S7".HMI_DIAG.SettingsValid <> #NextDiag.SettingsValid) OR
+      ("DB_LABELLER_S7".HMI_DIAG.PcWatchdogEnabled <> #NextDiag.PcWatchdogEnabled) OR
+      ("DB_LABELLER_S7".HMI_DIAG.PcHeartbeatHealthy <> #NextDiag.PcHeartbeatHealthy) OR
+      ("DB_LABELLER_S7".HMI_DIAG.PcMarkingEnabled <> #NextDiag.PcMarkingEnabled) OR
+      ("DB_LABELLER_S7".HMI_DIAG.PcAutomaticEnabled <> #NextDiag.PcAutomaticEnabled) OR
+      ("DB_LABELLER_S7".HMI_DIAG.PcCommunicationFault <> #NextDiag.PcCommunicationFault) OR
+      ("DB_LABELLER_S7".HMI_DIAG.ServiceArmed <> #NextDiag.ServiceArmed) OR
+      ("DB_LABELLER_S7".HMI_DIAG.RestartRequiredReset <> #NextDiag.RestartRequiredReset) OR
+      ("DB_LABELLER_S7".HMI_DIAG.EpochExhausted <> #NextDiag.EpochExhausted) OR
+      ("DB_LABELLER_S7".HMI_DIAG.HighestJobSequence <> #NextDiag.HighestJobSequence) OR
+      ("DB_LABELLER_S7".HMI_DIAG.CpuErrorKnown <> #NextDiag.CpuErrorKnown) OR
+      ("DB_LABELLER_S7".HMI_DIAG.CpuErrorActive <> #NextDiag.CpuErrorActive) OR
+      ("DB_LABELLER_S7".HMI_DIAG.CpuRunKnown <> #NextDiag.CpuRunKnown) OR
+      ("DB_LABELLER_S7".HMI_DIAG.CpuRunActive <> #NextDiag.CpuRunActive);
+   // Publish both wire structures within one revision window.
+   IF #Changed OR
+      (("DB_LABELLER_S7".HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0) OR
+      ("DB_LABELLER_S7".HMI_STS.ReadRevision <> "DB_LABELLER_S7".HMI_DIAG.ReadRevision) THEN
+      // Continue the wire revision even when the FB instance was reset mid-run.
+      #ReadBase := "DB_LABELLER_S7".HMI_STS.ReadRevision;
+      IF (#ReadBase MOD UDINT#2) <> UDINT#0 THEN
+         IF #ReadBase = UDINT#4294967295 THEN #ReadBase := UDINT#0;
+         ELSE #ReadBase := #ReadBase + UDINT#1;
+         END_IF;
+      END_IF;
+      #Preparing := #ReadBase + UDINT#1;
+      IF #Preparing = UDINT#4294967295 THEN #Committed := UDINT#0;
+      ELSE #Committed := #Preparing + UDINT#1;
+      END_IF;
+      #NextStatus.ReadRevision := #Preparing;
+      #NextDiag.ReadRevision := #Preparing;
+      "DB_LABELLER_S7".HMI_STS.ReadRevision := #Preparing;
+      "DB_LABELLER_S7".HMI_DIAG.ReadRevision := #Preparing;
+      "DB_LABELLER_S7".HMI_STS := #NextStatus;
+      "DB_LABELLER_S7".HMI_DIAG := #NextDiag;
+      "DB_LABELLER_S7".HMI_DIAG.ReadRevision := #Committed;
+      "DB_LABELLER_S7".HMI_STS.ReadRevision := #Committed;
+   END_IF;
 END_FUNCTION

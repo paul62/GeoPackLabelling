@@ -766,6 +766,21 @@ class LabellerChecks(unittest.TestCase):
         p.scan()
         self.assertFalse(p.diag.CpuErrorKnown)
 
+    def test_fb_outputs_are_committed_by_the_caller(self):
+        plc = started()
+        self.assertNotIn('"DB_LABELLER_S7"', plc.source)
+        caller = (ROOT / 'source/03_Interface.scl').read_text(encoding='utf-8-sig')
+        self.assertIn('HMI_STS_PREVIOUS := "DB_LABELLER_S7".HMI_STS', caller)
+        self.assertIn('HMI_STS => #NextStatus', caller)
+        self.assertIn('HMI_DIAG => #NextDiag', caller)
+        revision = plc.status.ReadRevision
+        plc.scan()
+        self.assertEqual(plc.status.ReadRevision, revision)
+        plc.set('"DB_LABELLER_S7".HMI_DIAG.ReadRevision', revision + 1)
+        plc.scan()
+        self.assertEqual(plc.status.ReadRevision, revision + 2)
+        self.assertEqual(plc.diag.ReadRevision, plc.status.ReadRevision)
+
     def test_native_mapping_covers_the_four_udts(self):
         contract=json.loads((ROOT/'s7-contract.json').read_text())
         self.assertEqual([s['Name'] for s in contract['Structures']],['HMI_SET','HMI_CMD','HMI_STS','HMI_DIAG'])

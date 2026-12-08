@@ -180,6 +180,21 @@ class Scan:
                     self.input_pins.append(name)
                 if kind == 'VAR_TEMP':
                     self.temporary.append((name, type_name, default))
+        self.interface_code = None
+        if 'HMI_STS_PREVIOUS' in self.variables:
+            self.wire_prefix = '"DB_LABELLER_S7".'
+            self.variables['"DB_LABELLER_S7"'] = Record(
+                HMI_STS=self.initial('"UDT_LABELLER_HMI_STS"'),
+                HMI_DIAG=self.initial('"UDT_LABELLER_HMI_DIAG"'))
+            interface = (folder / '03_Interface.scl').read_text(encoding='utf-8-sig')
+            caller = interface.split('FUNCTION "FC_LABELLER_S7_CALL"', 1)[1]
+            declaration, body = caller.split('\nBEGIN\n', 1)
+            temporary = declaration.split('VAR_TEMP', 1)[1].split('END_VAR', 1)[0]
+            self.temporary.extend(self.declarations(temporary))
+            output_code = body.split(');\n', 1)[1].split('END_FUNCTION', 1)[0]
+            interface_parser = Parser(output_code)
+            self.interface_code = interface_parser.statements()
+            assert interface_parser.pos == len(interface_parser.tokens)
         parser = Parser(self.source.split('\nBEGIN\n', 1)[1].split('END_FUNCTION')[0])
         self.code = parser.statements()
         assert parser.pos == len(parser.tokens)
@@ -277,7 +292,13 @@ class Scan:
         self.advance_pc()
         for name, typ, value in self.temporary:
             self.variables[name] = self.initial(typ, value)
+        if self.interface_code is not None:
+            self.set('HMI_STS_PREVIOUS', self.status)
         self.execute(self.code)
+        if self.interface_code is not None:
+            self.set('NextStatus', self.get('HMI_STS'))
+            self.set('NextDiag', self.get('HMI_DIAG'))
+            self.execute(self.interface_code)
         assert not (self.get('ForwardValve') and self.get('BackValve')), 'Conflicting valve commands'
         assert self.get('BackValve') == (self.get('Enable') and not self.get('ForwardValve')), 'Upward hold changed outside Enable or descent'
         if self.get('Fault'):
