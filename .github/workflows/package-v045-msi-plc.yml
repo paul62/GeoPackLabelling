@@ -1,0 +1,32 @@
+name: PackLabelling v0.3.45 MSI and PLC bundle
+on:
+  push:
+    branches: [package/v0.3.45-msi-plc]
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: v0.3.45
+      MSI: PackLabelling-v0.3.45-Setup-x64.msi
+      SCL: PackLabelling-PLC-S7-v4.12-SCL.zip
+      BUNDLE: PackLabelling-v0.3.45-MSI-and-PLC-S7-v4.12.zip
+    steps:
+      - name: Verify the two released files and upload their ZIP
+        shell: bash
+        run: |
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$MSI" --pattern "$SCL"
+          sha256sum -c <<SUMS
+          b5de335a5bdac385677ce4a590ae45b1b13c29bf258248fa5090f7ee0002a123  $MSI
+          67ec0e1c2403fa1de285248007e84bf288c105a02ec0ff654b4a7c0147e7727e  $SCL
+          SUMS
+          zip -0 "$BUNDLE" "$MSI" "$SCL"
+          unzip -t "$BUNDLE"
+          gh release upload "$RELEASE_TAG" "$BUNDLE" --repo "$GITHUB_REPOSITORY"
+          digest=$(sha256sum "$BUNDLE" | cut -d' ' -f1)
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq ".assets[] | select(.name == \"$BUNDLE\") | .digest")
+          test "$published" = "sha256:$digest"
