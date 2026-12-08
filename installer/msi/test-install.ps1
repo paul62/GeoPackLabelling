@@ -316,7 +316,7 @@ try {
 
     $configurationKey = Join-Path $legacy 'Configuration'
     New-Item -Path $configurationKey -Force | Out-Null
-    $endpoint = if ($instance -eq 'MSSQLSERVER') {'lpc:.'} else {'lpc:.\'+$instance}
+    $endpoint = if ($instance -eq 'MSSQLSERVER') {'.'} else {'.\'+$instance}
     $savedSettings = [ordered]@{
         version=1; revision=17; application=($config | ConvertFrom-Json); useSavedDeviceAddresses=$true
         localDatabase=@{server=$endpoint;database='PackLabelling';authentication='Windows';login='';password='';

@@ -204,6 +204,9 @@ COMMIT;";
         var plan=session.CustomActionData;
         string root=plan["Root"];
         var (settings,station)=ReadUpgradeTarget(root);
+        string host=settings.DataSource.Split('\\',',')[0];
+        if(!new[]{".","(local)","localhost","127.0.0.1","::1",Environment.MachineName}.Contains(host,StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("Сервер локальной базы должен быть на этом компьютере.");
         if(string.IsNullOrWhiteSpace(settings.InitialCatalog)||
             new[]{"master","tempdb","model","msdb"}.Contains(settings.InitialCatalog,StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException("Укажите отдельную локальную базу PackLabelling.");
