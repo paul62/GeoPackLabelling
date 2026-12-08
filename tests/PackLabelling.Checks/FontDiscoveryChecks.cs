@@ -18,6 +18,8 @@ internal static class FontDiscoveryChecks {
             var spec=new MxlFont(Family,8,true,false);var face=resolver.Get(spec);
             Check(face.FamilyName==Family&&face.IsBold&&!face.IsItalic,"An installed file's name determined its family or style.");
             Check(ReferenceEquals(face,resolver.Get(spec with{Points=14}))&&reads==1,"Every MXL cell re-enumerated the installed font files.");
+            using var staleSystem=new MxlFontResolver(()=>new[]{bold},_=>SKTypeface.FromFile(regular));
+            Check(staleSystem.Get(spec).IsBold,"A cached regular face hid a newly installed bold font.");
         } finally{Cleanup(dir);}
         return Task.CompletedTask;
     }
@@ -37,6 +39,11 @@ internal static class FontDiscoveryChecks {
             }
             string regular=Path.Combine(dir,"regular.ttf");File.WriteAllBytes(regular,SyntheticFonts.Regular());
             using(var missing=new MxlFontResolver(()=>new[]{regular},_=>null)) {
+                var required=new[]{new MxlFont(Family,8,false,false),new(Family,8,true,false),new(Family,12,true,false)};
+                Check(missing.Missing(required).SequenceEqual(required.Skip(1).Take(1)),
+                    "The picker did not group the missing bold face across point sizes.");
+                Check(missing.ContainsFace(path,required[1])&&!missing.ContainsFace(path,new("Arial Narrow",8,true,false)),
+                    "A collection was matched by filename or an unrelated face was accepted.");
                 bool failed=false;try{missing.Get(new(Family,8,true,false));}catch(InvalidDataException ex){failed=ex.Message.Contains("жирное",StringComparison.Ordinal)&&ex.Message.Contains("обычное",StringComparison.Ordinal);}
                 Check(failed,"Missing bold was silently replaced by regular or gave no style diagnostic.");
             }

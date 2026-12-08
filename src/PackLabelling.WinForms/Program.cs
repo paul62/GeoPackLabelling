@@ -8,6 +8,12 @@ internal static class Program {
         Application.SetCompatibleTextRenderingDefault(false);
         Theme.Install();
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
+#if !FORM_TEST_ONLY
+        if(args.Length==2&&args[0]==WindowsLabelFonts.InstallCommand) {
+            WindowsLabelFonts.RunElevated(args[1]);
+            return;
+        }
+#endif
         if(args.SequenceEqual(new[]{"--configure-label-printers"})) {
             try {
                 if(!PackLabelling.Infrastructure.WindowsRegistrySettings.IsAdministrator) {

@@ -12,10 +12,29 @@ public sealed class MxlFontResolver : IDisposable {
     private readonly Dictionary<(string Family,bool Bold,bool Italic),SKTypeface> _faces=[];
     private readonly Dictionary<string,FontFace[]> _metadata=new(StringComparer.OrdinalIgnoreCase);
     private string[]? _paths;
-    private sealed record FontFace(int Index,string Family,int Width,int Weight,bool Bold,bool Italic);
+    private sealed record FontFace(int Index,string Family,int Width,int Weight,bool Bold,bool Italic,(int Min,int Max)? VariableWeight);
     public MxlFontResolver(Func<IEnumerable<string>>? files=null,Func<MxlFont,SKTypeface?>? system=null) {
-        _files=files??InstalledFontFiles.Read;_system=system??SystemFace;
+        _files=files??(()=>InstalledFontFiles.Read());_system=system??SystemFace;
     }
+    public static MxlFont[] MissingForService(IEnumerable<MxlFont> fonts) {
+        using var resolver=new MxlFontResolver(()=>InstalledFontFiles.Read(includeUser:false,includeBundled:false),_=>null);
+        return resolver.Missing(fonts);
+    }
+
+    public MxlFont[] Missing(IEnumerable<MxlFont> fonts) {
+        var required=fonts.DistinctBy(font=>(font.Family.Trim().ToUpperInvariant(),font.Bold,font.Italic)).ToArray();
+        _paths??=_files().Where(p=>!string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).Take(4096).ToArray();
+        return required.Where(font=>!_paths.Any(path=>ContainsFace(path,font))).ToArray();
+    }
+
+    public bool ContainsFace(string path,MxlFont font) {
+        int weight=font.Bold?700:400;
+        return Faces(path).Any(face=>FamilyMatches(font.Family,face.Family,face.Width,face.Weight)
+            &&face.Italic==font.Italic&&(face.Bold==font.Bold||
+                face.VariableWeight is {} variable&&weight>=variable.Min&&weight<=variable.Max));
+    }
+
+    public static string Describe(MxlFont font)=>font.Family+" — "+Style(font.Bold,font.Italic);
     private static SKTypeface? SystemFace(MxlFont spec)=>SKTypeface.FromFamilyName(spec.Family,
         spec.Bold?SKFontStyleWeight.Bold:SKFontStyleWeight.Normal,
         IsNarrow(spec.Family)?SKFontStyleWidth.Condensed:SKFontStyleWidth.Normal,
@@ -31,7 +50,9 @@ public sealed class MxlFontResolver : IDisposable {
     private static bool DeclaredBold(SKTypeface face) {
         // An intrinsically heavy family (for example Arial Black Regular)
         // reports a heavy numeric weight even though its declared face is regular.
-        byte[]? data=face.GetTableData(0x6e616d65); // OpenType 'name'
+        const uint nameTag=0x6e616d65;
+        if(face.GetTableSize(nameTag)<6)return face.IsBold;
+        byte[]? data=face.GetTableData(nameTag);
         if(data is null||data.Length<6)return face.IsBold;
         int count=BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(2)),strings=BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
         foreach(int wanted in new[]{17,2})for(int i=0;i<count&&6+(i+1)*12<=data.Length;i++) {
@@ -55,7 +76,10 @@ public sealed class MxlFontResolver : IDisposable {
         var key=(spec.Family.Trim().ToUpperInvariant(),spec.Bold,spec.Italic);
         if(_faces.TryGetValue(key,out var cached))return cached;
         var fallback=_system(spec);
-        if(fallback is not null&&IsOriginal(spec,fallback)){_faces.Add(key,fallback);return fallback;}
+        if(fallback is not null&&IsOriginal(spec,fallback)&&fallback.IsItalic==spec.Italic&&
+            (DeclaredBold(fallback)==spec.Bold||VariableWeight(fallback) is not null&&fallback.IsBold==spec.Bold)) {
+            _faces.Add(key,fallback);return fallback;
+        }
         var styles=new HashSet<string>(StringComparer.Ordinal);
         if(fallback is not null&&FamilyMatches(spec.Family,fallback.FamilyName,fallback.FontWidth,fallback.FontWeight))styles.Add(Style(DeclaredBold(fallback),fallback.IsItalic));
         try {
@@ -99,10 +123,26 @@ public sealed class MxlFontResolver : IDisposable {
             // Close the managed file before the Windows native font loader opens it.
             for(int index=0;index<count;index++) {
                 using var face=SKTypeface.FromFile(path,index);
-                if(face is not null)faces.Add(new(index,face.FamilyName,face.FontWidth,face.FontWeight,DeclaredBold(face),face.IsItalic));
+                if(face is not null)faces.Add(new(index,face.FamilyName,face.FontWidth,face.FontWeight,DeclaredBold(face),face.IsItalic,VariableWeight(face)));
             }
         } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
         return _metadata[path]=faces.ToArray();
+    }
+    private static (int Min,int Max)? VariableWeight(SKTypeface face) {
+        const uint variationTag=0x66766172;
+        if(face.GetTableSize(variationTag)<16)return null;
+        byte[]? data=face.GetTableData(variationTag);
+        if(data is null||data.Length<16)return null;
+        int offset=BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
+        int count=BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(8));
+        int size=BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(10));
+        if(offset<16||size<20)return null;
+        for(int i=0;i<count&&offset<=data.Length-size;i++,offset+=size) {
+            var axis=data.AsSpan(offset,size);
+            if(axis[..4].SequenceEqual("wght"u8))
+                return (BinaryPrimitives.ReadInt32BigEndian(axis[4..])>>16,BinaryPrimitives.ReadInt32BigEndian(axis[12..])>>16);
+        }
+        return null;
     }
     private static string Style(bool bold,bool italic)=>bold?(italic?"жирное курсивное":"жирное"):(italic?"курсивное":"обычное");
     public void Dispose(){foreach(var face in _faces.Values.Distinct())face.Dispose();_faces.Clear();}

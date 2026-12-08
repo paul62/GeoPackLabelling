@@ -241,7 +241,7 @@ try {
     if ($config -notmatch '(?i)Integrated Security=True' -or $config -match '(?i)password=') { throw 'Wrong default SQL authentication.' }
     $serviceExe = Join-Path $application 'Service/PackLabelling.Service.exe'
     $releaseExe = 'artifacts/Windows-x64/Service/PackLabelling.Service.exe'
-    if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Installed service differs from published v0.3.39.' }
+    if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Installed service differs from the published binary.' }
     $font = Get-ChildItem -LiteralPath (Join-Path $application 'Fonts') -Recurse -Filter '*.ttf' | Select-Object -First 1
     if (!$font -or !(Test-Path -LiteralPath (Join-Path "$env:windir\Fonts" $font.Name))) { throw 'Label fonts did not install.' }
     if (Get-ChildItem -LiteralPath $application -Recurse -File | Where-Object Extension -in '.ps1','.cmd','.bat','.md','.pdb','.sql','.scl','.mxl','.nuspec') {
@@ -309,7 +309,7 @@ try {
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Reinstallation did not use the saved configuration.' }
 
-    Write-Host 'Updating the published v0.3.41 MSI in place.'
+    Write-Host 'Updating the published v0.3.42 MSI in place.'
     Invoke-Msi /i Upgrade $properties
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or
@@ -327,7 +327,7 @@ try {
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local SQL and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.41 MSI')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.42 MSI')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

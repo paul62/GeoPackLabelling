@@ -70,6 +70,7 @@ internal sealed partial class MxlBindingsForm:Form {
         _blowDuration.ValueChanged+=(_,_)=>ChangeBlowDuration();
         _rotate.Click+=(_,_)=>_canvas.Rotate();
         _print.Click+=async(_,_)=>await PrintAsync();
+        _fonts.Click+=async(_,_)=>await InstallFontsAsync();
         _cancel.Click+=(_,_)=>Close();
         _apply.Click+=(_,_)=>ApplyChanges();
         Shown+=async(_,_)=>{await RenderAsync();await LoadArticlesAsync();};
@@ -164,7 +165,8 @@ internal sealed partial class MxlBindingsForm:Form {
                     int dpi=data is null?203:MxlFilePreview.ProfileFor(MxlDocument.Load(bytes)).Dpi;
                     _printImage=new(new(Guid.NewGuid(),_editorMarker,_templateFile??"",data?.Product.Code??"","",0,DateTimeOffset.UtcNow,
                         image.Raster.Width,image.Raster.Height,dpi,0,"MXL",[],"",LabelIdentity.Hash(image.Png)),image.Png);
-                    _canvas.ShowImage(image.Png);_status.Text="";
+                    _canvas.ShowImage(image.Png);
+                    _status.Text=image.Warnings.FirstOrDefault(warning=>warning.StartsWith("Шрифт ",StringComparison.Ordinal))??"";
                 }
                 catch(OperationCanceledException) when(ct.IsCancellationRequested){return;}
                 catch(Exception ex){if(!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
@@ -176,6 +178,14 @@ internal sealed partial class MxlBindingsForm:Form {
         _printing=true;_print.Enabled=false;
         try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,image.Info.Dpi,_stop.Token);}
         finally{_printing=false;if(!IsDisposed)_print.Enabled=_printImage is not null;}
+    }
+    private async Task InstallFontsAsync() {
+        _fonts.Enabled=false;
+        try {
+            var profile=JsonSerializer.Deserialize<LabelProfile>(ProfileJson,WireJson.Options)!;
+            await WindowsLabelFonts.InstallForTemplateAsync(this,_bytes.ToArray(),profile);
+            await RenderAsync();
+        } finally {if(!IsDisposed)_fonts.Enabled=true;}
     }
     private void ApplyChanges() {
         if(!_canEditBindings||!HasChanges())return;

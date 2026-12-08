@@ -24,6 +24,7 @@ partial class MxlBindingsForm
         _newProfile = new RoundedButton();
         _deleteProfile = new RoundedButton();
         _print = new RoundedButton();
+        _fonts = new RoundedButton();
         _rotate = new RoundedButton();
         _blowDuration = new NumericUpDown();
         _aliasTable = new DataGridView();
@@ -207,6 +208,14 @@ partial class MxlBindingsForm
         _print.FlatAppearance.BorderSize = 0;
         _print.Enabled = false;
         _print.Name = "print";
+        _fonts.Text = "Шрифты";
+        _fonts.Size = new Size(144, 36);
+        _fonts.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _fonts.ForeColor = Color.White;
+        _fonts.BackColor = Color.FromArgb(32, 92, 164);
+        _fonts.FlatStyle = FlatStyle.Flat;
+        _fonts.FlatAppearance.BorderSize = 0;
+        _fonts.Name = "fonts";
         _rotate.Text = "Повернуть ↻";
         _rotate.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _rotate.ForeColor = Color.White;
@@ -552,6 +561,7 @@ partial class MxlBindingsForm
         _footer.Controls.Add(_cancel);
         _footer.Controls.Add(_apply);
         _footer.Controls.Add(_print);
+        _footer.Controls.Add(_fonts);
         _layout.Controls.Add(_header, 0, 0);
         _layout.Controls.Add(_left, 0, 1);
         _layout.Controls.Add(_tabs, 1, 1);
@@ -620,6 +630,7 @@ partial class MxlBindingsForm
     private RoundedButton _newProfile;
     private RoundedButton _deleteProfile;
     private RoundedButton _print;
+    private RoundedButton _fonts;
     private RoundedButton _rotate;
     private NumericUpDown _blowDuration;
     private DataGridView _aliasTable;
