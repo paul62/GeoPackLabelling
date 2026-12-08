@@ -49,8 +49,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         if(await repository.ReadRequestAsync(key,ct) is not {Stage:RequestStage.Completed})return;
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
         uint sequence=frame.ApplyRequestSequence;
-        if(MatchesApply(frame,permit.Frame,sequence))
+        if(MatchesApply(frame,permit.Frame,sequence)) {
             await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,sequence,sequence),ct,permit);
+            state.ClearLineFailure(options.Id);
+        }
     }
     private async Task HandleRequestAsync(string key,PlcFrame frame,CancellationToken ct,bool recovering,PlcFrame? resume) {
         var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
@@ -60,7 +62,9 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         if(frame.Fault&&request.Stage!=RequestStage.Queued)return;
         if(request.Stage==RequestStage.Completed) {
             if(resume is not null)state.ClearRollResume(resume);
-            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);return;
+            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,frame.RequestSequence,frame.RequestSequence),ct,permit);
+            state.ClearLineFailure(options.Id);
+            return;
         }
         if(!recovering&&request.Stage==RequestStage.Faulted) {
             await SendRejectAsync(frame,permit,ct);return;

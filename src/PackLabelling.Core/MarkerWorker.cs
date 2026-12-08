@@ -248,6 +248,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await bus.WaitAsync(options.ApplicatorPlcId,f=>f.AppliedSequence==job.Sequence,settings.ApplyTimeoutMs,ct,label.Permit);
             await repository.SetJobStageAsync(job.Id,JobStage.Applied,null,ct);
             _prepared=null;
+            if(job.Unit.LabelFields?.ContainsKey(ManualArticles.LineRequestKey)==true)state.ResetCycleHold(Id);
             state.Marker(Id,v=>v with {Phase="Готов",Printer="Готов",CanApply=false,ManualLabelReady=false,Error=null});
             state.LogApplicatorWork(Id,Zone,job.Unit.Number+" — нанесено.","Готово");
         } catch(Exception ex) {
