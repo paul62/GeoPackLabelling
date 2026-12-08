@@ -108,6 +108,8 @@ internal sealed class S7Protocol(PlcOptions options,
             s.Get<bool>("ApplyRequest"),s.Get<uint>("ApplyRequestSequence"),s.Get<uint>("PrintPermitSequence"),cycle,
             (ApplicatorFault)s.Get<ushort>("FaultCode"),s.Get<bool>("HomePosition"),s.Get<bool>("PadContact"),s.Get<bool>("LowerPosition"),
             s.Get<bool>("PrintFinished"),s.Get<bool>("LabelPresent"),s.Get<uint>("ContractVersion"));
+        if(options.Role==PlcRole.RollLine&&frame is {Request:true,ApplyRequest:true,ApplyRequestSequence:0})
+            frame=frame with{ApplyRequestSequence=frame.RequestSequence};
         return IsLine?frame:frame with{ServiceModeActive=s.Get<bool>("ServiceModeActive"),
             ServiceInputs=Inputs.Select(x=>new DiscreteSignal(x.Name,s.Get<bool>(x.Field))).ToArray(),
             ServiceOutputs=Outputs.Select(x=>new DiscreteSignal(x.Name,s.Get<bool>(x.Field+"Active"))).ToArray()};

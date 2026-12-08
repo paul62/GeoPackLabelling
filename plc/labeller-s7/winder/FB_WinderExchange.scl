@@ -212,8 +212,10 @@ BEGIN
             (#IncomingRequest = #IncomingJob) AND (#IncomingJob <> UDINT#0) THEN
             IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
                #CommandRejected := TRUE;
-            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND ((#LastCode = USINT#4) OR ((#LastCode = USINT#5) AND
-                  NOT ((#IncomingCode = USINT#6) AND #LINE_IN.ApplyRequest))) THEN
+            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND
+               ((#LastCode = USINT#4) OR ((#LastCode = USINT#5) AND NOT
+                  (#LINE_IN.ApplyRequest AND ((#IncomingCode = USINT#6) OR
+                     ((#IncomingCode = USINT#4) AND (#IncomingJob = #NextStatus.ApplyRequestSequence)))))) THEN
                #CommandPulse := FALSE; // A completed cycle cannot be reopened.
             ELSIF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
                     (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN

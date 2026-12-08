@@ -214,6 +214,20 @@ class Checks(unittest.TestCase):
                 self.assertTrue(p.get('CommandPulse'))
                 self.assertEqual(p.get('Code'),4)
 
+    def test_winder_accepts_a_later_manual_result_for_the_same_held_apply(self):
+        p=started().command(5,job=9)
+        self.assertTrue(p.get('CommandPulse'))
+        p.command(4,job=9)
+        self.assertFalse(p.get('CommandPulse'))
+        p.set('LINE_IN.Request',False)
+        p.set('LINE_IN.ApplyRequest',True)
+        p.set('LINE_IN.ApplyRequestSequence',9)
+        p.command(4,job=9)
+        self.assertTrue(p.get('CommandPulse'))
+        self.assertEqual(p.get('Code'),4)
+        p.command(4,job=9)
+        self.assertFalse(p.get('CommandPulse'))
+
     def test_line_odd_revision_bad_token_and_old_epoch_do_not_pulse(self):
         for kwargs in [{'revision':3},{'token':0},{'epoch':99}]:
             p=started().command(4,job=9,**kwargs);self.assertFalse(p.get('CommandPulse'))

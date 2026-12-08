@@ -834,7 +834,7 @@ internal sealed partial class MainForm : Form {
     }
     private async Task MarkerCommandAsync(MarkerId id,CommandKind kind) {
         if(kind!=CommandKind.PrintAndApply){await SendAsync(kind,id);return;}
-        using var dialog = new PrintAndApplyForm(id);
+        using var dialog = new PrintAndApplyForm(id,id==MarkerId.Roll?_snapshot?.RollAtApplicator:null);
         if (dialog.ShowDialog(this) == DialogResult.OK)
             await SendAsync(kind, id, manualUnitNumber: dialog.UnitNumber);
     }

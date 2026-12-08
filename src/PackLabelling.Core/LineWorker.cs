@@ -22,9 +22,14 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 if(recovering)frame=frame! with{Request=true,RequestSequence=resume!.ApplyRequestSequence};
                 if(frame is not {Request:true,ApplyRequest:true,Fault:false}||_applyPreparation is {} waiting&&!SameRequest(waiting.Request,frame))
                     _applyPreparation=null;
-                if(state.DatabaseAvailable&&frame is {Request:true,RequestSequence:>0}) {
-                    string key=$"{options.Id}/{options.SequenceEpoch}/{frame.RequestSequence}";
-                    try { await HandleRequestAsync(key,frame,ct,recovering,resume); }
+                bool applyOnly=Marker==MarkerId.Roll&&frame is {Request:false,ApplyRequest:true,ApplyRequestSequence:>0,Fault:false};
+                if(state.DatabaseAvailable&&frame is not null&&(applyOnly||frame is {Request:true,RequestSequence:>0})) {
+                    uint sequence=applyOnly?frame.ApplyRequestSequence:frame.RequestSequence;
+                    string key=$"{options.Id}/{options.SequenceEpoch}/{sequence}";
+                    try {
+                        if(applyOnly)await SendCompletedApplicationAsync(key,frame,ct);
+                        else await HandleRequestAsync(key,frame,ct,recovering,resume);
+                    }
                     catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
                     catch(ReferenceDataUnavailableException ex) {
                         state.ReportLineFailure(options.Id,frame.RequestSequence,ex.Message);
@@ -39,6 +44,13 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 await Task.Delay(100,ct);
             }
         } catch(OperationCanceledException) when(ct.IsCancellationRequested){ }
+    }
+    private async Task SendCompletedApplicationAsync(string key,PlcFrame frame,CancellationToken ct) {
+        if(await repository.ReadRequestAsync(key,ct) is not {Stage:RequestStage.Completed})return;
+        var permit=state.RequirePlc(options.Id,expectedRunEpoch:frame.RunEpoch);
+        uint sequence=frame.ApplyRequestSequence;
+        if(MatchesApply(frame,permit.Frame,sequence))
+            await bus.WriteAsync(options.Id,new(PlcCommandCode.Complete,sequence,sequence),ct,permit);
     }
     private async Task HandleRequestAsync(string key,PlcFrame frame,CancellationToken ct,bool recovering,PlcFrame? resume) {
         var kind=options.Role==PlcRole.RollLine?UnitKind.Roll:UnitKind.Pallet;
@@ -181,9 +193,16 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         current.ApplyRequest&&!current.Fault&&current.RunEpoch==expected.RunEpoch&&
         current.ApplyRequestSequence==sequence&&current.UnitNumber!=0&&current.UnitNumber==expected.UnitNumber&&
         string.Equals(current.ProductCode.Trim(),expected.ProductCode.Trim(),StringComparison.Ordinal);
-    private string ApplyMismatch(PlcFrame expected,PlcFrame current)=>
-        expected.UnitNumber==current.UnitNumber?"Изменился запрос наклеивания.":
-        Marker==MarkerId.Roll?$"Ожидался рулон {expected.UnitNumber}, на позиции {current.UnitNumber}.":"Изменился номер поддона для наклеивания.";
+    private string ApplyMismatch(PlcFrame expected,PlcFrame current) {
+        if(current.UnitNumber!=expected.UnitNumber)
+            return Marker==MarkerId.Roll?$"Ожидался рулон {expected.UnitNumber}, на позиции {current.UnitNumber}.":"Изменился номер поддона для наклеивания.";
+        if(!current.ApplyRequest)return "Линия сняла запрос нанесения.";
+        if(current.ApplyRequestSequence!=expected.RequestSequence)
+            return $"Номер запроса нанесения {current.ApplyRequestSequence}, ожидался {expected.RequestSequence}.";
+        if(!string.Equals(current.ProductCode.Trim(),expected.ProductCode.Trim(),StringComparison.Ordinal))
+            return $"EKN линии изменился: {expected.ProductCode.Trim()} → {current.ProductCode.Trim()}.";
+        return "Изменился запрос нанесения.";
+    }
     private static bool SameRequest(PlcFrame expected,PlcFrame current)=>
         current.Request&&current.RunEpoch==expected.RunEpoch&&current.RequestSequence==expected.RequestSequence&&
         current.UnitNumber==expected.UnitNumber&&string.Equals(current.ProductCode.Trim(),expected.ProductCode.Trim(),StringComparison.Ordinal);

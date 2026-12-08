@@ -55,7 +55,7 @@ class LabellerChecks(unittest.TestCase):
         self.assertEqual(p.status.ContractVersion, 4)
         self.assertEqual(p.diag.InterfaceVersion, 4)
         self.assertTrue(p.diag.FirmwareVersionKnown)
-        self.assertEqual((p.diag.FirmwareMajor, p.diag.FirmwareMinor), (4, 12))
+        self.assertEqual((p.diag.FirmwareMajor, p.diag.FirmwareMinor), (4, 13))
         self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
 
     def fault(self, plc, code):
@@ -116,18 +116,23 @@ class LabellerChecks(unittest.TestCase):
         self.assertFalse(p.get('ForwardValve'))
         self.assertEqual(p.status.AppliedSequence, 0)
 
-    def test_label_sensor_starts_blow_delay_and_preserves_vacuum_overlap(self):
+    def test_print_window_ignores_sensor_waves_and_preserves_vacuum_overlap(self):
         p = started()
-        p.set('HMI_CMD.RequestSequence',200)
-        p.command(1).wait(120)
+        p.set('HMI_CMD.RequestSequence', 200)
+        p.command(1)
         self.assertTrue(p.get('Blow'))
-        self.assertTrue(p.status.Ready)
-        p.wait(50)
-        self.assertFalse(p.get('Vacuum'))
+        self.assertFalse(p.status.PrintPermitSequence)
+        p.wait(120)
+        self.assertTrue(p.status.PrintPermitSequence)
         p.set('LabelPresent', True)
-        p.wait(150)
+        p.wait(30)
+        p.set('LabelPresent', False)
+        p.wait(80)
+        self.assertTrue(p.get('Blow'))
         self.assertFalse(p.get('Vacuum'))
-        p.wait(50)
+        self.assertFalse(p.status.Fault)
+        p.set('LabelPresent', True)
+        p.wait(65)
         self.assertTrue(p.get('Blow'))
         self.assertTrue(p.get('Vacuum'))
         self.assertFalse(p.status.LabelReady)
@@ -135,8 +140,17 @@ class LabellerChecks(unittest.TestCase):
         self.assertFalse(p.get('Blow'))
         self.assertTrue(p.get('Vacuum'))
         self.assertTrue(p.status.LabelReady)
-        self.assertFalse(p.get('ForwardValve'))
         self.assertEqual(p.status.PrintedSequence,1)
+
+    def test_print_window_faults_if_sensor_is_empty_at_its_end(self):
+        p = started()
+        p.set('HMI_CMD.RequestSequence', 200)
+        p.command(1).wait(120)
+        p.set('LabelPresent', True)
+        p.wait(50)
+        p.set('LabelPresent', False)
+        self.fault(p.wait(200), 6)
+        self.assertFalse(p.get('Vacuum'))
 
     def test_wait_for_apply_has_a_bounded_timeout(self):
         p = started()

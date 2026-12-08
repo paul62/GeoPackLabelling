@@ -674,7 +674,12 @@ public sealed class RuntimeState {
         return problems.ToArray();
     }
     public UiSnapshot Snapshot() {
-        lock(_gate) {ExpirePlcs();return new(_revision,_options.Simulation,Running,_database==true,_product,_roll,_pallet,
+        lock(_gate) {
+            ExpirePlcs();
+            var winder=_plcs.Values.FirstOrDefault(plc=>plc.Role==PlcRole.RollLine);
+            uint? rollAtApplicator=winder is not null&&_frames.GetValueOrDefault(winder.Id) is {ApplyRequest:true,UnitNumber:>0} offered
+                ?offered.UnitNumber:null;
+            return new(_revision,_options.Simulation,Running,_database==true,_product,_roll,_pallet,
             _markers.Values.OrderBy(m=>m.Id).Select(MarkerSnapshot).ToArray(),
             _plcs.Values.Select(p=>p with{Availability=AvailabilityView(NetworkDeviceKind.Plc,p.Id)}).ToArray(),_journal.Reverse().ToArray(),_history.ToArray(),_sync,_previews.Values.OrderBy(p=>p.Marker).ToArray(),_article,new(_marking.RollEnabled,Enabled(UnitKind.Pallet),CanChangeMarking(UnitKind.Roll),CanChangeMarking(UnitKind.Pallet),_lineOperations[UnitKind.Roll]>0,_lineOperations[UnitKind.Pallet]>0,AutomaticModeReady(UnitKind.Roll),AutomaticModeReady(UnitKind.Pallet),AutomaticBlockReason(UnitKind.Roll),AutomaticBlockReason(UnitKind.Pallet),_marking.IsEnabled(MarkerId.PalletSide1),_marking.IsEnabled(MarkerId.PalletSide2),_pendingDisable.Contains(MarkerId.Roll),_pendingDisable.Contains(MarkerId.PalletSide1),_pendingDisable.Contains(MarkerId.PalletSide2)),
             _batchChanges.Values.Where(change=>_frames.TryGetValue(change.LineId,out var frame)&&frame.Request&&frame.RequestSequence==change.RequestSequence).ToArray(),
@@ -682,7 +687,7 @@ public sealed class RuntimeState {
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
                 new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion,
-            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray(),ActiveProblems(),_databaseError);}
+            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray(),ActiveProblems(),_databaseError,rollAtApplicator);}
     }
     private MarkerView MarkerSnapshot(MarkerView marker) {
         string id=_options.Markers.SingleOrDefault(m=>m.Id==marker.Id)?.ApplicatorPlcId??"";

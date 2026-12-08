@@ -36,7 +36,7 @@ public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string Produc
 public sealed record MarkerView(MarkerId Id, string Title, string Side, string Phase, string Printer, string Applicator,
     bool Busy, bool CanApply, string? Error,DeviceAvailabilityView? Availability=null,string? ManualTemplateFile=null,bool UseManualTemplate=false,bool CanChangeTemplate=false,bool ManualLabelReady=false,bool? ManualCycleReady=null);
 public sealed record PlcFirmwareVersion(byte Major,byte Minor) {
-    public static readonly PlcFirmwareVersion RequiredApplicator=new(4,12);
+    public static readonly PlcFirmwareVersion RequiredApplicator=new(4,13);
     public override string ToString()=>$"{Major}.{Minor}";
 }
 public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOffset LastSeen, string? Error,
@@ -54,7 +54,7 @@ public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOf
 }
 public sealed record UiSnapshot(long Revision, bool Simulation, bool Running, bool DatabaseConnected,
     ProductData Product, UnitData? Roll, UnitData? Pallet, MarkerView[] Markers, PlcView[] Plcs, JournalEntry[] Journal,PrintHistoryRow[] History,
-    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null,int ApplicationSettingsVersion=0,ApplicatorAlarmView[]? ApplicatorAlarms=null,OperatorProblem[]? Problems=null,string? LocalDatabaseError=null);
+    DatabaseSyncView? Databases=null, LabelPreviewInfo[]? Previews=null,ArticleSelectionView? Article=null, MarkingView? Marking=null,BatchChangeRequest[]? BatchChanges=null,ConfigurationStateView? Configuration=null,PlcServiceIoView[]? ServiceIo=null,RollRecoveryView[]? RollRecoveries=null,int ApplicationSettingsVersion=0,ApplicatorAlarmView[]? ApplicatorAlarms=null,OperatorProblem[]? Problems=null,string? LocalDatabaseError=null,uint? RollAtApplicator=null);
 public sealed record UiRequest(Guid Id, CommandKind Kind, MarkerId? Marker = null, string? ProductCode = null, Guid? JobId=null, UnitKind? UnitKind=null, bool? Enabled=null,
     BatchChangeRequest? BatchChange=null,Guid? SelectionToken=null,EquipmentConnectionSettings? EquipmentSettings=null,long? ExpectedSettingsRevision=null,int Offset=0,int PageSize=100,string? PlcId=null,string? OutputName=null,bool? OutputState=null,ManualArticleDraft? ManualArticle=null,string? ApplicationSettingsJson=null,long? ExpectedConfigurationRevision=null,string? BatchNumber=null,DateOnly? BatchDate=null,PreviewArticleSource? PreviewSource=null,string? ExpectedArticleVersion=null,string? PreviewTemplate=null, Guid? TraceSession=null, long TraceAfter=0, string? ProductEkn=null,bool CurrentErpBatchOnly=false,bool DeferRestart=false,string? ManualUnitNumber=null,LabelPreviewImage? PreviewToPrint=null);
 public sealed record BatchTableRow(string? ProductEkn,string ProductCode,int? BatchNumber,DateOnly? BatchDate,bool Active);

@@ -81,15 +81,18 @@ public sealed class ApplicatorCycle(ApplicatorParameters parameters) {
                 if(input.PadContact){Alarm(ApplicatorFault.PadBeforePrint);break;}
                 if(!input.Home){Alarm(ApplicatorFault.NotHome);break;}
                 if(input.LowerLimit){Alarm(ApplicatorFault.LowerLimit);break;}
-                if(_age>=parameters.PrintTimeoutMs)Alarm(ApplicatorFault.NoLabelAfterPrint);
-                else if(input.Label)Go(_blowAfterSensorMs==0?ApplicatorStep.VacuumOverlap:ApplicatorStep.BlowAfterSensor);
+                if(_blowAfterSensorMs>0) {
+                    if(_age>=_blowAfterSensorMs) {
+                        if(input.Label)Go(ApplicatorStep.VacuumOverlap);
+                        else Alarm(ApplicatorFault.NoLabelAfterPrint);
+                    }
+                } else if(_age>=parameters.PrintTimeoutMs)Alarm(ApplicatorFault.NoLabelAfterPrint);
+                else if(input.Label)Go(ApplicatorStep.VacuumOverlap);
                 break;
-            case ApplicatorStep.BlowAfterSensor:
             case ApplicatorStep.VacuumOverlap:
                 if(!input.Label)Alarm(ApplicatorFault.LabelLost);
                 else if(!input.Home||input.PadContact||input.LowerLimit)Alarm(ApplicatorFault.SensorConflict);
-                else if(Step==ApplicatorStep.BlowAfterSensor&&_age>=_blowAfterSensorMs)Go(ApplicatorStep.VacuumOverlap);
-                else if(Step==ApplicatorStep.VacuumOverlap&&_age>=100){PrintedSequence=ActiveJob;Go(ApplicatorStep.AwaitingApply);}
+                else if(_age>=100){PrintedSequence=ActiveJob;Go(ApplicatorStep.AwaitingApply);}
                 break;
             case ApplicatorStep.AwaitingApply:
                 if(!input.Label){Alarm(ApplicatorFault.LabelLost);break;}

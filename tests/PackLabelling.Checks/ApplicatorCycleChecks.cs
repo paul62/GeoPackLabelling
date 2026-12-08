@@ -123,21 +123,18 @@ internal static class ApplicatorCycleChecks {
         f.State.SetUnit(f.Roll with{LabelFields=fields});
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values);
         Task<UiReply> Send(CommandKind kind)=>commands.ExecuteAsync(new(Guid.NewGuid(),kind,MarkerId.Roll),default);
-        bool Ready()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll) is {Busy:false,ManualLabelReady:true};
-        Check(!(await Send(CommandKind.Apply)).Accepted,"Manual apply started without a label.");
+        f.Plcs[MarkerId.Roll].FailReads=true;
+        await Eventually(()=>f.State.Frame(MarkerId.Roll.ToString()) is null);
         for(int i=0;i<2;i++) {
             var print=await Send(CommandKind.Print);
             Check(print.Accepted,"Manual print was rejected: "+print.Message);
-            await Eventually(Ready);
-            if(i==0) {
-                Check((await Send(CommandKind.Apply)).Accepted,"A confirmed manual label could not be applied.");
-                await Eventually(()=>!f.State.AnyBusy&&f.Repository.Jobs.Single().Stage==JobStage.Applied);
-            }
+            var job=f.Repository.Jobs.MaxBy(job=>job.Sequence)!;
+            Check(LabelIdentity.UnitHash(print.Snapshot.Roll!)==LabelIdentity.UnitHash(job.Unit),
+                "The main preview still uses roll data from before the manual QR was generated.");
         }
         Check(f.Repository.Jobs.Select(job=>job.Unit.LabelFields!["УникКод"]).Distinct().Count()==2,"Manual reprint reused a QR.");
-        f.Plcs[MarkerId.Roll].ClearLabel();
-        await Eventually(()=>!Ready());
-        Check(!(await Send(CommandKind.Apply)).Accepted,"Manual apply started after losing the label.");
+        Check(f.Printers[MarkerId.Roll].Calls==2&&f.Plcs[MarkerId.Roll].Applications==0&&
+            !(await Send(CommandKind.Apply)).Accepted,"Print-only interacted with the disconnected applicator.");
     }
     public static async Task EarlyApplyTimeout() {
         foreach(bool printing in new[]{false,true}) {
@@ -180,7 +177,7 @@ internal static class ApplicatorCycleChecks {
         await Eventually(()=>f.State.Frame(MarkerId.Roll.ToString())?.Cycle==ApplicatorStep.Idle);
 
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
-        Task<UiReply> PrintAndApply()=>commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.PrintAndApply,MarkerId.Roll,ManualUnitNumber:"1112"),default);
+        Task<UiReply> PrintAndApply(string number="34827")=>commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.PrintAndApply,MarkerId.Roll,ManualUnitNumber:number),default);
         var lineId=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine).Id;
         line.ApplySequence=2;
         await Eventually(()=>f.State.Frame(lineId)?.ApplyRequestSequence==2);
@@ -195,12 +192,14 @@ internal static class ApplicatorCycleChecks {
         await Task.Delay(250);
         Check(!f.State.LineBusy(UnitKind.Roll)&&f.Printers[MarkerId.Roll].Calls==0,"Reset revived a rejected request.");
         Check(f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).ManualCycleReady==true,"An idle applicator was unavailable for manual operation.");
+        Check(f.State.Snapshot().RollAtApplicator==34827,"The manual form has no roll number from the held request.");
+        Check(!(await PrintAndApply("1112")).Accepted,"Another roll was allowed to finish the held request.");
         var manual=await PrintAndApply();
         Check(manual.Accepted,manual.Message);
-        await Eventually(()=>f.Repository.Jobs.Any(j=>j.Unit.Number=="001112"&&j.Stage==JobStage.Applied));
-        Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1&&line.Completions==0&&
+        await Eventually(()=>line.Completions==1&&f.State.Snapshot().RollAtApplicator is null);
+        Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1&&
             f.Repository.Jobs.Single(j=>j.Stage==JobStage.Applied).Unit.Product.Code=="100241",
-            "The manual cycle used the stale request, the line's EKN or completed the old line cycle.");
+            "Manual application did not complete the matching line request with the selected article.");
     }
 
     public static async Task ChangedUnit() {

@@ -30,6 +30,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         try {
             var job=await repository.GetOrCreateJobAsync(requestKey,Id,unit,ct);
             if(job.Stage!=JobStage.Queued)throw new InvalidOperationException("Проверьте результат предыдущей печати.");
+            state.SetUnit(job.Unit);
             var bytes=await renderer.RenderAsync(job,ct);
             await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
         } finally {state.Marker(Id,v=>v with{Busy=false});}
@@ -154,6 +155,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         bool possiblyPrinted=false,dispatchStarted=false;
         PreparedLabel printed;
         try {
+            if(!work.LineOwned)state.SetUnit(job.Unit);
             Phase("Подготовка","Подготовка");
             var bytes=await _preparation.PrepareAsync(job,permit,ct);
             Phase("Печать","Печатает");
@@ -174,7 +176,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             if(possiblyPrinted){_prepared=null;state.Marker(Id,v=>v with {CanApply=false,ManualLabelReady=false,Printer="Проверить результат"});}
             throw;
         }
-        if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(printed,ct);
+        if(work.Action==MarkerAction.PrintAndApply)await ApplyAsync(printed,ct,work.VerifyApply);
     }
     private async Task WaitResetAsync(PlcPermit permit,CancellationToken ct,bool requireSafeHome=true) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(settings.PrepareAckTimeoutMs);

@@ -32,6 +32,19 @@ internal static class PcStatusChecks {
         bool rejected=false;try{await areas.PublishPcStatusAsync(new(2,8,true),default);}catch(IOException){rejected=true;}
         Check(rejected&&primary.Writes.Count==0,"A stale RUN epoch received PC status.");
     }
+    public static async Task WinderApplySequence() {
+        var memory=new S7Checks.Memory();
+        var options=S7Checks.Options();options.Role=PlcRole.RollLine;
+        var status=memory.Value("HMI_STS").With(("Request",true),("RequestSequence",40u),("ApplyRequest",true),("ApplyRequestSequence",0u));
+        memory.Set(status);
+        await using var plc=new S7Transport(options,memory);
+        await plc.ConnectAsync(default);
+        Check((await plc.ReadAsync(default)).ApplyRequestSequence==40,"A zero apply sequence did not inherit the held preparation request.");
+        memory.Set(status.With(("ApplyRequestSequence",41u)));
+        Check((await plc.ReadAsync(default)).ApplyRequestSequence==41,"A mismatched explicit sequence was overwritten.");
+        memory.Set(status.With(("Request",false)));
+        Check((await plc.ReadAsync(default)).ApplyRequestSequence==0,"A missing preparation request borrowed a stale sequence.");
+    }
     public static Task ModeProjection() {
         var options=new EquipmentOptions{Simulation=true,Plcs=[new(){Id="pallet",Role=PlcRole.PalletLine}]};
         var state=new RuntimeState(options,marking:new(false,true));

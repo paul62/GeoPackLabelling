@@ -20,6 +20,7 @@ public static class ManualArticles {
     private const string ManualRollMxl="__packlabelling_roll_mxl";
     private const string ManualPalletMxl="__packlabelling_pallet_mxl";
     private const string TemplateSelectionKey="__packlabelling_article_templates";
+    public const string LineRequestKey="__packlabelling_line_request";
     public static string FrozenProfile(MarkerId marker)=>"__packlabelling_profile_"+marker;
     public static string FrozenAutoMxl(MarkerId marker)=>"__packlabelling_auto_template_"+marker;
     public static string FrozenMxl(MarkerId marker)=>"__packlabelling_template_"+marker;

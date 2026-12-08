@@ -4,7 +4,7 @@ $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42','release/v0.3.43','release/v0.3.44','release/v0.3.45')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42','release/v0.3.43','release/v0.3.44','release/v0.3.45','release/v0.3.46')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -55,7 +55,7 @@ if($env:PACKLABELLING_MSI_PATH) {
     Set-Content -LiteralPath $msiChecksum -Encoding ascii -Value ($msiHash+'  '+(Split-Path -Leaf $msi))
     $installerAssets=@($msi,$msiChecksum,($msi+'.test.json'))
 }
-if($tag -in @('v0.3.40','v0.3.41','v0.3.42','v0.3.43','v0.3.44','v0.3.45') -and !$installerAssets.Count){throw 'This release requires the tested MSI.'}
+if($tag -in @('v0.3.40','v0.3.41','v0.3.42','v0.3.43','v0.3.44','v0.3.45','v0.3.46') -and !$installerAssets.Count){throw 'This release requires the tested MSI.'}
 & python -B scripts/package-visual-studio-source.py --commit $source --output artifacts/Source --build
 if($LASTEXITCODE -ne 0){throw 'Visual Studio source archive verification failed.'}
 $sourceShort=$source.Substring(0,12)
@@ -70,6 +70,14 @@ if($LASTEXITCODE -ne 0){throw 'SCL archive creation failed.'}
 $sclArchives=@(Get-ChildItem artifacts/PLC -File -Filter 'PackLabelling-PLC-S7-v*-SCL.zip')
 if($sclArchives.Count -ne 1){throw 'Expected one versioned SCL archive.'}
 $sclArchive=$sclArchives[0]
+if($installerAssets.Count -gt 0) {
+    $sclVersion=[regex]::Match($sclArchive.Name,'v[0-9]+[.][0-9]+').Value
+    if(!$sclVersion){throw 'Missing PLC archive version.'}
+    $bundle='PackLabelling-'+$tag+'-MSI-and-PLC-S7-'+$sclVersion+'.zip'
+    Compress-Archive -LiteralPath @($msi,$sclArchive.FullName) -DestinationPath $bundle -CompressionLevel NoCompression
+    $bundleHash=(Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
+    $installerAssets+=@((Resolve-Path $bundle).Path)
+}
 [ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=($installerAssets.Count -gt 0);SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='WindowsDriver';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
 $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
@@ -106,6 +114,9 @@ if((Get-FileHash (Join-Path $verify $sourceName) -Algorithm SHA256).Hash -cne (G
 if($installerAssets.Count -gt 0 -and
    (Get-FileHash -LiteralPath (Join-Path $verify (Split-Path -Leaf $msi)) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $msiHash) {
     throw 'Downloaded MSI checksum differs.'
+}
+if($installerAssets.Count -gt 0 -and (Get-FileHash -LiteralPath (Join-Path $verify $bundle) -Algorithm SHA256).Hash -cne $bundleHash) {
+    throw 'Downloaded MSI and PLC bundle checksum differs.'
 }
 if((Get-FileHash (Join-Path $verify $sclArchive.Name) -Algorithm SHA256).Hash -cne (Get-FileHash $sclArchive.FullName -Algorithm SHA256).Hash){throw 'Downloaded SCL archive checksum differs.'}
 $unpacked=Join-Path (Get-Location) 'verify-connection-files'

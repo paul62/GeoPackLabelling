@@ -146,7 +146,7 @@ IF @queuedId IS NOT NULL
     }
     public async Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        string? qr=null;
+        string? qr=null,lineRequest=null;
         if(stage==JobStage.Applied) {
             await using var read=Command(c,"SELECT unit_json FROM marking.print_jobs WHERE id=@id");
             read.Parameters.Add("@id",SqlDbType.UniqueIdentifier).Value=id;
@@ -154,19 +154,24 @@ IF @queuedId IS NOT NULL
             if(frozen is not null) {
                 var unit=JsonSerializer.Deserialize<UnitData>(frozen,WireJson.Options)
                     ??throw new InvalidDataException("Нет сохранённых данных для QR.");
-                if(unit.LabelFields?.TryGetValue("УникКод",out var value)==true)qr=value;
+                qr=unit.LabelFields?.GetValueOrDefault("УникКод");
+                lineRequest=unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey);
             }
         }
-        await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=@stage,error=@error,updated_utc=SYSUTCDATETIME(),revision=revision+1,
+        await using var q=Command(c,@"SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+UPDATE marking.print_jobs SET stage=@stage,error=@error,updated_utc=SYSUTCDATETIME(),revision=revision+1,
 sent_utc=CASE WHEN @stage=2 AND sent_utc IS NULL THEN SYSUTCDATETIME() ELSE sent_utc END,
 printed_utc=CASE WHEN @stage=3 AND printed_utc IS NULL THEN SYSUTCDATETIME() ELSE printed_utc END,
 applied_utc=CASE WHEN @stage=4 AND applied_utc IS NULL THEN SYSUTCDATETIME() ELSE applied_utc END,
 qr_code=CASE WHEN @stage=4 THEN NULLIF(@qr,N'') ELSE qr_code END
 WHERE id=@id AND (stage<>4 OR @stage=4);
 IF @stage=4 UPDATE marking.requests SET stage=2,updated_utc=SYSUTCDATETIME()
-WHERE request_key=(SELECT COALESCE(r.request_key,p.request_key) FROM marking.print_jobs p LEFT JOIN marking.print_jobs r ON r.id=p.retry_root WHERE p.id=@id);");
+WHERE request_key=COALESCE(@lineRequest,(SELECT COALESCE(r.request_key,p.request_key) FROM marking.print_jobs p LEFT JOIN marking.print_jobs r ON r.id=p.retry_root WHERE p.id=@id));
+COMMIT;");
         q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("stage",(int)stage);
-        q.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=qr is null?DBNull.Value:qr;
+        q.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=(object?)qr??DBNull.Value;
+        q.Parameters.Add("@lineRequest",SqlDbType.NVarChar,200).Value=(object?)lineRequest??DBNull.Value;
         q.Parameters.Add("error",SqlDbType.NVarChar,2000).Value=error is null?DBNull.Value:error[..Math.Min(error.Length,2000)];
         if(await q.ExecuteNonQueryAsync(ct)==0&&stage!=JobStage.Applied)
             throw new InvalidOperationException("Print job is missing or already applied.");
@@ -234,10 +239,11 @@ WHERE id=@id AND stage=6 AND printed_utc IS NOT NULL AND applied_utc IS NULL",tx
             update.Parameters.Add("@qr",SqlDbType.NVarChar,2048).Value=string.IsNullOrWhiteSpace(qr)?DBNull.Value:qr;
             if(await update.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Состояние рулонного задания изменилось.");
         }
-        // Preserve audit/remote outbox; the PLC will only receive Complete through its normal line handshake.
+        string? heldRequest=unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey);
         await using(var req=Command(c,@"UPDATE marking.requests SET stage=2,updated_utc=SYSUTCDATETIME()
-WHERE request_key=@key AND stage=4",tx)) {
-            req.Parameters.Add("@key",SqlDbType.NVarChar,200).Value=requestKey;
+WHERE request_key=@key AND (stage=4 OR (@held=1 AND stage=3))",tx)) {
+            req.Parameters.Add("@key",SqlDbType.NVarChar,200).Value=heldRequest??requestKey;
+            req.Parameters.Add("@held",SqlDbType.Bit).Value=heldRequest is not null;
             await req.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);

@@ -104,7 +104,19 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
         ct.ThrowIfCancellationRequested();lock(_gate){if(!_jobs.TryGetValue((key,marker),out var job))_jobs[(key,marker)]=job=new(Guid.NewGuid(),key,marker,unit,++_sequence,JobStage.Queued,DateTimeOffset.UtcNow);return Task.FromResult(job);}
     }
     public Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct) {
-        ct.ThrowIfCancellationRequested();lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;if(stage==JobStage.Printed)_printed.Add(id);_jobs[key]=_jobs[key] with{Stage=stage};}return Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();
+        lock(_gate) {
+            var key=_jobs.Single(p=>p.Value.Id==id).Key;
+            var job=_jobs[key];
+            if(stage==JobStage.Printed)_printed.Add(id);
+            _jobs[key]=job with{Stage=stage};
+            if(stage==JobStage.Applied)CompleteHeldRequest(job);
+        }
+        return Task.CompletedTask;
+    }
+    private void CompleteHeldRequest(PrintJob job) {
+        if(job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey) is {} id&&_requests.TryGetValue(id,out var request))
+            _requests[id]=request with{Stage=RequestStage.Completed};
     }
     public Task<uint> NextSequenceAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(++_sequence);}
     public Task RecoverAsync(CancellationToken ct) {
@@ -118,7 +130,7 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
             .Select(g=>g.MaxBy(j=>j.Sequence)!).Where(j=>j.Stage==JobStage.Uncertain).Select(j=>new RollRecoveryView(j.Id,j.Unit.Number,j.Unit.Product.Code,j.Unit.LabelFields?.GetValueOrDefault("УникКод"),null,j.CreatedUtc,j.Marker,j.ApplicationAttempt)).ToArray());
     }
     public Task ConfirmManualRollAppliedAsync(Guid id,CancellationToken ct) {
-        lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;var job=_jobs[key];if(job.Stage!=JobStage.Uncertain)throw new InvalidOperationException("Not pending.");_jobs[key]=job with{Stage=JobStage.Applied};}return Task.CompletedTask;
+        lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;var job=_jobs[key];if(job.Stage!=JobStage.Uncertain)throw new InvalidOperationException("Not pending.");_jobs[key]=job with{Stage=JobStage.Applied};CompleteHeldRequest(job);}return Task.CompletedTask;
     }
     public Task<PrintJob> CreateApplicationRetryAsync(Guid id,CancellationToken ct) {
         lock(_gate){var prior=_jobs.Values.Single(j=>j.Id==id);var root=prior.RetryRoot??prior.Id;
