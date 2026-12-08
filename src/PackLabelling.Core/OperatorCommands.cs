@@ -17,6 +17,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         }
         if(request.Kind==CommandKind.ReadSelectedTemplatePreview)return ReadSelectedTemplateAsync(request,ct);
         if(request.Kind==CommandKind.ReadArticlePreview)return ReadArticlePreviewAsync(request,ct);
+        if(request.Kind==CommandKind.ListBatchProducts)return ListBatchProductsAsync(request,ct);
         if(request.Kind==CommandKind.ListLocalBatches)return ListBatchesAsync(request,ct);
         if(request.Kind==CommandKind.ReadCurrentErpBatch)return ReadCurrentErpBatchAsync(request,ct);
         if(request.Kind==CommandKind.AddLocalBatch)return AddLocalBatchAsync(request,ct);
@@ -44,6 +45,14 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             if(articlePreview is null)throw new InvalidOperationException("Служба не поддерживает подстановку артикула в просмотре. Обновите службу и интерфейс.");
             var data=await articlePreview.ReadAsync(request.Marker??MarkerId.Roll,request.ProductCode,request.PreviewSource??PreviewArticleSource.Local,ct,request.PreviewTemplate,request.ProductEkn);
             return new(request.Id,true,"",state.Snapshot(),ArticlePreview:data);
+        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
+    }
+    private async Task<UiReply> ListBatchProductsAsync(UiRequest request,CancellationToken ct) {
+        try {
+            if(catalog is not ILocalBatchCatalog batches||request.BatchId is not >0)
+                throw new InvalidOperationException("Выберите партию.");
+            var rows=await batches.ListBatchProductsAsync(request.BatchId.Value,request.Offset,request.PageSize,ct);
+            return new(request.Id,true,"",state.Snapshot(),BatchProducts:rows);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ListBatchesAsync(UiRequest request,CancellationToken ct) {
@@ -157,8 +166,15 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var choices=articleTemplates?.List(ct)??new([],[]);
                 return new(r.Id,true,"",state.Snapshot(),ArticleTemplates:choices);
             } else if(r.Kind==CommandKind.SetManualTemplateMode) {
-                state.SetManualTemplateMode(r.Marker??throw new ArgumentException("Выберите маркиратор."),
-                    r.Enabled??throw new ArgumentException("Укажите режим макета."));
+                var marker=r.Marker??throw new ArgumentException("Выберите маркиратор.");
+                bool enabled=r.Enabled??throw new ArgumentException("Укажите режим макета.");
+                if(enabled&&r.PreviewTemplate is {} file) {
+                    var catalogued=articleTemplates?.List(ct);
+                    var choices=marker==MarkerId.Roll?catalogued?.Roll:catalogued?.Pallet;
+                    if(choices?.Contains(file,StringComparer.OrdinalIgnoreCase)!=true)
+                        throw new InvalidDataException("Выберите макет из каталога.");
+                }
+                state.SetManualTemplateMode(marker,enabled,enabled?r.PreviewTemplate:null);
             } else if(r.Kind==CommandKind.ReadArticleForEdit) {
                 if(catalog is not IEditableArticleCatalog editable)throw new InvalidOperationException("Редактирование артикулов не поддерживается службой. Обновите службу и интерфейс.");
                 var article=await editable.ReadArticleForEditAsync(r.ProductCode??throw new ArgumentException("Выберите артикул."),ct);

@@ -14,7 +14,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
     private (MarkerOptions Marker,string Template,string Profile) Resolve(UnitData unit,PackLabelling.Contracts.MarkerId id) {
         var marker=options.Markers.Single(m=>m.Id==id);
         string? erp=ArticleTemplateCatalog.ErpTemplate(options,id,unit.LabelFields?.GetValueOrDefault("LabelTemplate"),
-            unit.LabelFields?.GetValueOrDefault("PalletLabelTemplate"));
+            unit.LabelFields?.GetValueOrDefault("PalletLabelTemplate"),DirectoryPath);
         string? manual=unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenMxl(id));
         var (file,profile)=ArticleTemplateCatalog.Resolve(options,marker,erp,manual,unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenAutoMxl(id)),DirectoryPath);
         if(string.IsNullOrWhiteSpace(file))throw new InvalidDataException("Назначьте макет артикулу.");
@@ -32,7 +32,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         if(marker.Transport!="WindowsDriver"&&!options.MxlProfiles.ContainsKey(profile)&&
             (string.IsNullOrEmpty(profile)||!File.Exists(ArticleTemplateCatalog.Inside(options,root,profile))))
             throw new FileNotFoundException("Добавьте профиль формата печати для "+file+".");
-        if(MxlProfileFiles.ReadForKind(DirectoryPath,id) is null&&unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenProfile(id)) is {} selected)
+        if(MxlProfileFiles.ReadForTemplate(options,DirectoryPath,file) is null&&MxlProfileFiles.ReadForKind(DirectoryPath,id) is null&&unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenProfile(id)) is {} selected)
             _=MxlProfileFiles.Read(options,DirectoryPath,selected);
     }
     public async Task<PreparedPrint> PrepareAsync(PrintJob job,CancellationToken ct) {
@@ -43,8 +43,9 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         byte[] bytes=await ReadAsync(template,5*1024*1024,ct);
         var document=MxlDocument.Load(bytes);
         var profile=await ReadPrintingProfileAsync(options,root,marker,profileFile,document,ct);
+        var templateBindings=MxlProfileFiles.ReadForTemplate(options,DirectoryPath,templateFile);
         profile=MxlProfileFiles.Apply(options,DirectoryPath,job.Marker,templateFile,
-            job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenProfile(job.Marker)),profile,document);
+            job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenProfile(job.Marker)),profile,document,templateBindings);
         profile.ComputedFields=SubstitutionFields.UsedBy(profile.ComputedFields,profile.RequiredFields(document).Concat(profile.JobBindings.Values).Append(profile.QrErrorCorrectionField));
         if(marker.Transport=="WindowsDriver") {
             if(profile.Language!="WindowsDriver")throw new InvalidDataException("Для WindowsDriver выберите Language=WindowsDriver в профиле MXL.");
@@ -82,8 +83,8 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
         }
         var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct),ct);
         return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray(),
-            MxlDataProfiles.BlowAfterSensorMs(options,templateFile),
-            marker.Transport=="WindowsDriver"?MxlDataProfiles.WindowsMedia(options,templateFile):null);
+            templateBindings?.BlowAfterSensorMs??MxlDataProfiles.BlowAfterSensorMs(options,templateFile),
+            marker.Transport=="WindowsDriver"?(templateBindings is null?MxlDataProfiles.WindowsMedia(options,templateFile):templateBindings.WindowsMedia):null);
     }
     internal static async Task<LabelProfile> ReadPrintingProfileAsync(EquipmentOptions options,string root,MarkerOptions marker,
         string profileFile,MxlDocument document,CancellationToken ct) {

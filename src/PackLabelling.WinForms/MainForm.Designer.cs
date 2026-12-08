@@ -34,6 +34,7 @@ partial class MainForm
         _markerRow = new Panel();
         _syncError = new Label();
         _clockDisplay = new Label();
+        _exit = new RoundedButton();
         _grid = new DataGridView();
         _rollRecoveryPanel = new Panel();
         _rollRecoveryMessage = new Label();
@@ -47,6 +48,8 @@ partial class MainForm
         _servicePage = new ServicePage();
         _markingTab = new NavigationTab();
         _productionTab = new NavigationTab();
+        _layoutsTab = new NavigationTab();
+        _layouts = new LayoutsPage();
         _articlesTab = new NavigationTab();
         _settingsTab = new NavigationTab();
         _serviceTab = new NavigationTab();
@@ -71,6 +74,9 @@ partial class MainForm
         _palletNumberValue = new RoundedValue();
         _rollCountValue = new RoundedValue();
         _rollManualTemplate = new MarkingCheckBox();
+        _rollTemplateFiles = new ComboBox();
+        _palletTemplateFiles1 = new ComboBox();
+        _palletTemplateFiles2 = new ComboBox();
         _palletSide1ManualTemplate = new MarkingCheckBox();
         _palletSide2ManualTemplate = new MarkingCheckBox();
         _marker1 = new MarkerControl();
@@ -270,6 +276,17 @@ partial class MainForm
         _clockDisplay.Location = new Point(1652, 0);
         _clockDisplay.Size = new Size(256, 40);
         _clockDisplay.Name = "clockDisplay";
+        _exit.Text = "ВЫХОД";
+        _exit.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _exit.ForeColor = Color.White;
+        _exit.BackColor = Color.FromArgb(32, 92, 164);
+        _exit.FlatStyle = FlatStyle.Flat;
+        _exit.FlatAppearance.BorderSize = 0;
+        _exit.UseVisualStyleBackColor = false;
+        _exit.Cursor = Cursors.Hand;
+        _exit.Location = new Point(1512, 3);
+        _exit.Size = new Size(132, 34);
+        _exit.Name = "exit";
         _grid.ReadOnly = true;
         _grid.VirtualMode = true;
         _grid.AllowUserToAddRows = false;
@@ -367,6 +384,14 @@ partial class MainForm
         _productionTab.Location = new Point(391, 0);
         _productionTab.Size = new Size(374, 60);
         _productionTab.Name = "productionTab";
+        _layoutsTab.Text = "МАКЕТЫ";
+        _layoutsTab.Location = new Point(644, 0);
+        _layoutsTab.Size = new Size(309, 60);
+        _layoutsTab.Name = "layoutsTab";
+        _layouts.Visible = false;
+        _layouts.Location = new Point(0, 0);
+        _layouts.Size = new Size(1902, 888);
+        _layouts.Name = "layouts";
         _articlesTab.Text = "АРТИКУЛЫ";
         _articlesTab.Location = new Point(773, 0);
         _articlesTab.Size = new Size(374, 60);
@@ -608,8 +633,19 @@ partial class MainForm
         _gridColumn3.Width = 170;
 
         _grid.Columns.AddRange(new DataGridViewColumn[] { _gridColumn0, _gridColumn1, _gridColumn2, _gridColumn3 });
+        _rollTemplateFiles.Name = "rollTemplateFiles";
+        _palletTemplateFiles1.Name = "palletTemplateFiles1";
+        _palletTemplateFiles2.Name = "palletTemplateFiles2";
+        foreach (var list in new[] { _rollTemplateFiles, _palletTemplateFiles1, _palletTemplateFiles2 }) {
+            list.DropDownStyle = ComboBoxStyle.DropDownList;
+            list.FlatStyle = FlatStyle.Flat;
+            list.Font = new Font("Segoe UI", 15F, FontStyle.Regular, GraphicsUnit.Pixel);
+            list.DropDownWidth = 280;
+            list.Visible = false;
+        }
         _toolbar.Controls.Add(_markingTab);
         _toolbar.Controls.Add(_productionTab);
+        _toolbar.Controls.Add(_layoutsTab);
         _toolbar.Controls.Add(_articlesTab);
         _toolbar.Controls.Add(_settingsTab);
         _toolbar.Controls.Add(_serviceTab);
@@ -631,6 +667,7 @@ partial class MainForm
         _roll.Controls.Add(_rollBypassLabel);
         _roll.Controls.Add(_rollDisabled);
         _roll.Controls.Add(_rollManualTemplate);
+        _roll.Controls.Add(_rollTemplateFiles);
         _pallet.Controls.Add(_palletTitle);
         _pallet.Controls.Add(_palletNumberCaption);
         _pallet.Controls.Add(_rollCountCaption);
@@ -643,6 +680,8 @@ partial class MainForm
         _pallet.Controls.Add(_palletTemplateLabel);
         _pallet.Controls.Add(_palletSide1ManualTemplate);
         _pallet.Controls.Add(_palletSide2ManualTemplate);
+        _pallet.Controls.Add(_palletTemplateFiles1);
+        _pallet.Controls.Add(_palletTemplateFiles2);
         _lineStatus.Controls.Add(_rollPlcGroup);
         _lineStatus.Controls.Add(_palletPlcGroup);
         _lineStatus.Controls.Add(_applicatorTitle1);
@@ -667,7 +706,9 @@ partial class MainForm
         _status.Controls.Add(_remoteDatabaseIndicator);
         _status.Controls.Add(_syncError);
         _status.Controls.Add(_clockDisplay);
+        _status.Controls.Add(_exit);
         _tabSurface.Controls.Add(_articles);
+        _tabSurface.Controls.Add(_layouts);
         _tabSurface.Controls.Add(_historyPage);
         _tabSurface.Controls.Add(_settings);
         _tabSurface.Controls.Add(_servicePage);
@@ -738,6 +779,7 @@ partial class MainForm
     private Panel _markerRow;
     private Label _syncError;
     private Label _clockDisplay;
+    private RoundedButton _exit;
     private DataGridView _grid;
     private Panel _rollRecoveryPanel;
     private Label _rollRecoveryMessage;
@@ -751,6 +793,8 @@ partial class MainForm
     private ServicePage _servicePage;
     private NavigationTab _markingTab;
     private NavigationTab _productionTab;
+    private NavigationTab _layoutsTab;
+    private LayoutsPage _layouts;
     private NavigationTab _articlesTab;
     private NavigationTab _settingsTab;
     private NavigationTab _serviceTab;
@@ -775,6 +819,9 @@ partial class MainForm
     private RoundedValue _palletNumberValue;
     private RoundedValue _rollCountValue;
     private MarkingCheckBox _rollManualTemplate;
+    private ComboBox _rollTemplateFiles;
+    private ComboBox _palletTemplateFiles1;
+    private ComboBox _palletTemplateFiles2;
     private MarkingCheckBox _palletSide1ManualTemplate;
     private MarkingCheckBox _palletSide2ManualTemplate;
     private MarkerControl _marker1;

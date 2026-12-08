@@ -76,8 +76,11 @@ internal sealed class FormDemoData {
                         return new(request.Id,true,"",SnapshotCore(),Batches:new(_articles.Count+_addedBatches.Count,request.Offset,
                             _addedBatches.Concat(_articles.Select((article,index)=>{
                                 var product=ProductFor(article);
-                                return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,index==0);
+                                return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,index==0,index+1);
                             })).Skip(request.Offset).Take(request.PageSize).ToArray()));
+                    case CommandKind.ListBatchProducts:
+                        var products=request.BatchId==1?_history.Where(row=>row.Stage==JobStage.Applied):Enumerable.Empty<PrintHistoryRow>();
+                        return new(request.Id,true,"",SnapshotCore(),BatchProducts:products.Skip(request.Offset).Take(request.PageSize+1).ToArray());
                     case CommandKind.ReadCurrentErpBatch:
                         return new(request.Id,true,"",SnapshotCore(),CurrentErpBatch:_product);
                     case CommandKind.ReconcilePrintedRolls:

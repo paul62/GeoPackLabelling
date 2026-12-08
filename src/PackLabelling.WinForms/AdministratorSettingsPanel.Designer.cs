@@ -24,7 +24,6 @@ partial class AdministratorSettingsPanel
         _sqlEditor = new RoundedButton();
         _key = new TextBox();
         _fixedKey = new ComboBox();
-        _layoutsHost = new Panel();
         _fieldHost.SuspendLayout();
         this.SuspendLayout();
         this.Size = new Size(1320, 730);
@@ -57,7 +56,7 @@ partial class AdministratorSettingsPanel
         _fields.ColumnCount = 5;
         _fields.Padding = new Padding(8,4,12,4);
         _fields.Name = "fields";
-        _title.Text = "Настройки администратора";
+        _title.Visible = false;
         _title.Font = new Font("Segoe UI", 22F, FontStyle.Regular, GraphicsUnit.Pixel);
         _title.ForeColor = Color.FromArgb(32, 44, 60);
         _title.BackColor = Color.Transparent;
@@ -173,11 +172,6 @@ partial class AdministratorSettingsPanel
         _fixedKey.Location = new Point(16, 450);
         _fixedKey.Size = new Size(560, 40);
         _fixedKey.Name = "fixedKey";
-        _layoutsHost.AutoScroll = true;
-        _layoutsHost.Visible = false;
-        _layoutsHost.Location = new Point(16, 8);
-        _layoutsHost.Size = new Size(1288, 498);
-        _layoutsHost.Name = "layoutsHost";
 
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21F));
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29F));
@@ -202,7 +196,6 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_editSettings);
         this.Controls.Add(_reconcileRolls);
         this.Controls.Add(_sqlEditor);
-        this.Controls.Add(_layoutsHost);
 
         this.Name = "SettingsPage";
         this.AutoScaleMode = AutoScaleMode.None;
@@ -228,5 +221,4 @@ partial class AdministratorSettingsPanel
     private RoundedButton _sqlEditor;
     private TextBox _key;
     private ComboBox _fixedKey;
-    private Panel _layoutsHost;
 }

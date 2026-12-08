@@ -11,7 +11,7 @@ public static class ArticleMxlPreview {
             JsonSerializer.Deserialize<LabelProfile>(data.ProfileJson,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??throw new InvalidDataException("Пустой профиль MXL.");
         profile.Language="WindowsDriver";profile.Validate();
         profile=MxlDataProfile.Read(JsonSerializer.Serialize(profile)).Apply(profile,document);
-        var computed=SubstitutionFields.Evaluate(profile.ComputedFields,data.Fields,preview:true);
+        var computed=SubstitutionFields.Evaluate(profile.ComputedFields,data.Fields,preview:true,blankMissing:blankMissing);
         var values=computed.Fields;
         QrRules.BindVariablePart(values);
         var sources=new Dictionary<string,string>(values,StringComparer.Ordinal);
@@ -54,7 +54,7 @@ public static class ArticleMxlPreview {
         }
         foreach(string field in missing)values[field]=blankMissing?"":"[?]";
         var result=new MxlConverter().Convert(document,profile,values,ct,previewOnly:true,hiddenDrawings:blankMissing?hiddenDrawings:null);
-        if(missing.Count>0)warnings.Add("Незаполненные поля показаны как [?]: "+string.Join(", ",missing.Order(StringComparer.Ordinal))+". Новые номера и коды для просмотра не создаются.");
+        if(missing.Count>0)warnings.Add((blankMissing?"Пустые поля: ":"Незаполненные поля показаны как [?]: ")+string.Join(", ",missing.Order(StringComparer.Ordinal))+".");
         return new(result with{Warnings=warnings.Concat(result.Warnings).Distinct(StringComparer.Ordinal).ToArray()},profile.Dpi,missing.Order(StringComparer.Ordinal).ToArray(),profile.Rotation);
     }
 }

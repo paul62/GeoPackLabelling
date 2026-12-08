@@ -16,6 +16,7 @@ internal sealed partial class BatchesPanel : UserControl {
     private bool _batchActionVisible;
     private bool _manualSelectionAvailable;
     private ProductData? _currentErpBatch;
+    internal event Action? ViewedBatchChanged;
     public event Func<Task>? BatchCheckRequested;
     public event Func<BatchTableRow,bool,Task>? BatchSelectionRequested;
 
@@ -32,7 +33,11 @@ internal sealed partial class BatchesPanel : UserControl {
         _checkBatch.Click+=async(_,_)=>{if(BatchCheckRequested is {} check)await check();};
         _chooseErp.Click+=async(_,_)=>await SelectAsync(CurrentErpRow,true);
         _chooseLocal.Click+=async(_,_)=>await SelectAsync(SelectedLocalRow,false);
-        _grid.SelectionChanged+=(_,_)=>UpdateSelectionActions();
+        _grid.MultiSelect=false;
+        _grid.CurrentCellChanged+=(_,_)=>{
+            UpdateSelectionActions();
+            if(!_loading)ViewedBatchChanged?.Invoke();
+        };
         _grid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await SelectAsync(_grid.Rows[e.RowIndex].Tag as BatchTableRow,false);};
         _erpTimer.Tick+=async(_,_)=>await RefreshErpAsync();
         _responsiveLayout.Start(
@@ -87,21 +92,21 @@ internal sealed partial class BatchesPanel : UserControl {
         _checkBatch.Visible=available;
         PerformLayout();
     }
-    private BatchTableRow? SelectedLocalRow=>_grid.CurrentRow?.Tag as BatchTableRow;
+    internal BatchTableRow? SelectedLocalRow=>_grid.CurrentRow?.Tag as BatchTableRow;
     private BatchTableRow? CurrentErpRow=>_currentErpBatch is {} batch&&int.TryParse(batch.Batch,out int number)?
         new(batch.Code,batch.Code,number,batch.BatchDate,false):null;
-    private static bool CanSelect(BatchTableRow? row)=>row is {ProductEkn.Length:>0,BatchNumber:>0,BatchDate:{} date}&&date!=DateOnly.MinValue;
+    private static bool CanChoose(BatchTableRow? row)=>row is {ProductEkn.Length:>0,BatchNumber:>0,BatchDate:{} date}&&date!=DateOnly.MinValue;
     internal void ShowBatchProblem(string? message) {
         _erpTitle.Text=string.IsNullOrWhiteSpace(message)?"Текущая партия в 1С":message;
         _erpTitle.ForeColor=string.IsNullOrWhiteSpace(message)?Theme.Ink:Theme.Red;
     }
     private void UpdateSelectionActions() {
-        _chooseErp.Enabled=_manualSelectionAvailable&&!_deleting&&CanSelect(CurrentErpRow);
-        _chooseLocal.Enabled=_manualSelectionAvailable&&!_loading&&!_deleting&&CanSelect(SelectedLocalRow);
+        _chooseErp.Enabled=_manualSelectionAvailable&&!_deleting&&CanChoose(CurrentErpRow);
+        _chooseLocal.Enabled=_manualSelectionAvailable&&!_loading&&!_deleting&&CanChoose(SelectedLocalRow);
         _delete.Enabled=_manualSelectionAvailable&&!_loading&&!_deleting&&SelectedLocalRow is {Id:>0};
     }
     private async Task SelectAsync(BatchTableRow? row,bool fromErp) {
-        if(_manualSelectionAvailable&&!_deleting&&(fromErp||!_loading)&&row is not null&&CanSelect(row)&&BatchSelectionRequested is {} choose)
+        if(_manualSelectionAvailable&&!_deleting&&(fromErp||!_loading)&&row is not null&&CanChoose(row)&&BatchSelectionRequested is {} choose)
             await choose(row,fromErp);
     }
     internal void SetProductionActive(bool active) {
@@ -149,7 +154,7 @@ internal sealed partial class BatchesPanel : UserControl {
         finally{_deleting=false;if(!IsDisposed)UpdateSelectionActions();}
     }
 
-    internal Task RefreshAsync()=>LoadAsync(0);
+    internal Task RefreshAsync()=>LoadAsync(_offset);
     private async Task LoadAsync(int offset) {
         if(_loading||_stop.IsCancellationRequested||IsDisposed)return;
         _loading=true;
@@ -159,6 +164,7 @@ internal sealed partial class BatchesPanel : UserControl {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalBatches,Offset:offset,PageSize:PageSize),_stop);
             if(IsDisposed||_stop.IsCancellationRequested)return;
             if(!reply.Accepted||reply.Batches is not {} page)throw new InvalidDataException(reply.Message);
+            long? selected=SelectedLocalRow?.Id;
             _offset=page.Offset;
             _grid.Rows.Clear();
             foreach(var row in page.Rows) {
@@ -166,6 +172,9 @@ internal sealed partial class BatchesPanel : UserControl {
                     row.BatchDate?.ToString("dd.MM.yyyy")??"",row.Active?"●":"");
                 _grid.Rows[index].Tag=row;
             }
+            var current=_grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(row=>row.Tag is BatchTableRow batch&&batch.Id==selected)
+                ??_grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(row=>row.Tag is BatchTableRow {Active:true});
+            if(current is not null)_grid.CurrentCell=current.Cells[0];
             _status.ForeColor=Theme.Ink;
             _status.Text=page.Total==0?"0":$"{_offset+1}–{_offset+page.Rows.Length} из {page.Total}";
             _previous.Enabled=_offset>0;
@@ -175,7 +184,7 @@ internal sealed partial class BatchesPanel : UserControl {
             if(!IsDisposed){_status.ForeColor=Theme.Red;_status.Text=ex.Message;}
         } finally {
             _loading=false;
-            if(!IsDisposed){_refresh.Enabled=true;UpdateSelectionActions();}
+            if(!IsDisposed){_refresh.Enabled=true;UpdateSelectionActions();ViewedBatchChanged?.Invoke();}
         }
     }
 
@@ -187,7 +196,7 @@ internal sealed partial class BatchesPanel : UserControl {
             throw new InvalidOperationException("The current ERP batch or its registration button is missing.");
         if(_grid.ColumnHeadersHeight<TextRenderer.MeasureText("Номер партии",_grid.Font).Height+8)
             throw new InvalidOperationException("Batch table headers are clipped.");
-        await RefreshAsync();
+        await LoadAsync(0);
         if(_grid.Rows.Count!=100||!_next.Enabled||_grid.Rows[0].Cells[0].Value as string!="000001")
             throw new InvalidOperationException("The batch list did not display EKN entries.");
         await LoadAsync(200);

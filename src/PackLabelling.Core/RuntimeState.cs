@@ -82,8 +82,10 @@ public sealed class RuntimeState {
         }
         _article=value;_articleTemplates=selection;_revision++;
     }}
+    private readonly Dictionary<MarkerId,string> _operatorTemplates=[];
     private string? ArticleTemplate(MarkerId marker)=>
-        _article?.ProductCode!=_product.Code?null:marker==MarkerId.Roll?_articleTemplates.RollMxl:_articleTemplates.PalletMxl;
+        _operatorTemplates.GetValueOrDefault(marker)??(_article?.ProductCode!=_product.Code?null:
+            marker==MarkerId.Roll?_articleTemplates.RollMxl:_articleTemplates.PalletMxl);
     private bool CanChangeTemplate(MarkerId marker)=>
         !ConfigurationBlocked&&_database==true&&_changingArticle!=_product.Code&&
         _lineOperations[KindFor(marker)]==0&&!_markers[marker].Busy&&!_markers[marker].CanApply&&
@@ -96,16 +98,23 @@ public sealed class RuntimeState {
         if(_article?.ProductCode!=productCode)return fields;
         bool local=_manualTemplateMode.Contains(marker);
         var (template,profile)=_articleTemplates.For(marker,local);
+        if(local&&_operatorTemplates.TryGetValue(marker,out var file))(template,profile)=(file,null);
         fields=fields.Remove(ManualArticles.FrozenMxl(marker)).Remove(ManualArticles.FrozenAutoMxl(marker)).Remove(ManualArticles.FrozenProfile(marker));
         if(template is not null)fields=fields.SetItem(local?ManualArticles.FrozenMxl(marker):ManualArticles.FrozenAutoMxl(marker),template);
         if(profile is not null)fields=fields.SetItem(ManualArticles.FrozenProfile(marker),profile);
         return fields;
     }}
-    public void SetManualTemplateMode(MarkerId marker,bool enabled) {lock(_gate){
+    public void SetManualTemplateMode(MarkerId marker,bool enabled,string? file=null) {lock(_gate){
         if(!_markers.ContainsKey(marker))throw new ArgumentException("Неизвестный маркиратор.");
         if(!CanChangeTemplate(marker))throw new InvalidOperationException("Завершите текущий цикл.");
-        if(enabled&&ArticleTemplate(marker) is null)throw new InvalidOperationException("Выберите макет в артикуле.");
-        if(enabled?!_manualTemplateMode.Add(marker):!_manualTemplateMode.Remove(marker))return;
+        if(enabled&&file is null&&ArticleTemplate(marker) is null)throw new InvalidOperationException("Выберите локальный макет.");
+        if(enabled) {
+            if(file is not null)_operatorTemplates[marker]=file;
+            _manualTemplateMode.Add(marker);
+        } else {
+            _manualTemplateMode.Remove(marker);
+            _operatorTemplates.Remove(marker);
+        }
         _previews.Remove(marker);_revision++;
     }}
     public void ClearPreview(MarkerId marker){lock(_gate){_previews.Remove(marker);_revision++;}}
@@ -397,7 +406,7 @@ public sealed class RuntimeState {
             _revision++;
         }
     }
-    public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_manualTemplateMode.Clear();_product=product;foreach(var id in _batchChanges.Keys.ToArray()){if(_batchChanges[id].LineProductCode.Trim()==product.Code.Trim())_batchChanges.Remove(id);else _batchChanges[id]=_batchChanges[id] with{SelectedProductCode=product.Code};} _revision++; } }
+    public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_manualTemplateMode.Clear();_operatorTemplates.Clear();_product=product;foreach(var id in _batchChanges.Keys.ToArray()){if(_batchChanges[id].LineProductCode.Trim()==product.Code.Trim())_batchChanges.Remove(id);else _batchChanges[id]=_batchChanges[id] with{SelectedProductCode=product.Code};} _revision++; } }
     public void TryRestoreConfirmedProduct(ProductData product,Action select) {lock(_gate){
         if(_batchSelectionChanging||_changingArticle==product.Code||!NeedsConfirmedProductRestore(product.Code)||
             (!string.IsNullOrWhiteSpace(_product.Code)&&_product!=product)||AnyBusy||

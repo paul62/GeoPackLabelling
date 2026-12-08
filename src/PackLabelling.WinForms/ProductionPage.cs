@@ -5,7 +5,8 @@ internal sealed partial class ProductionPage : UserControl
     public ProductionPage() => InitializeComponent();
 
     internal DataGridView HistoryGrid => _historyGrid;
-    internal RoundedButton BatchView => _batchView;
+    internal RoundedButton PreviousProducts => _previousProducts;
+    internal RoundedButton NextProducts => _nextProducts;
     internal BatchesPanel Batches => _batches;
     internal Label HistoryHeading => _historyHeading;
     internal RoundedButton HistoryOpen => _historyOpen;

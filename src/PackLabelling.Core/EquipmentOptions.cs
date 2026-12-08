@@ -21,6 +21,8 @@ public sealed class EquipmentOptions {
     public List<string> OfflineProductCodes { get; set; } = [];
     public string InitialProductCode { get; set; } = "";
     public string TemplatesDirectory { get; set; } = "Templates";
+    public string RollTemplatesDirectory { get; set; } = "";
+    public string PalletTemplatesDirectory { get; set; } = "";
     public Dictionary<string,string> MxlProfiles {get;set;}=[];
     public Dictionary<string,string> MxlDataProfiles {get;set;}=[];
     public Dictionary<string,string> MxlTemplateProfiles {get;set;}=[];

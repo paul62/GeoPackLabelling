@@ -126,20 +126,13 @@ internal sealed partial class ArticlesPanel : UserControl {
         _value.Text=row is null?_loadError??"Загрузка…":row[cell.ColumnIndex]??"NULL";
         if(row is null)QueuePage(cell.RowIndex);
     }
-    private async Task NewArticleAsync() {
-        if(_client is null||_editor is not null||_editing)return;
-        _editing=true;UpdateButtons();
-        try {
-            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListArticleTemplates),_stop);
-            if(!IsDisposed&&reply.Accepted)OpenEditor(templates:reply.ArticleTemplates);
-            else if(!IsDisposed)_count.Text=reply.Message;
-        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
-          catch(Exception ex){if(!IsDisposed)_count.Text=ex.Message;}
-        finally{_editing=false;if(!IsDisposed)UpdateButtons();}
+    private Task NewArticleAsync() {
+        if(_client is not null&&_editor is null&&!_editing)OpenEditor();
+        return Task.CompletedTask;
     }
-    private void OpenEditor(ArticleEditView? source=null,ArticleTemplateChoices? templates=null) {
+    private void OpenEditor(ArticleEditView? source=null) {
         if(_editor is not null||_create is null)return;
-        _editor=new ArticleEditor(_create,source,copy:source is not null,templates:templates){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+        _editor=new ArticleEditor(_create,source,copy:source is not null){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
         _editor.Saved+=()=>_ = RefreshAsync();
         _editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
         Controls.Add(_editor);_editor.BringToFront();
@@ -171,9 +164,9 @@ internal sealed partial class ArticlesPanel : UserControl {
                 if(!deleted.Accepted)throw new InvalidOperationException(deleted.Message);
                 await RefreshAsync();return;
             }
-            if(copy){OpenEditor(article,reply.ArticleTemplates);return;}
+            if(copy){OpenEditor(article);return;}
             _editor=new ArticleEditor(draft=>_client.SendAsync(new(Guid.NewGuid(),CommandKind.UpdateLocalArticle,ProductCode:article.ProductCode,
-                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article,templates:reply.ArticleTemplates,preview:OpenArticlePreview){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
+                ManualArticle:draft,ExpectedArticleVersion:article.Version),_stop),article,preview:OpenArticlePreview){Bounds=ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
             _editor.Saved+=()=>_ = RefreshAsync();_editor.Closed+=()=>{var old=_editor;_editor=null;old?.Dispose();UpdateButtons();};
             Controls.Add(_editor);_editor.BringToFront();
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }

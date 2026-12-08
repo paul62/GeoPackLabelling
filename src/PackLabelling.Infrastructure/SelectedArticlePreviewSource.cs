@@ -11,9 +11,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
     public async Task<LabelPreviewImage?> ReadSelectedTemplateAsync(MarkerId marker,ProductData product,CancellationToken ct) {
         var (data,template)=await ReadDataAsync(marker,null,PreviewArticleSource.Local,ct,ekn:product.Code,selected:product);
         if(!Path.GetExtension(template).Equals(".mxl",StringComparison.OrdinalIgnoreCase))return null;
-        string directory=TemplateStorage.Resolve(options,root)+Path.DirectorySeparatorChar;
-        string path=Path.GetFullPath(Path.Combine(directory,MxlDataProfiles.TemplateKey(template)));
-        if(!path.StartsWith(directory,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Макет вне каталога.");
+        string path=ArticleTemplateCatalog.Inside(options,root,template);
         await using var stream=File.OpenRead(path);
         if(stream.Length is <1 or >5*1024*1024)throw new InvalidDataException("Размер MXL вне допустимого диапазона.");
         byte[] bytes=new byte[(int)stream.Length];
@@ -71,14 +69,15 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         }
         var configured=options.Markers.SingleOrDefault(m=>m.Id==marker)??throw new InvalidDataException("Маркиратор не настроен.");
         var picks=ManualArticles.Templates(article.LocalFields);
-        bool localMode=source==PreviewArticleSource.Local&&state.ActiveManualTemplate(marker,article.Code) is not null;
+        string? activeManual=source==PreviewArticleSource.Local?state.ActiveManualTemplate(marker,article.Code):null;
+        bool localMode=activeManual is not null;
         var (chosen,profileName)=picks.For(marker,localMode);
         string directory=TemplateStorage.Resolve(options,root);
         string templateFile,profileFile;
         try {
-            var erp=ArticleTemplateCatalog.ErpTemplate(options,marker,article.Value("LabelTemplate"),article.Value("PalletLabelTemplate"));
+            var erp=ArticleTemplateCatalog.ErpTemplate(options,marker,article.Value("LabelTemplate"),article.Value("PalletLabelTemplate"),directory);
             (templateFile,profileFile)=ArticleTemplateCatalog.Resolve(options,configured,erp,
-                localMode?chosen:null,localMode?null:chosen,directory);
+                activeManual,localMode?null:chosen,directory);
         } catch(InvalidDataException) when(!string.IsNullOrWhiteSpace(previewTemplate)) {
             (templateFile,profileFile)=("","");
         }
@@ -146,7 +145,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
             PackLabelling.Labels.LabelProfile? printing=null;
             if(json is not null)printing=System.Text.Json.JsonSerializer.Deserialize<PackLabelling.Labels.LabelProfile>(
                 json,new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true});
-            else if(selected is not null||profileName is not null||templateProfile is not null) {
+            else {
                 var file=new FileInfo(ArticleTemplateCatalog.Inside(options,root,templateFile));
                 if(file.Exists) {
                     if(file.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");

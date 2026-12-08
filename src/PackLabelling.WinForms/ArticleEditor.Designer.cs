@@ -16,6 +16,8 @@ partial class ArticleEditor
         _preview = new RoundedButton();
         _fieldsColumn0 = new DataGridViewTextBoxColumn();
         _fieldsColumn1 = new DataGridViewTextBoxColumn();
+        _fieldsColumn2 = new DataGridViewTextBoxColumn();
+        _fieldsColumn3 = new DataGridViewTextBoxColumn();
         ((System.ComponentModel.ISupportInitialize)_fields).BeginInit();
         this.SuspendLayout();
         this.Size = new Size(1100, 650);
@@ -25,8 +27,8 @@ partial class ArticleEditor
         _fields.RowHeadersVisible = false;
         _fields.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         _fields.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _fields.RowTemplate.Height = 48;
-        _fields.ColumnHeadersHeight = 48;
+        _fields.RowTemplate.Height = 32;
+        _fields.ColumnHeadersVisible = false;
         _fields.BackgroundColor = Color.FromArgb(246, 248, 251);
         _fields.SelectionMode = DataGridViewSelectionMode.CellSelect;
         _fields.Location = new Point(12, 64);
@@ -101,7 +103,13 @@ partial class ArticleEditor
         _fieldsColumn1.FillWeight = 55F;
         _fieldsColumn1.MaxInputLength = 250;
 
-        _fields.Columns.AddRange(new DataGridViewColumn[] { _fieldsColumn0, _fieldsColumn1 });
+        _fieldsColumn2.Name = "pairedField";
+        _fieldsColumn2.FillWeight = 45F;
+        _fieldsColumn2.ReadOnly = true;
+        _fieldsColumn3.Name = "pairedValue";
+        _fieldsColumn3.FillWeight = 55F;
+        _fieldsColumn3.MaxInputLength = 250;
+        _fields.Columns.AddRange(new DataGridViewColumn[] { _fieldsColumn0, _fieldsColumn1, _fieldsColumn2, _fieldsColumn3 });
         this.Controls.Add(_title);
         this.Controls.Add(_fields);
         this.Controls.Add(_message);
@@ -124,4 +132,6 @@ partial class ArticleEditor
     private RoundedButton _preview;
     private DataGridViewTextBoxColumn _fieldsColumn0;
     private DataGridViewTextBoxColumn _fieldsColumn1;
+    private DataGridViewTextBoxColumn _fieldsColumn2;
+    private DataGridViewTextBoxColumn _fieldsColumn3;
 }

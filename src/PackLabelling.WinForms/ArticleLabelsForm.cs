@@ -32,15 +32,17 @@ internal sealed partial class ArticleLabelsForm : Form {
             if(!reply.Accepted||reply.ArticlePreview is not {} data)throw new InvalidDataException(reply.Message);
             if(string.IsNullOrWhiteSpace(data.TemplateFile))throw new InvalidDataException("Макет не назначен.");
             var options=WindowsRegistrySettings.ReadPublic()?.Application??new EquipmentOptions();
-            string root=TemplateStorage.Resolve(options,Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service")));
-            string file=Path.Combine(root,MxlDataProfiles.TemplateKey(data.TemplateFile));
+            string serviceDir=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
+            string file=ArticleTemplateCatalog.Inside(options,serviceDir,data.TemplateFile);
             if(new FileInfo(file).Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
             var bytes=await File.ReadAllBytesAsync(file,ct);
+            var settings=MxlProfileFiles.ReadForTemplate(options,TemplateStorage.Resolve(options,serviceDir),data.TemplateFile);
+            var format=settings is null?MxlDataProfiles.WindowsMedia(options,data.TemplateFile):settings.WindowsMedia;
             var result=await Task.Run(()=>ArticleMxlPreview.Render(bytes,data,ct,blankMissing:true),ct);
             if(IsDisposed||ct.IsCancellationRequested)return;
             var image=result.Image;
             view.ShowPreview(new(new(Guid.NewGuid(),marker,data.TemplateFile,data.Product.Code,"",0,DateTimeOffset.UtcNow,
-                image.Raster.Width,image.Raster.Height,result.Dpi,result.Rotation,"MXL",[],"",LabelIdentity.Hash(image.Png),WindowsMedia:MxlDataProfiles.WindowsMedia(options,data.TemplateFile)),image.Png));
+                image.Raster.Width,image.Raster.Height,result.Dpi,result.Rotation,"MXL",[],"",LabelIdentity.Hash(image.Png),WindowsMedia:format),image.Png));
             print.Enabled=!_printing;
         } catch(OperationCanceledException) when(ct.IsCancellationRequested) { }
         catch(Exception ex){if(!IsDisposed)view.ShowPreview(null,ex.Message);}

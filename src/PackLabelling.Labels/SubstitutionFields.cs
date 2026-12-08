@@ -24,22 +24,26 @@ public static class SubstitutionFields {
         }
         foreach(string key in definitions.Keys)Visit(key);
     }
-    public static SubstitutionResult Evaluate(IReadOnlyDictionary<string,string> definitions,IReadOnlyDictionary<string,string> source,bool preview=false) {
+    public static SubstitutionResult Evaluate(IReadOnlyDictionary<string,string> definitions,IReadOnlyDictionary<string,string> source,bool preview=false,bool blankMissing=false) {
         Validate(definitions);
         if(definitions.Keys.Any(source.ContainsKey))throw new InvalidDataException("Имя пользовательской подстановки совпадает с полем ERP: "+definitions.Keys.First(source.ContainsKey));
         var values=new Dictionary<string,string>(source,StringComparer.Ordinal);var missing=new HashSet<string>(StringComparer.Ordinal);
         string Resolve(string key) {
-            if(values.TryGetValue(key,out var existing))return existing;
+            if(values.TryGetValue(key,out var existing)) {
+                if(blankMissing&&string.IsNullOrWhiteSpace(existing))missing.Add(key);
+                return existing;
+            }
             if(!definitions.TryGetValue(key,out var template)) {
-                if(!preview)throw new InvalidDataException("Нет поля ERP для пользовательской подстановки: "+key);
-                missing.Add(key);return "[?]";
+                if(!preview&&!(blankMissing&&ArticleFields.All.Any(field=>field.Name==key&&!field.Required)))
+                    throw new InvalidDataException("Нет поля ERP для пользовательской подстановки: "+key);
+                missing.Add(key);return blankMissing?"":"[?]";
             }
             var result=new StringBuilder();
             foreach(var part in Parse(template)) {
                 result.Append(part.Field?Resolve(part.Text):part.Text);
                 if(result.Length>2048)throw new InvalidDataException("Результат пользовательского поля превышает 2048 символов: "+key);
             }
-            return values[key]=result.ToString();
+            return values[key]=blankMissing?Regex.Replace(result.ToString(),@"[ \t]{2,}"," ").Trim():result.ToString();
         }
         foreach(string key in definitions.Keys)Resolve(key);
         return new(values,missing.Order(StringComparer.Ordinal).ToArray());

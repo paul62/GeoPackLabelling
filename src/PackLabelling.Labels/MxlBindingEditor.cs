@@ -100,13 +100,13 @@ public sealed class MxlBindingEditor {
         }
         Commit(next);
     }
-    public LabelConversion Render(ArticlePreviewData? data=null,CancellationToken ct=default) {
+    public LabelConversion Render(ArticlePreviewData? data=null,CancellationToken ct=default,bool blankMissing=false) {
         if(data is null)return MxlFilePreview.Render(_bytes,ct);
         var preview=Copy();if(_shared)preview=MxlDataProfile.Read(ProfileJson).Apply(preview,_document,allowOverrides:true);var physical=MxlFilePreview.ProfileFor(_document);
         // Geometry must match hit testing, independently of the printer's rotation/DPI.
         preview.WidthMm=physical.WidthMm;preview.HeightMm=physical.HeightMm;preview.MarginMm=physical.MarginMm;
         preview.Dpi=physical.Dpi;preview.Rotation=0;preview.Language="WindowsDriver";preview.AllowFontSubstitution=true;
-        return ArticleMxlPreview.Render(_bytes,data with{ProfileJson=JsonSerializer.Serialize(preview)},ct).Image;
+        return ArticleMxlPreview.Render(_bytes,data with{ProfileJson=JsonSerializer.Serialize(preview)},ct,blankMissing:blankMissing).Image;
     }
     private LabelProfile Copy()=>JsonSerializer.Deserialize<LabelProfile>(ProfileJson,Json)!;
     private void Commit(LabelProfile next) {

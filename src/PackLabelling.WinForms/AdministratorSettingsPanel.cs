@@ -20,12 +20,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private bool _busy,_populating,_online,_activated,_restarting,_restartAgain,_readingPrinters;
     private const string ServiceName="PackLabelling.Equipment";
     private const string NoServiceReply="Служба не ответила после запуска.";
-    private const string LayoutsTab="Макеты";
     private string? _pendingServiceConfirmation;
     private readonly ToolTip _databaseStatusTip=new();
     private DatabaseConnectionChecks? _databaseChecks;
     private bool _checkingDatabases,_databaseChecksFromClient,_reconciling;
-    private MxlBindingsForm? _layoutsEditor;
     private long _nextDatabaseCheck;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
@@ -49,7 +47,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_reconcileRolls, new Rectangle(16, 550, 228, 56)),
             (_settingsTabs, new Rectangle(16, 668, 1288, 54)),
             (_sectionTabs, new Rectangle(16, 614, 1288, 54)),
-            (_layoutsHost, new Rectangle(16, 8, 1288, 498)),
             (_fieldHost, new Rectangle(16, 56, 1288, 386)),
             (_key, new Rectangle(16, 450, 560, 40)),
             (_fixedKey, new Rectangle(16, 450, 560, 40)),
@@ -71,7 +68,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _editSettings.Click+=(_,_)=>EditRequested?.Invoke();
         _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync();
         _sqlEditor.Click+=(_,_)=>OpenSqlEditor();
-        _layoutsHost.SizeChanged+=(_,_)=>ResizeLayoutsEditor();
         _add.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         UpdateEnabled();
@@ -89,7 +85,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void SettingsTabChanged() {
         if(_populating)return;
         PopulateGroupChoices();
-        ShowLayoutsEditor();
     }
     private void UpdateQrContext() {
         if(_model is null)return;var snapshot=_snapshot();
@@ -162,7 +157,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     }
     private void RenderDatabaseStatus() {
         bool local=_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
-        bool shown=local||_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
+        bool shown=local||_sectionTabs.SelectedTab?.Text=="БД ERP";
         UpdateSectionActions();
         if(_databaseStatus.Visible!=shown) {
             _databaseStatus.Visible=shown;
@@ -189,7 +184,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     public async Task ActivateAsync() {
         if(!_activated)await LoadAsync();
         RefreshDerivedQr();
-        ShowLayoutsEditor();
     }
     private async Task LoadAsync() {
         if(_busy)return;_busy=true;UpdateEnabled();
@@ -218,8 +212,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
                 LoadProfiles(_loaded.Application);
             } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException) {}
             foreach(var plc in _loaded.Application.Plcs)plc.PollMs=100;
-            _layoutsEditor?.Dispose();
-            _layoutsEditor=null;
             ClearFields();_model=new(_loaded){PrinterNames=_queues};
             try {DiscoverTemplates();}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){_templates=[];}
             _model.TemplateNames=_templates;
@@ -228,7 +220,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
-        ShowLayoutsEditor();
         RefreshDatabaseStatus();
         if(Administrator&&_model is not null&&!IsDisposed&&!_stop.IsCancellationRequested)await PrintersAsync();
     }
@@ -252,12 +243,11 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _templates=Directory.Exists(root)?Directory.EnumerateFiles(root,"*",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint,MaxRecursionDepth=8}).Take(4000).Where(p=>Path.GetExtension(p).Equals(".mxl",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(p).Equals(".prn",StringComparison.OrdinalIgnoreCase)).Take(1000).Select(p=>Path.GetRelativePath(root,p)).ToArray():[];
     }
     private static string Category(string group) => group switch {
-        "Локальная SQL-база" or "Удалённая SQL-база"=>"Базы данных",
+        "Локальная SQL-база" or "БД ERP"=>"Базы данных",
         "1С и привязки" or "Логистический код" or "Смена партии и смены"=>"1С",
         "Цикл аппликатора" or "Опрос устройств"=>"ПЛК",
         _ when group.StartsWith("ПЛК: ",StringComparison.Ordinal)=>"ПЛК",
         _ when group.StartsWith("Принтер: ",StringComparison.Ordinal)=>"Печать",
-        _ when group.StartsWith("Профиль MXL: ",StringComparison.Ordinal)=>LayoutsTab,
         _=>"Общие"
     };
     private IEnumerable<ApplicationSettingRow> VisibleRows() => _model!.Rows().Where(row=>
@@ -266,12 +256,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         !(row.Path.Length>2&&row.Path[1]=="erpArticles"&&row.Path[2]=="templates"));
     private void PopulateSections(string? selected=null) {
         if(_model is null)return;
-        bool layouts=selected is null&&_settingsTabs.SelectedTab?.Text==LayoutsTab;
         selected??=_sectionTabs.SelectedTab?.Text;
         if(_settingsTabs.TabPages.Count==0)
-            foreach(string name in new[]{"Общие","Базы данных","ПЛК","Печать","1С",LayoutsTab})_settingsTabs.TabPages.Add(name);
-        if(layouts)PopulateGroupChoices();
-        else SelectSection(string.IsNullOrEmpty(selected)?"Общие настройки":selected);
+            foreach(string name in new[]{"Общие","Базы данных","ПЛК","Печать","1С"})_settingsTabs.TabPages.Add(name);
+        SelectSection(string.IsNullOrEmpty(selected)?"Общие настройки":selected);
     }
     private void SelectSection(string group) {
         if(!CommitFields())return;
@@ -372,62 +360,12 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _remove.Text=profile?"Удалить профиль":"Удалить привязку";
         _add.Visible=add;_remove.Visible=remove;
         _add.Enabled=_remove.Enabled=!_busy&&Administrator;
-        bool layouts=_settingsTabs.SelectedTab?.Text==LayoutsTab;
-        _title.Visible=_fieldHost.Visible=!layouts;
-        _layoutsHost.Visible=layouts;
-        _layoutsHost.Enabled=!_busy;
         PerformLayout();
-    }
-    private void ShowLayoutsEditor() {
-        if(_busy||_model is null||_layoutsEditor is not null||!Visible||
-            _settingsTabs.SelectedTab?.Text!=LayoutsTab||_stop.IsCancellationRequested||_client.IsFormTest)return;
-        MxlBindingsForm? editor=null;
-        try {
-            var options=_model.Build().Application;
-            string root=TemplateStorage.Resolve(options,_serviceDirectory);
-            string file=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
-                .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
-                ??throw new InvalidDataException("Поместите макет MXL в папку Roll или Pallet.");
-            var info=new FileInfo(Path.Combine(root,file));
-            if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
-            editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
-                shared:true,preview:true,templateFile:file,options:options,templateRoot:root,
-                saveBlowDurations:Administrator?values=>_model?.ImportBlowDurations(values):null,
-                saveAliases:Administrator?values=>_model?.ImportFieldAliases(values):null,
-                readOnly:!Administrator,saveWindowsMedia:Administrator?values=>_model?.ImportWindowsMedia(values):null);
-            editor.ConfigureForSettingsTab();
-            _layoutsHost.Controls.Add(editor);
-            _layoutsEditor=editor;
-            ResizeLayoutsEditor();
-            editor.Show();
-        } catch(Exception ex) {
-            editor?.Dispose();
-            _layoutsEditor=null;
-            Notice(ex.Message,true);
-        }
-    }
-    private void ResizeLayoutsEditor() {
-        const int minimumHeight=600;
-        _layoutsHost.AutoScrollMinSize=new Size(0,minimumHeight);
-        if(_layoutsEditor is not null)_layoutsEditor.Height=Math.Max(minimumHeight,_layoutsHost.ClientSize.Height);
-    }
-    internal void OpenTemplateEditor(string file,MarkerId marker,ArticlePreviewData? data,IWin32Window owner) {
-        var options=_model?.Build().Application??(Administrator?_registry.Read():WindowsRegistrySettings.ReadPublic())?.Application
-            ??throw new InvalidDataException("Настройки макетов недоступны.");
-        string root=TemplateStorage.Resolve(options,_serviceDirectory);
-        string path=Path.Combine(root,MxlDataProfiles.TemplateKey(file));
-        if(new FileInfo(path).Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
-        using var editor=new MxlBindingsForm(File.ReadAllBytes(path),data?.ProfileJson,_client,marker,file,
-            shared:true,data:data,preview:true,templateFile:file,options:options,templateRoot:root,
-            saveBlowDurations:Administrator&&_model is not null?_model.ImportBlowDurations:null,
-            saveAliases:Administrator&&_model is not null?_model.ImportFieldAliases:null,readOnly:!Administrator,
-            saveWindowsMedia:Administrator&&_model is not null?_model.ImportWindowsMedia:null);
-        editor.ShowDialog(owner);
     }
     private void UpdateEnabled() {
         if(IsDisposed||_stop.IsCancellationRequested)return;
         bool editable=Administrator&&!_busy;
-        _title.Text=Administrator?"Настройки администратора":"Настройки";
+        _title.Visible=false;
         _save.Visible=Administrator;
         _save.Enabled=editable&&_model is not null;
         _reload.Enabled=_fieldHost.Enabled=_settingsTabs.Enabled=_sectionTabs.Enabled=!_busy;
@@ -435,10 +373,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         UpdateSectionActions();
     }
     private void UpdateSectionActions() {
-        _editSettings.Visible=!Administrator&&_settingsTabs.SelectedTab?.Text!=LayoutsTab;
+        _editSettings.Visible=!Administrator;
         _sqlEditor.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
         _sqlEditor.Enabled=!_busy&&_loaded is not null;
-        _reconcileRolls.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
+        _reconcileRolls.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="БД ERP";
         _reconcileRolls.Enabled=_online&&!_busy&&!_reconciling;
     }
     private void OpenSqlEditor() {
@@ -620,13 +558,12 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         int tabsTop=h-2*tabHeight-8;
         _responsiveLayout.SetBounds(_settingsTabs, 16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
         _responsiveLayout.SetBounds(_sectionTabs, 16,tabsTop,Math.Max(1,w-32),tabHeight);
-        int fieldsTop=56;
-        if(_databaseStatus.Visible){_responsiveLayout.SetBounds(_databaseStatus,16,49,Math.Max(1,w-32),48);fieldsTop=103;}
+        int fieldsTop=12;
+        if(_databaseStatus.Visible){_responsiveLayout.SetBounds(_databaseStatus,16,8,Math.Max(1,w-32),40);fieldsTop=56;}
         int row=tabsTop-156;
         bool keyVisible=_key.Visible||_fixedKey.Visible;
         int fieldsBottom=keyVisible?row-8:tabsTop-106;
         _responsiveLayout.SetBounds(_fieldHost, 16,fieldsTop,Math.Max(1,w-32),Math.Max(1,fieldsBottom-fieldsTop));
-        _responsiveLayout.SetBounds(_layoutsHost,16,8,Math.Max(1,w-32),Math.Max(1,tabsTop-114));
         _responsiveLayout.SetBounds(_key, 16,row,Math.Max(160,(w-32)/2),40);
         _responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
         _responsiveLayout.SetBounds(_message,16,tabsTop-104,Math.Max(1,w-32),38);
@@ -661,7 +598,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             if(!_databaseStatus.Text.StartsWith("Connected",StringComparison.Ordinal)||
                 _databaseStatus.Bottom>_fieldHost.Top)
                 throw new InvalidOperationException("The local database status is missing or overlaps the settings.");
-            SelectSection("Удалённая SQL-база");
+            SelectSection("БД ERP");
             if(!_databaseStatus.Text.StartsWith("Error — ",StringComparison.Ordinal)||
                 _databaseStatus.Bottom>_fieldHost.Top)
                 throw new InvalidOperationException("The remote database error is missing or overlaps the settings.");

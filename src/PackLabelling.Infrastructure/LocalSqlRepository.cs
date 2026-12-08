@@ -248,12 +248,34 @@ WHERE request_key=@key AND (stage=4 OR (@held=1 AND stage=3))",tx)) {
         }
         await tx.CommitAsync(ct);
     }
-    public async Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct) {
+    public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>ReadHistoryAsync(null,0,100,ct);
+
+    public Task<PrintHistoryRow[]> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct) {
+        if(id<=0||offset<0||pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
+        return ReadHistoryAsync(id,offset,pageSize+1,ct);
+    }
+
+    private async Task<PrintHistoryRow[]> ReadHistoryAsync(long? batchId,int offset,int limit,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         string syncStatus=_printedRollExport
             ?"CASE WHEN "+ExportablePrintedRoll+" THEN CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END END"
             :"CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END";
-        await using var q=Command(c,"SELECT TOP(100) id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST("+syncStatus+" AS bit) FROM marking.print_jobs WHERE "+AppliedJob+" ORDER BY created_utc DESC");
+        string batchFilter=batchId is null?"":"""
+             AND EXISTS (SELECT 1 FROM marking.batches b WHERE b.id=@batch
+               AND (b.batch_number IS NULL OR TRY_CONVERT(int,JSON_VALUE(p.unit_json,'$.product.batch'))=b.batch_number)
+               AND (b.batch_date IS NULL OR TRY_CONVERT(date,JSON_VALUE(p.unit_json,'$.product.batchDate'),23)=b.batch_date)
+               AND (
+                 LTRIM(RTRIM(JSON_VALUE(p.unit_json,'$.labelFields.ProductEKN'))) COLLATE Latin1_General_100_BIN2 IN
+                   (b.product_ekn,b.product_code,JSON_VALUE(b.confirmation,'$.product.code'))
+                 OR JSON_VALUE(p.unit_json,'$.product.code') COLLATE Latin1_General_100_BIN2 IN
+                   (b.product_ekn,b.product_code,JSON_VALUE(b.confirmation,'$.product.code'))))
+            """;
+        await using var q=Command(c,"SELECT id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST("+syncStatus+
+            " AS bit) FROM marking.print_jobs p WHERE "+AppliedJob+" "+batchFilter+
+            " ORDER BY created_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY");
+        q.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
+        q.Parameters.Add("@limit",SqlDbType.Int).Value=limit;
+        if(batchId is {} id)q.Parameters.Add("@batch",SqlDbType.BigInt).Value=id;
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<PrintHistoryRow>();
         while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),(JobStage)r.GetInt32(4),r.IsDBNull(5)?null:r.GetBoolean(5)));
         return rows.ToArray();
