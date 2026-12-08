@@ -27,7 +27,7 @@ partial class PlcExchangeForm
         this.SuspendLayout();
         this.ClientSize = new Size(1100, 720);
 
-        _device.Dock = DockStyle.Fill;
+        _device.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         _device.DropDownStyle = ComboBoxStyle.DropDownList;
         _device.Font = new Font("Segoe UI", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
         _device.AccessibleName = "ПЛК";
@@ -70,14 +70,16 @@ partial class PlcExchangeForm
         _copy.ForeColor = Color.White;
         _copy.BackColor = Color.FromArgb(32, 92, 164);
         _copy.FlatStyle = FlatStyle.Flat;
-        _copy.Height = 56;
+        _copy.Height = 38;
         _copy.Cursor = Cursors.Hand;
         _copy.UseVisualStyleBackColor = false;
         _copy.FlatAppearance.BorderSize = 0;
-        _copy.Dock = DockStyle.Fill;
+        _copy.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _copy.Enabled = false;
         _copy.Name = "copy";
         _tools.Dock = DockStyle.Fill;
-        _tools.RowCount = 0;
+        _tools.Margin = Padding.Empty;
+        _tools.RowCount = 1;
         _tools.ColumnCount = 3;
         _tools.Name = "tools";
         _layout.Dock = DockStyle.Fill;
@@ -109,6 +111,7 @@ partial class PlcExchangeForm
         _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106F));
         _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144F));
+        _tools.RowStyles.Add(new RowStyle(SizeType.Percent,100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 152F));

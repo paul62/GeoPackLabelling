@@ -329,7 +329,7 @@ try {
         [Security.Cryptography.DataProtectionScope]::LocalMachine)
     New-ItemProperty -Path $configurationKey -Name Active -Value $protectedSettings -PropertyType Binary -Force | Out-Null
 
-    Write-Host 'Updating the published v0.3.43 MSI with a legacy LabelData schema.'
+    Write-Host 'Updating the published v0.3.44 MSI with a legacy LabelData schema.'
     Sql-Value "ALTER TABLE dbo.LabelData DROP COLUMN PalletLabelTemplate" | Out-Null
     if ((Sql-Value "SELECT CASE WHEN COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL THEN 1 ELSE 0 END") -ne 1) {
         throw 'The pre-upgrade test database still has the new column.'
@@ -358,7 +358,7 @@ try {
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.43 MSI with an older LabelData schema and protected registry settings')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.44 MSI with an older LabelData schema and protected registry settings')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

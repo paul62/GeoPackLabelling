@@ -30,14 +30,18 @@ internal sealed partial class MarkerControl : RoundedCard {
         var availability=serviceOnline?v?.Availability:null;
         string printer=!serviceOnline?"Нет связи":availability is null?v?.Printer??"Нет связи":
             availability.Method=="Очередь Windows"?
-                (availability.Status==DeviceProbeStatus.Reachable?"Очередь доступна":"Очередь не проверена"):
+                availability.Status switch {
+                    DeviceProbeStatus.Reachable=>"Ожидание",
+                    DeviceProbeStatus.Unreachable=>"Не в сети",
+                    _=>"Очередь не проверена"
+                }:
                 DeviceAvailabilityText.Status(availability.Status);
         string applicator=serviceOnline?v?.Applicator??"Нет связи":"Нет связи";
         string phase=v?.Phase??"Ожидание";
         if(!serviceOnline)printer=applicator="Нет связи со службой";
         else {
-            if(v?.Busy==true&&phase is "Подготовка" or "Печать" or "Ожидание этикетки" or "Повторная подготовка")printer="Печать";
-            else if(availability?.Method=="Очередь Windows"&&availability.Status==DeviceProbeStatus.Reachable)printer="Ожидание";
+            if(availability?.Status!=DeviceProbeStatus.Unreachable&&v?.Busy==true&&
+                phase is ("Подготовка" or "Печать" or "Ожидание этикетки" or "Повторная подготовка"))printer="Печать";
             if(plc?.CanCommand==true)applicator=phase switch {
                 "Ожидание запроса"=>"Этикетка готова",
                 "Ход вперёд" or "Возврат" or "Нанесение"=>"Нанесение",
@@ -49,8 +53,12 @@ internal sealed partial class MarkerControl : RoundedCard {
         }
         _printer.Text="● ПРИНТЕР: "+printer.ToUpperInvariant();
         _applicator.Text="● АППЛИКАТОР: "+applicator.ToUpperInvariant();
-        _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Method!="Очередь Windows"&&availability?.Status is DeviceProbeStatus.Unreachable or DeviceProbeStatus.ProbeError?Theme.Red:
-            availability?.Status==DeviceProbeStatus.Reachable?Theme.Green:Color.DarkOrange;
+        _printer.ForeColor=!serviceOnline?Theme.Muted:availability?.Status switch {
+            DeviceProbeStatus.Unreachable=>Theme.Red,
+            DeviceProbeStatus.ProbeError when availability.Method!="Очередь Windows"=>Theme.Red,
+            DeviceProbeStatus.Reachable=>Theme.Green,
+            _=>Color.DarkOrange
+        };
         _notes.SetToolTip(_printer,DeviceAvailabilityText.Details(availability));
         bool plcRunning=serviceOnline&&plc?.CanCommand==true;
         bool applicatorError=serviceOnline&&(SameStatus(applicator,"Ошибка")||plc?.Communication is

@@ -5,6 +5,7 @@ namespace PackLabelling.Core;
 
 public sealed class EquipmentOptions {
     public bool Simulation { get; set; }
+    public bool ServiceFileLoggingEnabled {get;set;}=true;
     public string PipeName { get; set; } = "PackLabelling.Equipment";
     public string? OperatorGroup { get; set; }
     public string ConnectionString { get; set; } = "";

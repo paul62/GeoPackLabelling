@@ -24,6 +24,30 @@ internal static class ServiceDiagnosticChecks {
         } finally {Directory.Delete(root,true);}
         return Task.CompletedTask;
     }
+    public static Task ConfigurableFileLogging() {
+        string root=Path.Combine(Path.GetTempPath(),"PackLabelling-logsetting-"+Guid.NewGuid().ToString("N"));
+        try {
+            string disabled=Path.Combine(root,"disabled");
+            using(var diagnostic=ServiceDiagnostics.Open([disabled],deferFiles:true)) {
+                diagnostic.Stage("reading-settings");
+                Check(!Directory.Exists(disabled),"Startup logged before the setting was read.");
+                diagnostic.ConfigureFileLogging(false);
+                diagnostic.ResolvePendingFileLogging();
+                diagnostic.Failure("startup failure");
+                diagnostic.CreateLogger("fixture").LogWarning("runtime diagnostic");
+                Check(diagnostic.LogPath is null&&!Directory.Exists(disabled),"Disabled diagnostics created a file.");
+            }
+            string enabled=Path.Combine(root,"enabled");
+            using(var diagnostic=ServiceDiagnostics.Open([enabled],deferFiles:true)) {
+                diagnostic.Stage("reading-settings");
+                diagnostic.ConfigureFileLogging(true);
+                diagnostic.CreateLogger("fixture").LogWarning("runtime diagnostic");
+                string log=File.ReadAllText(diagnostic.LogPath!);
+                Check(log.Contains("reading-settings")&&log.Contains("runtime diagnostic"),"Enabled diagnostics lost startup or runtime lines.");
+            }
+        } finally {if(Directory.Exists(root))Directory.Delete(root,true);}
+        return Task.CompletedTask;
+    }
     public static Task RotationAndRetention() {
         string root=Path.Combine(Path.GetTempPath(),"PackLabelling-logsize-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         try {

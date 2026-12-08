@@ -82,7 +82,17 @@ internal sealed partial class MxlBindingsForm:Form {
         _fonts.Click+=async(_,_)=>await InstallFontsAsync();
         _cancel.Click+=(_,_)=>Close();
         _apply.Click+=(_,_)=>ApplyChanges();
-        Shown+=async(_,_)=>{await Task.WhenAll(RenderAsync(),RefreshMediaAsync());await LoadArticlesAsync();};
+        Load+=async(_,_)=>{await Task.WhenAll(RenderAsync(),RefreshMediaAsync());await LoadArticlesAsync();};
+    }
+    internal void ConfigureForSettingsTab() {
+        TopLevel=false;
+        FormBorderStyle=FormBorderStyle.None;
+        MinimumSize=Size.Empty;
+        Dock=DockStyle.Top;
+        CancelButton=null;
+        _cancel.Visible=false;
+        _title.Visible=false;
+        _layout.RowStyles[0].Height=0;
     }
     private MxlBindingTarget? Selected=>_targets.SelectedItem as MxlBindingTarget;
     private void Populate() {

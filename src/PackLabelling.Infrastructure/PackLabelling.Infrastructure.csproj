@@ -8,5 +8,7 @@
     <ProjectReference Include="../PackLabelling.Labels/PackLabelling.Labels.csproj" />
     <PackageReference Include="FluentFTP" Version="55.0.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <!-- Use the serviced version of SqlClient's transitive PKCS dependency. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
   </ItemGroup>
 </Project>

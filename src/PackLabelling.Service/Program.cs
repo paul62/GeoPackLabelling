@@ -8,7 +8,7 @@ using PackLabelling.Infrastructure;
 using PackLabelling.Service;
 
 // Start before console setup, configuration, SQL and Windows host construction.
-using var diagnostics=ServiceDiagnostics.Open();
+using var diagnostics=ServiceDiagnostics.Open(deferFiles:true);
 diagnostics.AttachProcessEvents();
 try {
     diagnostics.Stage("console-and-encoding");
@@ -20,8 +20,12 @@ try {
         var saved=new WindowsRegistrySettings().Read();
         string config=Path.Combine(AppContext.BaseDirectory,"LocalConfig","appsettings.Local.json");
         if(!File.Exists(config))config=Path.Combine(AppContext.BaseDirectory,"appsettings.json");
-        saved??=RegisteredApplicationSettings.From(JsonSerializer.Deserialize<EquipmentOptions>(File.ReadAllText(config),WireJson.Options)
-            ??throw new InvalidDataException("Пустые настройки."));
+        if(saved is null) {
+            var options=JsonSerializer.Deserialize<EquipmentOptions>(File.ReadAllText(config),WireJson.Options)
+                ??throw new InvalidDataException("Пустые настройки.");
+            diagnostics.ConfigureFileLogging(options.ServiceFileLoggingEnabled);
+            saved=RegisteredApplicationSettings.From(options);
+        } else diagnostics.ConfigureFileLogging(saved.Application.ServiceFileLoggingEnabled);
         WindowsRegistrySettings.PublishPublic(saved);
     } else {
         diagnostics.Stage("single-instance-mutex");
@@ -30,11 +34,17 @@ try {
         try { RunServiceAsync(args,diagnostics).GetAwaiter().GetResult(); }
         finally { instance.ReleaseMutex(); }
     }
+    diagnostics.ResolvePendingFileLogging();
     diagnostics.Write("EXIT","Orderly completion; code="+Environment.ExitCode);
 } catch(Exception ex) {
+    diagnostics.ResolvePendingFileLogging();
     diagnostics.Failure("Service startup or host failed.",ex);
     Environment.ExitCode=1;
-    try { Console.Error.WriteLine(diagnostics.Sanitize(ex.Message)+"\nЖурнал запуска: "+(diagnostics.LogPath??"не удалось создать; запустите Collect-Service-Diagnostics.cmd")); }
+    try {
+        string log=diagnostics.FileLoggingEnabled?
+            diagnostics.LogPath??"не удалось создать; запустите Collect-Service-Diagnostics.cmd":"отключён в настройках";
+        Console.Error.WriteLine(diagnostics.Sanitize(ex.Message)+"\nЖурнал запуска: "+log);
+    }
     catch(Exception) { }
 }
 diagnostics.Write("EXIT","Main completed; code="+Environment.ExitCode);
@@ -53,6 +63,7 @@ string path=Path.IsPathRooted(config)?config:Path.Combine(AppContext.BaseDirecto
 var registered=diagnostic&&explicitConfig?null:new WindowsRegistrySettings().Read();
 var options=registered?.Application??JsonSerializer.Deserialize<EquipmentOptions>(await File.ReadAllTextAsync(path),WireJson.Options)??throw new InvalidDataException("Empty configuration.");
 diagnostics.Protect(options.ConnectionString,options.LocalSqlConnectionString);
+diagnostics.ConfigureFileLogging(options.ServiceFileLoggingEnabled);
 options.Simulation=false;
 foreach(var plc in options.Plcs)plc.PollMs=100;
 if(registered is not null) {

@@ -24,7 +24,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private string? _pendingServiceConfirmation;
     private readonly ToolTip _databaseStatusTip=new();
     private DatabaseConnectionChecks? _databaseChecks;
-    private bool _checkingDatabases,_databaseChecksFromClient,_reconciling,_layoutsOpening;
+    private bool _checkingDatabases,_databaseChecksFromClient,_reconciling;
+    private MxlBindingsForm? _layoutsEditor;
     private long _nextDatabaseCheck;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
@@ -43,13 +44,12 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _fixedKey.SelectedIndex = 0;
         _responsiveLayout.Start(
             (_title, new Rectangle(16, 8, 360, 36)),
-            (_visual, new Rectangle(16, 550, 228, 56)),
             (_editSettings, new Rectangle(16, 550, 228, 56)),
             (_sqlEditor, new Rectangle(16, 550, 228, 56)),
             (_reconcileRolls, new Rectangle(16, 550, 228, 56)),
             (_settingsTabs, new Rectangle(16, 668, 1288, 54)),
             (_sectionTabs, new Rectangle(16, 614, 1288, 54)),
-            (_blowHost, new Rectangle(16, 50, 1288, 33)),
+            (_layoutsHost, new Rectangle(16, 8, 1288, 498)),
             (_fieldHost, new Rectangle(16, 56, 1288, 386)),
             (_key, new Rectangle(16, 450, 560, 40)),
             (_fixedKey, new Rectangle(16, 450, 560, 40)),
@@ -58,10 +58,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_message, new Rectangle(16, 506, 1288, 38)),
             (_databaseStatus, new Rectangle(16, 49, 1288, 48)),
             (_reload, new Rectangle(840, 550, 228, 56)),
-            (_save, new Rectangle(1076, 550, 228, 56)),
-            (_blowTemplate, new Rectangle(0, 0, 318, 32)),
-            (_timingCaption, new Rectangle(330, 0, 226, 32)),
-            (_blowDuration, new Rectangle(562, 0, 150, 32)));
+            (_save, new Rectangle(1076, 550, 228, 56)));
         PerformLayout();
         Disposed+=(_,_)=>_databaseStatusTip.Dispose();
         _settingsTabs.Selecting+=(_,e)=>{if(!_populating&&!CommitFields())e.Cancel=true;};
@@ -74,20 +71,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _editSettings.Click+=(_,_)=>EditRequested?.Invoke();
         _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync();
         _sqlEditor.Click+=(_,_)=>OpenSqlEditor();
-        _blowTemplate.SelectedIndexChanged+=(_,_)=>{
-            if(_model is not null&&_blowTemplate.SelectedItem is string file){
-                bool previous=_populating;_populating=true;
-                try{_blowDuration.Value=MxlDataProfiles.BlowAfterSensorMs(_model.Build().Application,file);}
-                finally{_populating=previous;}
-            }
-        };
-        _blowDuration.ValueChanged+=(_,_)=>{
-            if(_populating||_model is null||_blowTemplate.SelectedItem is not string file)return;
-            var durations=_model.Build().Application.MxlTemplateBlowAfterSensorMs;
-            durations[MxlDataProfiles.TemplateKey(file)]=(int)_blowDuration.Value;
-            _model.ImportBlowDurations(durations);
-        };
-        _visual.Click+=(_,_)=>EditVisualBindings();
+        _layoutsHost.SizeChanged+=(_,_)=>ResizeLayoutsEditor();
         _add.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         UpdateEnabled();
@@ -105,17 +89,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void SettingsTabChanged() {
         if(_populating)return;
         PopulateGroupChoices();
-        OpenLayoutsOnEntry();
-    }
-    private void OpenLayoutsOnEntry() {
-        if(_settingsTabs.SelectedTab?.Text!=LayoutsTab||_layoutsOpening||!IsHandleCreated||_client.IsFormTest)return;
-        _layoutsOpening=true;
-        BeginInvoke(new Action(()=>{
-            try {
-                if(Visible&&!_stop.IsCancellationRequested&&_settingsTabs.SelectedTab?.Text==LayoutsTab)
-                    EditVisualBindings();
-            } finally {_layoutsOpening=false;}
-        }));
+        ShowLayoutsEditor();
     }
     private void UpdateQrContext() {
         if(_model is null)return;var snapshot=_snapshot();
@@ -215,7 +189,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     public async Task ActivateAsync() {
         if(!_activated)await LoadAsync();
         RefreshDerivedQr();
-        OpenLayoutsOnEntry();
+        ShowLayoutsEditor();
     }
     private async Task LoadAsync() {
         if(_busy)return;_busy=true;UpdateEnabled();
@@ -244,6 +218,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
                 LoadProfiles(_loaded.Application);
             } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException) {}
             foreach(var plc in _loaded.Application.Plcs)plc.PollMs=100;
+            _layoutsEditor?.Dispose();
+            _layoutsEditor=null;
             ClearFields();_model=new(_loaded){PrinterNames=_queues};
             try {DiscoverTemplates();}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){_templates=[];}
             _model.TemplateNames=_templates;
@@ -252,6 +228,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) when(ex is not OperationCanceledException){Notice(ex.Message,true);}
         finally{_busy=false;UpdateEnabled();}
+        ShowLayoutsEditor();
         RefreshDatabaseStatus();
         if(Administrator&&_model is not null&&!IsDisposed&&!_stop.IsCancellationRequested)await PrintersAsync();
     }
@@ -396,38 +373,43 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _add.Visible=add;_remove.Visible=remove;
         _add.Enabled=_remove.Enabled=!_busy&&Administrator;
         bool layouts=_settingsTabs.SelectedTab?.Text==LayoutsTab;
-        _visual.Visible=layouts;
-        _visual.Text=Administrator?"Редактор привязок":"Просмотр и печать";
-        _visual.Enabled=!_busy&&_model is not null;
-        if(_blowHost is not null)_blowHost.Visible=layouts&&Administrator;
-        _blowDuration.Enabled=Administrator&&!_busy;
-        if(layouts){
-            string? selected=_blowTemplate.SelectedItem as string;
-            var files=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-            if(!_blowTemplate.Items.Cast<string>().SequenceEqual(files)){
-                _blowTemplate.Items.Clear();_blowTemplate.Items.AddRange(files);
-                if(files.Length>0)_blowTemplate.SelectedItem=files.Contains(selected)?selected:files[0];
-            }
-            _blowDuration.Enabled=Administrator&&!_busy&&files.Length>0;
-        }
+        _title.Visible=_fieldHost.Visible=!layouts;
+        _layoutsHost.Visible=layouts;
+        _layoutsHost.Enabled=!_busy;
         PerformLayout();
     }
-    private void EditVisualBindings() {
-        if(_busy||_model is null||!CommitFields())return;
+    private void ShowLayoutsEditor() {
+        if(_busy||_model is null||_layoutsEditor is not null||!Visible||
+            _settingsTabs.SelectedTab?.Text!=LayoutsTab||_stop.IsCancellationRequested||_client.IsFormTest)return;
+        MxlBindingsForm? editor=null;
         try {
             var options=_model.Build().Application;
             string root=TemplateStorage.Resolve(options,_serviceDirectory);
-            string file=_blowTemplate.SelectedItem as string??_templates.FirstOrDefault(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+            string file=_templates.Where(t=>Path.GetExtension(t).Equals(".mxl",StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
                 ??throw new InvalidDataException("Поместите макет MXL в папку Roll или Pallet.");
             var info=new FileInfo(Path.Combine(root,file));
             if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
-            using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
+            editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
                 shared:true,preview:true,templateFile:file,options:options,templateRoot:root,
-                saveBlowDurations:Administrator?_model.ImportBlowDurations:null,saveAliases:Administrator?_model.ImportFieldAliases:null,
-                readOnly:!Administrator,saveWindowsMedia:Administrator?_model.ImportWindowsMedia:null);
-            editor.ShowDialog(this);
-            if(_blowTemplate.SelectedItem is string active)_blowDuration.Value=MxlDataProfiles.BlowAfterSensorMs(_model.Build().Application,active);
-        } catch(Exception ex){Notice(ex.Message,true);}
+                saveBlowDurations:Administrator?values=>_model?.ImportBlowDurations(values):null,
+                saveAliases:Administrator?values=>_model?.ImportFieldAliases(values):null,
+                readOnly:!Administrator,saveWindowsMedia:Administrator?values=>_model?.ImportWindowsMedia(values):null);
+            editor.ConfigureForSettingsTab();
+            _layoutsHost.Controls.Add(editor);
+            _layoutsEditor=editor;
+            ResizeLayoutsEditor();
+            editor.Show();
+        } catch(Exception ex) {
+            editor?.Dispose();
+            _layoutsEditor=null;
+            Notice(ex.Message,true);
+        }
+    }
+    private void ResizeLayoutsEditor() {
+        const int minimumHeight=600;
+        _layoutsHost.AutoScrollMinSize=new Size(0,minimumHeight);
+        if(_layoutsEditor is not null)_layoutsEditor.Height=Math.Max(minimumHeight,_layoutsHost.ClientSize.Height);
     }
     internal void OpenTemplateEditor(string file,MarkerId marker,ArticlePreviewData? data,IWin32Window owner) {
         var options=_model?.Build().Application??(Administrator?_registry.Read():WindowsRegistrySettings.ReadPublic())?.Application
@@ -642,18 +624,18 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.SetBounds(_sectionTabs, 16,tabsTop,Math.Max(1,w-32),tabHeight);
         int fieldsTop=56;
         if(_databaseStatus.Visible){_responsiveLayout.SetBounds(_databaseStatus,16,49,Math.Max(1,w-32),48);fieldsTop=103;}
-        if(_blowHost?.Visible==true){_responsiveLayout.SetBounds(_blowHost, 16,50,Math.Max(1,w-32),33);fieldsTop=89;}
         int row=tabsTop-156;
         bool keyVisible=_key.Visible||_fixedKey.Visible;
         int fieldsBottom=keyVisible?row-8:tabsTop-106;
         _responsiveLayout.SetBounds(_fieldHost, 16,fieldsTop,Math.Max(1,w-32),Math.Max(1,fieldsBottom-fieldsTop));
+        _responsiveLayout.SetBounds(_layoutsHost,16,8,Math.Max(1,w-32),Math.Max(1,tabsTop-114));
         _responsiveLayout.SetBounds(_key, 16,row,Math.Max(160,(w-32)/2),40);
         _responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
         _responsiveLayout.SetBounds(_message,16,tabsTop-104,Math.Max(1,w-32),38);
         const int gap=8,buttonHeight=56;
         int buttonWidth=Math.Clamp((w-32-4*gap)/5,1,228);
         int bottomRow=tabsTop-64;
-        foreach(var button in new[]{_editSettings,_visual,_sqlEditor,_reconcileRolls})
+        foreach(var button in new[]{_editSettings,_sqlEditor,_reconcileRolls})
             _responsiveLayout.SetBounds(button,16,bottomRow,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_add,16+buttonWidth+gap,bottomRow,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_remove,16+2*(buttonWidth+gap),bottomRow,buttonWidth,buttonHeight);

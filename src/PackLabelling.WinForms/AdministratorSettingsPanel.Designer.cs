@@ -19,19 +19,13 @@ partial class AdministratorSettingsPanel
         _reload = new RoundedButton();
         _add = new RoundedButton();
         _remove = new RoundedButton();
-        _visual = new RoundedButton();
         _editSettings = new RoundedButton();
         _reconcileRolls = new RoundedButton();
         _sqlEditor = new RoundedButton();
         _key = new TextBox();
         _fixedKey = new ComboBox();
-        _blowTemplate = new ComboBox();
-        _blowDuration = new NumericUpDown();
-        _blowHost = new Panel();
-        _timingCaption = new Label();
-        ((System.ComponentModel.ISupportInitialize)_blowDuration).BeginInit();
+        _layoutsHost = new Panel();
         _fieldHost.SuspendLayout();
-        _blowHost.SuspendLayout();
         this.SuspendLayout();
         this.Size = new Size(1320, 730);
 
@@ -168,18 +162,6 @@ partial class AdministratorSettingsPanel
         _remove.Location = new Point(488, 550);
         _remove.Size = new Size(228, 56);
         _remove.Name = "remove";
-        _visual.Text = "РЕДАКТОР MXL";
-        _visual.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _visual.ForeColor = Color.White;
-        _visual.BackColor = Color.FromArgb(32, 92, 164);
-        _visual.FlatStyle = FlatStyle.Flat;
-        _visual.Height = 56;
-        _visual.Cursor = Cursors.Hand;
-        _visual.UseVisualStyleBackColor = false;
-        _visual.FlatAppearance.BorderSize = 0;
-        _visual.Location = new Point(16, 550);
-        _visual.Size = new Size(228, 56);
-        _visual.Name = "visual";
         _key.Font = new Font("Segoe UI", 19F, FontStyle.Regular, GraphicsUnit.Pixel);
         _key.PlaceholderText = "Имя новой привязки";
         _key.Location = new Point(16, 450);
@@ -191,34 +173,11 @@ partial class AdministratorSettingsPanel
         _fixedKey.Location = new Point(16, 450);
         _fixedKey.Size = new Size(560, 40);
         _fixedKey.Name = "fixedKey";
-        _blowTemplate.DropDownStyle = ComboBoxStyle.DropDownList;
-        _blowTemplate.Dock = DockStyle.None;
-        _blowTemplate.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _blowTemplate.Location = new Point(0, 0);
-        _blowTemplate.Size = new Size(318, 32);
-        _blowTemplate.Name = "blowTemplate";
-        _blowDuration.Dock = DockStyle.None;
-        _blowDuration.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _blowDuration.Minimum = 0M;
-        _blowDuration.Maximum = 10000M;
-        _blowDuration.Increment = 10M;
-        _blowDuration.Location = new Point(562, 0);
-        _blowDuration.Size = new Size(150, 32);
-        _blowDuration.Name = "blowDuration";
-        _blowHost.Visible = false;
-        _blowHost.Location = new Point(16, 50);
-        _blowHost.Size = new Size(1288, 33);
-        _blowHost.Name = "blowHost";
-        _timingCaption.Text = "Длительность поддува, мс";
-        _timingCaption.Font = new Font("Segoe UI", 17F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _timingCaption.ForeColor = Color.FromArgb(32, 44, 60);
-        _timingCaption.BackColor = Color.Transparent;
-        _timingCaption.AutoSize = false;
-        _timingCaption.AutoEllipsis = true;
-        _timingCaption.TextAlign = ContentAlignment.MiddleLeft;
-        _timingCaption.Location = new Point(330, 0);
-        _timingCaption.Size = new Size(226, 32);
-        _timingCaption.Name = "timingCaption";
+        _layoutsHost.AutoScroll = true;
+        _layoutsHost.Visible = false;
+        _layoutsHost.Location = new Point(16, 8);
+        _layoutsHost.Size = new Size(1288, 498);
+        _layoutsHost.Name = "layoutsHost";
 
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21F));
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29F));
@@ -228,9 +187,6 @@ partial class AdministratorSettingsPanel
         _fixedKey.Items.AddRange(new object[] { "Roll", "Pallet" });
         _fixedKey.SelectedIndex = 0;
         _fieldHost.Controls.Add(_fields);
-        _blowHost.Controls.Add(_blowTemplate);
-        _blowHost.Controls.Add(_timingCaption);
-        _blowHost.Controls.Add(_blowDuration);
         this.Controls.Add(_title);
         this.Controls.Add(_settingsTabs);
         this.Controls.Add(_sectionTabs);
@@ -243,21 +199,17 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_fixedKey);
         this.Controls.Add(_add);
         this.Controls.Add(_remove);
-        this.Controls.Add(_visual);
         this.Controls.Add(_editSettings);
         this.Controls.Add(_reconcileRolls);
         this.Controls.Add(_sqlEditor);
-        this.Controls.Add(_blowHost);
+        this.Controls.Add(_layoutsHost);
 
         this.Name = "SettingsPage";
         this.AutoScaleMode = AutoScaleMode.None;
         this.BackColor = Color.FromArgb(241, 244, 248);
-        ((System.ComponentModel.ISupportInitialize)_blowDuration).EndInit();
         _fieldHost.ResumeLayout(false);
-        _blowHost.ResumeLayout(false);
         this.ResumeLayout(false);
         _fieldHost.PerformLayout();
-        _blowHost.PerformLayout();
     }
 
     private TabControl _settingsTabs;
@@ -271,14 +223,10 @@ partial class AdministratorSettingsPanel
     private RoundedButton _reload;
     private RoundedButton _add;
     private RoundedButton _remove;
-    private RoundedButton _visual;
     private RoundedButton _editSettings;
     private RoundedButton _reconcileRolls;
     private RoundedButton _sqlEditor;
     private TextBox _key;
     private ComboBox _fixedKey;
-    private ComboBox _blowTemplate;
-    private NumericUpDown _blowDuration;
-    private Panel _blowHost;
-    private Label _timingCaption;
+    private Panel _layoutsHost;
 }

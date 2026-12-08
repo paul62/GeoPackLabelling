@@ -33,6 +33,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         int reconnect=300;
+        bool checkStartupFault=options.Role is PlcRole.RollApplicator or PlcRole.PalletSide1Applicator or PlcRole.PalletSide2Applicator;
         try {
             while(!stoppingToken.IsCancellationRequested) {
                 IPlcTransport? current=null;
@@ -53,6 +54,20 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                         await IoAsync(async ct=>{frame=await transport.ReadAsync(ct);},transport,stoppingToken);
                         if(transport.CpuStatus.Mode is PlcCpuMode.Stop or PlcCpuMode.Startup)frame=frame! with{ProgramRunning=false};
                         var health=_liveness.Observe(frame!);
+                        if(checkStartupFault&&health.Execution==PlcExecutionState.Running) {
+                            checkStartupFault=false;
+                            if(frame is {Fault:true,Cycle:ApplicatorStep.Fault,HomePosition:true,LabelPresent:false,
+                                LabelReady:false,PadContact:false,LowerPosition:false,ServiceModeActive:false}
+                                &&frame.FaultCode is not (ApplicatorFault.None or ApplicatorFault.PermissionLost or
+                                    ApplicatorFault.InvalidParameters or ApplicatorFault.EpochExhausted)) {
+                                // Clear a retained alarm once, before the first command permit.
+                                // Leave any interrupted production record for the existing recovery flow.
+                                var reset=new PlcCommand(PlcCommandCode.Reset,1,ExpectedRunEpoch:frame.RunEpoch);
+                                await IoAsync(ct=>transport.WriteAsync(reset,ct),transport,stoppingToken);
+                                await Task.Delay(options.PollMs,stoppingToken);
+                                continue;
+                            }
+                        }
                         state.Plc(Id,frame,health);
                         PlcFrame? second=null;
                         if(PlcAreas.HasSecond(options)) {

@@ -109,6 +109,31 @@ internal static class HeartbeatChecks {
             Check(fake.Writes.Count==0,"Stopped program received a command.");
         } finally{await worker.StopAsync(default);}
     }
+    public static async Task ApplicatorStartupReset() {
+        var fault=Frame(0) with {Fault=true,FaultCode=ApplicatorFault.PcLinkUnstable,Cycle=ApplicatorStep.Fault,Ready=false};
+        foreach(var (frame,role,expected) in new[]{
+            (fault,PlcRole.RollApplicator,true),
+            (fault with {LabelPresent=true},PlcRole.PalletSide1Applicator,false),
+            (fault with {HomePosition=false},PlcRole.PalletSide2Applicator,false),
+            (fault with {FaultCode=ApplicatorFault.PermissionLost},PlcRole.RollApplicator,false),
+            (fault,PlcRole.RollLine,false)
+        }) {
+            var options=Options();options.Role=role;
+            var state=new RuntimeState(new(){Simulation=true,Plcs=[options]});
+            var plc=new ControlledPlc {ReportedFrame=frame};
+            using var worker=new PlcWorker(options,()=>plc,state);
+            await worker.StartAsync(default);
+            try {
+                await Eventually(()=>state.Frame(options.Id) is not null);
+                if(expected)
+                    Check(plc.Writes.Single() is {Code:PlcCommandCode.Reset,ExpectedRunEpoch:1},"Startup did not send one reset in the confirmed epoch.");
+                else Check(plc.Writes.Count==0,"Startup reset actuated a non-applicator or cleared an unsafe fault.");
+                plc.Epoch=2;
+                await Eventually(()=>state.Frame(options.Id)?.RunEpoch==2);
+                Check(plc.Writes.Count==(expected?1:0),"The startup reset was sent again on reconnection.");
+            } finally {await worker.StopAsync(default);}
+        }
+    }
     private sealed class Clock : TimeProvider {
         private long _ticks;
         private DateTimeOffset _utc=DateTimeOffset.UnixEpoch;
@@ -125,11 +150,12 @@ internal static class HeartbeatChecks {
         public uint Epoch=1;
         private uint _heartbeat;
         public TaskCompletionSource? ReadGate;
+        public PlcFrame? ReportedFrame;
         public List<PlcCommand> Writes=[];
         public Task ConnectAsync(CancellationToken ct)=>Task.CompletedTask;
         public async Task<PlcFrame> ReadAsync(CancellationToken ct) {
             if(ReadGate is {Task.IsCompleted:false} gate){Blocked=true;await gate.Task.WaitAsync(ct);}
-            return Frame(_heartbeat,Epoch,Running);
+            return ReportedFrame is {} frame?frame with {Heartbeat=_heartbeat,RunEpoch=Epoch,ProgramRunning=Running}:Frame(_heartbeat,Epoch,Running);
         }
         public Task WriteAsync(PlcCommand command,CancellationToken ct) {
             ct.ThrowIfCancellationRequested();

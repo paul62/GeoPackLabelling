@@ -31,18 +31,23 @@ internal sealed partial class PlcExchangeForm : Form {
             _filterVersion++;
             _cursor = 0;
             _log.Rows.Clear();
+            _copy.Enabled = false;
             _packet.Clear();
             await RefreshAsync(force:true);
         };
         _pause.CheckedChanged += async (_,_) => { if (!_pause.Checked) await RefreshAsync(); };
         _log.CurrentCellChanged += (_,_) => _packet.Text = _log.CurrentRow?.Tag is PlcTraceEntry entry ? Format(entry) : "";
-        _copy.Click += (_,_) => {
-            if (_log.Rows.Count == 0) return;
-            try {
-                Clipboard.SetText(string.Join(Environment.NewLine + Environment.NewLine,
-                    _log.Rows.Cast<DataGridViewRow>().Select(row => Format((PlcTraceEntry)row.Tag!))));
-            } catch (System.Runtime.InteropServices.ExternalException ex) { _status.Text = ex.Message; }
-        };
+        _copy.Click += (_,_) => CopyLog();
+    }
+
+    private void CopyLog() {
+        string text=string.Join(Environment.NewLine+Environment.NewLine,
+            _log.Rows.Cast<DataGridViewRow>().Select(row=>row.Tag).OfType<PlcTraceEntry>().Select(Format));
+        if(text.Length==0)return;
+        try {Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText,text),true,5,50);}
+        catch(System.Runtime.InteropServices.ExternalException) {
+            MessageBox.Show(this,"Буфер обмена недоступен. Повторите копирование.","Копирование",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
     }
 
     private async Task RefreshAsync(bool force = false) {
@@ -62,6 +67,7 @@ internal sealed partial class PlcExchangeForm : Form {
             _session = trace.Session;
             _cursor = trace.Cursor;
             AddEntries(trace.Entries);
+            _copy.Enabled = _log.Rows.Count>0;
             _status.Text = ConnectionStatus(reply.Snapshot, id);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex) { if (!IsDisposed) _status.Text = ex.Message; }
@@ -117,6 +123,10 @@ internal sealed partial class PlcExchangeForm : Form {
             ClientSize = size;
             PerformLayout();
             LayoutAudit.Check(Controls[0]);
+            LayoutAudit.Check(_tools);
+            static int Center(Control control)=>control.Top+control.Height/2;
+            if(Math.Abs(Center(_pause)-Center(_copy))>1||Math.Abs(Center(_pause)-Center(_device))>1)
+                throw new InvalidOperationException("The PLC exchange toolbar is not centered.");
         }
     }
 
