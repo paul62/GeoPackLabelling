@@ -274,13 +274,21 @@ COMMIT;";
     private static SqlConnectionStringBuilder UpgradeConnection(string value)
     {
         var parameters=new System.Data.Common.DbConnectionStringBuilder{ConnectionString=value.Trim().Trim(';')};
-        if(parameters.TryGetValue("Encrypt",out object encryption))
+        var settings=new SqlConnectionStringBuilder{Encrypt=true};
+        foreach(string keyword in parameters.Keys)
         {
-            if(string.Equals(encryption.ToString(),"Mandatory",StringComparison.OrdinalIgnoreCase))parameters["Encrypt"]="True";
-            if(string.Equals(encryption.ToString(),"Optional",StringComparison.OrdinalIgnoreCase))parameters["Encrypt"]="False";
+            object parameter=parameters[keyword];
+            string key=keyword;
+            if(key.Equals("Trust Server Certificate",StringComparison.OrdinalIgnoreCase))
+                key="TrustServerCertificate";
+            else if(key.Equals("Encrypt",StringComparison.OrdinalIgnoreCase))
+            {
+                if(string.Equals(parameter.ToString(),"Mandatory",StringComparison.OrdinalIgnoreCase))parameter=true;
+                else if(string.Equals(parameter.ToString(),"Optional",StringComparison.OrdinalIgnoreCase))parameter=false;
+            }
+            settings[key]=parameter;
         }
-        else parameters["Encrypt"]="True";
-        return new SqlConnectionStringBuilder(parameters.ConnectionString);
+        return settings;
     }
 
     private static void ApplyLocalSchemaUpgrade(SqlConnectionStringBuilder settings,string station)

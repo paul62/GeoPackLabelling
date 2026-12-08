@@ -320,7 +320,7 @@ try {
     $savedSettings = [ordered]@{
         version=1; revision=17; application=($config | ConvertFrom-Json); useSavedDeviceAddresses=$true
         localDatabase=@{server=$endpoint;database='PackLabelling';authentication='Windows';login='';password='';
-            additionalParameters='Encrypt=True;TrustServerCertificate=True;Connect Timeout=5'}
+            additionalParameters='Encrypt=Mandatory;Trust Server Certificate=True;Connect Timeout=5'}
         remoteDatabase=@{server='';database='';authentication='SqlPassword';login='';password='';additionalParameters=''}
     }
     $entropy=[Text.Encoding]::UTF8.GetBytes('PackLabelling.Configuration.v1')
