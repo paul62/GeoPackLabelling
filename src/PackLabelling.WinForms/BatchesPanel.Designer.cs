@@ -13,6 +13,8 @@ partial class BatchesPanel
         _refresh = new RoundedButton();
         _add = new RoundedButton();
         _checkBatch = new RoundedButton();
+        _chooseErp = new RoundedButton();
+        _chooseLocal = new RoundedButton();
         _erp = new BorderPanel();
         _erpTitle = new Label();
         _erpBatch = new Label();
@@ -90,6 +92,32 @@ partial class BatchesPanel
         _checkBatch.Size = new Size(272, 44);
         _checkBatch.Visible = false;
         _checkBatch.Name = "checkBatch";
+        _chooseErp.Text = "ВЫБРАТЬ ИЗ 1С";
+        _chooseErp.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _chooseErp.ForeColor = Color.White;
+        _chooseErp.BackColor = Color.FromArgb(32, 92, 164);
+        _chooseErp.FlatStyle = FlatStyle.Flat;
+        _chooseErp.Height = 56;
+        _chooseErp.Cursor = Cursors.Hand;
+        _chooseErp.UseVisualStyleBackColor = false;
+        _chooseErp.FlatAppearance.BorderSize = 0;
+        _chooseErp.Location = new Point(616, 17);
+        _chooseErp.Size = new Size(192, 44);
+        _chooseErp.Enabled = false;
+        _chooseErp.Name = "chooseErp";
+        _chooseLocal.Text = "ВЫБРАТЬ";
+        _chooseLocal.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _chooseLocal.ForeColor = Color.White;
+        _chooseLocal.BackColor = Color.FromArgb(32, 92, 164);
+        _chooseLocal.FlatStyle = FlatStyle.Flat;
+        _chooseLocal.Height = 56;
+        _chooseLocal.Cursor = Cursors.Hand;
+        _chooseLocal.UseVisualStyleBackColor = false;
+        _chooseLocal.FlatAppearance.BorderSize = 0;
+        _chooseLocal.Location = new Point(550, 598);
+        _chooseLocal.Size = new Size(156, 44);
+        _chooseLocal.Enabled = false;
+        _chooseLocal.Name = "chooseLocal";
         _erp.Name = "CurrentErpBatch";
         _erp.Location = new Point(0, 0);
         _erp.Size = new Size(1100, 78);
@@ -121,7 +149,7 @@ partial class BatchesPanel
         _status.AutoEllipsis = true;
         _status.TextAlign = ContentAlignment.MiddleLeft;
         _status.Location = new Point(328, 598);
-        _status.Size = new Size(370, 44);
+        _status.Size = new Size(214, 44);
         _status.Name = "status";
         _grid.ReadOnly = true;
         _grid.AllowUserToAddRows = false;
@@ -153,6 +181,7 @@ partial class BatchesPanel
         _erp.Controls.Add(_erpTitle);
         _erp.Controls.Add(_erpBatch);
         _erp.Controls.Add(_checkBatch);
+        _erp.Controls.Add(_chooseErp);
         this.Controls.Add(_erp);
         this.Controls.Add(_grid);
         this.Controls.Add(_previous);
@@ -160,6 +189,7 @@ partial class BatchesPanel
         this.Controls.Add(_status);
         this.Controls.Add(_refresh);
         this.Controls.Add(_add);
+        this.Controls.Add(_chooseLocal);
 
         this.Name = "BatchesPanel";
         ((System.ComponentModel.ISupportInitialize)_grid).EndInit();
@@ -173,6 +203,8 @@ partial class BatchesPanel
     private RoundedButton _refresh;
     private RoundedButton _add;
     private RoundedButton _checkBatch;
+    private RoundedButton _chooseErp;
+    private RoundedButton _chooseLocal;
     private BorderPanel _erp;
     private Label _erpTitle;
     private Label _erpBatch;

@@ -244,6 +244,18 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 _batchCandidates.Remove(token);
                 await RefreshUnitsAsync(ct);
                 state.Log("Партия",$"{cached.Product().Batch} · EKN {selected.Candidate.Product.Code}","Подтверждена");
+            } else if(r.Kind==CommandKind.SelectManualBatch) {
+                var articles=repository as ArticleProductionRepository??throw new InvalidOperationException("Таблица партий недоступна.");
+                if(r.ProductEkn?.Trim() is not {Length:>0} ekn||r.BatchDate is not {} date||!int.TryParse(r.BatchNumber,out int number))
+                    throw new ArgumentException("Выберите артикул и партию.");
+                using var selection=state.BeginManualBatchSelection();
+                await RequirePalletFinishedAsync(ct);
+                var cached=await articles.SelectManualBatchAsync(ekn,number,date,r.CurrentErpBatchOnly,ct);
+                var product=cached.Product();
+                state.ConfirmManualBatchProduct(product,()=>articles.SelectArticle(cached,offline:!r.CurrentErpBatchOnly));
+                _batchCandidates.Clear();
+                await RefreshUnitsAsync(ct);
+                state.Log("Партия",$"{product.Batch} · EKN {product.Code}","Подтверждена");
             } else if(r.Kind==CommandKind.SelectProduct) {
                 if(!state.MarkingStopped||state.AnyBusy||snapshot.Markers.Any(m=>m.CanApply))throw new InvalidOperationException("Для смены продукта отключите маркировку рулона и поддона и завершите задания.");
                 var product=await repository.GetProductAsync(r.ProductCode??"",ct);

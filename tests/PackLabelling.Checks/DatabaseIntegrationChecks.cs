@@ -29,7 +29,9 @@ internal static class DatabaseIntegrationChecks {
                 var first=(await local.ReadArticleAsync("BAT001",default))!;
                 var change=new BatchChangeRequest("sql-batch",UnitKind.Roll,1,first.Code,"",batches.Current.Key);
                 var stamp=batches.CreateConfirmation(change,first,first.Product(),false);
-                var selected=await local.SaveBatchConfirmationAsync(first,stamp,default);batches.ObserveSelection(selected);
+                await Fails<InvalidOperationException>(()=>local.SaveBatchConfirmationAsync(first,stamp,default,existingBatchOnly:true));
+                await local.AddBatchAsync(first.Code,int.Parse(stamp.Product.Batch),stamp.Product.BatchDate,null,default);
+                var selected=await local.SaveBatchConfirmationAsync(first,stamp,default,existingBatchOnly:true);batches.ObserveSelection(selected);
                 Check(batches.AdmissionReason(selected.Product()) is null,"Real SQL confirmation was not authoritative.");
                 await using var restarted=new LocalSqlRepository(pg,"ci-station",48);
                 var restored=(await restarted.ReadActiveArticleAsync(default))!;

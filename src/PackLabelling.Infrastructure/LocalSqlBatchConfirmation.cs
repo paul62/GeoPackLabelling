@@ -46,7 +46,7 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         await StoreBatchAsync(c,tx,article,number,date,null,ct);
         await tx.CommitAsync(ct);
     }
-    public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false) {
+    public async Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false,bool existingBatchOnly=false) {
         if(confirmation.Version!=1||confirmation.StationId!=_stationId||confirmation.Product.Code!=expected.Code||
             (confirmation.ProductEkn is not null&&confirmation.ProductEkn!=expected.Ekn))
             throw new InvalidDataException("Подтверждение партии не относится к этому артикулу и станции.");
@@ -69,7 +69,7 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
             BatchCoordinator.Fingerprint(current)!=BatchCoordinator.Fingerprint(expected)) {
             throw new InvalidOperationException("Данные артикула или партии изменились. Повторите поиск партии.");
         }
-        await RequireUnusedBatchAsync(c,tx,expected,number,date,confirmation,ct);
+        await RequireUnusedBatchAsync(c,tx,expected,number,date,confirmation,ct,existingBatchOnly);
         using(var clear=Command(c,"UPDATE marking.batches WITH(UPDLOCK,HOLDLOCK) SET is_active=0 WHERE is_active=1",tx))
             await clear.ExecuteNonQueryAsync(ct);
         string json=BatchCoordinator.Serialize(confirmation with{ProductEkn=expected.Ekn});
@@ -78,13 +78,15 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         return confirmed with{LocalFields=local.SetItem(BatchCoordinator.MetadataKey,json).SetItem(BatchCoordinator.ActiveKey,"1")};
     }
 
-    private async Task RequireUnusedBatchAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,int number,DateOnly date,BatchConfirmation confirmation,CancellationToken ct) {
+    private async Task RequireUnusedBatchAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,int number,DateOnly date,BatchConfirmation confirmation,CancellationToken ct,bool existingBatchOnly) {
         const string reused="Эта партия уже подтверждалась для другой смены. Задайте новую партию.";
-        using(var previous=Command(c,@"SELECT JSON_VALUE(confirmation,'$.shiftKey') FROM marking.batches WITH(UPDLOCK,HOLDLOCK)
-WHERE "+BatchIdentity+" AND batch_number=@number AND batch_date=@date AND confirmation IS NOT NULL",tx)) {
+        using(var previous=Command(c,@"SELECT COALESCE(JSON_VALUE(confirmation,'$.shiftKey'),N'') FROM marking.batches WITH(UPDLOCK,HOLDLOCK)
+WHERE "+BatchIdentity+" AND batch_number=@number AND batch_date=@date",tx)) {
             AddBatchIdentity(previous,article);
             AddBatchNumberAndDate(previous,number,date);
-            if(await previous.ExecuteScalarAsync(ct) is string shift&&shift!=confirmation.ShiftKey)throw new InvalidOperationException(reused);
+            var shift=(string?)await previous.ExecuteScalarAsync(ct);
+            if(shift is null&&existingBatchOnly)throw new InvalidOperationException("Выбранная партия отсутствует в локальной базе.");
+            if(!string.IsNullOrEmpty(shift)&&shift!=confirmation.ShiftKey)throw new InvalidOperationException(reused);
         }
         // Keep validating proofs recorded before the separate batch table existed.
         string identity=LabelIdentity.Hash(JsonSerializer.SerializeToUtf8Bytes(new{Station=_stationId,confirmation.Product.Code,confirmation.Product.Batch,confirmation.Product.BatchDate},WireJson.Options));

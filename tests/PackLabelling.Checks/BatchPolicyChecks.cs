@@ -40,6 +40,34 @@ internal static class BatchPolicyChecks {
         Check(offline.Accepted&&offline.BatchProduct is {Offline:true,CanEditBatch:true},
             "An unreachable ERP did not offer the locally stored article.");
     }
+    public static async Task ManualSelectionWithoutLine() {
+        var f=new Context(rearm:false);
+        foreach(var plc in f.Options.Plcs)f.State.Plc(plc.Id,null);
+        f.Clock.Utc=new(2026,11,10,9,0,0,TimeSpan.Zero);
+        var date=new DateOnly(2026,11,10);
+        f.Remote.Article=f.Remote.Article with {
+            Fields=f.Remote.Article.Fields.SetItem("BatchDate","2026-11-10"),BatchTimeLocal=new(2026,11,10,8,15,0)
+        };
+        Task<UiReply> Select(string number,bool fromErp)=>f.Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.SelectManualBatch,
+            ProductEkn:"001234",BatchNumber:number,BatchDate:date,CurrentErpBatchOnly:fromErp),default);
+
+        Check(!(await Select("43",true)).Accepted,"A changed ERP batch was selected without another confirmation.");
+        var erp=await Select("42",true);
+        Check(erp.Accepted&&erp.Snapshot.Product.Batch=="42"&&erp.Snapshot.BatchChanges?.Length==0,
+            "The current ERP batch could not be selected without a PLC request: "+erp.Message);
+        Check(!f.State.AwaitingStartupConfirmation(MarkerId.Roll),"Manual confirmation retained the startup hold.");
+        f.Remote.Offline=true;
+        f.Store.Registered.Add(("001234",43,date));
+        int reads=f.Remote.Reads;
+        Check(!(await Select("44",false)).Accepted&&f.State.Snapshot().Product.Batch=="42",
+            "A nonexistent local batch replaced the selected product.");
+        var local=await Select("43",false);
+        Check(local.Accepted&&local.Snapshot.Product.Batch=="43"&&f.Remote.Reads==reads,
+            "A registered local batch required a PLC request or ERP: "+local.Message);
+        Check(f.State.TryReserveMarker(MarkerId.Roll,requiresMarking:false),"The test could not reserve an applicator.");
+        Check(!(await Select("42",false)).Accepted&&f.State.Snapshot().Product.Batch=="43",
+            "Manual batch selection changed a running job.");
+    }
     public static async Task FrozenRowAndRestart() {
         var f=new Context();await f.ConfirmRemote();
         Check(f.State.AutomaticEnabled(UnitKind.Roll),"An enabled marker did not resume after batch confirmation: "+f.State.Snapshot().Marking?.RollMessage+"; hash="+f.State.Batches!.Read(f.Store.Current!)?.SourceHash+" / "+BatchCoordinator.Fingerprint(f.Store.Current!));
@@ -195,10 +223,14 @@ internal static class BatchPolicyChecks {
     }
     private sealed class Store:IArticleStore,IArticleBatchStore {
         public ArticleRecord? Current;
+        public readonly HashSet<(string Ekn,int Number,DateOnly Date)> Registered=[];
         public Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct)=>Task.FromResult(Current?.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey)=="1"?Current:null);
         public Task<ArticleRecord?> ReadArticleAsync(string code,CancellationToken ct)=>Task.FromResult(Current?.Code==code?Current:null);
         public Task StoreArticleAsync(ArticleRecord row,CancellationToken ct){Current=row with{LocalFields=Current?.LocalFields??row.LocalFields};return Task.CompletedTask;}
-        public Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false){
+        public Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false,bool existingBatchOnly=false){
+            var batch=(expected.Code,int.Parse(confirmation.Product.Batch,CultureInfo.InvariantCulture),confirmation.Product.BatchDate);
+            if(existingBatchOnly&&!Registered.Contains(batch))throw new InvalidOperationException("Партия отсутствует.");
+            Registered.Add(batch);
             if(replaceSource)Current=expected with{LocalFields=Current?.LocalFields??expected.LocalFields};
             if(Current is null||!Current.Fields.SequenceEqual(expected.Fields))throw new InvalidOperationException("Article changed");
             Current=BatchCoordinator.WithBatch(Current,confirmation.Product.Batch,confirmation.Product.BatchDate) with{LocalFields=Current.LocalFields.SetItem(BatchCoordinator.MetadataKey,BatchCoordinator.Serialize(confirmation)).SetItem(BatchCoordinator.ActiveKey,"1")};return Task.FromResult(Current);

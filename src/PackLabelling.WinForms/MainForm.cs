@@ -103,6 +103,7 @@ internal sealed partial class MainForm : Form {
         _batches.BatchCheckRequested+=async()=>{
             if(_snapshot?.BatchChanges?.FirstOrDefault() is {} request)await CheckBatchRequestAsync(request);
         };
+        _batches.BatchSelectionRequested+=SelectManualBatchAsync;
         _batchView.Click+=async(_,_)=>{
             ShowBatches(!_showBatches);
             if(_showBatches)await _batches.RefreshAsync();
@@ -554,7 +555,9 @@ internal sealed partial class MainForm : Form {
         var batchChanges=_online?s?.BatchChanges??[]:[];
         _batchPrompts.IntersectWith(batchChanges);
         if(!_online||(!_batchChecking&&batchChanges.Length==0))_returnToMarkingAfterBatch=false;
-        _settings.Observe(_online);_batches.ObserveBatchRequest(batchChanges.Length>0,_batchChecking);UpdateHistoryButton();
+        _settings.Observe(_online);
+        _batches.ObserveBatchRequest(batchChanges.Length>0,_batchChecking,_online&&s?.DatabaseConnected==true);
+        UpdateHistoryButton();
         var pending=s?.RollRecoveries?.FirstOrDefault();
         UpdateJournalVisibility();
         if(pending is not null) {
@@ -626,10 +629,32 @@ internal sealed partial class MainForm : Form {
         !IsDisposed&&!Disposing&&IsHandleCreated&&Enabled&&!_stop.IsCancellationRequested;
     private bool HasBatchRequest(BatchChangeRequest request)=>_snapshot?.BatchChanges?.Contains(request)==true;
 
+    private async Task SelectManualBatchAsync(BatchTableRow row,bool fromErp) {
+        if(!CanCheckBatch()||row is not {ProductEkn:{} ekn,BatchNumber:{} number,BatchDate:{} date})return;
+        _batchChecking=true;
+        _batches.ObserveBatchRequest(_snapshot?.BatchChanges is {Length:>0},true,true);
+        try {
+            string message=$"Выбрать партию?\n\nEKN {ekn} · партия {number} · {date:dd.MM.yyyy}";
+            if(MessageBox.Show(this,message,"Смена партии",MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||!_online)return;
+            var selection=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.SelectManualBatch,ProductEkn:ekn,
+                BatchNumber:number.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:date,CurrentErpBatchOnly:fromErp),_stop.Token);
+            if(IsDisposed)return;
+            ObserveSnapshot(selection.Snapshot);
+            if(selection.Accepted)await _batches.RefreshAsync();
+            else ShowNotice(selection.Message,MessageBoxIcon.Warning);
+        } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
+        catch(Exception ex){ShowNotice(ex.Message,MessageBoxIcon.Error);}
+        finally {
+            _batchChecking=false;
+            if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested){ScheduleNotice();Render();}
+        }
+    }
+
     private async Task CheckBatchRequestAsync(BatchChangeRequest request) {
         if(!CanCheckBatch()||!HasBatchRequest(request))return;
         _batchChecking=true;
-        _batches.ObserveBatchRequest(true,true);
+        _batches.ObserveBatchRequest(true,true,true);
         bool refreshBatches=_selectedTab!=ProductionTab||!_showBatches;
         try {
             if(refreshBatches) {
@@ -641,8 +666,10 @@ internal sealed partial class MainForm : Form {
                 BatchChange:request,CurrentErpBatchOnly:true),_stop.Token);
             if(!IsDisposed)ObserveSnapshot(lookup.Snapshot);
             if(IsDisposed||!_online||!HasBatchRequest(request)||_selectedTab!=ProductionTab||!_showBatches)return;
+            string mismatch=request.SelectedProductCode.Length>0&&request.SelectedProductCode!=request.LineProductCode?
+                $"Линия запрашивает EKN {request.LineProductCode}. Выбран EKN {request.SelectedProductCode}.\n\n":"";
             if(!lookup.Accepted||lookup.BatchProduct is not {} candidate) {
-                ShowNotice(lookup.Message,MessageBoxIcon.Warning);
+                ShowNotice(mismatch+lookup.Message,MessageBoxIcon.Warning);
                 return;
             }
             var product=candidate.Product;
@@ -651,7 +678,7 @@ internal sealed partial class MainForm : Form {
                 if(!ReadLocalBatch(candidate,out number,out date))return;
             } else {
                 string question=candidate.Offline?"Выбрать локальную партию?":"Выбрать текущую партию?";
-                string message=$"{question}{Environment.NewLine}{Environment.NewLine}EKN {product.Code} · партия {product.Batch} · {product.BatchDate:dd.MM.yyyy}";
+                string message=$"{mismatch}{question}{Environment.NewLine}{Environment.NewLine}EKN {product.Code} · партия {product.Batch} · {product.BatchDate:dd.MM.yyyy}";
                 if(MessageBox.Show(this,message,"Смена партии",MessageBoxButtons.YesNo,
                     candidate.Offline?MessageBoxIcon.Warning:MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             }

@@ -82,7 +82,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(request.Kind==CommandKind.ListWindowsPrinters?5000:request.Kind is CommandKind.GetEquipmentSettings or CommandKind.SaveEquipmentSettings or CommandKind.ListLocalArticles or CommandKind.ListArticleTemplates or CommandKind.CreateManualArticle or CommandKind.ReadArticleForEdit or CommandKind.UpdateLocalArticle or CommandKind.DeleteLocalArticle or CommandKind.SaveApplicationSettings?15000:
             request.Kind==CommandKind.Print?21000:
-            request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct or CommandKind.AddLocalBatch?10000:3000);
+            request.Kind is CommandKind.Preview or CommandKind.ReadArticlePreview or CommandKind.ReadSelectedTemplatePreview or CommandKind.SelectProduct or CommandKind.LookupBatchProduct or CommandKind.ConfirmBatchProduct or CommandKind.AddLocalBatch or CommandKind.SelectManualBatch?10000:3000);
         try {
             if(_pipe is null||!_pipe.IsConnected) {
                 _pipe?.Dispose();_pipe=new(".",pipeName,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);

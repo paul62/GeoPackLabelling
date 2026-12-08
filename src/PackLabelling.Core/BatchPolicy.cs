@@ -31,7 +31,7 @@ public sealed record ShiftIdentity(string Key,DateTime StartLocal,string Name);
 public sealed record BatchConfirmation(int Version,string StationId,string ShiftKey,DateTime ShiftStartLocal,ProductData Product,bool Manual,DateTimeOffset ConfirmedUtc,string SourceHash,string? ProductEkn=null);
 public interface IArticleBatchStore {
     Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct);
-    Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false);
+    Task<ArticleRecord> SaveBatchConfirmationAsync(ArticleRecord expected,BatchConfirmation confirmation,CancellationToken ct,bool replaceSource=false,bool existingBatchOnly=false);
 }
 
 public sealed class BatchCoordinator {
@@ -78,8 +78,12 @@ public sealed class BatchCoordinator {
             throw new ArgumentException("Укажите положительный целый номер партии и дату партии.");
         return article with{Fields=article.Fields.SetItem("BatchNumber",parsed.ToString(CultureInfo.InvariantCulture)).SetItem("BatchDate",date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture))};
     }
-    public BatchConfirmation CreateConfirmation(BatchChangeRequest request,ArticleRecord original,ProductData product,bool manual) {
-        RequireCurrent(request);var previous=Read(original);var shift=Current;
+    public BatchConfirmation CreateConfirmation(BatchChangeRequest request,ArticleRecord original,ProductData product,bool manual)=>
+        CreateConfirmation(request.ShiftKey,original,product,manual);
+    internal BatchConfirmation CreateConfirmation(string? shiftKey,ArticleRecord original,ProductData product,bool manual) {
+        var shift=Current;
+        if(shiftKey!=shift.Key)throw new InvalidOperationException("Началась другая смена. Повторите выбор партии.");
+        var previous=Read(original);
         if(Volatile.Read(ref _latest) is {} latest&&latest.ShiftStartLocal>shift.StartLocal)throw new InvalidOperationException("Время линии переведено назад относительно последней подтверждённой смены. Исправьте часы.");
         if(previous is not null&&previous.ShiftStartLocal>shift.StartLocal)throw new InvalidOperationException("Время линии меньше времени последней подтверждённой смены. Исправьте часы.");
         if(previous is not null&&previous.ShiftKey!=shift.Key&&previous.Product.Batch==product.Batch&&previous.Product.BatchDate==product.BatchDate)

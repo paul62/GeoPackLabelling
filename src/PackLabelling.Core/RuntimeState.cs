@@ -23,6 +23,7 @@ public sealed class RuntimeState {
     private int _serviceWrites;
     private bool _configurationChanging,_configurationRestartRequired;
     private string? _configurationError,_changingArticle;
+    private bool _batchSelectionChanging;
     private MarkingMode _marking;
     private readonly Action<MarkingMode>? _saveMarking;
     private readonly HashSet<MarkerId> _lineMarkers=[],_pendingDisable=[];
@@ -346,7 +347,7 @@ public sealed class RuntimeState {
     public bool TryReserveMarker(MarkerId id,bool lineOwned=false,bool requiresMarking=true,bool continuePrepared=false) {
         lock(_gate) {
             var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
-            if(ConfigurationBlocked||_serviceWrites>0||SettingsRestartPending&&!lineOwned&&!continuePrepared&&requiresMarking||(requiresMarking&&(_changingArticle==_product.Code||!_marking.IsEnabled(id)||(!lineOwned&&!continuePrepared&&_pendingDisable.Contains(id))))||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&!_lineMarkers.Contains(id)))return false;
+            if(ConfigurationBlocked||_batchSelectionChanging||_serviceWrites>0||SettingsRestartPending&&!lineOwned&&!continuePrepared&&requiresMarking||(requiresMarking&&(_changingArticle==_product.Code||!_marking.IsEnabled(id)||(!lineOwned&&!continuePrepared&&_pendingDisable.Contains(id))))||_markers[id].Busy||(!lineOwned&&_lineOperations[kind]>0)||(lineOwned&&!_lineMarkers.Contains(id)))return false;
             _markers[id]=_markers[id] with{Busy=true};_revision++;return true;
         }
     }
@@ -357,7 +358,7 @@ public sealed class RuntimeState {
         lock(_gate) {
             blocker=null;
             bool enabled=marker is {} side?_marking.IsEnabled(side):Enabled(kind);
-            if(SettingsRestartPending||enabled==bypass)return null;
+            if(SettingsRestartPending||_batchSelectionChanging||enabled==bypass)return null;
             if(automatic) {
                 ExpirePlcs();
                 blocker=marker is {} target?AutomaticBlockReason(target,ignoreBatch:frozenContinuation):AutomaticBlockReason(kind,ignoreBatch:frozenContinuation);
@@ -392,7 +393,7 @@ public sealed class RuntimeState {
     }
     public void SetProduct(ProductData product) { lock (_gate) { _roll=null;_pallet=null;_previews.Clear();_manualTemplateMode.Clear();_product=product;foreach(var id in _batchChanges.Keys.ToArray()){if(_batchChanges[id].LineProductCode.Trim()==product.Code.Trim())_batchChanges.Remove(id);else _batchChanges[id]=_batchChanges[id] with{SelectedProductCode=product.Code};} _revision++; } }
     public void TryRestoreConfirmedProduct(ProductData product,Action select) {lock(_gate){
-        if(_changingArticle==product.Code||!NeedsConfirmedProductRestore(product.Code)||
+        if(_batchSelectionChanging||_changingArticle==product.Code||!NeedsConfirmedProductRestore(product.Code)||
             (!string.IsNullOrWhiteSpace(_product.Code)&&_product!=product)||AnyBusy||
             _markers.Values.Any(m=>m.CanApply)||ConfigurationBlocked)return;
         select();
@@ -422,6 +423,23 @@ public sealed class RuntimeState {
         selectArticle();SetProduct(product);
         foreach(var marker in MarkersFor(expected.Kind))
             if(_automaticHolds.GetValueOrDefault(marker)==StartupHold)_automaticHolds.Remove(marker);
+    }}
+    internal IDisposable BeginManualBatchSelection() {lock(_gate) {
+        if(_database!=true)throw new InvalidOperationException("Нет связи с локальной SQL-базой.");
+        if(ConfigurationBlocked||SettingsRestartPending)throw new InvalidOperationException("Перезапустите службу.");
+        if(_batchSelectionChanging||AnyBusy||_markers.Values.Any(m=>m.CanApply))
+            throw new InvalidOperationException("Завершите текущие задания и нанесение подготовленных этикеток.");
+        _batchSelectionChanging=true;
+        return new BatchSelectionLease(this);
+    }}
+    private sealed class BatchSelectionLease(RuntimeState owner):IDisposable {
+        public void Dispose(){lock(owner._gate)owner._batchSelectionChanging=false;}
+    }
+    internal void ConfirmManualBatchProduct(ProductData product,Action selectArticle) {lock(_gate) {
+        selectArticle();
+        SetProduct(product);
+        foreach(var marker in _automaticHolds.Where(item=>item.Value==StartupHold).Select(item=>item.Key).ToArray())
+            _automaticHolds.Remove(marker);
     }}
     public IDisposable BeginArticleIdentityChange(string key) {lock(_gate) {
         if(_changingArticle is not null||(_product.Code==key&&(AnyBusy||_markers.Values.Any(m=>m.CanApply))))

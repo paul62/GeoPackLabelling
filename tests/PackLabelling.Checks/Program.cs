@@ -47,6 +47,7 @@ var cases=new (string,Func<Task>)[] {
     ("Current 1C batch requires a matching EKN and shift and is checked again before confirmation",BatchPolicyChecks.CurrentErpBatchMustMatchShift),
     ("Confirmed ERP rows remain frozen locally across restart and shift changes",BatchPolicyChecks.FrozenRowAndRestart),
     ("A restored batch starts print then apply when both line requests are already active",BatchPolicyChecks.StartWhenBothRequestsAsserted),
+    ("Manual ERP and local batch selection works without a PLC request",BatchPolicyChecks.ManualSelectionWithoutLine),
     ("Only an active line request permits batch confirmation",BatchPolicyChecks.ConfirmationRequiresActiveLineRequest),
     ("Offline batch entry is explicit and stale shift confirmations are rejected",BatchPolicyChecks.OfflineAndStaleConfirmation),
     ("Disabled markers acknowledge durable skips without printing or pneumatic motion",BatchPolicyChecks.DisabledRequestCompletesWithoutHardware),

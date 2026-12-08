@@ -149,6 +149,15 @@ internal sealed class FormDemoData {
                             if(request.Marker!=MarkerId.PalletSide1)_palletSide2Enabled=enabled;
                         }
                         Log("Маркировка","Тестовый флажок изменён.");break;
+                    case CommandKind.SelectManualBatch:
+                        var batchArticle=_articles.SingleOrDefault(r=>Field(r,"ProductEKN")==request.ProductEkn)
+                            ??throw new ArgumentException("Тестовый артикул не найден.");
+                        if(request.BatchNumber is not {Length:>0} selectedNumber||request.BatchDate is not {} selectedDate)
+                            throw new ArgumentException("Укажите номер и дату партии.");
+                        _product=ProductFor(batchArticle) with {Batch=selectedNumber,BatchDate=selectedDate};
+                        _roll=_roll with{Product=_product};_pallet=_pallet with{Product=_product};
+                        Log("Партия","Выбрана тестовая партия "+selectedNumber);
+                        break;
                     case CommandKind.SelectProduct:
                         if(_rollEnabled||PalletEnabled)throw new InvalidOperationException("Отключите маркировку рулона и поддона.");
                         var row=_articles.SingleOrDefault(r=>Field(r,"ProductEKN")==request.ProductCode)??throw new ArgumentException("Тестовый артикул не найден.");

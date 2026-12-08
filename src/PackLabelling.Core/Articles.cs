@@ -93,19 +93,21 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(article.Ekn!=code)throw new InvalidDataException("1С вернула другой EKN.");
         _=article.Product();return article;
     }
-    public async Task<ArticleRecord> ReadCurrentBatchCandidateAsync(BatchChangeRequest request,CancellationToken ct) {
+    public Task<ArticleRecord> ReadCurrentBatchCandidateAsync(BatchChangeRequest request,CancellationToken ct)=>
+        ReadCurrentBatchCandidateAsync(request.LineProductCode,ct);
+    private async Task<ArticleRecord> ReadCurrentBatchCandidateAsync(string ekn,CancellationToken ct) {
         const string change="Создайте или смените партию в 1С.";
         var source=options.ErpArticles.Enabled?remote as ICurrentErpArticleSource:null;
         if(source is null)throw new InvalidOperationException("Источник 1С не настроен.");
         var article=await source.ReadCurrentArticleAsync(ct);
-        if(article is null||article.Ekn!=request.LineProductCode||article.Batch() is not {Number:>0} batch)
+        if(article is null||article.Ekn!=ekn||article.Batch() is not {Number:>0} batch)
             throw new InvalidOperationException(change);
         if(article.BatchTimeLocal is not {} timestamp||DateOnly.FromDateTime(timestamp)!=batch.Date)
             throw new InvalidOperationException("В 1С нет времени партии. "+change);
         var policy=options.BatchPolicy;
         if(policy.ShiftAtLocal(timestamp).Key!=policy.Shift(state.Clock.GetUtcNow()).Key)
             throw new InvalidOperationException("Партия вне смены. "+change);
-        var previous=await local.ReadArticleAsync(request.LineProductCode,ct);
+        var previous=await local.ReadArticleAsync(ekn,ct);
         return previous is null?article:article with{LocalFields=previous.LocalFields};
     }
     public async Task<(ArticleRecord Article,bool Offline)> ReadBatchCandidateAsync(string code,CancellationToken ct,BatchChangeRequest? currentRequest=null) {
@@ -135,6 +137,22 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         if(local is not IArticleBatchStore store)throw new InvalidOperationException("Локальная база не поддерживает сохранение подтверждённой партии.");
         var cached=await store.SaveBatchConfirmationAsync(original,stamp,ct,replaceSource:!candidate.Offline);batches.RequireCurrent(candidate.Request);
         return BatchCoordinator.WithBatch(cached,product.Batch,product.BatchDate);
+    }
+    public async Task<ArticleRecord> SelectManualBatchAsync(string ekn,int number,DateOnly date,bool fromErp,CancellationToken ct) {
+        RequireStoredEkn(ekn);
+        if(number<1||date==DateOnly.MinValue)throw new ArgumentException("Укажите номер и дату партии.");
+        if(local is not IArticleBatchStore store)
+            throw new InvalidOperationException("Таблица партий недоступна.");
+        var batches=state.Batches??new BatchCoordinator(options,state);
+        string shiftKey=batches.Current.Key;
+        if(await store.ReadActiveArticleAsync(ct) is {} lastActive)batches.ObserveHistory(lastActive);
+        var original=fromErp?await ReadCurrentBatchCandidateAsync(ekn,ct):
+            await local.ReadArticleAsync(ekn,ct)??throw new InvalidOperationException("Артикул отсутствует в локальной базе.");
+        if(fromErp&&original.Batch()!=(number,date))
+            throw new InvalidOperationException("Партия в 1С изменилась. Выберите её заново.");
+        var product=BatchCoordinator.WithBatch(original,number.ToString(CultureInfo.InvariantCulture),date).Product();
+        var confirmation=batches.CreateConfirmation(shiftKey,original,product,manual:!fromErp);
+        return await store.SaveBatchConfirmationAsync(original,confirmation,ct,replaceSource:fromErp,existingBatchOnly:!fromErp);
     }
     public async Task<ArticleRecord> CacheRemoteArticleAsync(ArticleRecord article,CancellationToken ct) {
         await local.StoreArticleAsync(article,ct);

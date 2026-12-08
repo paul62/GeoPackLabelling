@@ -13,8 +13,10 @@ internal sealed partial class BatchesPanel : UserControl {
     private bool _loading;
     private bool _readingErp;
     private bool _batchActionVisible;
+    private bool _manualSelectionAvailable;
     private ProductData? _currentErpBatch;
     public event Func<Task>? BatchCheckRequested;
+    public event Func<BatchTableRow,bool,Task>? BatchSelectionRequested;
 
     public BatchesPanel() => InitializeComponent();
 
@@ -26,16 +28,22 @@ internal sealed partial class BatchesPanel : UserControl {
         _refresh.Click+=async(_,_)=>await Task.WhenAll(RefreshAsync(),RefreshErpAsync());
         _add.Click+=(_,_)=>AddBatch();
         _checkBatch.Click+=async(_,_)=>{if(BatchCheckRequested is {} check)await check();};
+        _chooseErp.Click+=async(_,_)=>await SelectAsync(CurrentErpRow,true);
+        _chooseLocal.Click+=async(_,_)=>await SelectAsync(SelectedLocalRow,false);
+        _grid.SelectionChanged+=(_,_)=>UpdateSelectionActions();
+        _grid.CellDoubleClick+=async(_,e)=>{if(e.RowIndex>=0)await SelectAsync(_grid.Rows[e.RowIndex].Tag as BatchTableRow,false);};
         _erpTimer.Tick+=async(_,_)=>await RefreshErpAsync();
         _responsiveLayout.Start(
             (_erp, new Rectangle(0, 0, 1100, 78)),
             (_erpTitle, new Rectangle(12, 6, 1076, 24)),
             (_erpBatch, new Rectangle(12, 32, 1076, 38)),
             (_checkBatch, new Rectangle(816, 17, 272, 44)),
+            (_chooseErp, new Rectangle(616, 17, 192, 44)),
             (_grid, new Rectangle(0, 86, 1100, 504)),
             (_previous, new Rectangle(0, 598, 156, 44)),
             (_next, new Rectangle(164, 598, 156, 44)),
-            (_status, new Rectangle(328, 598, 370, 44)),
+            (_status, new Rectangle(328, 598, 214, 44)),
+            (_chooseLocal, new Rectangle(550, 598, 156, 44)),
             (_add, new Rectangle(714, 598, 222, 44)),
             (_refresh, new Rectangle(944, 598, 156, 44)));
         PerformLayout();
@@ -45,29 +53,47 @@ internal sealed partial class BatchesPanel : UserControl {
         base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         const int gap=8,buttonHeight=44;
         const int erpHeight=78;
-        int buttonWidth=Math.Clamp((ClientSize.Width-5*gap)/4,1,156);
+        int buttonWidth=Math.Clamp((ClientSize.Width-5*gap)/6,1,156);
         int footerTop=ClientSize.Height-buttonHeight-gap;
         int nextLeft=buttonWidth+gap,refreshLeft=ClientSize.Width-buttonWidth;
         int addWidth=Math.Min(222,Math.Max(buttonWidth,ClientSize.Width/4)),addLeft=refreshLeft-addWidth-gap;
-        int statusLeft=nextLeft+buttonWidth+gap;
+        int statusLeft=nextLeft+buttonWidth+gap,chooseLeft=addLeft-buttonWidth-gap;
         _responsiveLayout.SetBounds(_erp, 0,0,ClientSize.Width,erpHeight);
-        int erpTextWidth=Math.Max(1,ClientSize.Width-(_batchActionVisible?308:24));
+        int checkLeft=ClientSize.Width-284;
+        int chooseErpLeft=(_batchActionVisible?checkLeft-gap:ClientSize.Width-12)-192;
+        int erpTextWidth=Math.Max(1,chooseErpLeft-24);
         _responsiveLayout.SetBounds(_erpTitle, 12,6,erpTextWidth,24);
         _responsiveLayout.SetBounds(_erpBatch, 12,32,erpTextWidth,38);
-        _responsiveLayout.SetBounds(_checkBatch, ClientSize.Width-284,17,272,44);
+        _responsiveLayout.SetBounds(_checkBatch,checkLeft,17,272,44);
+        _responsiveLayout.SetBounds(_chooseErp,chooseErpLeft,17,192,44);
         _responsiveLayout.SetBounds(_grid, 0,erpHeight+gap,ClientSize.Width,Math.Max(1,footerTop-erpHeight-2*gap));
         _responsiveLayout.SetBounds(_previous, 0,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_next, nextLeft,footerTop,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_status, statusLeft,footerTop,Math.Max(1,addLeft-statusLeft-gap),buttonHeight);
+        _responsiveLayout.SetBounds(_status, statusLeft,footerTop,Math.Max(1,chooseLeft-statusLeft-gap),buttonHeight);
+        _responsiveLayout.SetBounds(_chooseLocal,chooseLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_add, addLeft,footerTop,addWidth,buttonHeight);
         _responsiveLayout.SetBounds(_refresh, refreshLeft,footerTop,buttonWidth,buttonHeight);
     }
-    internal void ObserveBatchRequest(bool available,bool busy) {
+    internal void ObserveBatchRequest(bool available,bool busy,bool canSelect) {
         _checkBatch.Enabled=available&&!busy;
+        _manualSelectionAvailable=canSelect&&!busy;
+        UpdateSelectionActions();
         if(_batchActionVisible==available)return;
         _batchActionVisible=available;
         _checkBatch.Visible=available;
         PerformLayout();
+    }
+    private BatchTableRow? SelectedLocalRow=>_grid.CurrentRow?.Tag as BatchTableRow;
+    private BatchTableRow? CurrentErpRow=>_currentErpBatch is {} batch&&int.TryParse(batch.Batch,out int number)?
+        new(batch.Code,batch.Code,number,batch.BatchDate,false):null;
+    private static bool CanSelect(BatchTableRow? row)=>row is {ProductEkn.Length:>0,BatchNumber:>0,BatchDate:{} date}&&date!=DateOnly.MinValue;
+    private void UpdateSelectionActions() {
+        _chooseErp.Enabled=_manualSelectionAvailable&&CanSelect(CurrentErpRow);
+        _chooseLocal.Enabled=_manualSelectionAvailable&&!_loading&&CanSelect(SelectedLocalRow);
+    }
+    private async Task SelectAsync(BatchTableRow? row,bool fromErp) {
+        if(_manualSelectionAvailable&&(fromErp||!_loading)&&row is not null&&CanSelect(row)&&BatchSelectionRequested is {} choose)
+            await choose(row,fromErp);
     }
     internal void SetProductionActive(bool active) {
         if(_erpTimer.Enabled==active)return;
@@ -90,7 +116,7 @@ internal sealed partial class BatchesPanel : UserControl {
             _currentErpBatch=null;
             _erpBatch.ForeColor=Theme.Red;
             _erpBatch.Text=ex is OperationCanceledException?"Удалённая БД не ответила.":ex.Message;
-        } finally {_readingErp=false;}
+        } finally {_readingErp=false;if(!IsDisposed)UpdateSelectionActions();}
     }
 
     private void AddBatch() {
@@ -105,14 +131,18 @@ internal sealed partial class BatchesPanel : UserControl {
         if(_loading||_stop.IsCancellationRequested||IsDisposed)return;
         _loading=true;
         _previous.Enabled=_next.Enabled=_refresh.Enabled=false;
+        UpdateSelectionActions();
         try {
             var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalBatches,Offset:offset,PageSize:PageSize),_stop);
             if(IsDisposed||_stop.IsCancellationRequested)return;
             if(!reply.Accepted||reply.Batches is not {} page)throw new InvalidDataException(reply.Message);
             _offset=page.Offset;
             _grid.Rows.Clear();
-            foreach(var row in page.Rows)_grid.Rows.Add(row.ProductEkn??"",row.BatchNumber?.ToString()??"",
-                row.BatchDate?.ToString("dd.MM.yyyy")??"",row.Active?"●":"");
+            foreach(var row in page.Rows) {
+                int index=_grid.Rows.Add(row.ProductEkn??"",row.BatchNumber?.ToString()??"",
+                    row.BatchDate?.ToString("dd.MM.yyyy")??"",row.Active?"●":"");
+                _grid.Rows[index].Tag=row;
+            }
             _status.ForeColor=Theme.Ink;
             _status.Text=page.Total==0?"0":$"{_offset+1}–{_offset+page.Rows.Length} из {page.Total}";
             _previous.Enabled=_offset>0;
@@ -122,7 +152,7 @@ internal sealed partial class BatchesPanel : UserControl {
             if(!IsDisposed){_status.ForeColor=Theme.Red;_status.Text=ex.Message;}
         } finally {
             _loading=false;
-            if(!IsDisposed)_refresh.Enabled=true;
+            if(!IsDisposed){_refresh.Enabled=true;UpdateSelectionActions();}
         }
     }
 
