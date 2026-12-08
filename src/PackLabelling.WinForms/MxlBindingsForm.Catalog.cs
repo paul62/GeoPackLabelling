@@ -113,7 +113,7 @@ internal sealed partial class MxlBindingsForm {
     private async Task ChangeTemplateAsync() {
         if(_refreshing||_templates.SelectedItem is not TemplateChoice choice)return;
         int version=++_templateVersion;
-        _templateLoading=true;UpdateApplyButton();
+        _templateLoading=true;_printImage=null;_print.Enabled=false;UpdateApplyButton();
         try {
             SaveDraft();
             byte[] bytes;
@@ -124,6 +124,7 @@ internal sealed partial class MxlBindingsForm {
                 bytes=await File.ReadAllBytesAsync(path,_stop.Token);
             }
             if(version!=_templateVersion||IsDisposed)return;
+            _templateLoading=false;
             MxlDocument.Load(bytes);_bytes=bytes.ToArray();_templateFile=choice.Name;LoadModel(_commonMode?_catalog!.Assigned(choice.Name):_profileName);Populate();
             if(_articles.SelectedItem is ArticleChoice)await ChooseArticleAsync();else await RenderAsync();
         }catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
@@ -245,13 +246,15 @@ internal sealed partial class MxlBindingsForm {
     private async Task ChooseArticleAsync() {
         if(_refreshing||_articles.SelectedItem is not ArticleChoice choice)return;
         var ct=_stop.Token;
-        _articleLoads++;_apply.Enabled=false;_data=null;RebuildTable();_computed.SetData(null);_canvas.ClearImage();_renderAgain=true;
+        int version=_templateVersion;
+        _articleLoads++;_apply.Enabled=_print.Enabled=false;_printImage=null;
+        _data=null;RebuildTable();_computed.SetData(null);_canvas.ClearImage();_renderAgain=true;
         try {
             await _articleGate.WaitAsync(ct);
             try {
-                if(!Equals(_articles.SelectedItem,choice))return;
+                if(version!=_templateVersion||!Equals(_articles.SelectedItem,choice))return;
                 var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticlePreview,Marker:_editorMarker,ProductEkn:choice.Source==PreviewArticleSource.Local?choice.Ekn:null,PreviewSource:choice.Source,PreviewTemplate:_templateFile),ct);
-                if(IsDisposed||!Equals(_articles.SelectedItem,choice))return;
+                if(IsDisposed||version!=_templateVersion||!Equals(_articles.SelectedItem,choice))return;
                 if(!reply.Accepted||reply.ArticlePreview is null)throw new InvalidDataException(reply.Message);
                 SaveDraft();
                 _data=reply.ArticlePreview;
@@ -262,7 +265,7 @@ internal sealed partial class MxlBindingsForm {
                     LoadModel(assigned);
                 PopulateSources();_computed.SetData(_data.Fields);RebuildTable();SelectTarget();await RenderAsync();
             }finally{_articleGate.Release();}
-        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch(Exception ex){if(!IsDisposed){_data=null;RebuildTable();await RenderAsync();_status.Text=ex.Message;}}
-        finally{_articleLoads--;UpdateApplyButton();}
+        }catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch(Exception ex){if(!IsDisposed&&version==_templateVersion&&Equals(_articles.SelectedItem,choice)){_data=null;RebuildTable();await RenderAsync();_status.Text=ex.Message;}}
+        finally{_articleLoads--;UpdateApplyButton();UpdatePrintButton();}
     }
 }

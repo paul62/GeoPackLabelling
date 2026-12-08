@@ -314,6 +314,21 @@ try {
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Reinstallation did not use the saved configuration.' }
 
+    $configurationKey = Join-Path $legacy 'Configuration'
+    New-Item -Path $configurationKey -Force | Out-Null
+    $endpoint = if ($instance -eq 'MSSQLSERVER') {'lpc:.'} else {'lpc:.\'+$instance}
+    $savedSettings = [ordered]@{
+        version=1; revision=17; application=($config | ConvertFrom-Json); useSavedDeviceAddresses=$true
+        localDatabase=@{server=$endpoint;database='PackLabelling';authentication='Windows';login='';password='';
+            additionalParameters='Encrypt=True;TrustServerCertificate=True;Connect Timeout=5'}
+        remoteDatabase=@{server='';database='';authentication='SqlPassword';login='';password='';additionalParameters=''}
+    }
+    $entropy=[Text.Encoding]::UTF8.GetBytes('PackLabelling.Configuration.v1')
+    $savedBytes=[Text.Encoding]::UTF8.GetBytes(($savedSettings | ConvertTo-Json -Depth 40 -Compress))
+    $protectedSettings=[Security.Cryptography.ProtectedData]::Protect($savedBytes,$entropy,
+        [Security.Cryptography.DataProtectionScope]::LocalMachine)
+    New-ItemProperty -Path $configurationKey -Name Active -Value $protectedSettings -PropertyType Binary -Force | Out-Null
+
     Write-Host 'Updating the published v0.3.43 MSI with a legacy LabelData schema.'
     Sql-Value "ALTER TABLE dbo.LabelData DROP COLUMN PalletLabelTemplate" | Out-Null
     if ((Sql-Value "SELECT CASE WHEN COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL THEN 1 ELSE 0 END") -ne 1) {
@@ -327,6 +342,10 @@ try {
     if ((Sql-Value "SELECT COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate')") -ne 200) {
         throw 'The MSI did not restore the missing PalletLabelTemplate column.'
     }
+    $activeSettings = Get-ItemPropertyValue -Path $configurationKey -Name Active
+    if ([Convert]::ToBase64String($activeSettings) -cne [Convert]::ToBase64String($protectedSettings)) {
+        throw 'Upgrade changed the protected station settings.'
+    }
     if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Upgrade did not replace the old service binary.' }
     if (Get-ChildItem -LiteralPath $application -Recurse -File | Where-Object Extension -in '.md','.cmd','.ps1','.pdb','.scl') {
         throw 'Upgrade left old packaged documentation or scripts.'
@@ -339,7 +358,7 @@ try {
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.43 MSI with an older LabelData schema')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.43 MSI with an older LabelData schema and protected registry settings')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

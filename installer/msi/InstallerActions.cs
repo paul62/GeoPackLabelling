@@ -86,7 +86,7 @@ public static class InstallerActions
         {
             ["Root"] = root, ["Existing"] = installed ? "1" : "0",
             ["Running"] = wasRunning ? "1" : "0", ["CreateDb"] = createDatabase ? "1" : "0",
-            ["Sql"] = instance, ["Station"] = station
+            ["Sql"] = instance, ["Station"] = station, ["UpgradeDb"] = !remove && !createDatabase ? "1" : "0"
         };
         foreach (var action in new[] { "PrepareStation", "CreateDatabase", "UpgradeDatabase", "CompleteStation", "RollbackStation", "QuiesceRollback", "RemoveService" })
             session[action] = data.ToString();
@@ -123,6 +123,18 @@ public static class InstallerActions
 
         if (plan["CreateDb"] == "1")
             StartService(SqlService(plan["Sql"]));
+        else if (plan["UpgradeDb"] == "1" && plan["Existing"] == "1")
+        {
+            using var equipment=new ServiceController(ServiceName);
+            foreach (var dependency in equipment.ServicesDependedOn)
+            {
+                using (dependency)
+                {
+                    if(dependency.ServiceName=="MSSQLSERVER" || dependency.ServiceName.StartsWith("MSSQL$",StringComparison.OrdinalIgnoreCase))
+                        StartService(dependency.ServiceName);
+                }
+            }
+        }
     });
 
     [CustomAction]
@@ -197,6 +209,7 @@ COMMIT;";
             throw new InvalidDataException("Укажите отдельную локальную базу PackLabelling.");
         settings.ConnectTimeout=5;
         settings.PersistSecurityInfo=false;
+        string password=settings.Password;
         try
         {
             try { ApplyLocalSchemaUpgrade(settings,station); }
@@ -211,7 +224,6 @@ COMMIT;";
         catch(SqlException ex)
         {
             string message=ex.Message;
-            string password=settings.Password;
             if(password.Length>0)message=message.Replace(password,"[скрыто]");
             throw new InvalidOperationException("Не удалось обновить локальную базу. "+message);
         }
@@ -348,17 +360,20 @@ IF COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL
         {
             StartService(ServiceName);
             var timer = Stopwatch.StartNew();
+            string databaseError = null;
             while (true)
             {
                 try
                 {
                     var snapshot = ReadSnapshot(PipeName(root), 3500);
                     if (Flag(snapshot, "databaseConnected")) break;
+                    if(snapshot.TryGetValue("localDatabaseError",out object reason) && reason is string detail)
+                        databaseError=detail;
                 }
                 catch (Exception ex) when (timer.Elapsed < TimeSpan.FromSeconds(45) &&
                     (ex is IOException || ex is TimeoutException)) { }
                 if (timer.Elapsed >= TimeSpan.FromSeconds(45))
-                    throw new InvalidOperationException("The PackLabelling service did not connect to its local database. See the service log.");
+                    throw new InvalidOperationException("Локальная база не готова. "+(databaseError??"Подробности в журнале службы."));
                 Thread.Sleep(500);
             }
         }

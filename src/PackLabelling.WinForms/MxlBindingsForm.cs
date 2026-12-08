@@ -169,6 +169,7 @@ internal sealed partial class MxlBindingsForm:Form {
                     var image=await Task.Run(()=>new MxlBindingEditor(bytes,profile,_shared).Render(data,ct),ct);
                     if(IsDisposed)return;
                     if(_renderAgain)continue;
+                    if(_templateLoading)break;
                     int dpi=data is null?203:MxlFilePreview.ProfileFor(MxlDocument.Load(bytes)).Dpi;
                     _printImage=new(new(Guid.NewGuid(),_editorMarker,_templateFile??"",data?.Product.Code??"","",0,DateTimeOffset.UtcNow,
                         image.Raster.Width,image.Raster.Height,dpi,0,"MXL",[],"",LabelIdentity.Hash(image.Png)),image.Png);
@@ -178,13 +179,16 @@ internal sealed partial class MxlBindingsForm:Form {
                 catch(OperationCanceledException) when(ct.IsCancellationRequested){return;}
                 catch(Exception ex){if(!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
             }while(_renderAgain&&!IsDisposed);
-        }finally{_rendering=false;if(!IsDisposed)_print.Enabled=_printImage is not null&&!_printing;UpdateApplyButton();}
+        }finally{_rendering=false;UpdatePrintButton();UpdateApplyButton();}
+    }
+    private void UpdatePrintButton() {
+        if(!IsDisposed)_print.Enabled=_printImage is not null&&!_rendering&&!_printing&&!_templateLoading&&_articleLoads==0&&(_articles.SelectedItem is not ArticleChoice||_data is not null);
     }
     private async Task PrintAsync() {
-        if(_printImage is not {} image||_printing)return;
+        if(_printImage is not {} image||!_print.Enabled)return;
         _printing=true;_print.Enabled=false;
         try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,image.Info.Dpi,_stop.Token);}
-        finally{_printing=false;if(!IsDisposed)_print.Enabled=_printImage is not null;}
+        finally{_printing=false;UpdatePrintButton();}
     }
     private async Task InstallFontsAsync() {
         _fonts.Enabled=false;

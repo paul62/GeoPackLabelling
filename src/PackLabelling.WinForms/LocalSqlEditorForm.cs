@@ -46,35 +46,15 @@ internal sealed partial class LocalSqlEditorForm : Form
         _status.Text="Выполняется…";
         try
         {
-            await using var connection=new SqlConnection(settings.ConnectionString);
-            await connection.OpenAsync(cancellation.Token);
-            using var command=new SqlCommand(query,connection){CommandTimeout=60};
-            await using var reader=await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess,cancellation.Token);
-            int resultSets=0,cellsLeft=20_000;
-            bool truncated=false;
-            do
-            {
-                if(reader.FieldCount==0)continue;
-                resultSets++;
-                if(cellsLeft<reader.FieldCount||resultSets>12){truncated=true;continue;}
-                int rowLimit=Math.Min(1000,cellsLeft/reader.FieldCount);
-                var headers=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToArray();
-                var types=Enumerable.Range(0,reader.FieldCount).Select(reader.GetFieldType).ToArray();
-                var rows=new List<string[]>();
-                while(await reader.ReadAsync(cancellation.Token))
-                {
-                    if(rows.Count==rowLimit){truncated=true;break;}
-                    var row=new string[headers.Length];
-                    for(int i=0;i<row.Length;i++)row[i]=ReadCell(reader,i,types[i]);
-                    rows.Add(row);
-                }
-                cellsLeft-=headers.Length*Math.Max(1,rows.Count);
-                if(!IsDisposed)AddResult(resultSets,headers,rows);
-            } while(await reader.NextResultAsync(cancellation.Token));
-
+            var progress=new Progress<QueryResult>(result=>{
+                if(!IsDisposed&&ReferenceEquals(_running,cancellation))
+                    AddResult(result.Index,result.Headers,result.Rows);
+            });
+            var (affected,truncated)=await Task.Run(
+                ()=>RunQueryAsync(settings.ConnectionString,query,progress,cancellation.Token),cancellation.Token);
             if(!IsDisposed)
             {
-                string rows=reader.RecordsAffected>=0?$" Изменено строк: {reader.RecordsAffected}.":"";
+                string rows=affected>=0?$" Изменено строк: {affected}.":"";
                 string limit=truncated?" Показана часть результатов.":"";
                 _status.Text=$"Выполнено.{rows}{limit}";
             }
@@ -95,23 +75,62 @@ internal sealed partial class LocalSqlEditorForm : Form
         }
     }
 
-    private static string ReadCell(SqlDataReader reader,int ordinal,Type type)
+    private sealed record QueryResult(int Index,string[] Headers,List<string[]> Rows);
+
+    private static async Task<(int Affected,bool Truncated)> RunQueryAsync(string connectionString,string query,
+        IProgress<QueryResult> progress,CancellationToken ct)
+    {
+        await using var connection=new SqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        using var command=new SqlCommand(query,connection){CommandTimeout=60};
+        await using var reader=await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
+        int resultSets=0,cellsLeft=20_000;
+        bool truncated=false;
+        do
+        {
+            if(reader.FieldCount==0)continue;
+            resultSets++;
+            if(cellsLeft<reader.FieldCount||resultSets>12){truncated=true;continue;}
+            int rowLimit=Math.Min(1000,cellsLeft/reader.FieldCount);
+            var headers=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToArray();
+            var types=Enumerable.Range(0,reader.FieldCount).Select(reader.GetDataTypeName).ToArray();
+            var rows=new List<string[]>();
+            while(await reader.ReadAsync(ct))
+            {
+                if(rows.Count==rowLimit){truncated=true;break;}
+                var row=new string[headers.Length];
+                for(int i=0;i<row.Length;i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    row[i]=ReadCell(reader,i,types[i]);
+                }
+                rows.Add(row);
+            }
+            cellsLeft-=headers.Length*Math.Max(1,rows.Count);
+            progress.Report(new(resultSets,headers,rows));
+        } while(await reader.NextResultAsync(ct));
+        return (reader.RecordsAffected,truncated);
+    }
+
+    private static string ReadCell(SqlDataReader reader,int ordinal,string type)
     {
         if(reader.IsDBNull(ordinal))return "NULL";
-        if(type==typeof(byte[]))
+        if(type is "binary" or "varbinary" or "image" or "timestamp" or "rowversion")
         {
             var bytes=new byte[128];
             int length=(int)reader.GetBytes(ordinal,0,bytes,0,bytes.Length);
             return "0x"+Convert.ToHexString(bytes.AsSpan(0,length))+(length==bytes.Length?"…":"");
         }
-        if(type==typeof(string))
+        if(type is "char" or "varchar" or "text" or "nchar" or "nvarchar" or "ntext")
         {
             using var field=reader.GetTextReader(ordinal);
             var buffer=new char[513];
             int length=field.ReadBlock(buffer,0,buffer.Length);
             return new string(buffer,0,Math.Min(length,512))+(length>512?"…":"");
         }
-        return Convert.ToString(reader.GetValue(ordinal),CultureInfo.CurrentCulture)??"";
+        object value=reader.GetValue(ordinal);
+        return value is string {Length:>512} text?text[..512]+"…":
+            Convert.ToString(value,CultureInfo.CurrentCulture)??"";
     }
 
     private void AddResult(int index,string[] headers,List<string[]> rows)
