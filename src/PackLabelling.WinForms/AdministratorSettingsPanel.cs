@@ -424,7 +424,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
                 shared:true,preview:true,templateFile:file,options:options,templateRoot:root,
                 saveBlowDurations:Administrator?_model.ImportBlowDurations:null,saveAliases:Administrator?_model.ImportFieldAliases:null,
-                readOnly:!Administrator);
+                readOnly:!Administrator,saveWindowsMedia:Administrator?_model.ImportWindowsMedia:null);
             editor.ShowDialog(this);
             if(_blowTemplate.SelectedItem is string active)_blowDuration.Value=MxlDataProfiles.BlowAfterSensorMs(_model.Build().Application,active);
         } catch(Exception ex){Notice(ex.Message,true);}
@@ -438,7 +438,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         using var editor=new MxlBindingsForm(File.ReadAllBytes(path),data?.ProfileJson,_client,marker,file,
             shared:true,data:data,preview:true,templateFile:file,options:options,templateRoot:root,
             saveBlowDurations:Administrator&&_model is not null?_model.ImportBlowDurations:null,
-            saveAliases:Administrator&&_model is not null?_model.ImportFieldAliases:null,readOnly:!Administrator);
+            saveAliases:Administrator&&_model is not null?_model.ImportFieldAliases:null,readOnly:!Administrator,
+            saveWindowsMedia:Administrator&&_model is not null?_model.ImportWindowsMedia:null);
         editor.ShowDialog(owner);
     }
     private void UpdateEnabled() {

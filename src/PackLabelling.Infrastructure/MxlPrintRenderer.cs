@@ -81,7 +81,9 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
             values[binding.Key]=part;
         }
         var result=await Task.Run(()=>new MxlConverter().Convert(document,profile,values,ct),ct);
-        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray(),MxlDataProfiles.BlowAfterSensorMs(options,templateFile));
+        return new(result.Prn,result.Png,result.Raster.Width,result.Raster.Height,profile.Dpi,profile.Rotation,profile.Language,result.Warnings.ToArray(),
+            MxlDataProfiles.BlowAfterSensorMs(options,templateFile),
+            marker.Transport=="WindowsDriver"?MxlDataProfiles.WindowsMedia(options,templateFile):null);
     }
     internal static async Task<LabelProfile> ReadPrintingProfileAsync(EquipmentOptions options,string root,MarkerOptions marker,
         string profileFile,MxlDocument document,CancellationToken ct) {

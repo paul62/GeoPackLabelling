@@ -86,6 +86,24 @@ internal static class MxlBindingChecks {
             var job=new PrintJob(Guid.NewGuid(),"visual-bindings",MarkerId.Roll,unit,1,JobStage.Queued);
             var printed=await new MxlPrintRenderer(saved,root).PrepareAsync(job,default);
             Check(printed.Png is {Length:>1000}&&printed.Dpi==203&&printed.Language=="WindowsDriver","Edited profile was not accepted by the production renderer.");
+            Check(printed.WindowsMedia is null,"An existing template lost the queue default.");
+            var paper=new WindowsMediaFormat("USER 4 × 3",1016,762);
+            settings.ImportWindowsMedia(new Dictionary<string,WindowsMediaFormat>{{"ROLL.MXL",paper}});
+            saved=settings.Build().Application;
+            MxlDataProfiles.Validate(saved);
+            var withPaper=await new MxlPrintRenderer(saved,root).PrepareAsync(job,default);
+            Check(withPaper.WindowsMedia==paper&&withPaper.Png!.SequenceEqual(printed.Png!),
+                "Selecting a Windows form changed the raster or failed to reach production.");
+            var frozen=PrintArtifact.Create(job,withPaper);
+            Check(JsonSerializer.Deserialize<LabelPreviewInfo>(JsonSerializer.Serialize(frozen.Info,WireJson.Options),WireJson.Options)?.WindowsMedia==paper,
+                "The archived print metadata lost the selected medium.");
+            var store=new MemoryPrintArtifactStore();
+            await store.SaveArtifactAsync(frozen,default);
+            var repeat=job with {Id=Guid.NewGuid(),RetryRoot=job.Id};
+            var archived=new ArchivedPrintRenderer(new MxlPrintRenderer(options,root),store,new RuntimeState(options));
+            await archived.RenderAsync(repeat,default);
+            Check((await store.ReadArtifactAsync(repeat.Id,default))?.Info.WindowsMedia==paper,
+                "Reprinting selected the current queue default instead of the archived form.");
             var captionProfile=Profile(model.ProfileJson);
             captionProfile.NamedTextFields[caption.Name]="QR_CAPTION";captionProfile.JobBindings["QR_CAPTION"]=QrRules.VariablePartField;
             saved.MxlProfiles["roll.json"]=JsonSerializer.Serialize(captionProfile);

@@ -31,7 +31,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             var job=await repository.GetOrCreateJobAsync(requestKey,Id,unit,ct);
             if(job.Stage!=JobStage.Queued)throw new InvalidOperationException("Проверьте результат предыдущей печати.");
             var bytes=await renderer.RenderAsync(job,ct);
-            await printer.SendAsync(new(job,bytes),ct);
+            await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
         } finally {state.Marker(Id,v=>v with{Busy=false});}
     }
     public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default,Action? verifyApply=null) {
@@ -158,7 +158,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             var bytes=await _preparation.PrepareAsync(job,permit,ct);
             Phase("Печать","Печатает");
             dispatchStarted=true;
-            await printer.SendAsync(new(job,bytes),ct);
+            await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
             possiblyPrinted=true;
             Phase("Ожидание этикетки","Данные переданы");
             await _preparation.WaitForLabelAsync(job,permit,ct);
@@ -216,7 +216,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             state.RequirePrinter(Id);
             Phase("Повторная подготовка","Подготовка");
             var bytes=await _preparation.PrepareAsync(job,permit,ct);
-            await printer.SendAsync(new(job,bytes),ct);
+            await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
             await _preparation.WaitForLabelAsync(job,permit,ct);
             return await RememberPrintedAsync(job,permit,manual:false,ct);
         } catch(Exception ex) {

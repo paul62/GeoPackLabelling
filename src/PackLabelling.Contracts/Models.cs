@@ -94,7 +94,15 @@ public sealed record PlcExchangeView(uint? PcHeartbeat,DateTimeOffset? PcStatusS
 
 public sealed record LabelPreviewInfo(Guid JobId,MarkerId Marker,string UnitNumber,string ProductCode,string UnitSha256,
     uint Sequence,DateTimeOffset CreatedUtc,int Width,int Height,int Dpi,int Rotation,string Language,
-    string[] Warnings,string PrnSha256,string? PngSha256,int BlowAfterSensorMs=0);
+    string[] Warnings,string PrnSha256,string? PngSha256,int BlowAfterSensorMs=0,WindowsMediaFormat? WindowsMedia=null);
+public sealed record WindowsMediaFormat(string Name,int WidthTenthsMm,int HeightTenthsMm) {
+    public void Validate() {
+        if(string.IsNullOrWhiteSpace(Name)||Name.Length>64||Name.Any(char.IsControl)||
+            WidthTenthsMm is <1 or >short.MaxValue||HeightTenthsMm is <1 or >short.MaxValue)
+            throw new InvalidDataException("Некорректный формат носителя Windows.");
+    }
+    public override string ToString()=>$"{Name} · {WidthTenthsMm/10.0:0.#} × {HeightTenthsMm/10.0:0.#} мм";
+}
 public sealed record ArticleSelectionView(string ProductCode,bool Offline,DateTimeOffset CachedUtc);
 public sealed record LabelPreviewImage(LabelPreviewInfo Info,byte[]? Png);
 public sealed record PreviewPrinterChoice(MarkerId Id,string Name);

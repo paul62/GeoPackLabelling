@@ -1,3 +1,4 @@
+using PackLabelling.Contracts;
 using PackLabelling.Core;
 using PackLabelling.Labels;
 
@@ -20,6 +21,12 @@ public static class MxlDataProfiles {
         string key=TemplateKey(template);
         return options.MxlTemplateBlowAfterSensorMs.SingleOrDefault(p=>string.Equals(TemplateKey(p.Key),key,StringComparison.OrdinalIgnoreCase)).Value;
     }
+    public static WindowsMediaFormat? WindowsMedia(EquipmentOptions options,string template) {
+        string key=TemplateKey(template);
+        var media=options.MxlTemplateWindowsMedia.SingleOrDefault(p=>string.Equals(TemplateKey(p.Key),key,StringComparison.OrdinalIgnoreCase)).Value;
+        media?.Validate();
+        return media;
+    }
     public static LabelProfile Apply(EquipmentOptions options,string template,LabelProfile printing,MxlDocument document) {
         if(options.MxlDataProfiles.Count==0&&options.MxlTemplateProfiles.Count==0)return printing;
         string name=Assigned(options,template)??throw new InvalidDataException("Макету «"+template+"» не назначен профиль замены данных.");
@@ -31,6 +38,13 @@ public static class MxlDataProfiles {
         foreach(var pair in options.MxlDataProfiles) {
             RequireName(pair.Key);if(System.Text.Encoding.UTF8.GetByteCount(pair.Value)>65536)throw new InvalidDataException("Профиль замены данных превышает 64 КБ.");
             MxlDataProfile.Read(pair.Value).Validate();
+        }
+        var mediaKeys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if(options.MxlTemplateWindowsMedia.Count>1000)throw new InvalidDataException("Слишком много назначений форматов носителя.");
+        foreach(var pair in options.MxlTemplateWindowsMedia) {
+            if(!mediaKeys.Add(TemplateKey(pair.Key))||pair.Value is null)
+                throw new InvalidDataException("Некорректное назначение формата макету: "+pair.Key);
+            pair.Value.Validate();
         }
         var delays=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if(options.MxlTemplateBlowAfterSensorMs.Count>1000)throw new InvalidDataException("Слишком много настроек поддува.");

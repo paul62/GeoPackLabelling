@@ -28,7 +28,7 @@ public sealed class PrintWorker(MarkerOptions options,IPrinterTransport transpor
                     sending=true;
                     using var timeout=CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
                     timeout.CancelAfter(options.SendTimeoutMs);
-                    await transport.SendAsync(item.Payload.Bytes,item.Payload.Job.Id,timeout.Token);
+                    await transport.SendAsync(item.Payload.Bytes,item.Payload.Job.Id,item.Payload.WindowsMedia,timeout.Token);
                     await repository.SetJobStageAsync(item.Payload.Job.Id,Contracts.JobStage.Sent,null,operation.Token);
                     item.Completion.TrySetResult();
                 } catch(Exception ex) {

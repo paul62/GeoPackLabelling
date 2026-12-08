@@ -32,7 +32,7 @@ internal sealed partial class MxlBindingsForm:Form {
     internal EquipmentOptions? CatalogResult=>_catalog?.Build();
     public MxlBindingsForm() => InitializeComponent();
 
-    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null,Action<IReadOnlyDictionary<string,string>>? saveAliases=null,bool readOnly=false) : this() {
+    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null,Action<IReadOnlyDictionary<string,string>>? saveAliases=null,bool readOnly=false,Action<IReadOnlyDictionary<string,WindowsMediaFormat>>? saveWindowsMedia=null) : this() {
         _canEditBindings=!readOnly&&(client.IsFormTest||WindowsRegistrySettings.IsAdministrator);
         _saveBlowDurations=_canEditBindings?saveBlowDurations:null;_saveAliases=_canEditBindings?saveAliases:null;
         _aliases=new(options?.ArticleFieldAliases??new(),StringComparer.Ordinal);
@@ -60,7 +60,9 @@ internal sealed partial class MxlBindingsForm:Form {
             if(alias.Length==0)_aliases.Remove(field);else _aliases[field]=alias;
             _aliasesChanged=true;PopulateSources(refreshAliases:false);RebuildTable();UpdateApplyButton();
         };
-        InitializeCatalog(options,templateRoot);Populate();UpdateApplyButton();
+        InitializeCatalog(options,templateRoot);
+        InitializeMedia(options,saveWindowsMedia);
+        Populate();UpdateApplyButton();
         _targets.SelectedIndexChanged+=(_,_)=>SelectTarget();_source.SelectedIndexChanged+=async(_,_)=>await BindSelectedAsync();
         _type.SelectedIndexChanged+=async(_,_)=>{if(_refreshing)return;int type=_type.SelectedIndex;var target=Selected;if(target is null||(type==0)!=(target.Kind!=MxlBindingKind.Barcode)){var next=_model.Targets.FirstOrDefault(t=>(t.Kind==MxlBindingKind.Barcode)==(type>0));if(next is null){SelectTarget();return;}ChooseTarget(next);_refreshing=true;try{_type.SelectedIndex=type;}finally{_refreshing=false;}target=next;}if(_model.IsBound(target))await BindSelectedAsync();};
         _canvas.TargetSelected+=target=>{ChooseTarget(target);_canvas.Selected=target;_canvas.Invalidate();};
@@ -80,7 +82,7 @@ internal sealed partial class MxlBindingsForm:Form {
         _fonts.Click+=async(_,_)=>await InstallFontsAsync();
         _cancel.Click+=(_,_)=>Close();
         _apply.Click+=(_,_)=>ApplyChanges();
-        Shown+=async(_,_)=>{await RenderAsync();await LoadArticlesAsync();};
+        Shown+=async(_,_)=>{await Task.WhenAll(RenderAsync(),RefreshMediaAsync());await LoadArticlesAsync();};
     }
     private MxlBindingTarget? Selected=>_targets.SelectedItem as MxlBindingTarget;
     private void Populate() {
@@ -187,7 +189,7 @@ internal sealed partial class MxlBindingsForm:Form {
     private async Task PrintAsync() {
         if(_printImage is not {} image||!_print.Enabled)return;
         _printing=true;_print.Enabled=false;
-        try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image,image.Info.Dpi,_stop.Token);}
+        try {await ConfiguredPreviewPrinting.PrintAsync(this,_client,image with{Info=image.Info with{WindowsMedia=SelectedMedia}},image.Info.Dpi,_stop.Token);}
         finally{_printing=false;UpdatePrintButton();}
     }
     private async Task InstallFontsAsync() {
@@ -209,6 +211,7 @@ internal sealed partial class MxlBindingsForm:Form {
             SaveDraft();
             SaveProfiles();
             SaveBlowDurations();
+            SaveMedia();
             if(_aliasesChanged){_saveAliases?.Invoke(_aliases);_aliasesChanged=false;}
             Applied=new(ProfileJson,PreviewData,TemplateBytes,TemplateFile,CatalogResult);
             _status.Text="";UpdateApplyButton();

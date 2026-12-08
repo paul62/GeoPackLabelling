@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using SkiaSharp;
+using PackLabelling.Contracts;
 using PackLabelling.Core;
+using PackLabelling.Infrastructure;
 using PackLabelling.Labels;
 using System.Drawing;
 
@@ -10,14 +12,15 @@ namespace PackLabelling.Service;
 
 // This transport renders a single archived PNG through the installed Windows
 // GDI printer driver. No printer-language .prn data is generated or sent.
-// Configure the media size and orientation in the Windows printer queue FIRST.
+// An explicit form changes only the media of this job.
 internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrinterTransport {
-    public Task SendAsync(byte[] bytes,Guid jobId,CancellationToken ct) {
+    public Task SendAsync(byte[] bytes,Guid jobId,CancellationToken ct)=>SendAsync(bytes,jobId,null,ct);
+    public Task SendAsync(byte[] bytes,Guid jobId,WindowsMediaFormat? media,CancellationToken ct) {
         if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException("WindowsDriver works only on Windows.");
         ValidatePngHeader(bytes);
         // GDI/spooler calls can block in the printer driver. A timeout makes the
         // job UN-CERTAIN, never safe for automatic retry (PrintWorker enforces this).
-        return Task.Run(()=>Print(bytes,jobId,ct),CancellationToken.None).WaitAsync(ct);
+        return Task.Run(()=>Print(bytes,jobId,media,ct),CancellationToken.None).WaitAsync(ct);
     }
 
     private static (int Width,int Height) ValidatePngHeader(byte[] data) {
@@ -30,7 +33,7 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
         return (width,height);
     }
 
-    private void Print(byte[] png,Guid jobId,CancellationToken ct) {
+    private void Print(byte[] png,Guid jobId,WindowsMediaFormat? media,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         var (width,height)=ValidatePngHeader(png);
         using var bitmap=SKBitmap.Decode(png)??throw new InvalidDataException("Не удалось декодировать PNG для Windows.");
@@ -52,8 +55,12 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
             }
         }
         ct.ThrowIfCancellationRequested();
-        IntPtr hdc=CreateDCW("WINSPOOL",options.WindowsPrinterName,null,IntPtr.Zero);
-        if(hdc==IntPtr.Zero)throw new IOException("Не удалось открыть драйвер/очередь Windows: "+options.WindowsPrinterName,new Win32Exception(Marshal.GetLastWin32Error()));
+        IntPtr OpenDeviceContext(IntPtr mode) {
+            IntPtr dc=CreateDCW("WINSPOOL",options.WindowsPrinterName,null,mode);
+            if(dc==IntPtr.Zero)throw new IOException("Не удалось открыть очередь Windows: "+options.WindowsPrinterName,new Win32Exception(Marshal.GetLastWin32Error()));
+            return dc;
+        }
+        IntPtr hdc=media is null?OpenDeviceContext(IntPtr.Zero):WindowsPrintMedia.WithMedia(options.WindowsPrinterName,media,OpenDeviceContext);
         bool started=false;
         try {
             int dx=GetDeviceCaps(hdc,88),dy=GetDeviceCaps(hdc,90); // LOGPIXELSX/Y
@@ -68,8 +75,12 @@ internal sealed class WindowsGdiPrinterTransport(MarkerOptions options) : IPrint
                 throw new IOException($"DPI драйвера {dx}x{dy}, ожидается {options.WindowsDpi}. Выберите правильное разрешение очереди.");
             double mediaWidthMm=pw*25.4/dx,mediaHeightMm=ph*25.4/dy;
             double imageWidthMm=width*25.4/options.WindowsDpi,imageHeightMm=height*25.4/options.WindowsDpi;
+            if(media is not null&&
+                !PreviewPrintGeometry.MediaMatches(media.WidthTenthsMm/10.0,media.HeightTenthsMm/10.0,mediaWidthMm,mediaHeightMm)&&
+                !PreviewPrintGeometry.MediaMatches(media.HeightTenthsMm/10.0,media.WidthTenthsMm/10.0,mediaWidthMm,mediaHeightMm))
+                throw new IOException($"Очередь «{options.WindowsPrinterName}» вернула {mediaWidthMm:0.0} × {mediaHeightMm:0.0} мм для формата «{media.Name}».");
             if(!PreviewPrintGeometry.MediaMatches(imageWidthMm,imageHeightMm,mediaWidthMm,mediaHeightMm))
-                throw new IOException($"Размер носителя Windows {mediaWidthMm:0.0}x{mediaHeightMm:0.0} мм, макет {imageWidthMm:0.0}x{imageHeightMm:0.0} мм. Допуск {PreviewPrintGeometry.MediaTolerancePercent:0}%.");
+                throw new IOException($"Очередь «{options.WindowsPrinterName}». Размер носителя Windows {mediaWidthMm:0.0}x{mediaHeightMm:0.0} мм, макет {imageWidthMm:0.0}x{imageHeightMm:0.0} мм. Допуск {PreviewPrintGeometry.MediaTolerancePercent:0}%.");
             if(right>=0){
                 var ink=RectangleF.FromLTRB(left*25.4f/dx,top*25.4f/dy,(right+1)*25.4f/dx,(bottom+1)*25.4f/dy);
                 var printable=new RectangleF(ox*25.4f/dx,oy*25.4f/dy,printableWidth*25.4f/dx,printableHeight*25.4f/dy);

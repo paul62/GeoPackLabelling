@@ -40,7 +40,7 @@ internal sealed partial class ArticleLabelsForm : Form {
             if(IsDisposed||ct.IsCancellationRequested)return;
             var image=result.Image;
             view.ShowPreview(new(new(Guid.NewGuid(),marker,data.TemplateFile,data.Product.Code,"",0,DateTimeOffset.UtcNow,
-                image.Raster.Width,image.Raster.Height,result.Dpi,result.Rotation,"MXL",[],"",LabelIdentity.Hash(image.Png)),image.Png));
+                image.Raster.Width,image.Raster.Height,result.Dpi,result.Rotation,"MXL",[],"",LabelIdentity.Hash(image.Png),WindowsMedia:MxlDataProfiles.WindowsMedia(options,data.TemplateFile)),image.Png));
             print.Enabled=!_printing;
         } catch(OperationCanceledException) when(ct.IsCancellationRequested) { }
         catch(Exception ex){if(!IsDisposed)view.ShowPreview(null,ex.Message);}

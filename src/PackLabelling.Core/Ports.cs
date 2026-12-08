@@ -21,7 +21,7 @@ public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnable
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage);
 public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1,string? OriginalRequestKey=null);
-public sealed record PrintPayload(PrintJob Job, byte[] Bytes);
+public sealed record PrintPayload(PrintJob Job,byte[] Bytes,WindowsMediaFormat? WindowsMedia=null);
 
 public interface IPlcTransport : IAsyncDisposable {
     PlcCpuStatus CpuStatus=>new(PlcCpuMode.Unknown);
@@ -43,6 +43,7 @@ public interface IPlcTransport : IAsyncDisposable {
 }
 public interface IPrinterTransport {
     Task SendAsync(byte[] bytes, Guid jobId, CancellationToken ct);
+    Task SendAsync(byte[] bytes,Guid jobId,WindowsMediaFormat? media,CancellationToken ct)=>SendAsync(bytes,jobId,ct);
 }
 public interface IProductionRepository {
     Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>Task.FromResult<UnitData?>(null);

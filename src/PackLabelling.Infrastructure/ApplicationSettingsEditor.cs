@@ -82,6 +82,8 @@ public sealed class ApplicationSettingsEditor {
         _root["application"]!["articleFieldAliases"]=JsonSerializer.SerializeToNode(values,WireJson.Options);
     public void ImportBlowDurations(IReadOnlyDictionary<string,int> values) =>
         _root["application"]!["mxlTemplateBlowAfterSensorMs"]=JsonSerializer.SerializeToNode(values,WireJson.Options);
+    public void ImportWindowsMedia(IReadOnlyDictionary<string,WindowsMediaFormat> values) =>
+        _root["application"]!["mxlTemplateWindowsMedia"]=JsonSerializer.SerializeToNode(values,WireJson.Options);
     public void ImportDataProfiles(EquipmentOptions options) {
         MxlDataProfiles.Validate(options);
         _root["application"]!["mxlDataProfiles"]=JsonSerializer.SerializeToNode(options.MxlDataProfiles,WireJson.Options);
@@ -96,7 +98,7 @@ public sealed class ApplicationSettingsEditor {
         var rows=new List<ApplicationSettingRow>();
         foreach(string name in new[]{"localDatabase","remoteDatabase"})Walk(Node([name]),[name],name=="localDatabase"?"Локальная SQL-база":"Удалённая SQL-база",rows);
         foreach(var pair in (JsonObject)_root["application"]!) {
-            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles" or "mxlTemplateBlowAfterSensorMs" or "articleFieldAliases")continue;
+            if(pair.Key is "connectionString" or "localSqlConnectionString" or "mxlProfiles" or "mxlDataProfiles" or "mxlTemplateProfiles" or "mxlTemplateBlowAfterSensorMs" or "mxlTemplateWindowsMedia" or "articleFieldAliases")continue;
             if(pair.Key is "plcs" or "markers"&&pair.Value is JsonArray a) {
                 for(int i=0;i<a.Count;i++)Walk(a[i],["application",pair.Key,i.ToString(CultureInfo.InvariantCulture)],(pair.Key=="plcs"?"ПЛК: ":"Принтер: ")+(a[i]?["id"]?.GetValue<string>()??i.ToString()),rows);
             } else if(pair.Key=="erpArticles"&&pair.Value is JsonObject articles) {

@@ -40,6 +40,9 @@ public sealed class RuntimeState {
         return _previews.TryGetValue(job.Marker,out var info)&&info.JobId==job.Id?info.BlowAfterSensorMs:0;
     }
     private readonly Dictionary<string,(long Timestamp,DateTimeOffset Utc)> _heartbeatAt = [];
+    internal PrintPayload PrintPayloadFor(PrintJob job,byte[] bytes){lock(_gate)
+        return new(job,bytes,_previews.TryGetValue(job.Marker,out var info)&&info.JobId==job.Id?info.WindowsMedia:null);
+    }
     private readonly Dictionary<string,int> _heartbeatTimeouts;
     public TimeProvider Clock { get; }
     public PlcTraceBuffer PlcTrace { get; }

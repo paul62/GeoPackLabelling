@@ -40,7 +40,7 @@ internal sealed class PreviewPrintService(EquipmentOptions options,RuntimeState 
         };
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(marker.SendTimeoutMs);
-        await transport.SendAsync(bytes,Guid.NewGuid(),timeout.Token);
+        await transport.SendAsync(bytes,Guid.NewGuid(),windows?image.Info.WindowsMedia:null,timeout.Token);
     }
 
     private async Task<LabelProfile> ReadRawProfileAsync(MarkerOptions marker,CancellationToken ct) {

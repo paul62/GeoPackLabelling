@@ -126,7 +126,7 @@ internal sealed partial class MxlBindingsForm {
             if(version!=_templateVersion||IsDisposed)return;
             _templateLoading=false;
             MxlDocument.Load(bytes);_bytes=bytes.ToArray();_templateFile=choice.Name;LoadModel(_commonMode?_catalog!.Assigned(choice.Name):_profileName);Populate();
-            if(_articles.SelectedItem is ArticleChoice)await ChooseArticleAsync();else await RenderAsync();
+            await Task.WhenAll(RefreshMediaAsync(),_articles.SelectedItem is ArticleChoice?ChooseArticleAsync():RenderAsync());
         }catch(OperationCanceledException) when(_stop.IsCancellationRequested){}
         catch(Exception ex){if(version==_templateVersion&&!IsDisposed){_canvas.ClearImage();_status.Text=ex.Message;}}
         finally {if(version==_templateVersion){_templateLoading=false;UpdateApplyButton();}}
@@ -219,6 +219,7 @@ internal sealed partial class MxlBindingsForm {
     }
 
     private bool HasChanges() {
+        if(_mediaChanged)return true;
         if(_commonMode)return _aliasesChanged||_blowDurationsChanged||_commonDrafts.Count>0||_saveCommon||CurrentBindings.Json()!=_commonBaseline;
         if(_aliasesChanged||_blowDurationsChanged||_changedProfiles.Any(change=>change.Key!=_profileName))return true;
         if(_profileName is {} name)return _savedProfiles.GetValueOrDefault(name)!=MxlDataProfile.Read(ProfileJson).Json();
