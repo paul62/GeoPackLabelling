@@ -287,6 +287,11 @@ try {
     [void](Sql-Value "INSERT marking.requests(request_key,stage,updated_utc) VALUES(N'msi-preserve',0,SYSUTCDATETIME()); SELECT 1;")
 
     Write-Host 'Repair while the service is running.'
+    Sql-Value "ALTER TABLE dbo.LabelData DROP COLUMN PalletLabelTemplate" | Out-Null
+    $checks = Read-DatabaseStatus
+    if ($checks.local.connected -or $checks.local.error -notmatch 'dbo.LabelData.PalletLabelTemplate') {
+        throw 'The local database status did not identify the missing column.'
+    }
     Invoke-Msi /fa RunningRepair
     if ((Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Repair did not restore the running service.' }
 
@@ -309,12 +314,19 @@ try {
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running') { throw 'Reinstallation did not use the saved configuration.' }
 
-    Write-Host 'Updating the published v0.3.42 MSI in place.'
+    Write-Host 'Updating the published v0.3.43 MSI with a legacy LabelData schema.'
+    Sql-Value "ALTER TABLE dbo.LabelData DROP COLUMN PalletLabelTemplate" | Out-Null
+    if ((Sql-Value "SELECT CASE WHEN COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL THEN 1 ELSE 0 END") -ne 1) {
+        throw 'The pre-upgrade test database still has the new column.'
+    }
     Invoke-Msi /i Upgrade $properties
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
         (Get-Service 'PackLabelling.Equipment').Status -ne 'Running' -or
         (Sql-Value "SELECT COUNT(*) FROM marking.requests WHERE request_key=N'msi-preserve'") -ne 1 -or
         !(Test-Path -LiteralPath (Join-Path $shared 'MSI-preserve.txt'))) { throw 'Upgrade lost station data or did not restart the service.' }
+    if ((Sql-Value "SELECT COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate')") -ne 200) {
+        throw 'The MSI did not restore the missing PalletLabelTemplate column.'
+    }
     if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Upgrade did not replace the old service binary.' }
     if (Get-ChildItem -LiteralPath $application -Recurse -File | Where-Object Extension -in '.md','.cmd','.ps1','.pdb','.scl') {
         throw 'Upgrade left old packaged documentation or scripts.'
@@ -326,8 +338,8 @@ try {
         SQL=$instance; Cases=@('Windows script execution blocked', 'existing Windows-authenticated SQL Express',
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
-            'native restart without PowerShell', 'independent local SQL and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.42 MSI')
+            'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.43 MSI with an older LabelData schema')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

@@ -32,17 +32,24 @@ internal sealed partial class MxlBindingsForm:Form {
     internal EquipmentOptions? CatalogResult=>_catalog?.Build();
     public MxlBindingsForm() => InitializeComponent();
 
-    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null,Action<IReadOnlyDictionary<string,string>>? saveAliases=null) : this() {
-        _saveBlowDurations=saveBlowDurations;_saveAliases=saveAliases;
+    internal MxlBindingsForm(byte[] mxl,string? profileJson,EquipmentClient client,MarkerId marker,string caption,bool shared=false,ArticlePreviewData? data=null,bool preview=false,string? templateFile=null,EquipmentOptions? options=null,string? templateRoot=null,Action<IReadOnlyDictionary<string,int>>? saveBlowDurations=null,Action<IReadOnlyDictionary<string,string>>? saveAliases=null,bool readOnly=false) : this() {
+        _canEditBindings=!readOnly&&(client.IsFormTest||WindowsRegistrySettings.IsAdministrator);
+        _saveBlowDurations=_canEditBindings?saveBlowDurations:null;_saveAliases=_canEditBindings?saveAliases:null;
         _aliases=new(options?.ArticleFieldAliases??new(),StringComparer.Ordinal);
         _bytes=mxl.ToArray();_model=new(_bytes,profileJson,shared);_client=client;_marker=_editorMarker=marker;_preview=preview;_shared=shared;_requireNamedProfile=options is not null;_data=data;_templateFile=templateFile??(Path.GetExtension(caption).Equals(".mxl",StringComparison.OrdinalIgnoreCase)?caption:null);
         _commonMode=options is not null&&_templateFile is not null&&!client.IsFormTest;
-        _canEditBindings=!_commonMode||WindowsRegistrySettings.IsAdministrator;
         _deleteProfile.Visible=_commonMode&&_canEditBindings;
         if(_commonMode) {
             _newProfile.Text="Переименовать";
             _newProfile.Visible=_canEditBindings;
             _source.Enabled=_type.Enabled=_qrLevel.Enabled=_qrMargin.Enabled=_qrSource.Enabled=_computed.Enabled=_canEditBindings;
+        }
+        if(!_canEditBindings) {
+            Text=_title.Text="Просмотр этикеток";
+            _apply.Visible=_fonts.Visible=_tabs.Visible=_timing.Visible=false;
+            _left.RowStyles[8].Height=0;
+            _layout.SetColumnSpan(_left,2);
+            _cancel.Text="Закрыть";
         }
         _blowDuration.Enabled=_saveBlowDurations is not null;
         _aliasTableColumn1.ReadOnly=_saveAliases is null;
@@ -144,7 +151,7 @@ internal sealed partial class MxlBindingsForm:Form {
         }finally{_refreshing=previous;}
     }
     private async Task BindSelectedAsync() {
-        if(_refreshing||Selected is not {} target)return;
+        if(!_canEditBindings||_refreshing||Selected is not {} target)return;
         try{string source=(_source.SelectedItem as FieldChoice)?.Name??"";if(source.Length==0)_model.Remove(target);else {
             if(target.Kind==MxlBindingKind.Barcode&&_type.SelectedIndex is 1 or 3&&
                 source!=_model.Source(target)&&source!="УникКод"&&source!=LogisticsRules.PayloadField)
@@ -152,7 +159,7 @@ internal sealed partial class MxlBindingsForm:Form {
             _model.Bind(target,source,_type.SelectedIndex switch{2=>"Ean13",3=>"Code128",_=>"Qr"});
         }RebuildTable();SelectTarget();await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}
     }
-    private async Task ChangeQrAsync(){if(_refreshing)return;try{_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},(_qrSource.SelectedItem as FieldChoice)?.Name??"",(int)_qrMargin.Value);await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}}
+    private async Task ChangeQrAsync(){if(_refreshing||!_canEditBindings)return;try{_model.ConfigureQr(_qrLevel.SelectedIndex switch{0=>"L",2=>"Q",3=>"H",_=>"M"},(_qrSource.SelectedItem as FieldChoice)?.Name??"",(int)_qrMargin.Value);await RenderAsync();}catch(Exception ex){_status.Text=ex.Message;}}
     private async Task RenderAsync() {
         if(IsDisposed)return;_renderAgain=true;_printImage=null;_print.Enabled=false;if(_rendering)return;_rendering=true;UpdateApplyButton();
         try {

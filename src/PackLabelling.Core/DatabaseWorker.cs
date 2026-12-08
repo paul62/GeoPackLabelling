@@ -6,6 +6,9 @@ public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState
     protected override async Task ExecuteAsync(CancellationToken ct) {
         bool recovered=false,initialSelected=false;
         string? missingProduct=null;
+        var connection=new System.Data.Common.DbConnectionStringBuilder{ConnectionString=options.LocalSqlConnectionString};
+        string? password=Convert.ToString(connection.ContainsKey("Password")?connection["Password"]:
+            connection.ContainsKey("Pwd")?connection["Pwd"]:null);
         try {
             while(!ct.IsCancellationRequested) {
                 try {
@@ -32,9 +35,11 @@ public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState
                     }
                     state.SetDatabase(connected);
                 } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
+                  catch(OperationCanceledException){state.SetDatabase(false,"Истекло время проверки локальной базы.");}
                   catch(Exception ex) {
-                    if(state.Snapshot().DatabaseConnected || !recovered)state.Log("SQL Server Express",ex.Message,"Не готова");
-                    state.SetDatabase(false);
+                    string error=string.IsNullOrEmpty(password)?ex.Message:ex.Message.Replace(password,"[скрыто]",StringComparison.Ordinal);
+                    if(state.Snapshot().DatabaseConnected || !recovered)state.Log("SQL Server Express",error,"Не готова");
+                    state.SetDatabase(false,error);
                 }
                 await Task.Delay(2000,ct);
             }

@@ -84,8 +84,11 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 }
                 else if(request.Kind==CommandKind.CheckDatabaseConnections) {
                     var checks=await SqlConnectionDiagnostics.CheckConnectionsAsync(
-                        ()=>options.LocalSqlConnectionString,()=>options.ConnectionString,timeout.Token);
-                    reply=new(request.Id,true,"",state.Snapshot(),DatabaseConnections:checks);
+                        ()=>options.LocalSqlConnectionString,()=>options.ConnectionString,timeout.Token,options.StationId);
+                    var snapshot=state.Snapshot();
+                    if(checks.Local.Connected&&!snapshot.DatabaseConnected&&snapshot.LocalDatabaseError is {} error)
+                        checks=checks with{Local=new(false,error)};
+                    reply=new(request.Id,true,"",snapshot,DatabaseConnections:checks);
                 } else reply=await commands.ExecuteAsync(request,timeout.Token);
                 await PipeWire.WriteAsync(pipe,reply,timeout.Token);
                 if(reply.Accepted&&request.Kind is CommandKind.StopForSettings or CommandKind.RestartEquipmentService){ShutdownRequested?.Invoke();return;}

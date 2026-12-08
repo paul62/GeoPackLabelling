@@ -10,6 +10,7 @@ public sealed class RuntimeState {
     public BatchCoordinator? Batches {get;private set;}
     public void UseBatchCoordinator(BatchCoordinator value){lock(_gate){Batches=value;_revision++;}}
     private bool? _database;
+    private string? _databaseError;
     internal bool DatabaseAvailable {get{lock(_gate)return _database==true;}}
     internal ProductData SelectedProduct {get{lock(_gate)return _product;}}
     private const string RecoveryHold="Подтвердите результат нанесения.";
@@ -378,12 +379,14 @@ public sealed class RuntimeState {
         }}
     }
     public bool Running {get{lock(_gate){ExpirePlcs();return AutomaticBlockReason(UnitKind.Roll) is null||AutomaticBlockReason(UnitKind.Pallet) is null;}}}
-    public void SetDatabase(bool value) {
+    public void SetDatabase(bool value,string? error=null) {
         lock(_gate) {
-            if(_database==value)return;
+            error=value?null:error??_databaseError;
+            if(_database==value&&_databaseError==error)return;
             if(_database==true&&!value)
                 foreach(var marker in Enum.GetValues<MarkerId>())HoldAutomatic(marker,"Нет связи с SQL. После восстановления нажмите «Сброс».");
             _database=value;
+            _databaseError=error;
             _revision++;
         }
     }
@@ -655,7 +658,7 @@ public sealed class RuntimeState {
             _plcs.Values.Select(plc=>_frames.TryGetValue(plc.Id,out var f)?
                 new PlcServiceIoView(plc.Id,f.ServiceModeActive,f.ServiceInputs,f.ServiceOutputs):
                 new PlcServiceIoView(plc.Id,false,[],[])).ToArray(),_rollRecoveries.ToArray(),WireJson.ApplicationSettingsVersion,
-            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray(),ActiveProblems());}
+            _currentAlarms.Values.Select(alarm=>alarm.Known?alarm:new ApplicatorAlarmView(alarm.Marker,false)).ToArray(),ActiveProblems(),_databaseError);}
     }
     private MarkerView MarkerSnapshot(MarkerView marker) {
         string id=_options.Markers.SingleOrDefault(m=>m.Id==marker.Id)?.ApplicatorPlcId??"";

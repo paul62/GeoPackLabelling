@@ -39,6 +39,8 @@
                   Execute="deferred" Impersonate="no" />
     <CustomAction Id="CreateDatabase" BinaryRef="InstallerActions" DllEntry="ConfigureDatabase"
                   Execute="deferred" Impersonate="yes" />
+    <CustomAction Id="UpgradeDatabase" BinaryRef="InstallerActions" DllEntry="UpgradeDatabase"
+                  Execute="deferred" Impersonate="yes" />
     <CustomAction Id="QuiesceRollback" BinaryRef="InstallerActions" DllEntry="RollbackStop"
                   Execute="rollback" Impersonate="no" />
     <CustomAction Id="CompleteStation" BinaryRef="InstallerActions" DllEntry="Complete"
@@ -54,7 +56,8 @@
       <Custom Action="RollbackStation" After="InstallInitialize" />
       <Custom Action="PrepareStation" Before="RemoveFiles" />
       <Custom Action="CreateDatabase" After="InstallFiles" Condition="CREATELOCALDATABASE = &quot;1&quot;" />
-      <Custom Action="QuiesceRollback" After="CreateDatabase" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="UpgradeDatabase" After="CreateDatabase" Condition="NOT REMOVE~=&quot;ALL&quot; AND CREATELOCALDATABASE &lt;&gt; &quot;1&quot;" />
+      <Custom Action="QuiesceRollback" After="UpgradeDatabase" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="CompleteStation" After="QuiesceRollback" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RemoveService" After="CompleteStation" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

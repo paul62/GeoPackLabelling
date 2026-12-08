@@ -24,7 +24,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private string? _pendingServiceConfirmation;
     private readonly ToolTip _databaseStatusTip=new();
     private DatabaseConnectionChecks? _databaseChecks;
-    private bool _checkingDatabases,_databaseChecksFromClient,_reconciling;
+    private bool _checkingDatabases,_databaseChecksFromClient,_reconciling,_layoutsOpening;
     private long _nextDatabaseCheck;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
@@ -43,8 +43,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _fixedKey.SelectedIndex = 0;
         _responsiveLayout.Start(
             (_title, new Rectangle(16, 8, 360, 36)),
-            (_visual, new Rectangle(1040, 8, 264, 40)),
-            (_editSettings, new Rectangle(1040, 8, 264, 40)),
+            (_visual, new Rectangle(16, 550, 228, 56)),
+            (_editSettings, new Rectangle(16, 550, 228, 56)),
+            (_sqlEditor, new Rectangle(16, 550, 228, 56)),
             (_reconcileRolls, new Rectangle(16, 550, 228, 56)),
             (_settingsTabs, new Rectangle(16, 668, 1288, 54)),
             (_sectionTabs, new Rectangle(16, 614, 1288, 54)),
@@ -52,8 +53,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_fieldHost, new Rectangle(16, 56, 1288, 386)),
             (_key, new Rectangle(16, 450, 560, 40)),
             (_fixedKey, new Rectangle(16, 450, 560, 40)),
-            (_add, new Rectangle(604, 450, 228, 44)),
-            (_remove, new Rectangle(840, 450, 228, 44)),
+            (_add, new Rectangle(252, 550, 228, 56)),
+            (_remove, new Rectangle(488, 550, 228, 56)),
             (_message, new Rectangle(16, 506, 1288, 38)),
             (_databaseStatus, new Rectangle(16, 49, 1288, 48)),
             (_reload, new Rectangle(840, 550, 228, 56)),
@@ -72,6 +73,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
         _editSettings.Click+=(_,_)=>EditRequested?.Invoke();
         _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync();
+        _sqlEditor.Click+=(_,_)=>OpenSqlEditor();
         _blowTemplate.SelectedIndexChanged+=(_,_)=>{
             if(_model is not null&&_blowTemplate.SelectedItem is string file){
                 bool previous=_populating;_populating=true;
@@ -103,11 +105,16 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void SettingsTabChanged() {
         if(_populating)return;
         PopulateGroupChoices();
-        if(_settingsTabs.SelectedTab?.Text!=LayoutsTab||!Administrator||!IsHandleCreated)return;
-
+        OpenLayoutsOnEntry();
+    }
+    private void OpenLayoutsOnEntry() {
+        if(_settingsTabs.SelectedTab?.Text!=LayoutsTab||_layoutsOpening||!IsHandleCreated||_client.IsFormTest)return;
+        _layoutsOpening=true;
         BeginInvoke(new Action(()=>{
-            if(Visible&&!_stop.IsCancellationRequested&&_settingsTabs.SelectedTab?.Text==LayoutsTab)
-                EditVisualBindings();
+            try {
+                if(Visible&&!_stop.IsCancellationRequested&&_settingsTabs.SelectedTab?.Text==LayoutsTab)
+                    EditVisualBindings();
+            } finally {_layoutsOpening=false;}
         }));
     }
     private void UpdateQrContext() {
@@ -145,7 +152,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             if(_message.Text=="Сохранено. "+NoServiceReply)Notice(completed);
         }
         if(!Visible)return;
-        UpdateReconciliationButton();
+        UpdateSectionActions();
         if(!Administrator)RenderDatabaseStatus();
         RefreshDerivedQr();
         RefreshDatabaseStatus();
@@ -165,7 +172,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             catch(Exception ex) when(!_stop.IsCancellationRequested&&ex is (IOException or TimeoutException or OperationCanceledException or InvalidDataException)) {}
             bool fromClient=checks is null;
             checks??=await SqlConnectionDiagnostics.CheckConnectionsAsync(
-                ()=>settings.LocalDatabase.Build(),()=>settings.RemoteDatabase.Build(allowEmpty:true),_stop);
+                ()=>settings.LocalDatabase.Build(),()=>settings.RemoteDatabase.Build(allowEmpty:true),_stop,settings.Application.StationId);
             if(!ReferenceEquals(settings,_loaded)||serviceOnline!=_online||_restarting||IsDisposed)return;
             _databaseChecks=checks;
             _databaseChecksFromClient=fromClient;
@@ -182,7 +189,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private void RenderDatabaseStatus() {
         bool local=_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
         bool shown=local||_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
-        UpdateReconciliationButton();
+        UpdateSectionActions();
         if(_databaseStatus.Visible!=shown) {
             _databaseStatus.Visible=shown;
             PerformLayout();
@@ -192,7 +199,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         if(!Administrator) {
             var snapshot=_snapshot();
             check=!_online||snapshot is null?new(false,"Служба недоступна."):
-                local?new(snapshot.DatabaseConnected,snapshot.DatabaseConnected?null:"Нет подключения."):
+                local?new(snapshot.DatabaseConnected,snapshot.DatabaseConnected?null:snapshot.LocalDatabaseError??"Локальная база не готова."):
                 snapshot.Databases is {} sync?new(sync.ArticleSourceConnected??sync.RemoteConnected,sync.Error):new(false,"Подключение не настроено.");
         }
         string? auth=local?_loaded?.LocalDatabase.Authentication:_loaded?.RemoteDatabase.Authentication;
@@ -205,10 +212,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _databaseStatus.ForeColor=check is null?Theme.Ink:check.Connected?Theme.Green:Theme.Red;
         _databaseStatusTip.SetToolTip(_databaseStatus,_databaseStatus.Text);
     }
-    public Task ActivateAsync() {
-        if(!_activated)return LoadAsync();
+    public async Task ActivateAsync() {
+        if(!_activated)await LoadAsync();
         RefreshDerivedQr();
-        return Task.CompletedTask;
+        OpenLayoutsOnEntry();
     }
     private async Task LoadAsync() {
         if(_busy)return;_busy=true;UpdateEnabled();
@@ -282,10 +289,12 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         !(row.Path.Length>2&&row.Path[1]=="erpArticles"&&row.Path[2]=="templates"));
     private void PopulateSections(string? selected=null) {
         if(_model is null)return;
+        bool layouts=selected is null&&_settingsTabs.SelectedTab?.Text==LayoutsTab;
         selected??=_sectionTabs.SelectedTab?.Text;
         if(_settingsTabs.TabPages.Count==0)
             foreach(string name in new[]{"Общие","Базы данных","ПЛК","Печать","1С",LayoutsTab})_settingsTabs.TabPages.Add(name);
-        SelectSection(string.IsNullOrEmpty(selected)?"Общие настройки":selected);
+        if(layouts)PopulateGroupChoices();
+        else SelectSection(string.IsNullOrEmpty(selected)?"Общие настройки":selected);
     }
     private void SelectSection(string group) {
         if(!CommitFields())return;
@@ -378,7 +387,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         } finally {list.EndUpdate();}
     }
     private void UpdateBindingControls() {
-        _visual.Enabled=Administrator&&!_busy&&_model is not null;
         var row=_selected;bool fixedKey=row?.Map==true&&row.Path[^1]=="unitBindings";
         bool add=Administrator&&row?.Map==true;
         bool profile=row?.Path[0]=="profiles"&&!row.Path.Skip(2).Any(p=>p is "jobBindings" or "barcodes" or "namedTextFields" or "computedFields");
@@ -388,8 +396,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _add.Visible=add;_remove.Visible=remove;
         _add.Enabled=_remove.Enabled=!_busy&&Administrator;
         bool layouts=_settingsTabs.SelectedTab?.Text==LayoutsTab;
-        _visual.Visible=layouts&&Administrator;
-        if(_blowHost is not null)_blowHost.Visible=layouts;
+        _visual.Visible=layouts;
+        _visual.Text=Administrator?"Редактор привязок":"Просмотр и печать";
+        _visual.Enabled=!_busy&&_model is not null;
+        if(_blowHost is not null)_blowHost.Visible=layouts&&Administrator;
         _blowDuration.Enabled=Administrator&&!_busy;
         if(layouts){
             string? selected=_blowTemplate.SelectedItem as string;
@@ -403,7 +413,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         PerformLayout();
     }
     private void EditVisualBindings() {
-        if(!Administrator||_busy||_model is null||!CommitFields())return;
+        if(_busy||_model is null||!CommitFields())return;
         try {
             var options=_model.Build().Application;
             string root=TemplateStorage.Resolve(options,_serviceDirectory);
@@ -412,7 +422,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             var info=new FileInfo(Path.Combine(root,file));
             if(info.Length is <1 or >5*1024*1024)throw new InvalidDataException("Недопустимый размер MXL.");
             using var editor=new MxlBindingsForm(File.ReadAllBytes(info.FullName),null,_client,MarkerId.Roll,file,
-                shared:true,preview:true,templateFile:file,options:options,templateRoot:root,saveBlowDurations:_model.ImportBlowDurations,saveAliases:_model.ImportFieldAliases);
+                shared:true,preview:true,templateFile:file,options:options,templateRoot:root,
+                saveBlowDurations:Administrator?_model.ImportBlowDurations:null,saveAliases:Administrator?_model.ImportFieldAliases:null,
+                readOnly:!Administrator);
             editor.ShowDialog(this);
             if(_blowTemplate.SelectedItem is string active)_blowDuration.Value=MxlDataProfiles.BlowAfterSensorMs(_model.Build().Application,active);
         } catch(Exception ex){Notice(ex.Message,true);}
@@ -426,23 +438,35 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         using var editor=new MxlBindingsForm(File.ReadAllBytes(path),data?.ProfileJson,_client,marker,file,
             shared:true,data:data,preview:true,templateFile:file,options:options,templateRoot:root,
             saveBlowDurations:Administrator&&_model is not null?_model.ImportBlowDurations:null,
-            saveAliases:Administrator&&_model is not null?_model.ImportFieldAliases:null);
+            saveAliases:Administrator&&_model is not null?_model.ImportFieldAliases:null,readOnly:!Administrator);
         editor.ShowDialog(owner);
     }
     private void UpdateEnabled() {
         if(IsDisposed||_stop.IsCancellationRequested)return;
         bool editable=Administrator&&!_busy;
         _title.Text=Administrator?"Настройки администратора":"Настройки";
-        _editSettings.Visible=!Administrator;
         _save.Visible=Administrator;
         _save.Enabled=editable&&_model is not null;
         _reload.Enabled=_fieldHost.Enabled=_settingsTabs.Enabled=_sectionTabs.Enabled=!_busy;
         UpdateBindingControls();
-        UpdateReconciliationButton();
+        UpdateSectionActions();
     }
-    private void UpdateReconciliationButton() {
+    private void UpdateSectionActions() {
+        _editSettings.Visible=!Administrator&&_settingsTabs.SelectedTab?.Text!=LayoutsTab;
+        _sqlEditor.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
+        _sqlEditor.Enabled=!_busy&&_loaded is not null;
         _reconcileRolls.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="Удалённая SQL-база";
         _reconcileRolls.Enabled=_online&&!_busy&&!_reconciling;
+    }
+    private void OpenSqlEditor() {
+        if(!Administrator||_busy||_loaded is null)return;
+        try {
+            using var editor=new LocalSqlEditorForm();
+            editor.Connect(_loaded.LocalDatabase.Build());
+            editor.ShowDialog(this);
+            _nextDatabaseCheck=0;
+            RefreshDatabaseStatus();
+        } catch(Exception ex){Notice(ex.Message,true);}
     }
     private async Task ReconcileRollsAsync() {
         if(!Administrator||!_online||_reconciling)return;
@@ -450,7 +474,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         picker.Connect(_client,_stop);
         if(picker.ShowDialog(this)!=DialogResult.OK||picker.SelectedBatch is not {} batch)return;
         _reconciling=true;
-        UpdateReconciliationButton();
+        UpdateSectionActions();
         Notice("Сверка партии…");
         try {
             var result=await _client.ReconcilePrintedRollsAsync(batch,_stop);
@@ -461,7 +485,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) {
             Notice(ex is OperationCanceledException?"Истекло время сверки партии.":ex.Message,true);
-        } finally {_reconciling=false;UpdateReconciliationButton();}
+        } finally {_reconciling=false;UpdateSectionActions();}
     }
     private void Notice(string text,bool error=false){if(IsDisposed||_stop.IsCancellationRequested)return;_message.Text=text;_message.ForeColor=error?Theme.Red:Theme.Ink;}
     private async Task PrintersAsync() {
@@ -611,8 +635,6 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         int w=Width,h=Height;
         _responsiveLayout.SetBounds(_title, 16,8,360,36);
-        _responsiveLayout.SetBounds(_visual, w-280,8,264,40);
-        _responsiveLayout.SetBounds(_editSettings, w-280,8,264,40);
         const int tabHeight=54;
         int tabsTop=h-2*tabHeight-8;
         _responsiveLayout.SetBounds(_settingsTabs, 16,tabsTop+tabHeight,Math.Max(1,w-32),tabHeight);
@@ -620,17 +642,22 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         int fieldsTop=56;
         if(_databaseStatus.Visible){_responsiveLayout.SetBounds(_databaseStatus,16,49,Math.Max(1,w-32),48);fieldsTop=103;}
         if(_blowHost?.Visible==true){_responsiveLayout.SetBounds(_blowHost, 16,50,Math.Max(1,w-32),33);fieldsTop=89;}
-        int row=tabsTop-164;
-        bool bindingActions=_key.Visible||_fixedKey.Visible||_add.Visible||_remove.Visible;
-        int fieldsBottom=bindingActions?row-8:tabsTop-112;
+        int row=tabsTop-156;
+        bool keyVisible=_key.Visible||_fixedKey.Visible;
+        int fieldsBottom=keyVisible?row-8:tabsTop-106;
         _responsiveLayout.SetBounds(_fieldHost, 16,fieldsTop,Math.Max(1,w-32),Math.Max(1,fieldsBottom-fieldsTop));
-        _responsiveLayout.SetBounds(_key, 16,row,Math.Max(160,w-760),40);_responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
-        int actionX=w-716;foreach(var button in new[]{_add,_remove}){_responsiveLayout.SetBounds(button, actionX,row,228,44);actionX+=236;}
-        _responsiveLayout.SetBounds(_message, 16,tabsTop-108,Math.Max(1,w-32),38);
-        const int buttonWidth=228,gap=8;
-        _responsiveLayout.SetBounds(_reconcileRolls, 16,tabsTop-64,buttonWidth,56);
-        _responsiveLayout.SetBounds(_reload, w-16-2*buttonWidth-gap,tabsTop-64,buttonWidth,56);
-        _responsiveLayout.SetBounds(_save, w-16-buttonWidth,tabsTop-64,buttonWidth,56);
+        _responsiveLayout.SetBounds(_key, 16,row,Math.Max(160,(w-32)/2),40);
+        _responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
+        _responsiveLayout.SetBounds(_message,16,tabsTop-104,Math.Max(1,w-32),38);
+        const int gap=8,buttonHeight=56;
+        int buttonWidth=Math.Clamp((w-32-4*gap)/5,1,228);
+        int bottomRow=tabsTop-64;
+        foreach(var button in new[]{_editSettings,_visual,_sqlEditor,_reconcileRolls})
+            _responsiveLayout.SetBounds(button,16,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_add,16+buttonWidth+gap,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_remove,16+2*(buttonWidth+gap),bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_reload,w-16-2*buttonWidth-gap,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_save,w-16-buttonWidth,bottomRow,buttonWidth,buttonHeight);
     }
     internal void CheckOfflineSettings() {
         if(!Administrator||_online||!_activated||_model is null)throw new InvalidOperationException("Offline administrator settings did not initialize independently of SQL and the equipment service.");
@@ -665,6 +692,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         if(_fields.RowCount!=(_inputs.Count+1)/2)
             throw new InvalidOperationException("Settings must display two fields per row.");
         PerformLayout();foreach(var c in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(c.Bounds))throw new InvalidOperationException("Administrator settings controls are clipped.");
+        foreach(var button in Controls.OfType<RoundedButton>().Where(b=>b.Visible))
+            if(button.Top!=_save.Top||button.Height!=_save.Height)
+                throw new InvalidOperationException("Settings actions must share the same bottom row and height.");
         if(_settingsTabs.ItemSize.Height<40||_settingsTabs.Top<=_save.Bottom||_sectionTabs.Top<=_save.Bottom||_save.Height<56)
             throw new InvalidOperationException("Settings tabs must remain large and below the controls.");
     }

@@ -11,6 +11,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -87,7 +88,7 @@ public static class InstallerActions
             ["Running"] = wasRunning ? "1" : "0", ["CreateDb"] = createDatabase ? "1" : "0",
             ["Sql"] = instance, ["Station"] = station
         };
-        foreach (var action in new[] { "PrepareStation", "CreateDatabase", "CompleteStation", "RollbackStation", "QuiesceRollback", "RemoveService" })
+        foreach (var action in new[] { "PrepareStation", "CreateDatabase", "UpgradeDatabase", "CompleteStation", "RollbackStation", "QuiesceRollback", "RemoveService" })
             session[action] = data.ToString();
         session["CREATELOCALDATABASE"] = createDatabase ? "1" : "";
     });
@@ -184,6 +185,109 @@ COMMIT;";
             command.ExecuteNonQuery();
         }
     });
+
+    [CustomAction]
+    public static ActionResult UpgradeDatabase(Session session) => Run(session, () =>
+    {
+        var plan=session.CustomActionData;
+        string root=plan["Root"];
+        var (settings,station)=ReadUpgradeTarget(root);
+        if(string.IsNullOrWhiteSpace(settings.InitialCatalog)||
+            new[]{"master","tempdb","model","msdb"}.Contains(settings.InitialCatalog,StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("Укажите отдельную локальную базу PackLabelling.");
+        settings.ConnectTimeout=5;
+        settings.PersistSecurityInfo=false;
+        try
+        {
+            try { ApplyLocalSchemaUpgrade(settings,station); }
+            catch(SqlException ex) when(!settings.IntegratedSecurity && ex.Errors.Cast<SqlError>().Any(e=>e.Number is 229 or 262 or 4902 or 18456))
+            {
+                settings.Remove("User ID");
+                settings.Remove("Password");
+                settings.IntegratedSecurity=true;
+                ApplyLocalSchemaUpgrade(settings,station);
+            }
+        }
+        catch(SqlException ex)
+        {
+            string message=ex.Message;
+            string password=settings.Password;
+            if(password.Length>0)message=message.Replace(password,"[скрыто]");
+            throw new InvalidOperationException("Не удалось обновить локальную базу. "+message);
+        }
+    });
+
+    private static (SqlConnectionStringBuilder Settings,string Station) ReadUpgradeTarget(string root)
+    {
+        if(Registry.GetValue(AppKeyPath + @"\Configuration","Active",null) is byte[] encrypted)
+        {
+            var json=ProtectedData.Unprotect(encrypted,Encoding.UTF8.GetBytes("PackLabelling.Configuration.v1"),DataProtectionScope.LocalMachine);
+            try
+            {
+                var configuration=Json().Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(json));
+                var database=(Dictionary<string,object>)configuration["localDatabase"];
+                var application=(Dictionary<string,object>)configuration["application"];
+                var builder=UpgradeConnection(Text(database,"additionalParameters"));
+                builder.DataSource=Text(database,"server").Trim();
+                builder.InitialCatalog=Text(database,"database").Trim();
+                builder.IntegratedSecurity=Text(database,"authentication")=="Windows";
+                if(!builder.IntegratedSecurity)
+                {
+                    builder.UserID=Text(database,"login").Trim();
+                    builder.Password=Text(database,"password");
+                }
+                return (builder,Text(application,"stationId"));
+            }
+            finally { Array.Clear(json,0,json.Length); }
+        }
+
+        string path=Path.Combine(root,ProtectedConfig);
+        if(!File.Exists(path))path=Path.Combine(root,DefaultConfig);
+        using var key=Registry.LocalMachine.OpenSubKey(ServiceKey);
+        string image=Environment.ExpandEnvironmentVariables(key?.GetValue("ImagePath") as string ?? "");
+        var match=Regex.Match(image,@"\s--config\s+(?:""([^""]+)""|(\S+))",RegexOptions.CultureInvariant);
+        if(match.Success)
+            path=Path.Combine(root,"Service",match.Groups[1].Success?match.Groups[1].Value:match.Groups[2].Value);
+        var file=ReadJson(path);
+        string connection=Text(file,"LocalSqlConnectionString");
+        return (UpgradeConnection(connection),Text(file,"StationId"));
+    }
+
+    private static string Text(Dictionary<string,object> settings,string key) =>
+        settings.FirstOrDefault(pair=>pair.Key.Equals(key,StringComparison.OrdinalIgnoreCase)).Value as string ?? "";
+
+    private static SqlConnectionStringBuilder UpgradeConnection(string value)
+    {
+        var parameters=new System.Data.Common.DbConnectionStringBuilder{ConnectionString=value.Trim().Trim(';')};
+        if(parameters.TryGetValue("Encrypt",out object encryption))
+        {
+            if(string.Equals(encryption.ToString(),"Mandatory",StringComparison.OrdinalIgnoreCase))parameters["Encrypt"]="True";
+            if(string.Equals(encryption.ToString(),"Optional",StringComparison.OrdinalIgnoreCase))parameters["Encrypt"]="False";
+        }
+        else parameters["Encrypt"]="True";
+        return new SqlConnectionStringBuilder(parameters.ConnectionString);
+    }
+
+    private static void ApplyLocalSchemaUpgrade(SqlConnectionStringBuilder settings,string station)
+    {
+        using var connection=new SqlConnection(settings.ConnectionString);
+        connection.Open();
+        using var command=connection.CreateCommand();
+        command.CommandTimeout=20;
+        command.CommandText=@"
+SET XACT_ABORT ON;
+IF OBJECT_ID(N'marking.station_settings',N'U') IS NULL OR OBJECT_ID(N'dbo.LabelData',N'U') IS NULL
+ THROW 51000,N'Отсутствуют таблицы локальной базы PackLabelling или нет прав на их чтение.',1;
+DECLARE @stored nvarchar(64);
+SELECT @stored=station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
+IF @stored IS NULL OR (@station<>N'' AND @stored<>@station)
+ THROW 51000,N'StationId настроек не совпадает с локальной базой или версия схемы не поддерживается.',1;
+IF COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL
+ ALTER TABLE dbo.LabelData ADD [PalletLabelTemplate] nvarchar(100) NULL;";
+        command.Parameters.Add("@station",System.Data.SqlDbType.NVarChar,64).Value=
+            station is "station-unconfigured" or "REPLACE_WITH_UNIQUE_PC_ID"?"":station;
+        command.ExecuteNonQuery();
+    }
 
     [CustomAction]
     public static ActionResult Complete(Session session) => Run(session, () =>

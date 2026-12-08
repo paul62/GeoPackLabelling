@@ -22,6 +22,7 @@ partial class AdministratorSettingsPanel
         _visual = new RoundedButton();
         _editSettings = new RoundedButton();
         _reconcileRolls = new RoundedButton();
+        _sqlEditor = new RoundedButton();
         _key = new TextBox();
         _fixedKey = new ComboBox();
         _blowTemplate = new ComboBox();
@@ -85,8 +86,8 @@ partial class AdministratorSettingsPanel
         _editSettings.BackColor = Color.FromArgb(32, 92, 164);
         _editSettings.FlatStyle = FlatStyle.Flat;
         _editSettings.FlatAppearance.BorderSize = 0;
-        _editSettings.Location = new Point(1040, 8);
-        _editSettings.Size = new Size(264, 40);
+        _editSettings.Location = new Point(16, 550);
+        _editSettings.Size = new Size(228, 56);
         _editSettings.Name = "editSettings";
         _editSettings.Visible = false;
         _reconcileRolls.Text = "Сверить партию";
@@ -121,6 +122,16 @@ partial class AdministratorSettingsPanel
         _save.Location = new Point(1076, 550);
         _save.Size = new Size(228, 56);
         _save.Name = "save";
+        _sqlEditor.Text = "Редактор SQL";
+        _sqlEditor.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _sqlEditor.ForeColor = Color.White;
+        _sqlEditor.BackColor = Color.FromArgb(32, 92, 164);
+        _sqlEditor.FlatStyle = FlatStyle.Flat;
+        _sqlEditor.FlatAppearance.BorderSize = 0;
+        _sqlEditor.Location = new Point(16, 550);
+        _sqlEditor.Size = new Size(228, 56);
+        _sqlEditor.Name = "sqlEditor";
+        _sqlEditor.Visible = false;
         _reload.Text = "Обновить";
         _reload.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _reload.ForeColor = Color.White;
@@ -142,8 +153,8 @@ partial class AdministratorSettingsPanel
         _add.Cursor = Cursors.Hand;
         _add.UseVisualStyleBackColor = false;
         _add.FlatAppearance.BorderSize = 0;
-        _add.Location = new Point(604, 450);
-        _add.Size = new Size(228, 44);
+        _add.Location = new Point(252, 550);
+        _add.Size = new Size(228, 56);
         _add.Name = "add";
         _remove.Text = "Удалить привязку";
         _remove.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -154,8 +165,8 @@ partial class AdministratorSettingsPanel
         _remove.Cursor = Cursors.Hand;
         _remove.UseVisualStyleBackColor = false;
         _remove.FlatAppearance.BorderSize = 0;
-        _remove.Location = new Point(840, 450);
-        _remove.Size = new Size(228, 44);
+        _remove.Location = new Point(488, 550);
+        _remove.Size = new Size(228, 56);
         _remove.Name = "remove";
         _visual.Text = "РЕДАКТОР MXL";
         _visual.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -166,8 +177,8 @@ partial class AdministratorSettingsPanel
         _visual.Cursor = Cursors.Hand;
         _visual.UseVisualStyleBackColor = false;
         _visual.FlatAppearance.BorderSize = 0;
-        _visual.Location = new Point(1040, 8);
-        _visual.Size = new Size(264, 40);
+        _visual.Location = new Point(16, 550);
+        _visual.Size = new Size(228, 56);
         _visual.Name = "visual";
         _key.Font = new Font("Segoe UI", 19F, FontStyle.Regular, GraphicsUnit.Pixel);
         _key.PlaceholderText = "Имя новой привязки";
@@ -235,6 +246,7 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_visual);
         this.Controls.Add(_editSettings);
         this.Controls.Add(_reconcileRolls);
+        this.Controls.Add(_sqlEditor);
         this.Controls.Add(_blowHost);
 
         this.Name = "SettingsPage";
@@ -262,6 +274,7 @@ partial class AdministratorSettingsPanel
     private RoundedButton _visual;
     private RoundedButton _editSettings;
     private RoundedButton _reconcileRolls;
+    private RoundedButton _sqlEditor;
     private TextBox _key;
     private ComboBox _fixedKey;
     private ComboBox _blowTemplate;
