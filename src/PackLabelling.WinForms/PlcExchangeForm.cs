@@ -26,7 +26,7 @@ internal sealed partial class PlcExchangeForm : Form {
             _device.Items.Add(new PlcChoice(plc.Id,$"{DisplayNames.Role(plc.Role)} · {plc.Id}"));
         _device.SelectedIndex = 0;
         _timer.Tick += async (_,_) => await RefreshAsync();
-        Shown += async (_,_) => { _timer.Start(); await RefreshAsync(); };
+        Shown += async (_,_) => { LayoutTools(); _timer.Start(); await RefreshAsync(); };
         _device.SelectedIndexChanged += async (_,_) => {
             _filterVersion++;
             _cursor = 0;

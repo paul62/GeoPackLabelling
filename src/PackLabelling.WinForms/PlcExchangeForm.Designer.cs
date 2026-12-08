@@ -81,7 +81,6 @@ partial class PlcExchangeForm
         _copy.Name = "copy";
         _tools.Dock = DockStyle.Fill;
         _tools.Margin = Padding.Empty;
-        _tools.Size = new Size(1076, 56);
         _tools.Name = "tools";
         _layout.Dock = DockStyle.Fill;
         _layout.ColumnCount = 1;
@@ -109,6 +108,7 @@ partial class PlcExchangeForm
         _logColumn4.FillWeight = 350F;
         _logColumn4.SortMode = DataGridViewColumnSortMode.NotSortable;
 
+        _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 152F));
