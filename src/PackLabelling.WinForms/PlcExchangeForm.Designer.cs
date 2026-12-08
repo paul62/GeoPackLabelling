@@ -14,7 +14,7 @@ partial class PlcExchangeForm
         _log = new DataGridView();
         _packet = new TextBox();
         _copy = new RoundedButton();
-        _tools = new TableLayoutPanel();
+        _tools = new Panel();
         _layout = new TableLayoutPanel();
         _logColumn0 = new DataGridViewTextBoxColumn();
         _logColumn1 = new DataGridViewTextBoxColumn();
@@ -27,7 +27,8 @@ partial class PlcExchangeForm
         this.SuspendLayout();
         this.ClientSize = new Size(1100, 720);
 
-        _device.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _device.Location = new Point(3, 14);
+        _device.Size = new Size(820, 29);
         _device.DropDownStyle = ComboBoxStyle.DropDownList;
         _device.Font = new Font("Segoe UI", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
         _device.AccessibleName = "ПЛК";
@@ -35,7 +36,7 @@ partial class PlcExchangeForm
         _pause.Text = "Пауза";
         _pause.AutoSize = true;
         _pause.Font = new Font("Segoe UI", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _pause.Anchor = AnchorStyles.Left;
+        _pause.Location = new Point(829, 16);
         _pause.Name = "pause";
         _status.Text = "";
         _status.Font = new Font("Segoe UI", 16F, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -74,13 +75,13 @@ partial class PlcExchangeForm
         _copy.Cursor = Cursors.Hand;
         _copy.UseVisualStyleBackColor = false;
         _copy.FlatAppearance.BorderSize = 0;
-        _copy.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _copy.Location = new Point(935, 9);
+        _copy.Size = new Size(138, 38);
         _copy.Enabled = false;
         _copy.Name = "copy";
         _tools.Dock = DockStyle.Fill;
         _tools.Margin = Padding.Empty;
-        _tools.RowCount = 1;
-        _tools.ColumnCount = 3;
+        _tools.Size = new Size(1076, 56);
         _tools.Name = "tools";
         _layout.Dock = DockStyle.Fill;
         _layout.ColumnCount = 1;
@@ -108,18 +109,14 @@ partial class PlcExchangeForm
         _logColumn4.FillWeight = 350F;
         _logColumn4.SortMode = DataGridViewColumnSortMode.NotSortable;
 
-        _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106F));
-        _tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144F));
-        _tools.RowStyles.Add(new RowStyle(SizeType.Percent,100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 152F));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
         _log.Columns.AddRange(new DataGridViewColumn[] { _logColumn0, _logColumn1, _logColumn2, _logColumn3, _logColumn4 });
-        _tools.Controls.Add(_device, 0, 0);
-        _tools.Controls.Add(_pause, 1, 0);
-        _tools.Controls.Add(_copy, 2, 0);
+        _tools.Controls.Add(_device);
+        _tools.Controls.Add(_pause);
+        _tools.Controls.Add(_copy);
         _layout.Controls.Add(_tools, 0, 0);
         _layout.Controls.Add(_log, 0, 1);
         _layout.Controls.Add(_packet, 0, 2);
@@ -146,7 +143,7 @@ partial class PlcExchangeForm
     private DataGridView _log;
     private TextBox _packet;
     private RoundedButton _copy;
-    private TableLayoutPanel _tools;
+    private Panel _tools;
     private TableLayoutPanel _layout;
     private DataGridViewTextBoxColumn _logColumn0;
     private DataGridViewTextBoxColumn _logColumn1;

@@ -38,6 +38,17 @@ internal sealed partial class PlcExchangeForm : Form {
         _pause.CheckedChanged += async (_,_) => { if (!_pause.Checked) await RefreshAsync(); };
         _log.CurrentCellChanged += (_,_) => _packet.Text = _log.CurrentRow?.Tag is PlcTraceEntry entry ? Format(entry) : "";
         _copy.Click += (_,_) => CopyLog();
+        _tools.SizeChanged += (_,_) => LayoutTools();
+        LayoutTools();
+    }
+
+    private void LayoutTools() {
+        const int gap=6,copyWidth=138,pauseWidth=100;
+        int right=_tools.ClientSize.Width-3;
+        int center=_tools.ClientSize.Height/2;
+        _copy.Location=new(right-copyWidth,center-_copy.Height/2);
+        _pause.Location=new(_copy.Left-gap-pauseWidth,center-_pause.Height/2);
+        _device.SetBounds(3,center-_device.Height/2,Math.Max(1,_pause.Left-3-gap),_device.Height);
     }
 
     private void CopyLog() {
@@ -119,15 +130,19 @@ internal sealed partial class PlcExchangeForm : Form {
         _device.SelectedItem = roll;
         if (_log.Rows.Cast<DataGridViewRow>().Any(row => ((PlcTraceEntry)row.Tag!).PlcId != roll.Id))
             throw new InvalidOperationException("PLC trace filter retained records from another device.");
-        foreach(var size in new[]{new Size(760,500),new Size(1100,720)}) {
-            ClientSize = size;
-            PerformLayout();
-            LayoutAudit.Check(Controls[0]);
-            LayoutAudit.Check(_tools);
-            static int Center(Control control)=>control.Top+control.Height/2;
-            if(Math.Abs(Center(_pause)-Center(_copy))>1||Math.Abs(Center(_pause)-Center(_device))>1)
-                throw new InvalidOperationException("The PLC exchange toolbar is not centered.");
-        }
+        Show();
+        try {
+            foreach(var size in new[]{new Size(760,500),new Size(1100,720)}) {
+                ClientSize = size;
+                PerformLayout();
+                LayoutTools();
+                LayoutAudit.Check(Controls[0]);
+                LayoutAudit.Check(_tools);
+                int Center(Control control)=>control.Top+control.Height/2;
+                if(Math.Abs(Center(_pause)-Center(_copy))>1||Math.Abs(Center(_pause)-Center(_device))>1)
+                    throw new InvalidOperationException($"The PLC exchange toolbar is not centered: {_device.Bounds} / {_pause.Bounds} / {_copy.Bounds}.");
+            }
+        } finally {Hide();}
     }
 
     protected override void Dispose(bool disposing) {
