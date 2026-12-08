@@ -53,17 +53,16 @@ internal sealed partial class ArticleEditor : UserControl {
                 _=>field.Caption
             };
             string? value=article is null?(field.Type=="bool"?"0":""):copy&&field.Name=="ProductEKN"?null:article.Fields.GetValueOrDefault(field.Name);
-            DataGridViewCell cell=row.Cells[valueColumn];
             if(field.Type=="bool") {
-                cell=new DataGridViewCheckBoxCell{TrueValue="1",FalseValue="0"};
+                row.Cells[valueColumn]=new DataGridViewCheckBoxCell{TrueValue="1",FalseValue="0"};
                 value=value=="1"?"1":"0";
             } else if(field.Name=="QRErrorCorrection") {
                 var combo=new DataGridViewComboBoxCell{FlatStyle=FlatStyle.Flat};
                 combo.Items.AddRange("","L","M","Q","H");
                 value=value is not null&&combo.Items.Contains(value)?value:"";
-                cell=combo;
+                row.Cells[valueColumn]=combo;
             }
-            row.Cells[valueColumn]=cell;
+            var cell=row.Cells[valueColumn];
             cell.Value=value;
             cell.ReadOnly=field.Name=="LabelTemplate";
             if(cell is DataGridViewTextBoxCell text&&field.Length>0)text.MaxInputLength=field.Length;

@@ -242,7 +242,7 @@ internal sealed partial class ArticlesPanel : UserControl {
             _administrator=false;UpdateButtons();await EditAsync();
             if(_edit.Visible||_add.Visible||_delete.Visible||_copy.Visible||_editor is not null)throw new InvalidOperationException("The operator catalog exposes an administrator action.");
             _administrator=true;UpdateButtons();string code=SelectedCode??throw new InvalidOperationException("No selected article.");
-            await EditAsync();var editor=_editor??throw new InvalidOperationException("An administrator cannot open the article editor.");
+            await EditAsync();var editor=_editor??throw new InvalidOperationException("An administrator cannot open the article editor. "+_count.Text);
             await editor.CheckEditingAsync(code);await RefreshAsync();
             var read=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ReadArticleForEdit,ProductCode:code),default);
             var after=read.Snapshot;
