@@ -30,10 +30,13 @@ internal sealed class S7Protocol(PlcOptions options,
         await _gate.WaitAsync(ct);
         try {
             var value=await ReadStateAsync(ct);
+            var diagnostics=value.Diagnostics;
             var frame=ToFrame(value.Status) with{
-                PcHeartbeatHealthy=value.Diagnostics.Get<bool>("PcHeartbeatHealthy"),
-                CpuErrorActive=value.Diagnostics.Get<bool>("CpuErrorKnown")?value.Diagnostics.Get<bool>("CpuErrorActive"):null,
-                CpuRunActive=value.Diagnostics.Get<bool>("CpuRunKnown")?value.Diagnostics.Get<bool>("CpuRunActive"):null
+                PcHeartbeatHealthy=diagnostics.Get<bool>("PcHeartbeatHealthy"),
+                CpuErrorActive=diagnostics.Get<bool>("CpuErrorKnown")?diagnostics.Get<bool>("CpuErrorActive"):null,
+                CpuRunActive=diagnostics.Get<bool>("CpuRunKnown")?diagnostics.Get<bool>("CpuRunActive"):null,
+                FirmwareVersion=!IsLine&&diagnostics.Get<bool>("FirmwareVersionKnown")?
+                    new(diagnostics.Get<byte>("FirmwareMajor"),diagnostics.Get<byte>("FirmwareMinor")):null
             };
             if(!frame.ServiceModeActive)return frame;
             int offset=S7NativeCodec.Address("HMI_CMD","ManualForward").Byte-S7NativeCodec.Shape("HMI_CMD").Offset;

@@ -1,6 +1,6 @@
 FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.11
+VERSION : 4.12
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -536,6 +536,9 @@ BEGIN
 
    #HMI_DIAG.InterfaceVersion := #HMI_STS.ContractVersion;
    #HMI_DIAG.ReadRevision := UDINT#0;
+   #HMI_DIAG.FirmwareVersionKnown := TRUE;
+   #HMI_DIAG.FirmwareMajor := USINT#4;
+   #HMI_DIAG.FirmwareMinor := USINT#12;
    #HMI_DIAG.FaultState := #ErrorState;
    #HMI_DIAG.FaultJobSequence := #ErrorJob;
    #HMI_DIAG.FaultCount := #ErrorCount;

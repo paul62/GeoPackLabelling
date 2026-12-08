@@ -30,6 +30,14 @@ internal static class S7Checks {
         Check(bytes.Reads.First()==(0,352)&&bytes.Reads.Count==2&&db?.Blocks.Count==4&&db.Blocks["HMI_STS"]["ProductCode"]=="Артикул-123",
             "S7 did not read the full DB body and expose all four blocks.");
         Check(frame.ProgramRunning&&frame.RunEpoch==7&&frame.ProductCode=="Артикул-123"&&bytes.Writes.Count==0&&bytes.BitWrites==0,"S7 initialization/read changed data or lost state.");
+        Check(frame.FirmwareVersion is null,"An older S7 reply reported a firmware version.");
+        bytes.Set(bytes.Value("HMI_DIAG").With(
+            ("FirmwareVersionKnown",true),("FirmwareMajor",(byte)4),("FirmwareMinor",(byte)12)));
+        frame=await plc.ReadAsync(default);
+        Check(frame.FirmwareVersion==PlcFirmwareVersion.RequiredApplicator,"S7 did not report the expected applicator firmware.");
+        bytes.Set(bytes.Value("HMI_DIAG").With(("FirmwareMinor",(byte)13)));
+        Check((await plc.ReadAsync(default)).FirmwareVersion==new PlcFirmwareVersion(4,13),
+            "S7 discarded a firmware version that differed from the expected one.");
         await plc.WriteAsync(new(PlcCommandCode.Apply,42,15,7),default);
         Check(bytes.Writes.Select(w=>w.Offset).SequenceEqual([74,70,74]),"S7 command did not use odd/root/even phases.");
         Check(BinaryPrimitives.ReadUInt32BigEndian(bytes.Writes[0].Bytes)==7&&S7NativeCodec.Decode("HMI_CMD",bytes.Writes[1].Bytes).Get<uint>("CommandRevision")==7&&

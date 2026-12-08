@@ -81,7 +81,11 @@ internal sealed partial class MainForm : Form {
         _serviceCards = [_servicePage.RollApplicator, _servicePage.PalletSide1Applicator, _servicePage.PalletSide2Applicator];
     }
 
+    private readonly Icon? _applicationIcon;
+
     public MainForm(string pipeName,bool formTest=false,bool openSettings=false,bool serviceAction=false,bool startService=false) : this() {
+        _applicationIcon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        if(_applicationIcon is not null)Icon=_applicationIcon;
         _client = new EquipmentClient(pipeName, formTest);
         _articles.Connect(_client, _stop.Token);
         _settings.Connect(_client, _stop.Token, () => _snapshot);
@@ -1011,7 +1015,7 @@ internal sealed partial class MainForm : Form {
         }
     }
     protected override void OnFormClosed(FormClosedEventArgs e){_recoveryHints.Dispose();_deviceNotes.Dispose();_stop.Cancel();_clock.Stop();_client?.Dispose();base.OnFormClosed(e);}
-    protected override void Dispose(bool disposing){if(disposing){_labelActions.Dispose();_localDatabaseActions.Dispose();_clock.Dispose();_stop.Cancel();_client?.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_labelActions.Dispose();_localDatabaseActions.Dispose();_clock.Dispose();_stop.Cancel();_client?.Dispose();}base.Dispose(disposing);if(disposing)_applicationIcon?.Dispose();}
 }
 
 

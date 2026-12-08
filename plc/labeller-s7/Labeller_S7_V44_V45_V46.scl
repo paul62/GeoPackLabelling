@@ -2,7 +2,7 @@
 // PackLabelling: S7-1200 FW V4.4, TIA Portal V16 or later.
 // Standard DB: verify offsets in the S7 contract before commissioning.
 TYPE "UDT_LABELLER_HMI_SET"
-VERSION : 4.6
+VERSION : 4.12
    STRUCT
       SetRevision : UDInt := UDINT#2; // Writer: odd -> payload -> new even revision.
       BlowLead_ms : DInt := DINT#100;
@@ -19,7 +19,7 @@ VERSION : 4.6
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_CMD"
-VERSION : 4.6
+VERSION : 4.12
    STRUCT
       ContractToken : UDInt; // Committed CommandRevision XOR 16#504C0004.
       CommandRevision : UDInt; // Existing C# v3 transaction commit.
@@ -42,7 +42,7 @@ VERSION : 4.6
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_STS"
-VERSION : 4.6
+VERSION : 4.12
    STRUCT
       ContractVersion : UDInt;
       ReadRevision : UDInt;
@@ -82,7 +82,7 @@ VERSION : 4.6
 END_TYPE
 
 TYPE "UDT_LABELLER_HMI_DIAG"
-VERSION : 4.6
+VERSION : 4.12
    STRUCT
       InterfaceVersion : UDInt;
       ReadRevision : UDInt; // Same snapshot revision as HMI_STS.
@@ -105,6 +105,7 @@ VERSION : 4.6
       ServiceArmed : Bool;
       RestartRequiredReset : Bool;
       EpochExhausted : Bool;
+      FirmwareMajor : USInt; // Optional in the byte before HighestJobSequence.
       HighestJobSequence : UDInt;
       PcMarkingEnabled : Bool;
       PcAutomaticEnabled : Bool;
@@ -113,13 +114,15 @@ VERSION : 4.6
       CpuErrorActive : Bool;
       CpuRunKnown : Bool;
       CpuRunActive : Bool;
+      FirmwareVersionKnown : Bool;
+      FirmwareMinor : USInt; // Optional in the trailing byte.
    END_STRUCT;
 END_TYPE
 
 
 // Business data only. Never connect HMI_STS back to this input.
 TYPE "UDT_LINE_INPUTS"
-VERSION : 4.6
+VERSION : 4.12
    STRUCT
       ProductCode : WString[64];
       Request : Bool;
@@ -141,7 +144,7 @@ END_TYPE
 
 DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.11
+VERSION : 4.12
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
       LayoutVersion : UDInt := UDINT#2;
@@ -160,7 +163,7 @@ END_DATA_BLOCK
 
 FUNCTION_BLOCK "FB_LABELLER"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.11
+VERSION : 4.12
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -696,6 +699,9 @@ BEGIN
 
    #HMI_DIAG.InterfaceVersion := #HMI_STS.ContractVersion;
    #HMI_DIAG.ReadRevision := UDINT#0;
+   #HMI_DIAG.FirmwareVersionKnown := TRUE;
+   #HMI_DIAG.FirmwareMajor := USINT#4;
+   #HMI_DIAG.FirmwareMinor := USINT#12;
    #HMI_DIAG.FaultState := #ErrorState;
    #HMI_DIAG.FaultJobSequence := #ErrorJob;
    #HMI_DIAG.FaultCount := #ErrorCount;
@@ -729,7 +735,7 @@ END_FUNCTION_BLOCK
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.11
+VERSION : 4.12
 "FB_LABELLER"
 BEGIN
 END_DATA_BLOCK
@@ -737,7 +743,7 @@ END_DATA_BLOCK
 // Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.11
+VERSION : 4.12
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -851,7 +857,10 @@ BEGIN
       ("DB_LABELLER_S7".HMI_DIAG.CpuErrorKnown <> #NextDiag.CpuErrorKnown) OR
       ("DB_LABELLER_S7".HMI_DIAG.CpuErrorActive <> #NextDiag.CpuErrorActive) OR
       ("DB_LABELLER_S7".HMI_DIAG.CpuRunKnown <> #NextDiag.CpuRunKnown) OR
-      ("DB_LABELLER_S7".HMI_DIAG.CpuRunActive <> #NextDiag.CpuRunActive);
+      ("DB_LABELLER_S7".HMI_DIAG.CpuRunActive <> #NextDiag.CpuRunActive) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FirmwareVersionKnown <> #NextDiag.FirmwareVersionKnown) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FirmwareMajor <> #NextDiag.FirmwareMajor) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FirmwareMinor <> #NextDiag.FirmwareMinor);
    // Publish both wire structures within one revision window.
    IF #Changed OR
       (("DB_LABELLER_S7".HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0) OR

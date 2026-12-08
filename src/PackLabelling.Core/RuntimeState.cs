@@ -475,7 +475,7 @@ public sealed class RuntimeState {
                     PlcTrace.Add(physical,PlcTraceDirection.Error,"Контроль обмена",$"{id} · {reason}");
             }
             _plcs[id] = old with { Connected=frame is not null,LastSeen=frame is null?old.LastSeen:Clock.GetUtcNow(),
-                Error=reason,Execution=execution,Heartbeat=frame?.Heartbeat,RunEpoch=frame?.RunEpoch,
+                Error=reason,Execution=execution,Heartbeat=frame?.Heartbeat,RunEpoch=frame?.RunEpoch,FirmwareVersion=frame?.FirmwareVersion,
                 Generation=old.Generation+(interrupted?1:0),Exchange=frame is null?null:
                     new(old.RunEpoch==frame.RunEpoch?old.Exchange?.PcHeartbeat:null,old.RunEpoch==frame.RunEpoch?old.Exchange?.PcStatusSentUtc:null,
                         old.RunEpoch==frame.RunEpoch?old.Exchange?.MarkingEnabled:null,null,

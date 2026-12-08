@@ -35,8 +35,12 @@ public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,Discre
 public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc,MarkerId Marker=MarkerId.Roll,int Attempts=1);
 public sealed record MarkerView(MarkerId Id, string Title, string Side, string Phase, string Printer, string Applicator,
     bool Busy, bool CanApply, string? Error,DeviceAvailabilityView? Availability=null,string? ManualTemplateFile=null,bool UseManualTemplate=false,bool CanChangeTemplate=false,bool ManualLabelReady=false);
+public sealed record PlcFirmwareVersion(byte Major,byte Minor) {
+    public static readonly PlcFirmwareVersion RequiredApplicator=new(4,12);
+    public override string ToString()=>$"{Major}.{Minor}";
+}
 public sealed record PlcView(string Id, PlcRole Role, bool Connected, DateTimeOffset LastSeen, string? Error,
-    PlcExecutionState Execution=PlcExecutionState.NoConnection, uint? Heartbeat=null, uint? RunEpoch=null, long Generation=0,DeviceAvailabilityView? Availability=null,PlcExchangeView? Exchange=null,PlcCpuStatus? Cpu=null) {
+    PlcExecutionState Execution=PlcExecutionState.NoConnection, uint? Heartbeat=null, uint? RunEpoch=null, long Generation=0,DeviceAvailabilityView? Availability=null,PlcExchangeView? Exchange=null,PlcCpuStatus? Cpu=null,PlcFirmwareVersion? FirmwareVersion=null) {
     public bool CanCommand => Connected && Execution==PlcExecutionState.Running;
     public PlcCommunicationState Communication=>Execution==PlcExecutionState.ProtocolError?PlcCommunicationState.ProtocolError:Connected?Execution switch {
         PlcExecutionState.Running=>PlcCommunicationState.Running,PlcExecutionState.Stopped=>PlcCommunicationState.Stopped,

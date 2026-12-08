@@ -9,6 +9,7 @@ partial class ServiceEquipmentCard
     private void InitializeComponent()
     {
         _status = new Label();
+        _firmware = new Label();
         _inputsTitle = new Label();
         _outputsTitle = new Label();
         _empty = new Label();
@@ -35,8 +36,17 @@ partial class ServiceEquipmentCard
         _status.AutoEllipsis = true;
         _status.TextAlign = ContentAlignment.MiddleLeft;
         _status.Location = new Point(10, 29);
-        _status.Size = new Size(236, 20);
+        _status.Size = new Size(144, 20);
         _status.Name = "status";
+        _firmware.Text = "ПО — / 4.12";
+        _firmware.Font = new Font("Segoe UI", 14F, FontStyle.Bold, GraphicsUnit.Pixel);
+        _firmware.ForeColor = Color.FromArgb(95, 106, 119);
+        _firmware.BackColor = Color.Transparent;
+        _firmware.AutoEllipsis = true;
+        _firmware.TextAlign = ContentAlignment.MiddleRight;
+        _firmware.Location = new Point(276, 29);
+        _firmware.Size = new Size(214, 20);
+        _firmware.Name = "firmware";
         _inputsTitle.Text = "ВХОДЫ";
         _inputsTitle.Font = new Font("Segoe UI", 15F, FontStyle.Bold, GraphicsUnit.Pixel);
         _inputsTitle.ForeColor = Color.FromArgb(32, 44, 60);
@@ -93,8 +103,8 @@ partial class ServiceEquipmentCard
         _reset.Name = "reset";
         _mode.Text = "СЕРВИС";
         _mode.Font = new Font("Segoe UI", 14F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _mode.Location = new Point(254, 29);
-        _mode.Size = new Size(236, 20);
+        _mode.Location = new Point(162, 29);
+        _mode.Size = new Size(106, 20);
         _mode.Name = "mode";
         _alarm.Text = "Нет данных об авариях";
         _alarm.Font = new Font("Segoe UI", 15F, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -155,6 +165,7 @@ partial class ServiceEquipmentCard
 
         this.Controls.Add(_title);
         this.Controls.Add(_status);
+        this.Controls.Add(_firmware);
         this.Controls.Add(_cpu);
         this.Controls.Add(_exchange0);
         this.Controls.Add(_exchange1);
@@ -176,6 +187,7 @@ partial class ServiceEquipmentCard
     }
 
     private Label _status;
+    private Label _firmware;
     private Label _inputsTitle;
     private Label _outputsTitle;
     private Label _empty;

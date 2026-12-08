@@ -54,6 +54,8 @@ class LabellerChecks(unittest.TestCase):
         self.assertTrue(p.status.ProgramRunning)
         self.assertEqual(p.status.ContractVersion, 4)
         self.assertEqual(p.diag.InterfaceVersion, 4)
+        self.assertTrue(p.diag.FirmwareVersionKnown)
+        self.assertEqual((p.diag.FirmwareMajor, p.diag.FirmwareMinor), (4, 12))
         self.assertEqual(p.status.Heartbeat, p.get('HMI_CMD.PcHeartbeat'))
 
     def fault(self, plc, code):

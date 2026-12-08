@@ -82,6 +82,7 @@ HMI_DIAG	PcHeartbeatHealthy	Bool	344	4	1
 HMI_DIAG	ServiceArmed	Bool	344	5	1
 HMI_DIAG	RestartRequiredReset	Bool	344	6	1
 HMI_DIAG	EpochExhausted	Bool	344	7	1
+HMI_DIAG	FirmwareMajor	USInt	345	0	1
 HMI_DIAG	HighestJobSequence	UDInt	346	0	4
 HMI_DIAG	PcMarkingEnabled	Bool	350	0	1
 HMI_DIAG	PcAutomaticEnabled	Bool	350	1	1
@@ -90,3 +91,5 @@ HMI_DIAG	CpuErrorKnown	Bool	350	3	1
 HMI_DIAG	CpuErrorActive	Bool	350	4	1
 HMI_DIAG	CpuRunKnown	Bool	350	5	1
 HMI_DIAG	CpuRunActive	Bool	350	6	1
+HMI_DIAG	FirmwareVersionKnown	Bool	350	7	1
+HMI_DIAG	FirmwareMinor	USInt	351	0	1

@@ -36,8 +36,9 @@ internal sealed partial class ServiceEquipmentCard : RoundedCard {
         _responsiveLayout.Start(
             (_title, new Rectangle(10, 5, 302, 23)),
             (_cpu, new Rectangle(320, 5, 170, 24)),
-            (_status, new Rectangle(10, 29, 236, 20)),
-            (_mode, new Rectangle(254, 29, 236, 20)),
+            (_status, new Rectangle(10, 29, 144, 20)),
+            (_mode, new Rectangle(162, 29, 106, 20)),
+            (_firmware, new Rectangle(276, 29, 214, 20)),
             (_alarm, new Rectangle(10, 110, 314, 34)),
             (_reset, new Rectangle(332, 110, 158, 34)),
             (_manual, new Rectangle(10, 147, 480, 30)),
@@ -75,6 +76,11 @@ internal sealed partial class ServiceEquipmentCard : RoundedCard {
         var status=online?plc?.Communication??PlcCommunicationState.NoConnection:PlcCommunicationState.NoConnection;
         _status.Text=status==PlcCommunicationState.Running?"НА СВЯЗИ":"НЕТ СВЯЗИ";
         _status.ForeColor=status==PlcCommunicationState.Running?Theme.Green:Theme.Red;
+        var expected=PlcFirmwareVersion.RequiredApplicator;
+        var installed=online&&plc?.Connected==true?plc.FirmwareVersion:null;
+        _firmware.Text=$"ПО {installed?.ToString()??"—"} / {expected}";
+        _firmware.ForeColor=installed is null?Theme.Muted:installed==expected?Theme.Green:Color.DarkOrange;
+        _notes.SetToolTip(_firmware,$"Версия аппликатора: {installed?.ToString()??"не считана"}. Требуется {expected}.");
         var now=DateTimeOffset.UtcNow;
         _cpu.SetView(plc,online,now);
         _notes.SetToolTip(_status,(online?plc?.Error:"Нет связи со службой")+"\n"+DeviceAvailabilityText.Details(plc?.Availability));
@@ -131,8 +137,11 @@ internal sealed partial class ServiceEquipmentCard : RoundedCard {
         Place(_title,0,y,full-cpuWidth-gap,23);
         Place(_cpu,full-cpuWidth,y,cpuWidth,CpuIndicators.PreferredHeight);
         y+=24;
-        Place(_status,0,y,half,20);
-        Place(_mode,right,y,half,20);
+        int statusWidth=full*3/10,modeWidth=full*22/100;
+        int firmwareLeft=statusWidth+modeWidth+2*gap;
+        Place(_status,0,y,statusWidth,20);
+        Place(_mode,statusWidth+gap,y,modeWidth,20);
+        Place(_firmware,firmwareLeft,y,full-firmwareLeft,20);
         y+=21;
         for(int i=0;i<_exchange.Length;i++)
             Place(_exchange[i],i%2*right,y+i/2*lampHeight,half,lampHeight);

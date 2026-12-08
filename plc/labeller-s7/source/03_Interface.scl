@@ -1,6 +1,6 @@
 ﻿DATA_BLOCK "DB_LABELLER_S7"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.11
+VERSION : 4.12
    VAR
       TransportMagic : UDInt := UDINT#16#504C5337;
       LayoutVersion : UDInt := UDINT#2;
@@ -19,7 +19,7 @@ END_DATA_BLOCK
 
 DATA_BLOCK "DB_LABELLER_INSTANCE"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.11
+VERSION : 4.12
 "FB_LABELLER"
 BEGIN
 END_DATA_BLOCK
@@ -27,7 +27,7 @@ END_DATA_BLOCK
 // Call once per OB1 scan. Bind hardware tags directly to the signal parameters.
 FUNCTION "FC_LABELLER_S7_CALL" : Void
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 4.11
+VERSION : 4.12
    VAR_INPUT
       FirstScan : Bool;
       Enable : Bool;
@@ -141,7 +141,10 @@ BEGIN
       ("DB_LABELLER_S7".HMI_DIAG.CpuErrorKnown <> #NextDiag.CpuErrorKnown) OR
       ("DB_LABELLER_S7".HMI_DIAG.CpuErrorActive <> #NextDiag.CpuErrorActive) OR
       ("DB_LABELLER_S7".HMI_DIAG.CpuRunKnown <> #NextDiag.CpuRunKnown) OR
-      ("DB_LABELLER_S7".HMI_DIAG.CpuRunActive <> #NextDiag.CpuRunActive);
+      ("DB_LABELLER_S7".HMI_DIAG.CpuRunActive <> #NextDiag.CpuRunActive) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FirmwareVersionKnown <> #NextDiag.FirmwareVersionKnown) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FirmwareMajor <> #NextDiag.FirmwareMajor) OR
+      ("DB_LABELLER_S7".HMI_DIAG.FirmwareMinor <> #NextDiag.FirmwareMinor);
    // Publish both wire structures within one revision window.
    IF #Changed OR
       (("DB_LABELLER_S7".HMI_STS.ReadRevision MOD UDINT#2) <> UDINT#0) OR

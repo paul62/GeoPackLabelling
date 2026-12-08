@@ -14,6 +14,7 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public bool? PcHeartbeatHealthy {get;init;}
     public bool? CpuErrorActive {get;init;}
     public bool? CpuRunActive {get;init;}
+    public PlcFirmwareVersion? FirmwareVersion {get;init;}
 }
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
 public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,byte Area=0);

@@ -613,6 +613,13 @@
           "Size": 1
         },
         {
+          "Name": "FirmwareMajor",
+          "SclType": "USInt",
+          "Offset": 47,
+          "Bit": 0,
+          "Size": 1
+        },
+        {
           "Name": "HighestJobSequence",
           "SclType": "UDInt",
           "Offset": 48,
@@ -666,6 +673,20 @@
           "SclType": "Bool",
           "Offset": 52,
           "Bit": 6,
+          "Size": 1
+        },
+        {
+          "Name": "FirmwareVersionKnown",
+          "SclType": "Bool",
+          "Offset": 52,
+          "Bit": 7,
+          "Size": 1
+        },
+        {
+          "Name": "FirmwareMinor",
+          "SclType": "USInt",
+          "Offset": 53,
+          "Bit": 0,
           "Size": 1
         }
       ]
