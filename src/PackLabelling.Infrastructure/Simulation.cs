@@ -90,6 +90,9 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
     public Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct) {
         lock(_gate)return Task.FromResult(_jobs.Values.Where(j=>j.Marker==MarkerId.PalletSide1&&j.Stage==JobStage.Applied&&j.Unit.Number==number&&j.Unit.Product.Code==productCode).OrderByDescending(j=>j.Sequence).FirstOrDefault()?.Unit);
     }
+    public Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(_requests.GetValueOrDefault(key));
+    }
     public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();lock(_gate){if(!_requests.TryGetValue(key,out var r))_requests[key]=r=new(key,RequestStage.Queued);return Task.FromResult(r);}
     }

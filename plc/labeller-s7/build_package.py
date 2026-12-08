@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import json,re,zlib
 ROOT=Path(__file__).resolve().parent
-SCL_VERSION = '4.12'
+SCL_VERSION = '4.13'
 
 def members(text,name):
     body=re.search(r'TYPE "'+name+r'".*?STRUCT(.*?)END_STRUCT;',text,re.S).group(1)

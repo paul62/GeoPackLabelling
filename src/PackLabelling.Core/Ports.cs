@@ -49,6 +49,7 @@ public interface IProductionRepository {
     Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>Task.FromResult<UnitData?>(null);
     Task<ProductData> GetProductAsync(string code, CancellationToken ct);
     Task<UnitData> GetUnitAsync(UnitKind kind, string number, CancellationToken ct);
+    Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct);
     Task<RequestRecord> AcceptRequestAsync(string key, CancellationToken ct);
     Task<bool> TryStartRequestAsync(string key, CancellationToken ct);
     Task SetRequestStageAsync(string key, RequestStage stage, CancellationToken ct);

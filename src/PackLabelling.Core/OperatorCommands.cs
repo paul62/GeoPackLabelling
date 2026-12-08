@@ -292,7 +292,9 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     await reset.WaitAsync(ct);
                     if(recovering){
                         var line=options.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
-                        if(line is not null&&state.Frame(line.Id) is {ApplyRequest:true,ApplyRequestSequence:>0,UnitNumber:>0,Fault:false} apply) {
+                        if(snapshot.DatabaseConnected&&line is not null&&
+                            state.Frame(line.Id) is {ApplyRequest:true,ApplyRequestSequence:>0,UnitNumber:>0,Fault:false} apply&&
+                            !await IsRejectedApplicationRequestAsync(line,apply,ct)) {
                             if(rollRecovery is not null){
                                 var recoveries=await rollRecovery.ReadRollRecoveriesAsync(ct);
                                 foreach(var item in recoveries.Where(x=>x.Marker==id))
@@ -315,8 +317,14 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     var kind=id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet;
                     var role=id==MarkerId.Roll?PlcRole.RollLine:id==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
                     var line=options is null?null:PlcAreas.Expand(options.Plcs).FirstOrDefault(p=>p.Role==role);
-                    if(line is not null&&state.Frame(line.Id) is {ApplyRequest:true})
-                        throw new InvalidOperationException("Дождитесь завершения запроса нанесения линии.");
+                    if(state.ApplicationRecoveryPending(id))
+                        throw new InvalidOperationException("Подтвердите результат нанесения.");
+                    if(line is not null&&state.Frame(line.Id) is {ApplyRequest:true} apply) {
+                        bool rejected=await IsRejectedApplicationRequestAsync(line,apply,ct);
+                        if(state.Frame(line.Id) is {ApplyRequest:true} current&&
+                            (!rejected||current.RunEpoch!=apply.RunEpoch||current.ApplyRequestSequence!=apply.ApplyRequestSequence))
+                            throw new InvalidOperationException("Дождитесь завершения запроса нанесения линии.");
+                    }
                     unit=await repository.GetUnitAsync(kind,number.ToString(line?.NumberFormat??"D6",System.Globalization.CultureInfo.InvariantCulture),ct);
                 }
                 if(r.Kind==CommandKind.Print&&unit is null)throw new InvalidOperationException(string.IsNullOrWhiteSpace(snapshot.Product.Code)?
@@ -356,6 +364,11 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             return new(r.Id,true,"Команда принята",state.Snapshot());
         } catch(Exception ex) when(ex is not OperationCanceledException) {return new(r.Id,false,ex.Message,state.Snapshot());}
         finally{_commands.Release();}
+    }
+    private async Task<bool> IsRejectedApplicationRequestAsync(PlcOptions line,PlcFrame frame,CancellationToken ct) {
+        if(frame.ApplyRequestSequence==0)return false;
+        string key=$"{line.Id}/{line.SequenceEpoch}/{frame.ApplyRequestSequence}";
+        return await repository.ReadRequestAsync(key,ct) is {Stage:RequestStage.Faulted};
     }
     private async Task RequirePalletFinishedAsync(CancellationToken ct) {
         if(state.Batches is null||options is null)return;

@@ -69,6 +69,7 @@ var cases=new (string,Func<Task>)[] {
     ("Service restart requires an administrator and idle equipment",ApplicationConfigurationChecks.RestartServiceRequiresIdle),
     ("Settings restart waits for prepared jobs and blocks new work",ApplicationConfigurationChecks.DeferredRestartPreservesActiveJob),
     ("Manual print generates a fresh QR and manual application requires its held label",ApplicatorCycleChecks.ManualPrintAndApply),
+    ("A timed-out request permits a separate manual cycle and cannot be revived by reset",ApplicatorCycleChecks.ManualAfterLineTimeout),
     ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),
     ("Full settings editor preserves typed presets, queues, profiles and binding edits",ApplicationConfigurationChecks.TypedEditor),
     ("PC status commits independently without replaying machine commands",PcStatusChecks.IndependentCommit),

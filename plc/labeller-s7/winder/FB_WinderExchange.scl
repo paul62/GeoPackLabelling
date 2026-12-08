@@ -1,7 +1,7 @@
 // Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.7
+VERSION : 4.8
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -81,6 +81,7 @@ BEGIN
    #Initializing := #FirstScan OR NOT #Started;
    IF #Initializing THEN
       #Started := TRUE;
+      #Code := USINT#0;
       IF #HMI_STS.RunEpoch > #EpochCounter THEN
          #EpochCounter := #HMI_STS.RunEpoch;
       END_IF;
@@ -187,6 +188,11 @@ BEGIN
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
    #NextStatus.Ready := #PcConnected AND NOT #LINE_IN.Fault;
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
+   // Complete is an acknowledgement pulse while a request is active.
+   IF (#Code = USINT#4) AND (#LINE_IN.Request OR #LINE_IN.ApplyRequest) THEN
+      #Code := USINT#0;
+   END_IF;
+
    #Before := #HMI_CMD.CommandRevision;
    IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
       #IncomingJob := #HMI_CMD.JobSequence;

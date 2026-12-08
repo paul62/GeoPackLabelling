@@ -194,6 +194,26 @@ class Checks(unittest.TestCase):
             self.assertTrue(p.get('CommandPulse'));self.assertEqual(p.get('Code'),code)
             p.scan();self.assertFalse(p.get('CommandPulse'))
             p.command(code,job=9);self.assertFalse(p.get('CommandPulse'))
+    def test_complete_does_not_stay_high_while_line_requests(self):
+        for source in LINE_FILES:
+            with self.subTest(source=source.name):
+                p=started(source).command(4,job=9)
+                self.assertTrue(p.get('CommandPulse'))
+                self.assertEqual(p.get('Code'),4)
+                p.scan()
+                self.assertTrue(p.status.Request)
+                self.assertFalse(p.get('CommandPulse'))
+                self.assertEqual(p.get('Code'),0)
+                self.assertEqual(p.get('LastCode'),4)
+                p.set('LINE_IN.RequestSequence',10)
+                p.scan()
+                self.assertEqual(p.get('Code'),0)
+                self.assertFalse(p.get('CommandPulse'))
+                p.set('HMI_CMD.RequestSequence',10)
+                p.command(4,job=10)
+                self.assertTrue(p.get('CommandPulse'))
+                self.assertEqual(p.get('Code'),4)
+
     def test_line_odd_revision_bad_token_and_old_epoch_do_not_pulse(self):
         for kwargs in [{'revision':3},{'token':0},{'epoch':99}]:
             p=started().command(4,job=9,**kwargs);self.assertFalse(p.get('CommandPulse'))

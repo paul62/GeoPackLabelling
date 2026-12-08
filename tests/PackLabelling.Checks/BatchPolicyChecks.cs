@@ -207,6 +207,7 @@ internal static class BatchPolicyChecks {
         public Task<ProductData> GetProductAsync(string code,CancellationToken ct)=>Task.FromResult(product);
         public async Task<UnitData> GetUnitAsync(UnitKind kind,string number,CancellationToken ct)=>(await inner.GetUnitAsync(kind,number,ct)) with{Product=product};
         public Task<UnitData?> ReadFrozenPalletAsync(string number,string code,CancellationToken ct)=>inner.ReadFrozenPalletAsync(number,code,ct);
+        public Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct)=>inner.ReadRequestAsync(key,ct);
         public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct)=>inner.AcceptRequestAsync(key,ct);
         public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>inner.TryStartRequestAsync(key,ct);
         public Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct)=>inner.SetRequestStageAsync(key,stage,ct);

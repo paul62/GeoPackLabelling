@@ -34,7 +34,7 @@ public sealed record PlcCpuStatus(PlcCpuMode Mode,DateTimeOffset? ReadUtc=null,s
 public sealed record PlcServiceIoView(string PlcId,bool ServiceModeActive,DiscreteSignal[] Inputs,DiscreteSignal[] Outputs);
 public sealed record RollRecoveryView(Guid JobId,string UnitNumber,string ProductCode,string? QrCode,string? Reason,DateTimeOffset PrintedUtc,MarkerId Marker=MarkerId.Roll,int Attempts=1);
 public sealed record MarkerView(MarkerId Id, string Title, string Side, string Phase, string Printer, string Applicator,
-    bool Busy, bool CanApply, string? Error,DeviceAvailabilityView? Availability=null,string? ManualTemplateFile=null,bool UseManualTemplate=false,bool CanChangeTemplate=false,bool ManualLabelReady=false);
+    bool Busy, bool CanApply, string? Error,DeviceAvailabilityView? Availability=null,string? ManualTemplateFile=null,bool UseManualTemplate=false,bool CanChangeTemplate=false,bool ManualLabelReady=false,bool? ManualCycleReady=null);
 public sealed record PlcFirmwareVersion(byte Major,byte Minor) {
     public static readonly PlcFirmwareVersion RequiredApplicator=new(4,12);
     public override string ToString()=>$"{Major}.{Minor}";

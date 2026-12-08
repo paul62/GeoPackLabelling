@@ -48,7 +48,7 @@ internal sealed class PrintedRollStore(string connectionString,string tableName)
     internal async Task<string[]> ReadBatchAsync(SqlConnection connection,PrintedRollBatch batch,CancellationToken ct) {
         using var select=new SqlCommand("SELECT QRCode FROM "+_table+" WHERE "+EknSql+
             "=@ekn AND TRY_CONVERT(int,BatchNumber)=@number AND "+BatchDateSql+
-            "=@date AND TRY_CONVERT(int,QREnabled)=1 AND NULLIF(TRIM(QRCode),'') IS NOT NULL",connection){CommandTimeout=15};
+            "=@date AND TRY_CONVERT(int,QREnabled)=1 AND NULLIF(LTRIM(RTRIM(QRCode)),'') IS NOT NULL",connection){CommandTimeout=15};
         BindBatch(select,batch);
         await using var reader=await select.ExecuteReaderAsync(ct);
         var rows=new List<string>();

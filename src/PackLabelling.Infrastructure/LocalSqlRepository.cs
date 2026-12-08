@@ -90,6 +90,12 @@ SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
             throw new ReferenceDataUnavailableException("Кэш "+description+" устарел или время ПК неверно. Обновите данные из MS SQL Server.");
     }
 
+    public async Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct) {
+        await using var connection=await OpenAsync(ct);
+        await using var query=Command(connection,"SELECT stage FROM marking.requests WHERE request_key=@key");
+        query.Parameters.AddWithValue("key",key);
+        return await query.ExecuteScalarAsync(ct) is int stage?new(key,(RequestStage)stage):null;
+    }
     public async Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);

@@ -9,7 +9,7 @@ public sealed partial class LocalSqlRepository {
     private const string PrintedRoll="marker=0 AND printed_utc IS NOT NULL";
     private const string ExportablePrintedRoll=PrintedRoll+
         " AND LOWER(JSON_VALUE(unit_json,'$.labelFields.QREnabled')) IN ('1','true')"+
-        " AND LEN(TRIM(JSON_VALUE(unit_json,N'$.labelFields.\"УникКод\"')))=27";
+        " AND LEN(LTRIM(RTRIM(JSON_VALUE(unit_json,N'$.labelFields.\"УникКод\"'))))=27";
     private const string ReplicationColumns="id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,"+
         "updated_utc,sent_utc,printed_utc,applied_utc,error,manual_applied";
 
@@ -33,7 +33,7 @@ public sealed partial class LocalSqlRepository {
     public async Task<ReplicatedPrintJob[]> ReadPrintedRollBatchAsync(PrintedRollBatch batch,CancellationToken ct) {
         await using var connection=await OpenAsync(ct);
         using var select=Command(connection,"SELECT "+ReplicationColumns+" FROM marking.print_jobs WHERE "+PrintedRoll+@"
- AND COALESCE(NULLIF(TRIM(JSON_VALUE(unit_json,'$.labelFields.ProductEKN')),''),
+ AND COALESCE(NULLIF(LTRIM(RTRIM(JSON_VALUE(unit_json,'$.labelFields.ProductEKN'))),''),
     JSON_VALUE(unit_json,'$.product.code')) COLLATE Latin1_General_100_BIN2=@ekn
  AND TRY_CONVERT(int,JSON_VALUE(unit_json,'$.product.batch'))=@batch
  AND TRY_CONVERT(date,JSON_VALUE(unit_json,'$.product.batchDate'),23)=@date

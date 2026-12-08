@@ -250,8 +250,11 @@ public sealed class RuntimeState {
             _plcs.Values.Any(plc=>MarkerFor(plc.Role)==marker)).ToArray();
         return active.Length>0&&active.All(marker=>EquipmentBlockReason(marker) is null);
     }
+    internal bool ApplicationRecoveryPending(MarkerId marker) {lock(_gate){
+        return _automaticHolds.GetValueOrDefault(marker)==RecoveryHold||_rollRecoveries.Any(r=>r.Marker==marker);
+    }}
     public void ResetCycleHold(MarkerId marker) {lock(_gate){
-        if(_rollRecoveries.Any(r=>r.Marker==marker)||_automaticHolds.GetValueOrDefault(marker)==RecoveryHold)return;
+        if(ApplicationRecoveryPending(marker))return;
         if(_automaticHolds.Remove(marker))_revision++;
     }}
     public void HoldForApplicationRecovery(MarkerId marker)=>HoldAutomatic(marker,RecoveryHold);
@@ -688,6 +691,8 @@ public sealed class RuntimeState {
         var alarm=_currentAlarms.GetValueOrDefault(marker.Id);
         return marker with {
             Applicator=applicator,
+            ManualCycleReady=!ApplicationRecoveryPending(marker.Id)&&_frames.GetValueOrDefault(id) is
+                {Fault:false,Cycle:ApplicatorStep.Idle,Ready:true},
             ManualLabelReady=marker.ManualLabelReady&&marker.CanApply&&_frames.GetValueOrDefault(id) is
                 {Fault:false,LabelReady:true,LabelPresent:true,Cycle:ApplicatorStep.AwaitingApply},
             Availability=AvailabilityView(NetworkDeviceKind.Printer,marker.Id.ToString()),

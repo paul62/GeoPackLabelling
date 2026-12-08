@@ -68,7 +68,7 @@ internal sealed partial class MarkerControl : RoundedCard {
         _notes.SetToolTip(_applicator,v?.Error??applicator);
         bool busy=serviceOnline&&(automatic||v?.Busy==true);
         _print.Enabled=!busy&&!sending;
-        _apply.Enabled=!busy&&markingEnabled&&manual&&plcRunning&&v?.CanApply!=true&&v?.Error is null;
+        _apply.Enabled=!busy&&markingEnabled&&manual&&plcRunning&&v?.CanApply!=true&&(v?.ManualCycleReady??(v?.Error is null));
         _automatic=serviceOnline&&automatic;
         _printActive=busy&&v?.Phase is "Подготовка" or "Печать" or "Ожидание этикетки" or "Повторная подготовка";
         _applyActive=busy&&v?.Phase is "Нанесение" or "Ход вперёд" or "Возврат";

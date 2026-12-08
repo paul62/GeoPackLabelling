@@ -161,6 +161,48 @@ internal static class ApplicatorCycleChecks {
             Check(line.Rejections==1&&app.Applications==0,"A late label revived a rejected line request.");
         }
     }
+    public static async Task ManualAfterLineTimeout() {
+        await using var f=new Fixture(includeLines:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        var app=f.Plcs[MarkerId.Roll];
+        line.ApplyRequest=true;
+        app.IssuePrintPermit=false;
+        f.Settings.ApplyTimeoutMs=250;
+        f.Settings.PrepareAckTimeoutMs=5000;
+        await f.Start();
+        f.State.SetProduct(await f.Repository.GetProductAsync("100241",default));
+        f.State.SetMarking(UnitKind.Pallet,false);
+        f.State.SetDatabase(true);
+        f.State.ResetCycleHold(MarkerId.Roll);
+        await Eventually(()=>line.Rejections>0&&!f.State.LineBusy(UnitKind.Roll));
+        Check(line.ApplyRequest&&app.Applications==0&&f.Printers[MarkerId.Roll].Calls==0,"Timeout did not leave the late line signal for the test.");
+        app.ClearLabel();
+        await Eventually(()=>f.State.Frame(MarkerId.Roll.ToString())?.Cycle==ApplicatorStep.Idle);
+
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
+        Task<UiReply> PrintAndApply()=>commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.PrintAndApply,MarkerId.Roll,ManualUnitNumber:"1112"),default);
+        var lineId=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine).Id;
+        line.ApplySequence=2;
+        await Eventually(()=>f.State.Frame(lineId)?.ApplyRequestSequence==2);
+        Check(!(await PrintAndApply()).Accepted,"A still pending apply request was ignored.");
+        line.ApplySequence=1;
+        await Eventually(()=>f.State.Frame(lineId)?.ApplyRequestSequence==1);
+
+        var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
+        Check(reset.Accepted,reset.Message);
+        app.IssuePrintPermit=true;
+        line.ProductCode="654321";
+        await Task.Delay(250);
+        Check(!f.State.LineBusy(UnitKind.Roll)&&f.Printers[MarkerId.Roll].Calls==0,"Reset revived a rejected request.");
+        Check(f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).ManualCycleReady==true,"An idle applicator was unavailable for manual operation.");
+        var manual=await PrintAndApply();
+        Check(manual.Accepted,manual.Message);
+        await Eventually(()=>f.Repository.Jobs.Any(j=>j.Unit.Number=="001112"&&j.Stage==JobStage.Applied));
+        Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1&&line.Completions==0&&
+            f.Repository.Jobs.Single(j=>j.Stage==JobStage.Applied).Unit.Product.Code=="100241",
+            "The manual cycle used the stale request, the line's EKN or completed the old line cycle.");
+    }
+
     public static async Task ChangedUnit() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);
