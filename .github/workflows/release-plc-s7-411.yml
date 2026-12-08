@@ -1,0 +1,41 @@
+name: PackLabelling PLC S7 v4.11
+on:
+  push:
+    branches: [plc/applicator-s7-4.11]
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the PLC sources and archive
+        run: |
+          python3 -B plc/labeller-s7/build_package.py --archive artifacts
+          git diff --exit-code
+          python3 -B -m unittest discover -s plc/labeller-s7/checks -p 'check_*.py'
+          cd artifacts
+          unzip -t PackLabelling-PLC-S7-v4.11-SCL.zip
+          sha256sum PackLabelling-PLC-S7-v4.11-SCL.zip > PackLabelling-PLC-S7-v4.11-SCL.zip.sha256
+      - name: Publish the SCL archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=plc-s7-v4.11
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            test "$draft" = true
+            gh release edit "$tag" --target "$GITHUB_SHA" --latest=false
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --latest=false \
+              --title 'PackLabelling PLC S7 v4.11 — запись DB вне FB' \
+              --notes 'Обновите FB аппликатора вместе с примером вызова. Контракт S7 версии 4 и адреса DB сохранены. Автоматические проверки SCL прошли. Компиляция и загрузка в TIA не выполнялись.'
+          fi
+          gh release upload "$tag" artifacts/* --clobber
+          gh release download "$tag" --dir verified
+          (cd verified && sha256sum --check PackLabelling-PLC-S7-v4.11-SCL.zip.sha256)
+          gh release edit "$tag" --draft=false --latest=false
