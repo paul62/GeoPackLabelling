@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace PackLabelling.WinForms;
 
-internal enum StatusGlyph { Service, Mode, LocalDatabase, RemoteDatabase }
+internal enum StatusGlyph { Service, Mode, LocalDatabase, RemoteDatabase, Synchronization }
 internal sealed class StatusIndicator:Control {
     private StatusGlyph _glyph;
     private readonly ToolTip _hint=new();
@@ -28,7 +28,8 @@ internal sealed class StatusIndicator:Control {
                 StatusGlyph.Service => "Служба",
                 StatusGlyph.Mode => "Режим",
                 StatusGlyph.LocalDatabase => "Локальная база",
-                _ => "1С база"
+                StatusGlyph.Synchronization => "Синхронизация",
+                _ => "БД ERP"
             };
             Invalidate();
         }
@@ -51,6 +52,11 @@ internal sealed class StatusIndicator:Control {
             g.FillEllipse(fill,x+4,y+15,4,4);g.DrawLine(pen,x+12,y+17,x+20,y+17);
         } else if(_glyph==StatusGlyph.Mode) {
             g.DrawEllipse(pen,x,y,24,24);g.FillPolygon(fill,[new Point(x+9,y+6),new Point(x+19,y+12),new Point(x+9,y+18)]);
+        } else if(_glyph==StatusGlyph.Synchronization) {
+            g.DrawArc(pen,x+3,y+3,18,18,205,130);
+            g.DrawArc(pen,x+3,y+3,18,18,25,130);
+            g.FillPolygon(fill,[new Point(x+21,y+8),new Point(x+15,y+7),new Point(x+20,y+2)]);
+            g.FillPolygon(fill,[new Point(x+3,y+16),new Point(x+9,y+17),new Point(x+4,y+22)]);
         } else {
             g.DrawEllipse(pen,x,y,24,8);g.DrawLine(pen,x,y+4,x,y+20);g.DrawLine(pen,x+24,y+4,x+24,y+20);
             g.DrawArc(pen,x,y+16,24,8,0,180);

@@ -65,7 +65,7 @@ internal static class SharedDataProfileChecks {
         try {
             Directory.CreateDirectory(Path.Combine(templates,"Roll"));
             Directory.CreateDirectory(Path.Combine(templates,"Pallet"));
-            foreach(var path in new[]{"Roll/A.mxl","Roll/B.mxl","Pallet/A.mxl"})
+            foreach(var path in new[]{"Roll/A.mxl","Roll/B.mxl","Pallet/УЛ_A.mxl"})
                 await File.WriteAllBytesAsync(Path.Combine(templates,path),LabelChecks.Source());
             var data=MxlDataProfile.Read(JsonSerializer.Serialize(LabelChecks.Profile(203,"WindowsDriver")));
             data.JobBindings["Номенклатура"]="RollName";
@@ -80,12 +80,12 @@ internal static class SharedDataProfileChecks {
                 new(){Id=MarkerId.PalletSide1,Transport="WindowsDriver",WindowsDpi=203}
             ]};
             var choices=new ArticleTemplateCatalog(options,root).List(default);
-            Check(choices.Roll.SequenceEqual(new[]{"Roll/A.mxl","Roll/B.mxl"})&&choices.Pallet.SequenceEqual(new[]{"Pallet/A.mxl"}),
+            Check(choices.Roll.SequenceEqual(new[]{"Roll/A.mxl","Roll/B.mxl"})&&choices.Pallet.SequenceEqual(new[]{"Pallet/УЛ_A.mxl"}),
                 "The article selector mixed roll and pallet templates.");
             var fields=LabelChecks.Values();
             fields["RollName"]="ROLL PRINT";
             fields["PalletName"]="PALLET PRINT";
-            fields["PalletLabelTemplate"]="A";
+            fields["PalletLabelTemplate"]="Legacy";
             var product=new ProductData("100241",fields["Номенклатура"],fields["НомерПартии"],new(2026,10,16));
             var renderer=new MxlPrintRenderer(options,root);
             async Task<byte[]> Print(MarkerId marker,string template) {
@@ -97,7 +97,7 @@ internal static class SharedDataProfileChecks {
             }
             var rollA=await Print(MarkerId.Roll,"A");
             var rollB=await Print(MarkerId.Roll,"B.mxl");
-            var pallet=await Print(MarkerId.PalletSide1,"missing-roll");
+            var pallet=await Print(MarkerId.PalletSide1,"A");
             Check(rollA.AsSpan().SequenceEqual(rollB),"Different roll templates did not use the same roll bindings.");
             Check(!rollA.AsSpan().SequenceEqual(pallet),"The pallet must use its own ERP template and bindings.");
         } finally {Directory.Delete(root,true);}

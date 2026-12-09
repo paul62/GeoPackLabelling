@@ -15,6 +15,7 @@ partial class AdministratorSettingsPanel
         _title = new Label();
         _message = new Label();
         _databaseStatus = new Label();
+        _synchronizationStatus = new Label();
         _save = new RoundedButton();
         _reload = new RoundedButton();
         _add = new RoundedButton();
@@ -73,6 +74,13 @@ partial class AdministratorSettingsPanel
         _databaseStatus.Size = new Size(1288, 48);
         _databaseStatus.Name = "databaseStatus";
         _databaseStatus.Visible = false;
+        _synchronizationStatus.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _synchronizationStatus.AutoEllipsis = true;
+        _synchronizationStatus.TextAlign = ContentAlignment.MiddleLeft;
+        _synchronizationStatus.Location = new Point(16, 48);
+        _synchronizationStatus.Size = new Size(1288, 36);
+        _synchronizationStatus.Name = "synchronizationStatus";
+        _synchronizationStatus.Visible = false;
         _editSettings.Text = "Редактировать";
         _editSettings.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _editSettings.ForeColor = Color.White;
@@ -187,6 +195,7 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_fieldHost);
         this.Controls.Add(_message);
         this.Controls.Add(_databaseStatus);
+        this.Controls.Add(_synchronizationStatus);
         this.Controls.Add(_save);
         this.Controls.Add(_reload);
         this.Controls.Add(_key);
@@ -212,6 +221,7 @@ partial class AdministratorSettingsPanel
     private Label _title;
     private Label _message;
     private Label _databaseStatus;
+    private Label _synchronizationStatus;
     private RoundedButton _save;
     private RoundedButton _reload;
     private RoundedButton _add;

@@ -52,6 +52,12 @@ internal sealed partial class LayoutsPage : UserControl {
         await ShowPairAsync();
     }
 
+    internal void CheckLayout() {
+        LayoutAudit.Check(_layout);
+        _roll.CheckLayout();
+        _pallet.CheckLayout();
+    }
+
     private async Task ShowPairAsync() {
         if(_loading||IsDisposed||_articles.SelectedItem is not ArticleChoice {Ekn:{} ekn}||ekn==_shownEkn)return;
         if((_roll.Dirty||_pallet.Dirty)&&MessageBox.Show(this,"Отменить несохранённые привязки?","Смена артикула",

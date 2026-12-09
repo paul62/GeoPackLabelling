@@ -123,6 +123,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         if(!Visible)return;
         UpdateSectionActions();
         if(!Administrator)RenderDatabaseStatus();
+        else RenderSynchronizationStatus();
         RefreshDerivedQr();
         RefreshDatabaseStatus();
     }
@@ -159,10 +160,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         bool local=_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
         bool shown=local||_sectionTabs.SelectedTab?.Text=="БД ERP";
         UpdateSectionActions();
-        if(_databaseStatus.Visible!=shown) {
+        bool showSync=shown&&!local;
+        if(_databaseStatus.Visible!=shown||_synchronizationStatus.Visible!=showSync) {
             _databaseStatus.Visible=shown;
+            _synchronizationStatus.Visible=showSync;
             PerformLayout();
         }
+        RenderSynchronizationStatus();
         if(!shown)return;
         var check=local?_databaseChecks?.Local:_databaseChecks?.Remote;
         if(!Administrator) {
@@ -374,16 +378,29 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     }
     private void UpdateSectionActions() {
         _editSettings.Visible=!Administrator;
-        _sqlEditor.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="Локальная SQL-база";
+        string? section=_sectionTabs.SelectedTab?.Text;
+        _sqlEditor.Visible=Administrator&&section is ("Локальная SQL-база" or "БД ERP");
         _sqlEditor.Enabled=!_busy&&_loaded is not null;
-        _reconcileRolls.Visible=Administrator&&_sectionTabs.SelectedTab?.Text=="БД ERP";
+        _reconcileRolls.Visible=Administrator&&section=="БД ERP";
         _reconcileRolls.Enabled=_online&&!_busy&&!_reconciling;
     }
+    private void RenderSynchronizationStatus() {
+        if(!_synchronizationStatus.Visible)return;
+        var sync=SynchronizationDisplay.For(_online?_snapshot()?.Databases:null);
+        _synchronizationStatus.ForeColor=sync.Color;
+        if(_synchronizationStatus.Text!=sync.Text) {
+            _synchronizationStatus.Text=sync.Text;
+            _databaseStatusTip.SetToolTip(_synchronizationStatus,sync.Text);
+        }
+    }
+
     private void OpenSqlEditor() {
         if(!Administrator||_busy||_loaded is null)return;
         try {
             using var editor=new LocalSqlEditorForm();
-            editor.Connect(_loaded.LocalDatabase.Build());
+            bool remote=_sectionTabs.SelectedTab?.Text=="БД ERP";
+            var settings=remote?_loaded.RemoteDatabase:_loaded.LocalDatabase;
+            editor.Connect(settings.Build(),remote?"БД ERP":"Локальная SQL-база");
             editor.ShowDialog(this);
             _nextDatabaseCheck=0;
             RefreshDatabaseStatus();
@@ -560,6 +577,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.SetBounds(_sectionTabs, 16,tabsTop,Math.Max(1,w-32),tabHeight);
         int fieldsTop=12;
         if(_databaseStatus.Visible){_responsiveLayout.SetBounds(_databaseStatus,16,8,Math.Max(1,w-32),40);fieldsTop=56;}
+        if(_synchronizationStatus.Visible) {
+            _responsiveLayout.SetBounds(_synchronizationStatus,16,48,Math.Max(1,w-32),36);
+            fieldsTop=92;
+        }
         int row=tabsTop-156;
         bool keyVisible=_key.Visible||_fixedKey.Visible;
         int fieldsBottom=keyVisible?row-8:tabsTop-106;
@@ -568,12 +589,13 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
         _responsiveLayout.SetBounds(_message,16,tabsTop-104,Math.Max(1,w-32),38);
         const int gap=8,buttonHeight=56;
-        int buttonWidth=Math.Clamp((w-32-4*gap)/5,1,228);
-        int bottomRow=tabsTop-64;
-        foreach(var button in new[]{_editSettings,_sqlEditor,_reconcileRolls})
-            _responsiveLayout.SetBounds(button,16,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_add,16+buttonWidth+gap,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_remove,16+2*(buttonWidth+gap),bottomRow,buttonWidth,buttonHeight);
+        int buttonWidth=Math.Clamp((w-32-5*gap)/6,1,228);
+        int bottomRow=tabsTop-64,step=buttonWidth+gap;
+        _responsiveLayout.SetBounds(_editSettings,16,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_sqlEditor,16,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_reconcileRolls,16+step,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_add,16+2*step,bottomRow,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_remove,16+3*step,bottomRow,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_reload,w-16-2*buttonWidth-gap,bottomRow,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_save,w-16-buttonWidth,bottomRow,buttonWidth,buttonHeight);
     }
@@ -600,8 +622,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
                 throw new InvalidOperationException("The local database status is missing or overlaps the settings.");
             SelectSection("БД ERP");
             if(!_databaseStatus.Text.StartsWith("Error — ",StringComparison.Ordinal)||
-                _databaseStatus.Bottom>_fieldHost.Top)
-                throw new InvalidOperationException("The remote database error is missing or overlaps the settings.");
+                _databaseStatus.Bottom>_synchronizationStatus.Top||_synchronizationStatus.Bottom>_fieldHost.Top||
+                !_synchronizationStatus.Visible||!_sqlEditor.Visible||_sqlEditor.Bounds.IntersectsWith(_reconcileRolls.Bounds))
+                throw new InvalidOperationException("Remote SQL status, synchronization and editor controls are missing or overlap.");
         } finally {SelectSection(selected);}
     }
     internal void CheckLayout() {

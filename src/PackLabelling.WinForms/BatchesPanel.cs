@@ -28,7 +28,7 @@ internal sealed partial class BatchesPanel : UserControl {
         _previous.Click+=async(_,_)=>await LoadAsync(Math.Max(0,_offset-PageSize));
         _next.Click+=async(_,_)=>await LoadAsync(_offset+PageSize);
         _refresh.Click+=async(_,_)=>await Task.WhenAll(RefreshAsync(),RefreshErpAsync());
-        _add.Click+=(_,_)=>AddBatch();
+        _add.Click+=async(_,_)=>await AddBatchAsync();
         _delete.Click+=async(_,_)=>await DeleteBatchAsync();
         _checkBatch.Click+=async(_,_)=>{if(BatchCheckRequested is {} check)await check();};
         _chooseErp.Click+=async(_,_)=>await SelectAsync(CurrentErpRow,true);
@@ -133,11 +133,15 @@ internal sealed partial class BatchesPanel : UserControl {
         } finally {_readingErp=false;if(!IsDisposed)UpdateSelectionActions();}
     }
 
-    private void AddBatch() {
+    private async Task AddBatchAsync() {
         string? selectedEkn = Convert.ToString(_grid.CurrentRow?.Cells[0].Value);
         using var form = new AddBatchForm(_client, _stop, _currentErpBatch, selectedEkn);
-        if (form.ShowDialog(this) == DialogResult.OK)
-            _ = RefreshAsync();
+        if(form.ShowDialog(this)!=DialogResult.OK)return;
+        await LoadAsync(0,form.Registration?.Id);
+        if(form.Registration is {Created:false}) {
+            _status.ForeColor=Theme.Ink;
+            _status.Text="Партия уже существует.";
+        }
     }
     private async Task DeleteBatchAsync() {
         if(!_delete.Enabled||SelectedLocalRow is not {Id:>0} row)return;
@@ -155,16 +159,16 @@ internal sealed partial class BatchesPanel : UserControl {
     }
 
     internal Task RefreshAsync()=>LoadAsync(_offset);
-    private async Task LoadAsync(int offset) {
+    private async Task LoadAsync(int offset,long? focusId=null) {
         if(_loading||_stop.IsCancellationRequested||IsDisposed)return;
         _loading=true;
         _previous.Enabled=_next.Enabled=_refresh.Enabled=false;
         UpdateSelectionActions();
         try {
-            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalBatches,Offset:offset,PageSize:PageSize),_stop);
+            var reply=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ListLocalBatches,Offset:offset,PageSize:PageSize,BatchId:focusId),_stop);
             if(IsDisposed||_stop.IsCancellationRequested)return;
             if(!reply.Accepted||reply.Batches is not {} page)throw new InvalidDataException(reply.Message);
-            long? selected=SelectedLocalRow?.Id;
+            long? selected=focusId??SelectedLocalRow?.Id;
             _offset=page.Offset;
             _grid.Rows.Clear();
             foreach(var row in page.Rows) {

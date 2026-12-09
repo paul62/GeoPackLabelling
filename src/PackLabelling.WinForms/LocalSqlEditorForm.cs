@@ -19,11 +19,11 @@ internal sealed partial class LocalSqlEditorForm : Form
         FormClosing+=(_,_)=>_running?.Cancel();
     }
 
-    internal void Connect(string connectionString)
+    internal void Connect(string connectionString,string databaseLabel)
     {
         WindowsRegistrySettings.RequireAdministrator();
         _settings=new(connectionString){ConnectTimeout=5,PersistSecurityInfo=false};
-        Text="Редактор SQL · "+_settings.InitialCatalog;
+        Text=$"Редактор SQL · {databaseLabel} · {_settings.InitialCatalog}";
         UpdateActions();
     }
 

@@ -41,16 +41,16 @@ internal static class ErpArticleColumns {
     internal static readonly (string Name,string Type,int Length)[] Local=All.Where(c=>c.Name is not ("BatchNumber" or "BatchDate")).ToArray();
     internal static string LocalList=>string.Join(",",Local.Select(c=>"["+c.Name+"]"));
     internal static async Task<string> ProjectionAsync(SqlConnection connection,string table,CancellationToken ct,bool includeBatchTimestamp=false,
-        string rollTemplateColumn="LabelTemplate",string palletTemplateColumn="PalletLabelTemplate") {
+        string rollTemplateColumn="LabelTemplate") {
         using var metadata=new SqlCommand("SELECT name,TYPE_NAME(system_type_id) FROM sys.columns WHERE object_id=OBJECT_ID(@table)",connection){CommandTimeout=2};
         metadata.Parameters.AddWithValue("@table",table);
         var types=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         await using var reader=await metadata.ExecuteReaderAsync(ct);
         while(await reader.ReadAsync(ct))types[reader.GetString(0)]=reader.GetString(1);
         string Project(string name,string type,int length) {
-            string source=name switch {"LabelTemplate"=>rollTemplateColumn,"PalletLabelTemplate"=>palletTemplateColumn,_=>name};
-            bool optional=name is "QRErrorCorrection" or "ProductCode"||name=="PalletLabelTemplate"&&source==name;
-            return optional&&!types.ContainsKey(source)
+            string source=name=="LabelTemplate"?rollTemplateColumn:name;
+            bool optional=name is "QRErrorCorrection" or "ProductCode";
+            return name=="PalletLabelTemplate"||optional&&!types.ContainsKey(source)
                 ?$"CAST(NULL AS {type}({length})) AS [{name}]"
                 :$"[{source.Replace("]","]]")}] AS [{name}]";
         }

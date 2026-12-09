@@ -17,15 +17,6 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
             Path.GetFullPath(Path.Combine(shared,Environment.ExpandEnvironmentVariables(configured.Trim())));
     }
 
-    internal static string? ErpTemplate(EquipmentOptions options,MarkerId marker,string? roll,string? pallet,string shared) {
-        if(marker==MarkerId.Roll)return roll;
-        if(!string.IsNullOrWhiteSpace(roll)&&ScopedFile(options,shared,marker,roll) is not null)return roll;
-        if(!string.IsNullOrWhiteSpace(pallet))return pallet;
-        if(string.IsNullOrWhiteSpace(roll))return null;
-        if(options.ErpArticles.Templates.TryGetValue(roll,out var mapping)&&!string.IsNullOrWhiteSpace(mapping.PalletMxl))return roll;
-        return roll.StartsWith("УЛ_",StringComparison.OrdinalIgnoreCase)?roll:"УЛ_"+roll;
-    }
-
     public ArticleTemplateChoices List(CancellationToken ct) {
         string directory=TemplateStorage.Resolve(options,root);
         return new(ListFor(MarkerId.Roll),ListFor(MarkerId.PalletSide1),
@@ -91,26 +82,27 @@ public sealed class ArticleTemplateCatalog(EquipmentOptions options,string root)
         if(string.IsNullOrWhiteSpace(erp))return(marker.TemplateFile,marker.MxlProfileFile);
         if(directory is not null&&ScopedFile(options,directory,marker.Id,erp) is {} scopedFile)
             return Resolve(options,marker,null,scopedFile);
-        if(!options.ErpArticles.Templates.TryGetValue(erp,out var mapped)) {
-            if(directory is not null&&!string.IsNullOrWhiteSpace(erp)) {
-                string key=MxlDataProfiles.TemplateKey(erp.EndsWith(".mxl",StringComparison.OrdinalIgnoreCase)?erp:erp+".mxl");
-                if(!key.Contains('/')) {
-                    string scoped=Folder(marker.Id)+"/"+key;
-                    if(File.Exists(InsideShared(options,directory,scoped)))return Resolve(options,marker,null,scoped);
-                }
-                bool wrongFolder=IsFor(key,roll?MarkerId.PalletSide1:MarkerId.Roll);
-                if(!wrongFolder&&File.Exists(Path.Combine(directory,key)))return Resolve(options,marker,null,key);
-            }
-            throw new InvalidDataException("Нет макета 1С: "+erp);
+        bool legacyCatalog=string.IsNullOrWhiteSpace(roll?options.RollTemplatesDirectory:options.PalletTemplatesDirectory);
+        if(legacyCatalog&&options.ErpArticles.Templates.TryGetValue(erp,out var mapped)) {
+            var assignment=roll?(mapped.RollMxl,mapped.RollProfile):(mapped.PalletMxl,mapped.PalletProfile);
+            if(!string.IsNullOrWhiteSpace(assignment.Item1))return assignment;
         }
-        return roll?(mapped.RollMxl,mapped.RollProfile):(mapped.PalletMxl,mapped.PalletProfile);
+        if(roll&&legacyCatalog&&directory is not null) {
+            string key=MxlDataProfiles.TemplateKey(erp.EndsWith(".mxl",StringComparison.OrdinalIgnoreCase)?erp:erp+".mxl");
+            if(!IsFor(key,MarkerId.PalletSide1)&&File.Exists(InsideShared(options,directory,key)))
+                return Resolve(options,marker,null,key);
+        }
+        throw new InvalidDataException("Нет макета "+(roll?"рулона: "+erp:"поддона: "+PalletName(erp)));
     }
+
+    private static string PalletName(string name) =>
+        name.StartsWith("УЛ_",StringComparison.OrdinalIgnoreCase)?name:"УЛ_"+name;
 
     private static string? ScopedFile(EquipmentOptions options,string shared,MarkerId marker,string name) {
         if(string.IsNullOrWhiteSpace(name)||name.IndexOfAny(['\\','/',':'])>=0)return null;
         string file=name.Trim();
         if(!file.EndsWith(".mxl",StringComparison.OrdinalIgnoreCase))file+=".mxl";
-        if(marker!=MarkerId.Roll&&!file.StartsWith("УЛ_",StringComparison.OrdinalIgnoreCase))file="УЛ_"+file;
+        if(marker!=MarkerId.Roll)file=PalletName(file);
         string key=Folder(marker)+"/"+file;
         return File.Exists(InsideShared(options,shared,key))?key:null;
     }

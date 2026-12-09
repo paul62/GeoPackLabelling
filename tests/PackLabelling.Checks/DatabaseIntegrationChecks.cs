@@ -207,7 +207,9 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 var article=ArticleChecks.Example("DEL001");
                 var date=new DateOnly(2026,10,16);
                 await local.StoreArticleAsync(article,default);
-                await local.AddBatchAsync(article.Code,43,date,null,default);
+                var created=await local.AddBatchAsync(article.Code,43,date,null,default);
+                var repeated=await local.AddBatchAsync(article.Code,43,date,null,default);
+                Check(created.Created&&!repeated.Created&&repeated.Id==created.Id,"An identical batch did not return its existing identity.");
                 await local.AddBatchAsync(article.Code,44,date,null,default);
                 var batches=(await local.ListBatchesAsync(0,200,default)).Rows.Where(row=>row.ProductEkn==article.Code).ToArray();
                 var empty=batches.Single(row=>row.BatchNumber==43);

@@ -29,8 +29,8 @@ public interface ILocalArticleCatalog {
 }
 public interface ILocalBatchCatalog {
     Task<PrintHistoryRow[]> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct);
-    Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct);
-    Task AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct);
+    Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct,long? focusId=null);
+    Task<BatchRegistration> AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct);
     Task<bool> DeleteEmptyBatchAsync(long id,CancellationToken ct);
 }
 public interface IArticleStore {
@@ -45,7 +45,6 @@ public sealed class ErpArticleOptions {
     public bool Enabled {get;set;}
     public string TableName {get;set;}="dbo.BF_LabelData";
     public string RollTemplateColumn {get;set;}="LabelTemplate";
-    public string PalletTemplateColumn {get;set;}="PalletLabelTemplate";
     public string QrPattern {get;set;}="";
     public OfflineQrOptions OfflineQr {get;set;}=new();
     public Dictionary<string,string> UnitBindings {get;set;}=[];
@@ -77,15 +76,15 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         var article=await current.ReadCurrentArticleAsync(ct);
         return article?.Product(requireBatch:false);
     }
-    public async Task AddLocalBatchAsync(string ekn,int number,DateOnly date,CancellationToken ct) {
+    public async Task<BatchRegistration> AddLocalBatchAsync(string ekn,int number,DateOnly date,CancellationToken ct) {
         RequireEkn(ekn);
         if(number<1||date==DateOnly.MinValue)throw new ArgumentException("Укажите номер и дату партии.");
         if(local is not ILocalBatchCatalog batches)throw new InvalidOperationException("Таблица партий недоступна.");
         try {
-            await batches.AddBatchAsync(ekn,number,date,null,ct);
+            return await batches.AddBatchAsync(ekn,number,date,null,ct);
         } catch(KeyNotFoundException) when(options.ErpArticles.Enabled) {
             var article=await remote.ReadArticleAsync(ekn,ct)??throw new KeyNotFoundException("Артикул с EKN "+ekn+" не найден.");
-            await batches.AddBatchAsync(ekn,number,date,article,ct);
+            return await batches.AddBatchAsync(ekn,number,date,article,ct);
         }
     }
     // Batch changes always query ERP. Reading a candidate never changes the selected article.

@@ -6,6 +6,8 @@ namespace PackLabelling.WinForms;
 internal sealed partial class AddBatchForm : Form
 {
 
+    internal BatchRegistration? Registration {get;private set;}
+
     public AddBatchForm() => InitializeComponent();
 
     internal AddBatchForm(EquipmentClient client, CancellationToken stop, ProductData? current, string? selectedEkn) : this()
@@ -35,6 +37,7 @@ internal sealed partial class AddBatchForm : Form
                     BatchNumber:_number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:DateOnly.FromDateTime(_date.Value)),stop);
                 if(IsDisposed)return;
                 if(!reply.Accepted)throw new InvalidDataException(reply.Message);
+                Registration=reply.RegisteredBatch;
                 DialogResult=DialogResult.OK;
             } catch(OperationCanceledException) when(stop.IsCancellationRequested){}
               catch(Exception ex){if(!IsDisposed){_status.ForeColor=Theme.Red;_status.Text=ex.Message;}}

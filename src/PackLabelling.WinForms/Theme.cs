@@ -53,14 +53,18 @@ internal sealed class RoundedButton : Button {
         _activityColor=color;Invalidate();
     }
     public RoundedButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}
-    protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Theme.Round(this);}
+    protected override void OnEnabledChanged(EventArgs e){base.OnEnabledChanged(e);Invalidate();}
     protected override void OnMouseEnter(EventArgs e){_hover=true;Invalidate();base.OnMouseEnter(e);}
     protected override void OnMouseLeave(EventArgs e){_hover=false;Invalidate();base.OnMouseLeave(e);}
-    protected override void OnPaintBackground(PaintEventArgs e)=>e.Graphics.Clear(Parent?.BackColor??Theme.Canvas);
+    protected override void OnPaintBackground(PaintEventArgs e) {
+        using var background=new SolidBrush(Parent?.BackColor??Theme.Canvas);
+        e.Graphics.FillRectangle(background,ClientRectangle);
+    }
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Theme.Outline(new(0,0,Width-1,Height-1));
-        using var fill=new SolidBrush(_activityColor??(!Enabled?Theme.Edge:_hover?Theme.ButtonHover:BackColor));
+        Color hover=FlatAppearance.MouseOverBackColor.IsEmpty?Theme.ButtonHover:FlatAppearance.MouseOverBackColor;
+        using var fill=new SolidBrush(_activityColor??(!Enabled?Theme.Edge:_hover?hover:BackColor));
         using var edge=new Pen(Theme.Edge);e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(edge,path);
         TextRenderer.DrawText(e.Graphics,Text,Font,Rectangle.Inflate(ClientRectangle,-4,-2),Enabled||_activityColor.HasValue?ForeColor:Color.FromArgb(105,105,105),
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|(Text.Contains('\n')?TextFormatFlags.WordBreak:TextFormatFlags.SingleLine));

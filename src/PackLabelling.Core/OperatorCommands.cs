@@ -58,7 +58,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
     private async Task<UiReply> ListBatchesAsync(UiRequest request,CancellationToken ct) {
         try {
             if(catalog is not ILocalBatchCatalog batches)throw new InvalidOperationException("Таблица партий недоступна.");
-            var page=await batches.ListBatchesAsync(request.Offset,request.PageSize,ct);
+            var page=await batches.ListBatchesAsync(request.Offset,request.PageSize,ct,request.BatchId);
             return new(request.Id,true,"",state.Snapshot(),Batches:page);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
@@ -74,8 +74,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             if(repository is not ArticleProductionRepository articles)throw new InvalidOperationException("Таблица партий недоступна.");
             if(!int.TryParse(request.BatchNumber,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int number)||
                 request.BatchDate is not {} date)throw new ArgumentException("Укажите номер и дату партии.");
-            await articles.AddLocalBatchAsync(request.ProductEkn?.Trim()??"",number,date,ct);
-            return new(request.Id,true,"Партия добавлена.",state.Snapshot());
+            var registration=await articles.AddLocalBatchAsync(request.ProductEkn?.Trim()??"",number,date,ct);
+            return new(request.Id,true,registration.Created?"Партия добавлена.":"Партия уже существует.",state.Snapshot(),RegisteredBatch:registration);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ReadWindowsPrintersAsync(UiRequest request,CancellationToken ct) {

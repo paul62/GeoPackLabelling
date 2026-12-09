@@ -73,11 +73,10 @@ internal sealed class FormDemoData {
                         return new(request.Id,true,"Тестовые данные формы",SnapshotCore(),Articles:new(_articles.Count,request.Offset,ArticleColumns,_articles.Skip(request.Offset).Take(request.PageSize).ToArray()));
                     case CommandKind.ListLocalBatches:
                         if(request.Offset<0||request.PageSize is <1 or >200)throw new ArgumentException("Некорректный диапазон.");
-                        return new(request.Id,true,"",SnapshotCore(),Batches:new(_articles.Count+_addedBatches.Count,request.Offset,
-                            _addedBatches.Concat(_articles.Select((article,index)=>{
-                                var product=ProductFor(article);
-                                return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,index==0,index+1);
-                            })).Skip(request.Offset).Take(request.PageSize).ToArray()));
+                        var batches=DemoBatches().ToArray();
+                        int focus=Array.FindIndex(batches,row=>row.Id==request.BatchId);
+                        int offset=focus<0?request.Offset:focus/request.PageSize*request.PageSize;
+                        return new(request.Id,true,"",SnapshotCore(),Batches:new(batches.Length,offset,batches.Skip(offset).Take(request.PageSize).ToArray()));
                     case CommandKind.ListBatchProducts:
                         var products=request.BatchId==1?_history.Where(row=>row.Stage==JobStage.Applied):Enumerable.Empty<PrintHistoryRow>();
                         return new(request.Id,true,"",SnapshotCore(),BatchProducts:products.Skip(request.Offset).Take(request.PageSize+1).ToArray());
@@ -89,9 +88,13 @@ internal sealed class FormDemoData {
                         if(!int.TryParse(request.BatchNumber,out var batchNumber)||batchNumber<1||request.BatchDate is not {} batchDate||
                             !_articles.Any(article=>Field(article,"ProductEKN")==request.ProductEkn))
                             throw new ArgumentException("Укажите артикул, номер и дату партии.");
-                        var added=new BatchTableRow(request.ProductEkn,request.ProductEkn!,batchNumber,batchDate,false);
-                        if(!_addedBatches.Contains(added))_addedBatches.Insert(0,added);
-                        return new(request.Id,true,"Партия добавлена.",SnapshotCore());
+                        var existing=DemoBatches().FirstOrDefault(row=>row.ProductEkn==request.ProductEkn&&
+                            row.BatchNumber==batchNumber&&row.BatchDate==batchDate);
+                        if(existing is not null)
+                            return new(request.Id,true,"Партия уже существует.",SnapshotCore(),RegisteredBatch:new(existing.Id,false));
+                        var added=new BatchTableRow(request.ProductEkn,request.ProductEkn!,batchNumber,batchDate,false,1000+_addedBatches.Count);
+                        _addedBatches.Insert(0,added);
+                        return new(request.Id,true,"Партия добавлена.",SnapshotCore(),RegisteredBatch:new(added.Id,true));
                     case CommandKind.ListArticleTemplates:
                         return new(request.Id,true,"",SnapshotCore(),ArticleTemplates:new(["Roll/roll.mxl"],["Pallet/pallet.mxl"]));
                     case CommandKind.ReadArticleForEdit:
@@ -186,6 +189,11 @@ internal sealed class FormDemoData {
             } catch(Exception ex){return new(request.Id,false,ex.Message,SnapshotCore());}
         }
     }
+    private IEnumerable<BatchTableRow> DemoBatches()=>_addedBatches.Concat(_articles.Select((article,index)=>{
+        var product=ProductFor(article);
+        return new BatchTableRow(Field(article,"ProductEKN"),product.Code,int.Parse(product.Batch),product.BatchDate,index==0,index+1);
+    }));
+
     private UiReply Reply(UiRequest request)=>new(request.Id,true,"Тест формы: команда имитирована",SnapshotCore());
     private EquipmentSettingsView SettingsView()=>new(_settingsRevision,_settings,_settings.LineNumber,false,!_rollEnabled&&!PalletEnabled&&!_markers.Any(m=>m.CanApply),
         "ТЕСТ ФОРМЫ: адреса и номер хранятся только в памяти до закрытия. SQL и оборудование не используются.",DateTimeOffset.UtcNow);

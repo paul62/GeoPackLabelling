@@ -15,12 +15,20 @@ public sealed partial class LocalSqlRepository : IArticleBatchStore, ILocalBatch
         await using var c=await OpenAsync(ct);
         return await ReadArticleRowAsync(c,null,"JOIN marking.batches b ON ("+ArticleBatchLink+")","b.is_active=1",null,false,false,ct);
     }
-    public async Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct) {
+    public async Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct,long? focusId=null) {
         if(offset<0||pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var totalQuery=Command(c,"SELECT COUNT_BIG(*) FROM marking.batches",tx);
         long total=Convert.ToInt64(await totalQuery.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
+        if(focusId is >0) {
+            await using var focus=Command(c,@"SELECT COUNT_BIG(*) FROM marking.batches b
+JOIN marking.batches selected ON selected.id=@id
+WHERE b.recorded_utc>selected.recorded_utc OR (b.recorded_utc=selected.recorded_utc AND b.id>selected.id)",tx);
+            focus.Parameters.Add("@id",SqlDbType.BigInt).Value=focusId.Value;
+            long rowsBefore=Convert.ToInt64(await focus.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
+            offset=checked((int)(rowsBefore/pageSize*pageSize));
+        }
         await using var query=Command(c,@"SELECT product_ekn,product_code,batch_number,batch_date,is_active,id FROM marking.batches
 ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY",tx);
         query.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
@@ -33,7 +41,7 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         await tx.CommitAsync(ct);
         return new(total,offset,rows.ToArray());
     }
-    public async Task AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct) {
+    public async Task<BatchRegistration> AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await LockArticleCatalogAsync(c,tx,ct);
@@ -43,8 +51,9 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
             article=articleToImport;
             await StoreArticleInTransactionAsync(c,tx,article,null,ct);
         }
-        await StoreBatchAsync(c,tx,article,number,date,null,ct);
+        var registration=await StoreBatchAsync(c,tx,article,number,date,null,ct);
         await tx.CommitAsync(ct);
+        return registration;
     }
     public async Task<bool> DeleteEmptyBatchAsync(long id,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
@@ -111,19 +120,28 @@ WHERE "+BatchIdentity+" AND batch_number=@number AND batch_date=@date",tx)) {
         legacy.Parameters.Add("@proof",SqlDbType.NVarChar,200).Value=proof;
         if(await legacy.ExecuteScalarAsync(ct) is not null)throw new InvalidOperationException(reused);
     }
-    private static async Task StoreBatchAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,int number,DateOnly date,string? confirmation,CancellationToken ct) {
+    private static async Task<BatchRegistration> StoreBatchAsync(SqlConnection c,SqlTransaction tx,ArticleRecord article,int number,DateOnly date,string? confirmation,CancellationToken ct) {
         string key=BatchIdentity+" AND batch_number=@number AND batch_date=@date";
-        using var q=Command(c,@"IF EXISTS(SELECT 1 FROM marking.batches WITH(UPDLOCK,HOLDLOCK) WHERE "+key+@")
- UPDATE marking.batches SET recorded_utc=SYSUTCDATETIME(),
- product_code=CASE WHEN @confirmation IS NULL THEN product_code ELSE @code END,
- confirmation=COALESCE(@confirmation,confirmation),is_active=CASE WHEN @confirmation IS NULL THEN is_active ELSE 1 END
- WHERE "+key+@";
-ELSE INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc,confirmation,is_active)
- VALUES(@ekn,@code,@number,@date,SYSUTCDATETIME(),@confirmation,CASE WHEN @confirmation IS NULL THEN 0 ELSE 1 END);",tx);
+        using var q=Command(c,@"DECLARE @id bigint=(SELECT id FROM marking.batches WITH(UPDLOCK,HOLDLOCK) WHERE "+key+@");
+IF @id IS NULL
+BEGIN
+ INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc,confirmation,is_active)
+ VALUES(@ekn,@code,@number,@date,SYSUTCDATETIME(),@confirmation,CASE WHEN @confirmation IS NULL THEN 0 ELSE 1 END);
+ SELECT CONVERT(bigint,SCOPE_IDENTITY()),CONVERT(bit,1);
+END
+ELSE
+BEGIN
+ IF @confirmation IS NOT NULL
+  UPDATE marking.batches SET recorded_utc=SYSUTCDATETIME(),product_code=@code,confirmation=@confirmation,is_active=1
+  WHERE id=@id;
+ SELECT @id,CONVERT(bit,0);
+END;",tx);
         AddBatchIdentity(q,article);
         AddBatchNumberAndDate(q,number,date);
         q.Parameters.Add("@confirmation",SqlDbType.NVarChar,-1).Value=(object?)confirmation??DBNull.Value;
-        await q.ExecuteNonQueryAsync(ct);
+        await using var result=await q.ExecuteReaderAsync(ct);
+        if(!await result.ReadAsync(ct))throw new InvalidDataException("Партия не сохранена.");
+        return new(result.GetInt64(0),result.GetBoolean(1));
     }
     private static void AddBatchIdentity(SqlCommand command,ArticleRecord article) {
         command.Parameters.Add("@code",SqlDbType.NVarChar,8).Value=article.Code;

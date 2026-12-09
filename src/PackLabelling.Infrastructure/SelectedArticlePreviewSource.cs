@@ -75,7 +75,7 @@ public sealed class SelectedArticlePreviewSource(IArticleStore local,IErpArticle
         string directory=TemplateStorage.Resolve(options,root);
         string templateFile,profileFile;
         try {
-            var erp=ArticleTemplateCatalog.ErpTemplate(options,marker,article.Value("LabelTemplate"),article.Value("PalletLabelTemplate"),directory);
+            var erp=article.Value("LabelTemplate");
             (templateFile,profileFile)=ArticleTemplateCatalog.Resolve(options,configured,erp,
                 activeManual,localMode?null:chosen,directory);
         } catch(InvalidDataException) when(!string.IsNullOrWhiteSpace(previewTemplate)) {

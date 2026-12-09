@@ -13,8 +13,7 @@ public sealed class MxlPrintRenderer(EquipmentOptions options,string root) : IPr
     public async Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct)=>(await PrepareAsync(job,ct)).Prn;
     private (MarkerOptions Marker,string Template,string Profile) Resolve(UnitData unit,PackLabelling.Contracts.MarkerId id) {
         var marker=options.Markers.Single(m=>m.Id==id);
-        string? erp=ArticleTemplateCatalog.ErpTemplate(options,id,unit.LabelFields?.GetValueOrDefault("LabelTemplate"),
-            unit.LabelFields?.GetValueOrDefault("PalletLabelTemplate"),DirectoryPath);
+        string? erp=unit.LabelFields?.GetValueOrDefault("LabelTemplate");
         string? manual=unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenMxl(id));
         var (file,profile)=ArticleTemplateCatalog.Resolve(options,marker,erp,manual,unit.LabelFields?.GetValueOrDefault(ManualArticles.FrozenAutoMxl(id)),DirectoryPath);
         if(string.IsNullOrWhiteSpace(file))throw new InvalidDataException("Назначьте макет артикулу.");

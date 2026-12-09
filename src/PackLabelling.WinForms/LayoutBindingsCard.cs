@@ -243,6 +243,15 @@ internal sealed partial class LayoutBindingsCard : UserControl {
         catch(Exception ex){if(!IsDisposed&&render==_render){_preview.ClearImage();ShowWarning(ex.Message);}}
     }
 
+    internal void CheckLayout() {
+        LayoutAudit.Check(_layout);
+        LayoutAudit.Check(_header);
+        LayoutAudit.Check(_actions);
+        if(_rotate.Size!=_print.Size||_rotate.Top!=_print.Top||_rotate.Bottom>_header.ClientSize.Height||
+            TextRenderer.MeasureText(_editFields.Text,_editFields.Font).Width>_editFields.Width-8)
+            throw new InvalidOperationException("Layout actions are clipped or different sizes.");
+    }
+
     private void ShowWarning(string message) {
         _warning.Text=message;
         _warning.ForeColor=Color.FromArgb(128,80,23);

@@ -331,10 +331,10 @@ try {
         [Security.Cryptography.DataProtectionScope]::LocalMachine)
     New-ItemProperty -Path $configurationKey -Name Active -Value $protectedSettings -PropertyType Binary -Force | Out-Null
 
-    Write-Host 'Updating the published v0.3.45 MSI with a legacy LabelData schema.'
-    Sql-Value "ALTER TABLE dbo.LabelData DROP COLUMN PalletLabelTemplate" | Out-Null
-    if ((Sql-Value "SELECT CASE WHEN COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL THEN 1 ELSE 0 END") -ne 1) {
-        throw 'The pre-upgrade test database still has the new column.'
+    Write-Host "Updating $(Split-Path -Leaf $PreviousMsi) with a legacy local database schema."
+    Sql-Value "ALTER TABLE dbo.LabelData DROP COLUMN PalletLabelTemplate; DROP PROCEDURE IF EXISTS marking.delete_empty_batch;" | Out-Null
+    if ((Sql-Value "SELECT CASE WHEN COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL AND OBJECT_ID(N'marking.delete_empty_batch',N'P') IS NULL THEN 1 ELSE 0 END") -ne 1) {
+        throw 'The pre-upgrade schema fixture was not prepared.'
     }
     Invoke-Msi /i Upgrade $properties
     if ((Get-Content -LiteralPath $localConfig -Raw) -cne $config -or
@@ -344,6 +344,21 @@ try {
     if ((Sql-Value "SELECT COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate')") -ne 200) {
         throw 'The MSI did not restore the missing PalletLabelTemplate column.'
     }
+    $deletion = Sql-Value @'
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc)
+VALUES(N'040041',N'040041',90001,'2026-12-07',SYSUTCDATETIME());
+DECLARE @batchId bigint = SCOPE_IDENTITY();
+DECLARE @deleted TABLE (is_active bit);
+EXECUTE AS USER = 'NT AUTHORITY\SYSTEM';
+INSERT @deleted EXEC marking.delete_empty_batch @batchId;
+REVERT;
+SELECT CASE WHEN EXISTS(SELECT 1 FROM @deleted WHERE is_active=0)
+ AND NOT EXISTS(SELECT 1 FROM marking.batches WHERE id=@batchId) THEN 1 ELSE 0 END;
+ROLLBACK;
+'@
+    if ($deletion -ne 1) { throw 'The upgraded database cannot delete an empty batch with service permissions.' }
     $activeSettings = Get-ItemPropertyValue -Path $configurationKey -Name Active
     if ([Convert]::ToBase64String($activeSettings) -cne [Convert]::ToBase64String($protectedSettings)) {
         throw 'Upgrade changed the protected station settings.'
@@ -360,7 +375,7 @@ try {
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'reinstall and upgrade from the released v0.3.45 MSI with an older LabelData schema and protected registry settings')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

@@ -162,7 +162,6 @@ IF SUSER_ID(N'NT AUTHORITY\SYSTEM') IS NULL
         }
 
         using var database = Connect(instance, DatabaseName);
-        using var schema = new StreamReader(typeof(InstallerActions).Assembly.GetManifestResourceStream("LocalSchema.sql"));
         using (var guard = database.CreateCommand())
         {
             guard.CommandText = @"IF OBJECT_ID(N'marking.station_settings',N'U') IS NOT NULL
@@ -173,12 +172,7 @@ IF SUSER_ID(N'NT AUTHORITY\SYSTEM') IS NULL
             guard.Parameters.AddWithValue("@station", plan["Station"]);
             guard.ExecuteNonQuery();
         }
-        using (var command = database.CreateCommand())
-        {
-            command.CommandTimeout = 90;
-            command.CommandText = schema.ReadToEnd();
-            command.ExecuteNonQuery();
-        }
+        ApplyLocalSchema(database);
         using (var command = database.CreateCommand())
         {
             command.CommandText = @"SET XACT_ABORT ON;
@@ -216,7 +210,7 @@ COMMIT;";
         try
         {
             try { ApplyLocalSchemaUpgrade(settings,station); }
-            catch(SqlException ex) when(!settings.IntegratedSecurity && ex.Errors.Cast<SqlError>().Any(e=>e.Number is 229 or 262 or 4902 or 18456))
+            catch(SqlException ex) when(!settings.IntegratedSecurity && ex.Errors.Cast<SqlError>().Any(e=>e.Number is 229 or 262 or 4902 or 15151 or 15247 or 18456))
             {
                 settings.Remove("User ID");
                 settings.Remove("Password");
@@ -304,11 +298,19 @@ IF OBJECT_ID(N'marking.station_settings',N'U') IS NULL OR OBJECT_ID(N'dbo.LabelD
 DECLARE @stored nvarchar(64);
 SELECT @stored=station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
 IF @stored IS NULL OR (@station<>N'' AND @stored<>@station)
- THROW 51000,N'StationId настроек не совпадает с локальной базой или версия схемы не поддерживается.',1;
-IF COL_LENGTH(N'dbo.LabelData',N'PalletLabelTemplate') IS NULL
- ALTER TABLE dbo.LabelData ADD [PalletLabelTemplate] nvarchar(100) NULL;";
+ THROW 51000,N'StationId настроек не совпадает с локальной базой или версия схемы не поддерживается.',1;";
         command.Parameters.Add("@station",System.Data.SqlDbType.NVarChar,64).Value=
             station is "station-unconfigured" or "REPLACE_WITH_UNIQUE_PC_ID"?"":station;
+        command.ExecuteNonQuery();
+        ApplyLocalSchema(connection);
+    }
+
+    private static void ApplyLocalSchema(SqlConnection database)
+    {
+        using var schema = new StreamReader(typeof(InstallerActions).Assembly.GetManifestResourceStream("LocalSchema.sql"));
+        using var command = database.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = schema.ReadToEnd();
         command.ExecuteNonQuery();
     }
 

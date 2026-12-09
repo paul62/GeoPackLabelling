@@ -251,11 +251,12 @@ internal sealed partial class MainForm : Form {
             (_winderService, new Rectangle(9, 52, 939, 128)),
             (_palletizerService, new Rectangle(954, 52, 939, 128)),
             (_serviceList, new Rectangle(6, 186, 1890, 344)),
-            (_markingTab, new Rectangle(9, 0, 374, 60)),
-            (_productionTab, new Rectangle(391, 0, 374, 60)),
-            (_articlesTab, new Rectangle(773, 0, 374, 60)),
-            (_settingsTab, new Rectangle(1155, 0, 374, 60)),
-            (_serviceTab, new Rectangle(1537, 0, 374, 60)),
+            (_markingTab, new Rectangle(9, 0, 285, 60)),
+            (_productionTab, new Rectangle(302, 0, 285, 60)),
+            (_layoutsTab, new Rectangle(595, 0, 285, 60)),
+            (_articlesTab, new Rectangle(888, 0, 285, 60)),
+            (_settingsTab, new Rectangle(1181, 0, 285, 60)),
+            (_serviceTab, new Rectangle(1474, 0, 285, 60)),
             (_eknCaption, new Rectangle(12, 4, 184, 24)),
             (_eknValue, new Rectangle(6, 28, 190, 40)),
             (_batchCaption, new Rectangle(1544, 4, 170, 24)),
@@ -297,7 +298,9 @@ internal sealed partial class MainForm : Form {
             (_status, new Rectangle(0, 960, 1920, 40)),
             (_tabSurface, new Rectangle(9, 66, 1902, 888)),
             (_clockDisplay, new Rectangle(1652, 0, 256, 40)),
-            (_syncError, new Rectangle(212, 0, 1428, 40)),
+            (_syncError, new Rectangle(254, 0, 1386, 40)),
+            (_syncIndicator, new Rectangle(204, 0, 40, 40)),
+            (_exit, new Rectangle(1767, 8, 144, 44)),
             (_historyPage, new Rectangle(0, 0, 1902, 888)),
             (_articles, new Rectangle(0, 0, 1902, 888)),
             (_settings, new Rectangle(0, 0, 1902, 888)),
@@ -510,7 +513,9 @@ internal sealed partial class MainForm : Form {
         int w=ClientSize.Width,h=ClientSize.Height,contentTop=headerHeight+gap;
         int column=Math.Max(1,(w-2*margin-2*gap)/3),usable=column*3+2*gap;
         _responsiveLayout.SetBounds(_toolbar, 0,0,w,headerHeight);
-        int tabWidth=Math.Max(1,(usable-(_tabs.Length-1)*tabGap)/_tabs.Length);
+        const int exitWidth=144,exitHeight=44;
+        _responsiveLayout.SetBounds(_exit,w-margin-exitWidth,(headerHeight-exitHeight)/2,exitWidth,exitHeight);
+        int tabWidth=Math.Max(1,(_exit.Left-margin-_tabs.Length*tabGap)/_tabs.Length);
         for(int i=0;i<_tabs.Length;i++)
             _responsiveLayout.SetBounds(_tabs[i], margin+i*(tabWidth+tabGap),0,tabWidth,headerHeight);
         _responsiveLayout.SetBounds(_product, margin,contentTop,usable,productHeight+(_eknAlert.Visible?20:0));
@@ -601,8 +606,8 @@ internal sealed partial class MainForm : Form {
         _responsiveLayout.SetBounds(_serviceList, 6,58+LineSignalsPanel.ContentHeight,Math.Max(1,page.Width-12),ServiceEquipmentCard.ContentHeight+6);
         for(int i=0;i<_statusIcons.Length;i++)_responsiveLayout.SetBounds(_statusIcons[i], 12+i*48,0,40,40);
         _responsiveLayout.SetBounds(_clockDisplay, w-268,0,256,40);
-        _responsiveLayout.SetBounds(_exit, _clockDisplay.Left-142,3,132,34);
-        _responsiveLayout.SetBounds(_syncError, 212,0,Math.Max(1,_exit.Left-224),40);
+        _responsiveLayout.SetBounds(_syncIndicator,204,0,40,40);
+        _responsiveLayout.SetBounds(_syncError,254,0,Math.Max(1,_clockDisplay.Left-266),40);
     }
     private void Render() {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
@@ -826,12 +831,12 @@ internal sealed partial class MainForm : Form {
         var remote=_statusIcons[(int)StatusGlyph.RemoteDatabase];
         bool simulation=current?.Simulation==true;
         var sync=current?.Databases;
-        bool failed=!simulation&&!string.IsNullOrWhiteSpace(sync?.Error);
+        var export=SynchronizationDisplay.For(simulation?null:sync);
+        _syncIndicator.ShowState(export.Text,export.Color);
         if(_commandStatus is {} status&&status.Until<=DateTimeOffset.UtcNow)_commandStatus=null;
         bool recovery=current?.RollRecoveries is {Length:>0};
         string? statusText=_commandStatus?.Message??(recovery?"Ошибка цикла. Выберите действие.":null)
-            ??current?.Problems?.FirstOrDefault(problem=>problem.Id!="local-sql"&&!problem.Id.StartsWith("batch-shift/",StringComparison.Ordinal))?.Message
-            ??(failed?"Ошибка синхронизации с 1С":null);
+            ??current?.Problems?.FirstOrDefault(problem=>problem.Id!="local-sql"&&!problem.Id.StartsWith("batch-shift/",StringComparison.Ordinal))?.Message;
         _syncError.Text=statusText??"";
         _syncError.Cursor=recovery?Cursors.Hand:Cursors.Default;
         _syncError.Visible=statusText is not null;
@@ -849,11 +854,8 @@ internal sealed partial class MainForm : Form {
             remote.ShowState("БД ERP: нет данных",Theme.Muted);
             return;
         }
-        string connection=(sync.ArticleSourceConnected??sync.RemoteConnected)?"БД ERP на связи":"БД ERP: нет связи";
-        string queue=current.DatabaseConnected?$"К синхронизации: {sync.PendingRecords}":"Очередь синхронизации недоступна";
-        string details=connection+Environment.NewLine+queue;
-        if(failed)details+=Environment.NewLine+sync.Error;
-        remote.ShowState(details,failed?Theme.Red:sync.RemoteConnected?Theme.Green:Color.DarkOrange);
+        bool connected=sync.ArticleSourceConnected??sync.RemoteConnected;
+        remote.ShowState(connected?"БД ERP на связи":"БД ERP: нет связи",connected?Theme.Green:Theme.Red);
     }
     private void UpdateExchangeAge() {
         if(_snapshot is {} snapshot)UpdateService(snapshot);
@@ -991,7 +993,11 @@ internal sealed partial class MainForm : Form {
             if(_tabs[i].Top!=0||_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
                 throw new InvalidOperationException("Tabs must share the top edge and join the page with 8px gaps.");
         }
-        if(_toolbar.Controls.Count!=_tabs.Length)throw new InvalidOperationException("The toolbar must only contain the navigation tabs.");
+        if(_toolbar.Controls.Count!=_tabs.Length+1||_exit.Parent!=_toolbar||_exit.Right!=_toolbar.Width-9||
+            _exit.Left-_tabs[^1].Right<8||_exit.BackColor.R<=_exit.BackColor.B)
+            throw new InvalidOperationException("The exit button must fit to the right of the navigation tabs.");
+        LayoutAudit.Check(_toolbar);
+        LayoutAudit.Check(_status);
         _tabs[_selectedTab].CheckTopCorners();
         _tabs[(_selectedTab+1)%_tabs.Length].CheckTopCorners();
         if(_lineStatus.Left!=_pallet.Right+6||_lineStatus.Top!=_pallet.Top||_lineStatus.Right!=_product.Right||
@@ -1032,9 +1038,11 @@ internal sealed partial class MainForm : Form {
         MarkingCheckBox.CheckPendingDisplay();
         if(_client.IsFormTest&&_snapshot is {} baseline) {
             var remote=_statusIcons[(int)StatusGlyph.RemoteDatabase];
-            UpdateStatusBar(baseline with {Simulation=false,DatabaseConnected=true,Databases=new(false,37,null,"Ошибка передачи")});
-            if(!_syncError.Visible||remote.AccessibleDescription?.Contains("К синхронизации: 37")!=true)
-                throw new InvalidOperationException("The synchronization error or pending count is missing.");
+            var attempt=new PrintSyncAttempt(DateTimeOffset.UtcNow,0,0,0,"Ошибка передачи");
+            UpdateStatusBar(baseline with {Simulation=false,DatabaseConnected=true,Databases=new(false,37,null,"Ошибка передачи",true,attempt)});
+            if(_syncIndicator.AccessibleDescription?.Contains("К синхронизации: 37")!=true||
+                !_syncIndicator.AccessibleDescription.Contains("Ошибка передачи")||remote.AccessibleDescription!="БД ERP на связи")
+                throw new InvalidOperationException("Database connectivity and the last synchronization result were not displayed independently.");
             UpdateStatusBar(null);
             if(_syncError.Visible||remote.AccessibleDescription!="БД ERP: нет данных")
                 throw new InvalidOperationException("The status bar retained stale synchronization details.");
@@ -1059,6 +1067,7 @@ internal sealed partial class MainForm : Form {
                         using(var batchesImage=RenderLayout())batchesImage.Save(screenshot+".batches.png",System.Drawing.Imaging.ImageFormat.Png);
                     }
                 }
+                if(tab==LayoutsTab)_layouts.CheckLayout();
                 if(tab==ArticlesTab){await _articles.CheckEditingAsync();_articles.CheckLayout();}
                 if(tab==SettingsTab) {
                     if(_client.IsFormTest)await _settings.CheckDatabaseStatusAsync();

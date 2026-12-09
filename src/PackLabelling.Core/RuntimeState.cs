@@ -120,8 +120,12 @@ public sealed class RuntimeState {
     public void ClearPreview(MarkerId marker){lock(_gate){_previews.Remove(marker);_revision++;}}
     public void Preview(LabelPreviewInfo info){lock(_gate){_previews[info.Marker]=info;_revision++;}}
     private DatabaseSyncView? _sync;
-    public void SetSynchronization(bool connected,long pending,DateTimeOffset? lastUtc,string? error,bool? articleSourceConnected=null) {
-        lock(_gate) { _sync=new(connected,pending,lastUtc,Limit(error,500),articleSourceConnected);_revision++; }
+    public void SetSynchronization(bool connected,long pending,DateTimeOffset? lastUtc,string? error,bool? articleSourceConnected=null,PrintSyncAttempt? lastAttempt=null) {
+        lock(_gate) {
+            _sync=new(connected,pending,lastUtc,Limit(error,500),articleSourceConnected,
+                lastAttempt is null?null:lastAttempt with {Error=Limit(lastAttempt.Error,500)});
+            _revision++;
+        }
     }
     public void History(PrintHistoryRow[] rows){lock(_gate){_history=rows;_revision++;}}
     public void RollRecoveries(RollRecoveryView[] rows){lock(_gate){_rollRecoveries=rows;_revision++;}}

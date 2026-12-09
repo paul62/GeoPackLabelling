@@ -8,7 +8,7 @@ using PackLabelling.Labels;
 
 namespace PackLabelling.Infrastructure;
 public sealed class ErpArticleSource(string connectionString,string tableName="dbo.BF_LabelData",
-    string rollTemplateColumn="LabelTemplate",string palletTemplateColumn="PalletLabelTemplate") : IErpArticleSource,ICurrentErpArticleSource {
+    string rollTemplateColumn="LabelTemplate") : IErpArticleSource,ICurrentErpArticleSource {
     private readonly string _table=QuoteTable(tableName);
     internal static string QuoteTable(string table,string setting="ErpArticles.TableName") {
         if(!System.Text.RegularExpressions.Regex.IsMatch(table,@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}\z"))
@@ -19,7 +19,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
         var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
         await using var connection=new SqlConnection(settings.ConnectionString);
         await connection.OpenAsync(ct);
-        string columns=await ErpArticleColumns.ProjectionAsync(connection,_table,ct,rollTemplateColumn:rollTemplateColumn,palletTemplateColumn:palletTemplateColumn);
+        string columns=await ErpArticleColumns.ProjectionAsync(connection,_table,ct,rollTemplateColumn:rollTemplateColumn);
         using var select=new SqlCommand("SELECT TOP(0) "+columns+" FROM "+_table,connection){CommandTimeout=3};
         await using var reader=await select.ExecuteReaderAsync(ct);
     }
@@ -35,7 +35,7 @@ public sealed class ErpArticleSource(string connectionString,string tableName="d
             var settings=new SqlConnectionStringBuilder(connectionString){ConnectTimeout=3};
             await using var c=new SqlConnection(settings.ConnectionString);await c.OpenAsync(deadline.Token);connected=true;
             // Older ERP installations need not add the optional QR field immediately.
-            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token,true,rollTemplateColumn,palletTemplateColumn);
+            string columns=await ErpArticleColumns.ProjectionAsync(c,_table,deadline.Token,true,rollTemplateColumn);
             using var q=new SqlCommand("SELECT TOP(2) "+columns+" FROM "+_table+(code is null?"":" WHERE ProductEKN COLLATE Latin1_General_100_BIN2=@code"),c){CommandTimeout=2};
             if(code is not null)q.Parameters.Add("@code",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=code;
             var fetched=DateTimeOffset.UtcNow;

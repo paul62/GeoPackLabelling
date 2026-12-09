@@ -27,7 +27,7 @@ internal sealed partial class LayoutBindingsCard
     {
         BackColor=Theme.Card;
         _layout=new TableLayoutPanel { Dock=DockStyle.Fill, RowCount=7, ColumnCount=1, Padding=new Padding(8) };
-        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent,43));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent,57));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
@@ -36,14 +36,15 @@ internal sealed partial class LayoutBindingsCard
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
         _header=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=3, RowCount=1 };
         _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,44));
-        _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));
+        _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126));
+        _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126));
+        _header.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         _title=Theme.Label("",17,true);
         _title.Dock=DockStyle.Fill;
         _print=Theme.Button("Печать");
         _print.Dock=DockStyle.Fill;
         _header.Controls.Add(_title,0,0);
-        _rotate=Theme.Button("↻");
+        _rotate=Theme.Button("Повернуть");
         _rotate.AccessibleName="Повернуть предпросмотр";
         _rotate.Dock=DockStyle.Fill;
         _header.Controls.Add(_rotate,1,0);
@@ -79,16 +80,16 @@ internal sealed partial class LayoutBindingsCard
         _qrLevel.Items.AddRange(["L","M","Q","H"]);
         _qrMargin=new NumericUpDown { Dock=DockStyle.Fill, Maximum=16, Font=Theme.Font(15) };
         _erpQr=new CheckBox { Text="Из ERP", Dock=DockStyle.Fill, Font=Theme.Font(15) };
-        _qrOptions.Controls.Add(Theme.Label("Избыточность QR",15),0,0);
+        _qrOptions.Controls.Add(new Label { Text="Избыточность QR",Font=Theme.Font(15),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft },0,0);
         _qrOptions.Controls.Add(_qrLevel,1,0);
-        _qrOptions.Controls.Add(Theme.Label("Отступ, модулей",15),2,0);
+        _qrOptions.Controls.Add(new Label {Text="Отступ, модулей",Font=Theme.Font(15),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft },2,0);
         _qrOptions.Controls.Add(_qrMargin,3,0);
         _qrOptions.Controls.Add(_erpQr,4,0);
         _actions=new FlowLayoutPanel { Dock=DockStyle.Fill, FlowDirection=FlowDirection.RightToLeft, WrapContents=false };
         _save=Theme.Button("Применить");
         _save.Size=new Size(130,34);
         _editFields=Theme.Button("Параметры подстановки");
-        _editFields.Size=new Size(218,34);
+        _editFields.Size=new Size(258,34);
         _actions.Controls.Add(_save);
         _actions.Controls.Add(_editFields);
         _fonts=Theme.Button("Шрифты");

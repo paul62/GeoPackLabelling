@@ -33,6 +33,9 @@ public sealed class PrintedRollSync(LocalSqlRepository local,ErpArticleSource er
                 }
                 bool exportConnected=false;
                 long pending=0;
+                DateTimeOffset started=state.Clock.GetUtcNow();
+                int added=0,existing=0,conflicts=0;
+                string? exportError=null;
                 try {
                     pending=await local.CountPendingPrintedRollsAsync(ct);
                     await _sync.WaitAsync(ct);
@@ -44,12 +47,15 @@ public sealed class PrintedRollSync(LocalSqlRepository local,ErpArticleSource er
                         await using var connection=await _remote.OpenAsync(token);
                         await _remote.CheckAccessAsync(connection,token);
                         var accepted=new List<ReplicatedPrintJob>();
-                        int conflicts=0;
                         foreach(var row in rows) {
                             var label=PrintedRollLabel.From(row);
                             if(label is null)continue;
-                            if(await _remote.WriteAsync(connection,label,token)==PrintedRollWrite.Conflict)conflicts++;
-                            else accepted.Add(row);
+                            switch(await _remote.WriteAsync(connection,label,token)) {
+                                case PrintedRollWrite.Added: added++;break;
+                                case PrintedRollWrite.Existing: existing++;break;
+                                case PrintedRollWrite.Conflict: conflicts++;continue;
+                            }
+                            accepted.Add(row);
                         }
                         if(accepted.Count>0) {
                             await local.AcknowledgeAsync(accepted,ct);
@@ -61,9 +67,12 @@ public sealed class PrintedRollSync(LocalSqlRepository local,ErpArticleSource er
                         if(conflicts>0)error=Append(error,$"Конфликт QR: {conflicts}.");
                     } finally {_sync.Release();}
                 } catch(Exception ex) when(!ct.IsCancellationRequested) {
-                    error=Append(error,"Запись этикеток: "+ErrorText(ex));
+                    exportError=ErrorText(ex);
+                    error=Append(error,"Запись этикеток: "+exportError);
                 }
-                state.SetSynchronization(exportConnected,pending,_lastSync,error,erpConnected);
+                if(!ct.IsCancellationRequested)
+                    state.SetSynchronization(exportConnected,pending,_lastSync,error,erpConnected,
+                        new(started,added,existing,conflicts,exportError));
                 await Task.Delay(options.SyncPollMs,ct);
             }
         } catch(OperationCanceledException) when(ct.IsCancellationRequested) { }
