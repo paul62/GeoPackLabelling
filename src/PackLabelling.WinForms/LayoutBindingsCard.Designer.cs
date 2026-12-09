@@ -26,15 +26,15 @@ internal sealed partial class LayoutBindingsCard
     private void InitializeComponent()
     {
         BackColor=Theme.Card;
-        _layout=new TableLayoutPanel { Dock=DockStyle.Fill, RowCount=7, ColumnCount=1, Padding=new Padding(8) };
+        _layout=new TableLayoutPanel { Name="layoutRows", Dock=DockStyle.Fill, RowCount=7, ColumnCount=1, Padding=new Padding(8) };
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent,43));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent,57));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
-        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
-        _header=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=3, RowCount=1 };
+        _header=new TableLayoutPanel { Name="layoutHeader", Dock=DockStyle.Fill, ColumnCount=3, RowCount=1 };
         _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126));
         _header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126));
@@ -85,7 +85,7 @@ internal sealed partial class LayoutBindingsCard
         _qrOptions.Controls.Add(new Label {Text="Отступ, модулей",Font=Theme.Font(15),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft },2,0);
         _qrOptions.Controls.Add(_qrMargin,3,0);
         _qrOptions.Controls.Add(_erpQr,4,0);
-        _actions=new FlowLayoutPanel { Dock=DockStyle.Fill, FlowDirection=FlowDirection.RightToLeft, WrapContents=false };
+        _actions=new FlowLayoutPanel { Name="layoutActions", Dock=DockStyle.Fill, Margin=Padding.Empty, FlowDirection=FlowDirection.RightToLeft, WrapContents=false };
         _save=Theme.Button("Применить");
         _save.Size=new Size(130,34);
         _editFields=Theme.Button("Параметры подстановки");

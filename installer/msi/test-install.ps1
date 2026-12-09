@@ -138,6 +138,9 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
         if(!$snapshot.databases.articleSourceConnected -or $snapshot.databases.remoteConnected){
             throw 'The catalogue connection incorrectly depends on the label output table.'
         }
+        if(!$snapshot.databases.lastAttempt.startedUtc -or !$snapshot.databases.lastAttempt.error) {
+            throw 'The failed export did not expose the time and result of the last attempt.'
+        }
         $printedOnly=Add-PrintFixture '000007' 71 0 3 $true $false
         [void](Sql-Value @'
 CREATE TABLE dbo.BF_PrintedLabels
@@ -359,6 +362,14 @@ SELECT CASE WHEN EXISTS(SELECT 1 FROM @deleted WHERE is_active=0)
 ROLLBACK;
 '@
     if ($deletion -ne 1) { throw 'The upgraded database cannot delete an empty batch with service permissions.' }
+    [void](Sql-Value "INSERT dbo.LabelData(ProductCode,ProductEKN,ProductCategory,cached_utc) VALUES(N'040087',N'040087',N'CI Article',SYSUTCDATETIME());")
+    $batchRequest = @{kind='AddLocalBatch';productEkn='040087';batchNumber='90123';batchDate='2026-12-07'}
+    $created = (Invoke-EquipmentRequest $batchRequest).registeredBatch
+    $existing = (Invoke-EquipmentRequest $batchRequest).registeredBatch
+    if (!$created.created -or $existing.created -or !$created.id -or $created.id -ne $existing.id -or
+        (Sql-Value "SELECT COUNT(*) FROM marking.batches WHERE product_ekn=N'040087' AND batch_number=90123") -ne 1) {
+        throw 'Registering the same batch did not return the existing row.'
+    }
     $activeSettings = Get-ItemPropertyValue -Path $configurationKey -Name Active
     if ([Convert]::ToBase64String($activeSettings) -cne [Convert]::ToBase64String($protectedSettings)) {
         throw 'Upgrade changed the protected station settings.'
@@ -375,7 +386,7 @@ ROLLBACK;
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions', 'duplicate batch registration returns the existing row')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {
