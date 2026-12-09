@@ -690,7 +690,7 @@ internal sealed partial class MainForm : Form {
                 s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2);
         RenderPreview(_palletPreview,s,_palletPreviewMarker,palletPrint);
         UpdateJournal();
-        var printedRollSync=s.Databases?.LastSynchronizedUtc;
+        var printedRollSync=s.Simulation?null:s.Databases?.LastSynchronizedUtc;
         if(_lastPrintedRollSync!=printedRollSync||!_recentHistory.SequenceEqual(s.History)) {
             _lastPrintedRollSync=printedRollSync;
             _recentHistory=s.History;

@@ -54,7 +54,7 @@ internal sealed class FormDemoData {
     }
     public UiSnapshot Snapshot(){lock(_gate)return SnapshotCore();}
     private UiSnapshot SnapshotCore()=>new(_revision,true,false,true,_product,_roll,_pallet,_markers.ToArray(),_plcs.ToArray(),_journal.ToArray(),_history.Where(row=>row.Stage==JobStage.Applied).ToArray(),
-        new(true,0,DateTimeOffset.UtcNow,null),_previews.Values.ToArray(),new(_product.Code,true,DateTimeOffset.UtcNow),
+        new(true,0,null,null),_previews.Values.ToArray(),new(_product.Code,true,DateTimeOffset.UtcNow),
         new(_rollEnabled,PalletEnabled,!_markers[0].CanApply,!_markers.Skip(1).Any(m=>m.CanApply),PalletSide1Enabled:_palletSide1Enabled,PalletSide2Enabled:_palletSide2Enabled),[],new(_settings.LineNumber,false,false),_io.ToArray(),[],
         ApplicatorAlarms:_applicatorAlarms);
     public UiReply Handle(UiRequest request) {
