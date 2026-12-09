@@ -51,8 +51,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         try {
             if(catalog is not ILocalBatchCatalog batches||request.BatchId is not >0)
                 throw new InvalidOperationException("Выберите партию.");
-            var rows=await batches.ListBatchProductsAsync(request.BatchId.Value,request.Offset,request.PageSize,ct);
-            return new(request.Id,true,"",state.Snapshot(),BatchProducts:rows);
+            var (rows,rollCount)=await batches.ListBatchProductsAsync(request.BatchId.Value,request.Offset,request.PageSize,ct);
+            return new(request.Id,true,"",state.Snapshot(),BatchProducts:rows,BatchRollCount:rollCount);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ListBatchesAsync(UiRequest request,CancellationToken ct) {
@@ -293,6 +293,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 bool standalonePrint=r.Kind==CommandKind.Print;
                 if(r.Kind!=CommandKind.Reset&&!standalonePrint&&!state.MarkingEnabled(id))throw new InvalidOperationException("Маркировка этого типа изделия отключена.");
                 if(state.LineBusy(id==MarkerId.Roll?UnitKind.Roll:UnitKind.Pallet))throw new InvalidOperationException("Линия уже выполняет цикл этого маркиратора. Ручные команды заблокированы до завершения цикла.");
+                if(r.Kind is CommandKind.PrintAndApply or CommandKind.Apply)state.RequirePrinter(id);
                 if(standalonePrint&&state.Batches?.AdmissionReason(snapshot.Product) is {} batchReason)
                     throw new InvalidOperationException(batchReason);
                 if(r.Kind==CommandKind.Reset&&options is not null){

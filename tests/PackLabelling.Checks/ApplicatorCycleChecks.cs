@@ -136,6 +136,42 @@ internal static class ApplicatorCycleChecks {
         Check(f.Printers[MarkerId.Roll].Calls==2&&f.Plcs[MarkerId.Roll].Applications==0&&
             !(await Send(CommandKind.Apply)).Accepted,"Print-only interacted with the disconnected applicator.");
     }
+    public static async Task OfflinePrinterInterlock() {
+        foreach(bool loseBeforeApply in new[]{false,true}) {
+            await using var f=new Fixture(includeLines:true);
+            var app=f.Plcs[MarkerId.Roll];
+            var line=f.LinePlcs[UnitKind.Roll];
+            var printer=f.Settings.Markers.Single(m=>m.Id==MarkerId.Roll);
+            printer.Transport="WindowsDriver";
+            printer.WindowsPrinterName="Test queue";
+            var target=DeviceAvailabilityWorker.Targets(f.Settings).Single(t=>t.Kind==NetworkDeviceKind.Printer&&t.Id=="Roll");
+            f.Settings.Simulation=false;
+            void SetPrinter(DeviceProbeStatus status)=>f.State.Availability(target,new(status,"Очередь Windows"));
+            SetPrinter(DeviceProbeStatus.Unreachable);
+            await f.Start();
+            f.State.SetMarking(UnitKind.Pallet,false);
+            f.State.ResetCycleHold(MarkerId.Roll);
+            f.State.SetDatabase(true);
+            await Eventually(()=>f.State.Snapshot().Problems?.Any(p=>p.Message=="Принтер недоступен.")==true);
+            Check(app.Announcements==0&&f.Printers[MarkerId.Roll].Calls==0&&
+                f.Repository.Jobs.Length==0&&!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).ManualCycleReady.GetValueOrDefault(),
+                "Offline printer admitted automatic preparation or made the manual cycle available.");
+            var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings);
+            var manual=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.PrintAndApply,MarkerId.Roll,ManualUnitNumber:"34827"),default);
+            Check(!manual.Accepted&&manual.Message=="Принтер недоступен.","Offline printer admitted a manual cycle or hid the reason.");
+            var blockedCommand=loseBeforeApply?PlcCommandCode.Apply:PlcCommandCode.AnnouncePrint;
+            app.OnBeforeCommit=code=>{if(code==blockedCommand)SetPrinter(DeviceProbeStatus.Unreachable);};
+            SetPrinter(DeviceProbeStatus.Reachable);
+            if(loseBeforeApply) {
+                await Eventually(()=>line.Preparations==1);
+                line.ApplyRequest=true;
+            }
+            await Eventually(()=>line.Rejections==1);
+            Check(app.Applications==0&&line.Completions==0&&app.Announcements==(loseBeforeApply?1:0)&&
+                f.Printers[MarkerId.Roll].Calls==(loseBeforeApply?1:0)&&f.State.Frame("Roll") is not null,
+                "Printer loss committed a blocked PLC command, acknowledged success or interrupted the PLC link.");
+        }
+    }
     public static async Task EarlyApplyTimeout() {
         foreach(bool printing in new[]{false,true}) {
             await using var f=new Fixture(includeLines:true);

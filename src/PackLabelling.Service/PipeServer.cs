@@ -11,7 +11,8 @@ namespace PackLabelling.Service;
 public sealed class PipeServer(EquipmentOptions options,OperatorCommands commands,RuntimeState state,PrintedRollSync? printedRolls=null) : BackgroundService {
     private readonly PreviewPrintService _previewPrinting=new(options,state);
     public event Action? ShutdownRequested;
-    private readonly SemaphoreSlim _slots=new(4,4);
+    private const int MaxClients=6;
+    private readonly SemaphoreSlim _slots=new(MaxClients,MaxClients);
     private readonly List<Task> _clients=[];
     protected override async Task ExecuteAsync(CancellationToken ct) {
         try {
@@ -37,7 +38,7 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
         IdentityReference operators=string.IsNullOrWhiteSpace(options.OperatorGroup)
             ?new SecurityIdentifier(WellKnownSidType.InteractiveSid,null):new NTAccount(options.OperatorGroup);
         security.AddAccessRule(new PipeAccessRule(operators,PipeAccessRights.ReadWrite,AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(options.PipeName,PipeDirection.InOut,4,PipeTransmissionMode.Byte,
+        return NamedPipeServerStreamAcl.Create(options.PipeName,PipeDirection.InOut,MaxClients,PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous,4096,4096,security);
     }
     private async Task ClientAsync(NamedPipeServerStream pipe,CancellationToken host) {
@@ -47,6 +48,10 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(host);
                 timeout.CancelAfter(20000);
                 var request=await PipeWire.ReadAsync<UiRequest>(pipe,timeout.Token);
+                if(request.Kind==CommandKind.OperatorPresence) {
+                    await ObserveOperatorInterfaceAsync(pipe,request.Id,host,timeout.Token);
+                    return;
+                }
                 bool requiresAdmin=ApplicationConfigurationPolicy.RequiresAdministrator(request.Kind);
                 bool administrator=false;
                 if(requiresAdmin)try {
@@ -67,7 +72,7 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                         reply=new(request.Id,false,ex is OperationCanceledException?"Принтер не ответил вовремя.":ex.Message,state.Snapshot());
                     }
                 }
-                else if(request.Kind==CommandKind.ReconcilePrintedRolls) {
+                else if(request.Kind is CommandKind.ReconcilePrintedRolls or CommandKind.SendPrintedRolls) {
                     timeout.CancelAfter(TimeSpan.FromMinutes(2)+TimeSpan.FromSeconds(5));
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
                     deadline.CancelAfter(TimeSpan.FromMinutes(2));
@@ -76,7 +81,7 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
                         if(request.ProductEkn is not {Length:>0} ekn||request.BatchDate is not {} date||
                             !int.TryParse(request.BatchNumber,out int number))
                             throw new ArgumentException("Выберите партию.");
-                        var result=await printedRolls.ReconcileAsync(new(ekn,number,date),deadline.Token);
+                        var result=await printedRolls.ReconcileAsync(new(ekn,number,date),request.Kind==CommandKind.SendPrintedRolls,deadline.Token);
                         reply=new(request.Id,true,"",state.Snapshot(),PrintedRolls:result);
                     } catch(Exception ex) when(!host.IsCancellationRequested) {
                         reply=new(request.Id,false,ex is OperationCanceledException?"Истекло время сверки партии.":ex.Message,state.Snapshot());
@@ -96,5 +101,13 @@ public sealed class PipeServer(EquipmentOptions options,OperatorCommands command
         } catch(Exception ex) when(ex is IOException or OperationCanceledException or System.Text.Json.JsonException or InvalidDataException){ }
         catch(Exception ex){state.Log("Интерфейс",ex.Message,"Ошибка");}
         finally{_slots.Release();}
+    }
+
+    private async Task ObserveOperatorInterfaceAsync(NamedPipeServerStream pipe,Guid id,CancellationToken host,CancellationToken handshake) {
+        state.SetOperatorInterfaceConnected(true);
+        try {
+            await PipeWire.WriteAsync(pipe,new UiReply(id,true,"",state.Snapshot()),handshake);
+            await pipe.ReadAtLeastAsync(new byte[1],1,throwOnEndOfStream:false,host);
+        } finally {state.SetOperatorInterfaceConnected(false);}
     }
 }

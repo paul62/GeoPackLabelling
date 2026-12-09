@@ -43,20 +43,61 @@ internal static class DeviceAvailabilityChecks {
         Check(state.Snapshot().Plcs.Single(v=>v.Id==p.Id).Availability?.Status==DeviceProbeStatus.Unknown,"A backward clock change extended the network observation.");
         return Task.CompletedTask;
     }
-    public static Task WindowsDriverProbeDoesNotBlockPrint() {
+    public static Task WindowsDriverRequiresOnlineQueueForApplicatorCycles() {
         var options=EquipmentSettingsChecks.Options(false);
         var printer=options.Markers.Single(m=>m.Id==MarkerId.Roll);
         printer.Transport="WindowsDriver";
         printer.WindowsPrinterName="Configured queue";
         var state=new RuntimeState(options);
         var target=DeviceAvailabilityWorker.Targets(options).Single(t=>t.Id==MarkerId.Roll.ToString());
-        state.Availability(target,new(DeviceProbeStatus.Unreachable,"Очередь Windows"));
+        foreach(var status in new[]{DeviceProbeStatus.Unknown,DeviceProbeStatus.Unreachable,DeviceProbeStatus.ProbeError}) {
+            state.Availability(target,new(status,"Очередь Windows"));
+            Check(Blocked(),$"Windows queue state {status} allowed an applicator cycle.");
+            state.RequirePrinter(MarkerId.Roll,standalonePrint:true);
+        }
+        state.Availability(target,new(DeviceProbeStatus.Reachable,"Очередь Windows"));
         state.RequirePrinter(MarkerId.Roll);
         printer.WindowsPrinterName="";
-        bool required=false;
-        try {state.RequirePrinter(MarkerId.Roll);}catch(IOException){required=true;}
-        Check(required,"Windows driver accepted printing without a selected queue.");
+        Check(Blocked()&&Blocked(standalonePrint:true),"Windows driver accepted printing without a selected queue.");
         return Task.CompletedTask;
+
+        bool Blocked(bool standalonePrint=false) {
+            try {state.RequirePrinter(MarkerId.Roll,standalonePrint);return false;}
+            catch(IOException) {return true;}
+        }
+    }
+    public static async Task PrintingRequiresAnOpenOperatorInterface() {
+        var options=EquipmentSettingsChecks.Options(false);
+        var state=new RuntimeState(options,requireOperatorInterface:true);
+        var marker=options.Markers.Single(m=>m.Id==MarkerId.Roll);
+        var repository=new SimulationRepository();
+        var transport=new CountingPrinter();
+        using var printer=new PrintWorker(marker,transport,repository,state);
+        await printer.StartAsync(default);
+        try {
+            var unit=new UnitData(UnitKind.Roll,"000001",new("040041","Test","1",new(2026,12,7)),100,0);
+            await CheckDeliveryAsync("no-window",false);
+            state.SetOperatorInterfaceConnected(true);
+            state.SetOperatorInterfaceConnected(true);
+            await CheckDeliveryAsync("two-windows",true);
+            state.SetOperatorInterfaceConnected(false);
+            await CheckDeliveryAsync("one-window",true);
+            state.SetOperatorInterfaceConnected(false);
+            await CheckDeliveryAsync("all-closed",false);
+            state.SetOperatorInterfaceConnected(true);
+            await CheckDeliveryAsync("reopened",true);
+            Check(transport.Calls==3,"The printer received traffic without an open operator interface.");
+
+            async Task CheckDeliveryAsync(string key,bool expected) {
+                var job=await repository.GetOrCreateJobAsync(key,marker.Id,unit,default);
+                try {
+                    await printer.SendAsync(new(job,[1]),default).WaitAsync(TimeSpan.FromSeconds(2));
+                    Check(expected,"Printing started when the operator interface was closed.");
+                } catch(PrintDeliveryException ex) when(!expected&&!ex.PossiblyDelivered) {
+                    Check(repository.Jobs.Single(row=>row.Id==job.Id).Stage==JobStage.Failed,"A blocked print was marked sent.");
+                }
+            }
+        } finally {await printer.StopAsync(default);}
     }
     public static async Task IndependentBoundedPolling() {
         var options=EquipmentSettingsChecks.Options(false);options.Availability.TimeoutMs=100;var state=new RuntimeState(options);

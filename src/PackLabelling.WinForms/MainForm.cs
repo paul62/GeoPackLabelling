@@ -46,6 +46,7 @@ internal sealed partial class MainForm : Form {
     private bool _openingTemplate;
     private const int BatchProductsPageSize=100;
     private PrintHistoryRow[] _recentHistory=[];
+    private DateTimeOffset? _lastPrintedRollSync;
     private long? _viewedBatchId;
     private int _batchProductsOffset;
     private int _batchProductsRequest;
@@ -147,6 +148,7 @@ internal sealed partial class MainForm : Form {
                 2=>row.UnitNumber,
                 3=>row.Stage==JobStage.Applied,
                 4=>row.Synchronized switch{true=>CheckState.Checked,false=>CheckState.Unchecked,_=>CheckState.Indeterminate},
+                5=>row.Qr,
                 _=>null
             };
         };
@@ -155,6 +157,7 @@ internal sealed partial class MainForm : Form {
             var row=_history[e.RowIndex];
             if(e.ColumnIndex==3)e.ToolTipText=DisplayNames.Stage(row.Stage);
             if(e.ColumnIndex==4)e.ToolTipText=row.Synchronized switch{true=>"Передано",false=>"Ожидает",_=>"Нет данных"};
+            if(e.ColumnIndex==5)e.ToolTipText=row.Qr;
         };
         _historyGrid.SelectionChanged+=(_,_)=>UpdateHistoryButton();
         _historyOpen.Click+=async(_,_)=>await OpenHistoryPreviewAsync();
@@ -237,7 +240,8 @@ internal sealed partial class MainForm : Form {
         };
         _ready=true;
         _responsiveLayout.Start(
-            (_historyHeading, new Rectangle(12, 372, 1482, 44)),
+            (_historyHeading, new Rectangle(12, 372, 1324, 44)),
+            (_historyPage.RollCount, new Rectangle(1344, 372, 150, 44)),
             (_historyOpen, new Rectangle(1634, 372, 256, 44)),
             (_historyPage.PreviousProducts, new Rectangle(1502, 372, 56, 44)),
             (_historyPage.NextProducts, new Rectangle(1566, 372, 56, 44)),
@@ -298,9 +302,10 @@ internal sealed partial class MainForm : Form {
             (_status, new Rectangle(0, 960, 1920, 40)),
             (_tabSurface, new Rectangle(9, 66, 1902, 888)),
             (_clockDisplay, new Rectangle(1652, 0, 256, 40)),
-            (_syncError, new Rectangle(254, 0, 1386, 40)),
+            (_syncError, new Rectangle(824, 0, 816, 40)),
+            (_syncStatusText, new Rectangle(254, 0, 558, 40)),
             (_syncIndicator, new Rectangle(204, 0, 40, 40)),
-            (_exit, new Rectangle(1767, 8, 144, 44)),
+            (_exit, new Rectangle(1863, 8, 48, 44)),
             (_historyPage, new Rectangle(0, 0, 1902, 888)),
             (_articles, new Rectangle(0, 0, 1902, 888)),
             (_settings, new Rectangle(0, 0, 1902, 888)),
@@ -452,6 +457,7 @@ internal sealed partial class MainForm : Form {
             _viewedBatchId=batch;
             _batchProductsOffset=0;
             _hasMoreBatchProducts=false;
+            _historyPage.RollCount.Text="";
             SetBatchProducts([]);
         }
         int request=++_batchProductsRequest;
@@ -465,6 +471,7 @@ internal sealed partial class MainForm : Form {
             if(!reply.Accepted||reply.BatchProducts is not {} rows)throw new InvalidOperationException(reply.Message);
             _historyHeading.Text="ИЗДЕЛИЯ";
             _historyHeading.ForeColor=Theme.Ink;
+            _historyPage.RollCount.Text=reply.BatchRollCount is {} count?$"Рулонов: {count}":"";
             _batchProductsOffset=targetOffset;
             _hasMoreBatchProducts=rows.Length>BatchProductsPageSize;
             SetBatchProducts(rows.Take(BatchProductsPageSize).ToArray());
@@ -473,6 +480,7 @@ internal sealed partial class MainForm : Form {
             if(IsDisposed||request!=_batchProductsRequest||_selectedTab!=ProductionTab)return;
             _historyHeading.Text=ex.Message;
             _historyHeading.ForeColor=Theme.Red;
+            _historyPage.RollCount.Text="";
         } finally {
             if(!IsDisposed&&request==_batchProductsRequest) {
                 _historyPage.PreviousProducts.Enabled=_batchProductsOffset>0;
@@ -513,9 +521,9 @@ internal sealed partial class MainForm : Form {
         int w=ClientSize.Width,h=ClientSize.Height,contentTop=headerHeight+gap;
         int column=Math.Max(1,(w-2*margin-2*gap)/3),usable=column*3+2*gap;
         _responsiveLayout.SetBounds(_toolbar, 0,0,w,headerHeight);
-        const int exitWidth=144,exitHeight=44;
+        const int exitWidth=48,exitHeight=44;
         _responsiveLayout.SetBounds(_exit,w-margin-exitWidth,(headerHeight-exitHeight)/2,exitWidth,exitHeight);
-        int tabWidth=Math.Max(1,(_exit.Left-margin-_tabs.Length*tabGap)/_tabs.Length);
+        int tabWidth=Math.Max(1,(w-2*margin-144-_tabs.Length*tabGap)/_tabs.Length);
         for(int i=0;i<_tabs.Length;i++)
             _responsiveLayout.SetBounds(_tabs[i], margin+i*(tabWidth+tabGap),0,tabWidth,headerHeight);
         _responsiveLayout.SetBounds(_product, margin,contentTop,usable,productHeight+(_eknAlert.Visible?20:0));
@@ -589,7 +597,8 @@ internal sealed partial class MainForm : Form {
         int batchesHeight=Math.Max(1,(page.Height-28)*2/5);
         int historyTop=16+batchesHeight;
         _responsiveLayout.SetBounds(_batches,12,8,Math.Max(1,page.Width-24),batchesHeight);
-        _responsiveLayout.SetBounds(_historyHeading,12,historyTop,Math.Max(1,page.Width-420),44);
+        _responsiveLayout.SetBounds(_historyHeading,12,historyTop,Math.Max(1,page.Width-578),44);
+        _responsiveLayout.SetBounds(_historyPage.RollCount,page.Width-558,historyTop,150,44);
         _responsiveLayout.SetBounds(_historyPage.PreviousProducts,page.Width-400,historyTop,56,44);
         _responsiveLayout.SetBounds(_historyPage.NextProducts,page.Width-336,historyTop,56,44);
         _responsiveLayout.SetBounds(_historyOpen,page.Width-268,historyTop,256,44);
@@ -607,7 +616,8 @@ internal sealed partial class MainForm : Form {
         for(int i=0;i<_statusIcons.Length;i++)_responsiveLayout.SetBounds(_statusIcons[i], 12+i*48,0,40,40);
         _responsiveLayout.SetBounds(_clockDisplay, w-268,0,256,40);
         _responsiveLayout.SetBounds(_syncIndicator,204,0,40,40);
-        _responsiveLayout.SetBounds(_syncError,254,0,Math.Max(1,_clockDisplay.Left-266),40);
+        _responsiveLayout.SetBounds(_syncStatusText,254,0,558,40);
+        _responsiveLayout.SetBounds(_syncError,824,0,Math.Max(1,_clockDisplay.Left-836),40);
     }
     private void Render() {
         var s=_snapshot;Text=_client.IsFormTest?"PackLabelling — ТЕСТ ФОРМЫ · без оборудования и БД":(s?.Configuration?.LineNumber>0?$"PackLabelling — линия № {s.Configuration.LineNumber}":"PackLabelling — маркировка продукции")+
@@ -680,7 +690,9 @@ internal sealed partial class MainForm : Form {
                 s.Marking?.IsEnabled(MarkerId.PalletSide1)!=false?MarkerId.PalletSide1:MarkerId.PalletSide2);
         RenderPreview(_palletPreview,s,_palletPreviewMarker,palletPrint);
         UpdateJournal();
-        if(!_recentHistory.SequenceEqual(s.History)) {
+        var printedRollSync=s.Databases?.LastSynchronizedUtc;
+        if(_lastPrintedRollSync!=printedRollSync||!_recentHistory.SequenceEqual(s.History)) {
+            _lastPrintedRollSync=printedRollSync;
             _recentHistory=s.History;
             if(_selectedTab==ProductionTab)_=ReadBatchProductsAsync();
         }
@@ -833,6 +845,10 @@ internal sealed partial class MainForm : Form {
         var sync=current?.Databases;
         var export=SynchronizationDisplay.For(simulation?null:sync);
         _syncIndicator.ShowState(export.Text,export.Color);
+        _syncStatusText.Text=simulation?"":SynchronizationDisplay.Short(sync);
+        _syncStatusText.ForeColor=export.Color;
+        _syncStatusText.Visible=_syncStatusText.Text.Length>0;
+        _deviceNotes.SetToolTip(_syncStatusText,export.Text);
         if(_commandStatus is {} status&&status.Until<=DateTimeOffset.UtcNow)_commandStatus=null;
         bool recovery=current?.RollRecoveries is {Length:>0};
         string? statusText=_commandStatus?.Message??(recovery?"Ошибка цикла. Выберите действие.":null)
@@ -993,7 +1009,7 @@ internal sealed partial class MainForm : Form {
             if(_tabs[i].Top!=0||_tabs[i].Bottom!=_toolbar.Height||(i>0&&_tabs[i].Left-_tabs[i-1].Right!=8))
                 throw new InvalidOperationException("Tabs must share the top edge and join the page with 8px gaps.");
         }
-        if(_toolbar.Controls.Count!=_tabs.Length+1||_exit.Parent!=_toolbar||_exit.Right!=_toolbar.Width-9||
+        if(_toolbar.Controls.Count!=_tabs.Length+1||_exit.Parent!=_toolbar||_exit.Right!=_toolbar.Width-9||_exit.Text!="×"||
             _exit.Left-_tabs[^1].Right<8||_exit.BackColor.R<=_exit.BackColor.B)
             throw new InvalidOperationException("The exit button must fit to the right of the navigation tabs.");
         LayoutAudit.Check(_toolbar);
@@ -1041,10 +1057,11 @@ internal sealed partial class MainForm : Form {
             var attempt=new PrintSyncAttempt(DateTimeOffset.UtcNow,0,0,0,"Ошибка передачи");
             UpdateStatusBar(baseline with {Simulation=false,DatabaseConnected=true,Databases=new(false,37,null,"Ошибка передачи",true,attempt)});
             if(_syncIndicator.AccessibleDescription?.Contains("К синхронизации: 37")!=true||
-                !_syncIndicator.AccessibleDescription.Contains("Ошибка передачи")||remote.AccessibleDescription!="БД ERP на связи")
+                !_syncIndicator.AccessibleDescription.Contains("Ошибка передачи")||remote.AccessibleDescription!="БД ERP на связи"||
+                !_syncStatusText.Visible||!_syncStatusText.Text.Contains("К синхронизации: 37",StringComparison.Ordinal))
                 throw new InvalidOperationException("Database connectivity and the last synchronization result were not displayed independently.");
             UpdateStatusBar(null);
-            if(_syncError.Visible||remote.AccessibleDescription!="БД ERP: нет данных")
+            if(_syncError.Visible||_syncStatusText.Visible||remote.AccessibleDescription!="БД ERP: нет данных")
                 throw new InvalidOperationException("The status bar retained stale synchronization details.");
             UpdateStatusBar(baseline);
         }
@@ -1062,6 +1079,8 @@ internal sealed partial class MainForm : Form {
                 if(_tabs.Count(t=>t.Selected)!=1||!_tabs[tab].Selected)throw new InvalidOperationException("Navigation selected multiple pages.");
                 if(tab==ProductionTab){
                     LayoutAudit.Check(_historyPage);
+                    if(!_historyGrid.Columns.Contains("QR")||_historyPage.RollCount.Right>_historyPage.PreviousProducts.Left)
+                        throw new InvalidOperationException("The product QR column or batch roll count is missing or clipped.");
                     if(_client.IsFormTest){
                         await _batches.CheckAsync();LayoutAudit.Check(_historyPage);
                         using(var batchesImage=RenderLayout())batchesImage.Save(screenshot+".batches.png",System.Drawing.Imaging.ImageFormat.Png);

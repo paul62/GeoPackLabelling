@@ -63,9 +63,9 @@ internal sealed partial class BatchesPanel : UserControl {
         const int erpHeight=78;
         int buttonWidth=Math.Clamp((ClientSize.Width-6*gap-56)/7,1,156);
         int footerTop=ClientSize.Height-buttonHeight-gap;
-        int nextLeft=buttonWidth+gap,refreshLeft=ClientSize.Width-buttonWidth;
+        int refreshLeft=ClientSize.Width-buttonWidth;
         int deleteLeft=refreshLeft-buttonWidth-gap,addWidth=buttonWidth+56,addLeft=deleteLeft-addWidth-gap;
-        int statusLeft=nextLeft+buttonWidth+gap,chooseLeft=addLeft-buttonWidth-gap;
+        int chooseLeft=addLeft-buttonWidth-gap,nextLeft=chooseLeft-buttonWidth-gap,previousLeft=nextLeft-buttonWidth-gap;
         _responsiveLayout.SetBounds(_erp, 0,0,ClientSize.Width,erpHeight);
         int checkLeft=ClientSize.Width-284;
         int chooseErpLeft=(_batchActionVisible?checkLeft-gap:ClientSize.Width-12)-192;
@@ -75,9 +75,9 @@ internal sealed partial class BatchesPanel : UserControl {
         _responsiveLayout.SetBounds(_checkBatch,checkLeft,17,272,44);
         _responsiveLayout.SetBounds(_chooseErp,chooseErpLeft,17,192,44);
         _responsiveLayout.SetBounds(_grid, 0,erpHeight+gap,ClientSize.Width,Math.Max(1,footerTop-erpHeight-2*gap));
-        _responsiveLayout.SetBounds(_previous, 0,footerTop,buttonWidth,buttonHeight);
+        _responsiveLayout.SetBounds(_previous, previousLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_next, nextLeft,footerTop,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_status, statusLeft,footerTop,Math.Max(1,chooseLeft-statusLeft-gap),buttonHeight);
+        _responsiveLayout.SetBounds(_status, 0,footerTop,Math.Max(1,previousLeft-gap),buttonHeight);
         _responsiveLayout.SetBounds(_chooseLocal,chooseLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_add, addLeft,footerTop,addWidth,buttonHeight);
         _responsiveLayout.SetBounds(_delete, deleteLeft,footerTop,buttonWidth,buttonHeight);

@@ -9,5 +9,6 @@ internal sealed partial class ProductionPage : UserControl
     internal RoundedButton NextProducts => _nextProducts;
     internal BatchesPanel Batches => _batches;
     internal Label HistoryHeading => _historyHeading;
+    internal Label RollCount => _rollCount;
     internal RoundedButton HistoryOpen => _historyOpen;
 }

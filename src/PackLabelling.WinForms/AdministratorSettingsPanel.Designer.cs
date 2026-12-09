@@ -22,6 +22,7 @@ partial class AdministratorSettingsPanel
         _remove = new RoundedButton();
         _editSettings = new RoundedButton();
         _reconcileRolls = new RoundedButton();
+        _sendRolls = new RoundedButton();
         _sqlEditor = new RoundedButton();
         _key = new TextBox();
         _fixedKey = new ComboBox();
@@ -101,6 +102,16 @@ partial class AdministratorSettingsPanel
         _reconcileRolls.Size = new Size(228, 56);
         _reconcileRolls.Name = "reconcileRolls";
         _reconcileRolls.Visible = false;
+        _sendRolls.Text = "Отправить";
+        _sendRolls.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _sendRolls.ForeColor = Color.White;
+        _sendRolls.BackColor = Color.FromArgb(32, 92, 164);
+        _sendRolls.FlatStyle = FlatStyle.Flat;
+        _sendRolls.FlatAppearance.BorderSize = 0;
+        _sendRolls.Location = new Point(604, 550);
+        _sendRolls.Size = new Size(228, 56);
+        _sendRolls.Name = "sendRolls";
+        _sendRolls.Visible = false;
         _message.Text = "";
         _message.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _message.ForeColor = Color.FromArgb(32, 44, 60);
@@ -204,6 +215,7 @@ partial class AdministratorSettingsPanel
         this.Controls.Add(_remove);
         this.Controls.Add(_editSettings);
         this.Controls.Add(_reconcileRolls);
+        this.Controls.Add(_sendRolls);
         this.Controls.Add(_sqlEditor);
 
         this.Name = "SettingsPage";
@@ -228,6 +240,7 @@ partial class AdministratorSettingsPanel
     private RoundedButton _remove;
     private RoundedButton _editSettings;
     private RoundedButton _reconcileRolls;
+    private RoundedButton _sendRolls;
     private RoundedButton _sqlEditor;
     private TextBox _key;
     private ComboBox _fixedKey;

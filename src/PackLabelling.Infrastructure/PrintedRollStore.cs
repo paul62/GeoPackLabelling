@@ -12,8 +12,8 @@ internal sealed record PrintedRollLabel(PrintedRollBatch Batch,string ProductCod
         var fields=unit.LabelFields;
         if(row.Job.Stage!=JobStage.Applied||row.Job.Marker!=MarkerId.Roll||unit.Kind!=UnitKind.Roll||row.PrintedUtc is not {} printed||
             fields is null||fields.GetValueOrDefault("QREnabled")?.ToLowerInvariant() is not ("1" or "true")||
-            fields.GetValueOrDefault("УникКод")?.Trim() is not {Length:QrRules.Length} qr)return null;
-        string ekn=fields.GetValueOrDefault("ProductEKN")?.Trim()??unit.Product.Code;
+            (row.Qr??fields.GetValueOrDefault("УникКод"))?.Trim() is not {Length:QrRules.Length} qr)return null;
+        string ekn=fields.GetValueOrDefault("ProductEKN")?.Trim() is {Length:>0} savedEkn?savedEkn:unit.Product.Code;
         ArticleProductionRepository.RequireStoredEkn(ekn);
         if(!int.TryParse(unit.Product.Batch,NumberStyles.None,CultureInfo.InvariantCulture,out int number)||number<1||
             unit.Product.BatchDate==DateOnly.MinValue)
@@ -58,21 +58,10 @@ internal sealed class PrintedRollStore(string connectionString,string tableName)
 
     internal async Task<PrintedRollWrite> WriteAsync(SqlConnection connection,PrintedRollLabel label,CancellationToken ct) {
         await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable,ct);
-        using(var check=new SqlCommand("SELECT "+EknSql+",TRY_CONVERT(int,BatchNumber),"+BatchDateSql+
-            ",RTRIM(CONVERT(nvarchar(128),RollNumber)) FROM "+_table+" WITH(UPDLOCK,HOLDLOCK) WHERE "+QrSql+"=@qr",
-            connection,transaction){CommandTimeout=8}) {
-            check.Parameters.Add("@qr",SqlDbType.NVarChar,QrRules.Length).Value=label.Qr;
-            await using var reader=await check.ExecuteReaderAsync(ct);
-            if(await reader.ReadAsync(ct)) {
-                bool same=!reader.IsDBNull(0)&&reader.GetString(0)==label.Batch.Ekn&&
-                    !reader.IsDBNull(1)&&reader.GetInt32(1)==label.Batch.Number&&
-                    !reader.IsDBNull(2)&&DateOnly.FromDateTime(reader.GetDateTime(2))==label.Batch.Date&&
-                    !reader.IsDBNull(3)&&SameRoll(reader.GetString(3),label.Roll);
-                bool duplicate=await reader.ReadAsync(ct);
-                await reader.DisposeAsync();
-                await transaction.CommitAsync(ct);
-                return same&&!duplicate?PrintedRollWrite.Existing:PrintedRollWrite.Conflict;
-            }
+        int matches=await CountQrAsync(connection,label.Qr,ct,transaction);
+        if(matches!=0) {
+            await transaction.CommitAsync(ct);
+            return matches==1?PrintedRollWrite.Existing:PrintedRollWrite.Conflict;
         }
         using(var insert=new SqlCommand("INSERT INTO "+_table+
             " (ProductCode,ProductEKN,QREnabled,QRCode,BatchNumber,BatchDate,ProduceDate,RollNumber,Registered)"+
@@ -84,13 +73,32 @@ internal sealed class PrintedRollStore(string connectionString,string tableName)
             insert.Parameters.Add("@roll",SqlDbType.NVarChar,64).Value=label.Roll;
             await insert.ExecuteNonQueryAsync(ct);
         }
+        if(await CountQrAsync(connection,label.Qr,ct,transaction)!=1)
+            throw new InvalidOperationException("QR не подтверждён в удалённой БД.");
         await transaction.CommitAsync(ct);
         return PrintedRollWrite.Added;
     }
 
-    private static bool SameRoll(string stored,string actual) => stored==actual||
-        long.TryParse(stored,NumberStyles.None,CultureInfo.InvariantCulture,out long sn)&&
-        long.TryParse(actual,NumberStyles.None,CultureInfo.InvariantCulture,out long an)&&sn==an;
+    internal async Task<int> CountQrAsync(SqlConnection connection,string qr,CancellationToken ct,SqlTransaction? transaction=null) {
+        string locks=transaction is null?"":" WITH(UPDLOCK,HOLDLOCK)";
+        using var check=new SqlCommand("SELECT COUNT(*) FROM (SELECT TOP(2) 1 AS found FROM "+_table+
+            locks+" WHERE "+QrSql+"=@qr) AS matches",connection,transaction){CommandTimeout=8};
+        check.Parameters.Add("@qr",SqlDbType.NVarChar,QrRules.Length).Value=qr;
+        return (int)(await check.ExecuteScalarAsync(ct))!;
+    }
+
+    internal async Task<Dictionary<string,long>> FindQrCountsAsync(SqlConnection connection,IEnumerable<string> codes,CancellationToken ct) {
+        var counts=new Dictionary<string,long>(StringComparer.Ordinal);
+        foreach(var page in codes.Distinct(StringComparer.Ordinal).Chunk(256)) {
+            using var select=new SqlCommand {Connection=connection,CommandTimeout=8};
+            for(int i=0;i<page.Length;i++)select.Parameters.Add("@qr"+i,SqlDbType.NVarChar,QrRules.Length).Value=page[i];
+            string values=string.Join(",",select.Parameters.Cast<SqlParameter>().Select(parameter=>parameter.ParameterName));
+            select.CommandText=$"SELECT {QrSql},COUNT_BIG(*) FROM {_table} WHERE {QrSql} IN ({values}) GROUP BY {QrSql}";
+            await using var result=await select.ExecuteReaderAsync(ct);
+            while(await result.ReadAsync(ct))counts[result.GetString(0).TrimEnd(' ')]=result.GetInt64(1);
+        }
+        return counts;
+    }
 
     private static void BindBatch(SqlCommand command,PrintedRollBatch batch) {
         command.Parameters.Add("@ekn",SqlDbType.NVarChar,ArticleFields.EknMaxLength).Value=batch.Ekn;

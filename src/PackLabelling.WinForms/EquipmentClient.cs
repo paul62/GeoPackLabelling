@@ -31,10 +31,11 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         var reply=await SendIndependentAsync(CommandKind.CheckDatabaseConnections,5500,ct);
         return reply.Accepted?reply.DatabaseConnections:null;
     }
-    internal async Task<PrintedRollReconciliation> ReconcilePrintedRollsAsync(PrintedRollBatch batch,CancellationToken ct) {
-        var request=new UiRequest(Guid.NewGuid(),CommandKind.ReconcilePrintedRolls,
+    internal async Task<PrintedRollReconciliation> ReconcilePrintedRollsAsync(PrintedRollBatch batch,bool send,CancellationToken ct) {
+        var request=new UiRequest(Guid.NewGuid(),send?CommandKind.SendPrintedRolls:CommandKind.ReconcilePrintedRolls,
             ProductEkn:batch.Ekn,BatchNumber:batch.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),BatchDate:batch.Date);
         var reply=await SendIndependentAsync(request,130000,ct);
+        SnapshotReceived?.Invoke(reply.Snapshot);
         return reply.Accepted&&reply.PrintedRolls is {} result?result:throw new InvalidDataException(reply.Message);
     }
     private Task<UiReply> SendIndependentAsync(CommandKind kind,int timeoutMs,CancellationToken ct)=>
@@ -100,7 +101,40 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
             throw;
         } finally{_gate.Release();}
     }
-    public async Task PollAsync(CancellationToken ct) {
+    public Task PollAsync(CancellationToken ct)=>_formTest is null
+        ?Task.WhenAll(PollSnapshotsAsync(ct),WatchOperatorInterfaceAsync(ct))
+        :PollSnapshotsAsync(ct);
+
+    private async Task WatchOperatorInterfaceAsync(CancellationToken ct) {
+        while(!ct.IsCancellationRequested) {
+            try {
+                var server=pipeName;
+                await using var pipe=new NamedPipeClientStream(".",server,PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
+                using(var handshake=CancellationTokenSource.CreateLinkedTokenSource(ct)) {
+                    handshake.CancelAfter(3000);
+                    await pipe.ConnectAsync(handshake.Token);
+                    var request=new UiRequest(Guid.NewGuid(),CommandKind.OperatorPresence);
+                    await PipeWire.WriteAsync(pipe,request,handshake.Token);
+                    var reply=await PipeWire.ReadAsync<UiReply>(pipe,handshake.Token);
+                    if(reply.Id!=request.Id||!reply.Accepted)throw new IOException("Служба не приняла подключение окна.");
+                }
+                using var connectionStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var closing=pipe.ReadAsync(new byte[1],connectionStop.Token).AsTask();
+                try {
+                    while(!closing.IsCompleted&&server==pipeName)
+                        await Task.WhenAny(closing,Task.Delay(500,ct)).WaitAsync(ct);
+                } finally {
+                    connectionStop.Cancel();
+                    await closing;
+                }
+            } catch(OperationCanceledException) when(ct.IsCancellationRequested) {break;}
+            catch(Exception ex) when(ex is IOException or OperationCanceledException or TimeoutException or InvalidDataException) {}
+            try {await Task.Delay(500,ct);}
+            catch(OperationCanceledException) when(ct.IsCancellationRequested) {break;}
+        }
+    }
+
+    private async Task PollSnapshotsAsync(CancellationToken ct) {
         if(_formTest is not null) {
             while(!ct.IsCancellationRequested) {
                 try {

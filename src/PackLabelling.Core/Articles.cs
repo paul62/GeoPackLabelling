@@ -28,7 +28,7 @@ public interface ILocalArticleCatalog {
     Task<ArticleTablePage> ListArticlesAsync(int offset,int pageSize,CancellationToken ct);
 }
 public interface ILocalBatchCatalog {
-    Task<PrintHistoryRow[]> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct);
+    Task<(PrintHistoryRow[] Rows,long RollCount)> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct);
     Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct,long? focusId=null);
     Task<BatchRegistration> AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct);
     Task<bool> DeleteEmptyBatchAsync(long id,CancellationToken ct);

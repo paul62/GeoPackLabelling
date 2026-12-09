@@ -25,7 +25,8 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         if(renderer is IPrintTemplateValidator validator)validator.ValidateTemplate(unit,Id);
     }
     public async Task PrintWithoutApplicatorAsync(string requestKey,UnitData unit,CancellationToken ct) {
-        state.RequirePrinter(Id);
+        state.RequireOperatorInterface();
+        state.RequirePrinter(Id,standalonePrint:true);
         if(!state.TryReserveMarker(Id,requiresMarking:false))throw new InvalidOperationException("Маркиратор занят.");
         try {
             var job=await repository.GetOrCreateJobAsync(requestKey,Id,unit,ct);
@@ -38,7 +39,9 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
     public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default,Action? verifyApply=null) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;
+        if(action is not (MarkerAction.Reset or MarkerAction.ApplyLast))state.RequireOperatorInterface();
         if(!lineOwned&&action is (MarkerAction.PrintOnly or MarkerAction.PrintAndApply)&&state.Batches?.AdmissionReason(state.Snapshot().Product) is not null)return false;
+        if(action!=MarkerAction.Reset)state.RequirePrinter(Id);
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
         if(!state.TryReserveMarker(Id,lineOwned,requiresMarking:action!=MarkerAction.Reset,continuePrepared:action==MarkerAction.ApplyLast)){Interlocked.Exchange(ref _reserved,0);return false;}
@@ -124,6 +127,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         }
         if(work.Action==MarkerAction.RetryApplication) {
             if(recovery is null||work.FailedJob is null)throw new InvalidOperationException("Нет сохранённого задания повтора.");
+            state.RequirePrinter(Id);
             await ResetForApplicationRetryAsync(permit,ct);
             var retry=await recovery.CreateApplicationRetryAsync(work.FailedJob.Value,ct);
             var prepared=await PrepareRetryAsync(retry,permit,ct);
@@ -148,7 +152,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             (!fields.TryGetValue("УникКод",out var qr) || string.IsNullOrWhiteSpace(qr)))
             throw new InvalidDataException("Для этого продукта обязателен QR. Алгоритм генерации не настроен; печать запрещена.");
         if(unit.LabelFields is {} labelFields&&labelFields.TryGetValue("УникКод",out var code)&&!string.IsNullOrWhiteSpace(code))QrRules.Validate(code);
-        if(!work.LineOwned)state.RequirePrinter(Id);
+        state.RequirePrinter(Id);
         var job=await repository.GetOrCreateJobAsync(work.RequestKey,Id,unit,ct);
         if(job.Stage==JobStage.Applied)return;
         if(job.Stage!=JobStage.Queued)throw new InvalidOperationException("Проверьте результат предыдущей печати.");
@@ -158,6 +162,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             if(!work.LineOwned)state.SetUnit(job.Unit);
             Phase("Подготовка","Подготовка");
             var bytes=await _preparation.PrepareAsync(job,permit,ct);
+            state.RequirePrinter(Id);
             Phase("Печать","Печатает");
             dispatchStarted=true;
             await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
@@ -218,6 +223,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             state.RequirePrinter(Id);
             Phase("Повторная подготовка","Подготовка");
             var bytes=await _preparation.PrepareAsync(job,permit,ct);
+            state.RequirePrinter(Id);
             await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
             await _preparation.WaitForLabelAsync(job,permit,ct);
             return await RememberPrintedAsync(job,permit,manual:false,ct);
@@ -242,6 +248,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             Phase("Нанесение","Готов");
             await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Apply,job.Sequence),ct,label.Permit,beforeCommit:()=>{
                 // Cancellation can finish the caller before a queued write reaches the transport.
+                state.RequirePrinter(Id);
                 if(Interlocked.CompareExchange(ref commit,committing,pending)!=pending)
                     throw new OperationCanceledException(ct);
             });
@@ -280,3 +287,4 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
 
 public class ApplicationOutcomeUnknownException(string message,Exception inner):IOException(message,inner);
 public sealed class ApplicationRecoveryRequiredException(string message,Exception inner):ApplicationOutcomeUnknownException(message,inner);
+internal sealed class PrinterUnavailableException(string message):IOException(message);

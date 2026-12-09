@@ -111,11 +111,11 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
         $json=($unit | ConvertTo-Json -Compress -Depth 8).Replace("'","''")
         $printed=if($Stage -ge 3){'SYSUTCDATETIME()'}else{'NULL'}
         $applied=if($Stage -eq 4){'SYSUTCDATETIME()'}else{'NULL'}
-        [void](Sql-Value "INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,revision,synced_revision,created_utc,updated_utc,printed_utc,applied_utc) VALUES (NEWID(),N'msi-ci-01',N'fixture/$Roll',$Marker,N'$json',NEXT VALUE FOR marking.job_sequence,$Stage,1,$([int]$Acknowledged),SYSUTCDATETIME(),SYSUTCDATETIME(),$printed,$applied);")
+        [void](Sql-Value "INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,revision,synced_revision,sent,created_utc,updated_utc,printed_utc,applied_utc) VALUES (NEWID(),N'msi-ci-01',N'fixture/$Roll',$Marker,N'$json',NEXT VALUE FOR marking.job_sequence,$Stage,1,$([int]$Acknowledged),$([int]$Acknowledged),SYSUTCDATETIME(),SYSUTCDATETIME(),$printed,$applied);")
         return $qrCode
     }
     $auto=Add-PrintFixture '000001' 71 0 4 $true $false
-    $manual=Add-PrintFixture '000002' 71 0 4 $true $true
+    $existing=Add-PrintFixture '000002' 71 0 4 $true $false
     $noQr=Add-PrintFixture '000003' 71 0 4 $false $false
     $unconfirmed=Add-PrintFixture '000004' 71 0 2 $true $false
     $pallet=Add-PrintFixture '000005' 71 1 4 $true $false
@@ -149,29 +149,46 @@ CREATE TABLE dbo.BF_PrintedLabels
  QRCode varchar(27) NOT NULL PRIMARY KEY, BatchNumber int NOT NULL,
  BatchDate varchar(10) NOT NULL, ProduceDate date NOT NULL, RollNumber varchar(16) NOT NULL, Registered bit NOT NULL
 );
-GRANT SELECT, INSERT ON dbo.BF_PrintedLabels TO [NT AUTHORITY\SYSTEM];
 '@ $fixture)
-        [void](Sql-Value "INSERT dbo.BF_PrintedLabels VALUES('OLDART','040041',1,'$onlyRemote',71,'07.12.2026','2026-12-07','000091',0);" $fixture)
-        Write-Host 'The previously queued QR label is sent automatically when the table returns.'
+        [void](Sql-Value "INSERT dbo.BF_PrintedLabels VALUES('OLDART','040041',1,'$onlyRemote',71,'07.12.2026','2026-12-07','000091',0),('OLDART','040041',1,'$existing',71,'07.12.2026','2026-12-07','OLD-NUMBER',0); GRANT SELECT, INSERT ON dbo.BF_PrintedLabels TO [NT AUTHORITY\SYSTEM];" $fixture)
+        Write-Host 'Continuous synchronization sends pending QR labels and verifies previously acknowledged ones.'
         $deadline=[DateTime]::UtcNow.AddSeconds(35)
         do {
-            $sent=Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode='$auto'" $fixture
-            if($sent -eq 1){break}
+            $sent=Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode IN ('$auto','$otherBatch')" $fixture
+            $confirmed=Sql-Value "SELECT COUNT(*) FROM marking.print_jobs WHERE request_key IN (N'fixture/000001',N'fixture/000002') AND sent=1"
+            $snapshot=(Invoke-EquipmentRequest @{kind='Snapshot'}).snapshot
+            if($sent -eq 2 -and $confirmed -eq 2 -and $snapshot.databases.pendingRecords -eq 0){break}
             Start-Sleep -Milliseconds 400
         } while([DateTime]::UtcNow -lt $deadline)
-        if($sent -ne 1){
+        if($sent -ne 2 -or $confirmed -ne 2 -or $snapshot.databases.pendingRecords -ne 0){
             $databaseStatus=(Invoke-EquipmentRequest @{kind='Snapshot'}).snapshot.databases | ConvertTo-Json -Compress
-            throw "Automatic reconnect did not send the pending label. Database status: $databaseStatus"
+            throw "Automatic export did not verify both sets of QR labels. Database status: $databaseStatus"
         }
+        # This historical record arrives after the automatic audit completed its current pass.
+        $manual=Add-PrintFixture '000008' 71 0 4 $true $true
+        $batchId=Sql-Value "INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc) OUTPUT INSERTED.id VALUES(N'040041',N'040041',71,'2026-12-07',SYSUTCDATETIME());"
         $batch=@{kind='ReconcilePrintedRolls';productEkn='040041';batchNumber='71';batchDate='2026-12-07'}
-        $first=(Invoke-EquipmentRequest $batch).printedRolls
-        $again=(Invoke-EquipmentRequest $batch).printedRolls
-        if($first.local -ne 3 -or $first.withoutQr -ne 1 -or $first.added -ne 1 -or
-            $first.alreadyRecorded -ne 1 -or $first.remoteOnly -ne 1 -or $first.conflicts -ne 0 -or
-            $again.added -ne 0 -or $again.alreadyRecorded -ne 2){
-            throw "Unexpected reconciliation counts: $($first|ConvertTo-Json -Compress) / $($again|ConvertTo-Json -Compress)"
+        $comparison=Invoke-EquipmentRequest $batch
+        $first=$comparison.printedRolls
+        if($first.local -ne 4 -or $first.withoutQr -ne 1 -or $first.added -ne 0 -or $first.missing -ne 1 -or
+            $first.alreadyRecorded -ne 2 -or $first.remoteOnly -ne 1 -or $first.conflicts -ne 0 -or
+            !$comparison.snapshot.databases.lastAttempt.startedUtc -or $comparison.snapshot.databases.lastAttempt.missing -ne 1 -or
+            (Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode='$manual'" $fixture) -ne 0){
+            throw "Read-only reconciliation returned unexpected results: $($comparison|ConvertTo-Json -Compress -Depth 5)"
         }
-        if((Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode IN ('$noQr','$unconfirmed','$pallet','$otherBatch','$printedOnly')" $fixture) -ne 0 -or
+        $batch.kind='SendPrintedRolls'
+        $send=Invoke-EquipmentRequest $batch
+        $again=(Invoke-EquipmentRequest $batch).printedRolls
+        if($send.printedRolls.added -ne 1 -or $send.snapshot.databases.lastAttempt.added -ne 1 -or
+            $again.added -ne 0 -or $again.alreadyRecorded -ne 3){
+            throw 'The separate send did not repair the missing QR idempotently or publish its result.'
+        }
+        $products=Invoke-EquipmentRequest @{kind='ListBatchProducts';batchId=[long]$batchId;pageSize=1}
+        if($products.batchRollCount -ne 4 -or $products.batchProducts[0].qr -cne $manual -or
+            !$products.batchProducts[0].synchronized){
+            throw 'Production history lost the QR, synchronization flag or full batch roll count.'
+        }
+        if((Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode IN ('$noQr','$unconfirmed','$pallet','$printedOnly')" $fixture) -ne 0 -or
             (Sql-Value "SELECT COUNT(*) FROM dbo.BF_PrintedLabels WHERE QRCode='$manual'" $fixture) -ne 1 -or
             (Sql-Value "SELECT COUNT(*) FROM sys.schemas WHERE name='marking'" $fixture) -ne 0){
             throw 'The export included a non-eligible print or created a remote marking schema.'

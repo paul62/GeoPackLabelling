@@ -76,7 +76,7 @@ public sealed record ReferenceBatch(ProductData[] Products,UnitData[] Units,Date
 public sealed record UnitReference(UnitKind Kind,string Number);
 public sealed record ReferenceDemand(string[] ProductCodes,UnitReference[] Units);
 public sealed record ReplicatedPrintJob(PrintJob Job,string StationId,long Version,DateTimeOffset UpdatedUtc,
-    DateTimeOffset? SentUtc,DateTimeOffset? PrintedUtc,DateTimeOffset? AppliedUtc,string? Error,bool ManualApplied=false);
+    DateTimeOffset? SentUtc,DateTimeOffset? PrintedUtc,DateTimeOffset? AppliedUtc,string? Error,bool ManualApplied=false,string? Qr=null);
 
 public interface ILocalReplicationStore {
     ReferenceDemand GetReferenceDemand();

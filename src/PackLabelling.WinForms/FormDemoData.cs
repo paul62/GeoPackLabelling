@@ -79,11 +79,14 @@ internal sealed class FormDemoData {
                         return new(request.Id,true,"",SnapshotCore(),Batches:new(batches.Length,offset,batches.Skip(offset).Take(request.PageSize).ToArray()));
                     case CommandKind.ListBatchProducts:
                         var products=request.BatchId==1?_history.Where(row=>row.Stage==JobStage.Applied):Enumerable.Empty<PrintHistoryRow>();
-                        return new(request.Id,true,"",SnapshotCore(),BatchProducts:products.Skip(request.Offset).Take(request.PageSize+1).ToArray());
+                        return new(request.Id,true,"",SnapshotCore(),BatchProducts:products.Skip(request.Offset).Take(request.PageSize+1).ToArray(),
+                            BatchRollCount:products.LongCount(row=>row.Marker==MarkerId.Roll));
                     case CommandKind.ReadCurrentErpBatch:
                         return new(request.Id,true,"",SnapshotCore(),CurrentErpBatch:_product);
                     case CommandKind.ReconcilePrintedRolls:
-                        return new(request.Id,true,"",SnapshotCore(),PrintedRolls:new(2,1,1,0,0,0));
+                        return new(request.Id,true,"",SnapshotCore(),PrintedRolls:new(2,1,0,0,0,0,1));
+                    case CommandKind.SendPrintedRolls:
+                        return new(request.Id,true,"",SnapshotCore(),PrintedRolls:new(2,1,0,1,0,0));
                     case CommandKind.AddLocalBatch:
                         if(!int.TryParse(request.BatchNumber,out var batchNumber)||batchNumber<1||request.BatchDate is not {} batchDate||
                             !_articles.Any(article=>Field(article,"ProductEKN")==request.ProductEkn))

@@ -248,17 +248,17 @@ WHERE request_key=@key AND (stage=4 OR (@held=1 AND stage=3))",tx)) {
         }
         await tx.CommitAsync(ct);
     }
-    public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>ReadHistoryAsync(null,0,100,ct);
+    public async Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>(await ReadHistoryAsync(null,0,100,ct)).Rows;
 
-    public Task<PrintHistoryRow[]> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct) {
+    public Task<(PrintHistoryRow[] Rows,long RollCount)> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct) {
         if(id<=0||offset<0||pageSize is <1 or >200)throw new ArgumentOutOfRangeException(nameof(pageSize));
         return ReadHistoryAsync(id,offset,pageSize+1,ct);
     }
 
-    private async Task<PrintHistoryRow[]> ReadHistoryAsync(long? batchId,int offset,int limit,CancellationToken ct) {
+    private async Task<(PrintHistoryRow[] Rows,long RollCount)> ReadHistoryAsync(long? batchId,int offset,int limit,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         string syncStatus=_printedRollExport
-            ?"CASE WHEN "+ExportablePrintedRoll+" THEN CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END END"
+            ?"CASE WHEN "+ExportablePrintedRoll+" THEN CASE WHEN "+PrintedRollAcknowledged+" THEN 1 ELSE 0 END END"
             :"CASE WHEN synced_revision>=revision THEN 1 ELSE 0 END";
         string batchFilter=batchId is null?"":"""
              AND EXISTS (SELECT 1 FROM marking.batches b WHERE b.id=@batch
@@ -270,15 +270,19 @@ WHERE request_key=@key AND (stage=4 OR (@held=1 AND stage=3))",tx)) {
                  OR JSON_VALUE(p.unit_json,'$.product.code') COLLATE Latin1_General_100_BIN2 IN
                    (b.product_ekn,b.product_code,JSON_VALUE(b.confirmation,'$.product.code'))))
             """;
+        string selection=" FROM marking.print_jobs p WHERE "+AppliedJob+" "+batchFilter;
+        string count=batchId is null?"":"; SELECT COUNT_BIG(*)"+selection+" AND marker=0";
         await using var q=Command(c,"SELECT id,created_utc,marker,JSON_VALUE(unit_json,'$.number'),stage,CAST("+syncStatus+
-            " AS bit) FROM marking.print_jobs p WHERE "+AppliedJob+" "+batchFilter+
-            " ORDER BY created_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY");
+            " AS bit),"+StoredQr+selection+
+            " ORDER BY created_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY"+count);
         q.Parameters.Add("@offset",SqlDbType.Int).Value=offset;
         q.Parameters.Add("@limit",SqlDbType.Int).Value=limit;
         if(batchId is {} id)q.Parameters.Add("@batch",SqlDbType.BigInt).Value=id;
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<PrintHistoryRow>();
-        while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),(JobStage)r.GetInt32(4),r.IsDBNull(5)?null:r.GetBoolean(5)));
-        return rows.ToArray();
+        while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),Utc(r.GetDateTime(1)),(MarkerId)r.GetInt32(2),r.GetString(3),
+            (JobStage)r.GetInt32(4),r.IsDBNull(5)?null:r.GetBoolean(5),r.IsDBNull(6)?null:r.GetString(6)));
+        long rollCount=await r.NextResultAsync(ct)&&await r.ReadAsync(ct)?r.GetInt64(0):0;
+        return (rows.ToArray(),rollCount);
     }
 
     public async Task CacheAsync(ReferenceBatch batch,CancellationToken ct) {
@@ -304,8 +308,8 @@ ELSE INSERT marking.unit_cache(kind,unit_number,payload,cached_utc) VALUES(@kind
     }
     public async Task<ReplicatedPrintJob[]> ReadPendingAsync(int limit,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
-        await using var q=Command(c,@"SELECT TOP(@limit) id,request_key,marker,unit_json,job_sequence,stage,created_utc,station_id,revision,updated_utc,sent_utc,printed_utc,applied_utc,error,manual_applied
-FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id");
+        await using var q=Command(c,"SELECT TOP(@limit) "+ReplicationColumns+
+            " FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id");
         q.Parameters.AddWithValue("limit",limit);
         return await ReadReplicationRowsAsync(q,ct);
     }
@@ -313,7 +317,8 @@ FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id")
         await using var r=await q.ExecuteReaderAsync(ct);var rows=new List<ReplicatedPrintJob>();
         while(await r.ReadAsync(ct)) {
             var job=new PrintJob(r.GetGuid(0),r.GetString(1),(MarkerId)r.GetInt32(2),JsonSerializer.Deserialize<UnitData>(r.GetString(3),WireJson.Options)!,checked((uint)r.GetInt64(4)),(JobStage)r.GetInt32(5),Utc(r.GetDateTime(6)));
-            rows.Add(new(job,r.GetString(7),r.GetInt64(8),Utc(r.GetDateTime(9)),NullableUtc(r,10),NullableUtc(r,11),NullableUtc(r,12),r.IsDBNull(13)?null:r.GetString(13),r.GetBoolean(14)));
+            rows.Add(new(job,r.GetString(7),r.GetInt64(8),Utc(r.GetDateTime(9)),NullableUtc(r,10),NullableUtc(r,11),NullableUtc(r,12),
+                r.IsDBNull(13)?null:r.GetString(13),r.GetBoolean(14),r.IsDBNull(15)?null:r.GetString(15)));
         }
         return rows.ToArray();
     }
@@ -321,9 +326,9 @@ FROM marking.print_jobs WHERE synced_revision<revision ORDER BY updated_utc,id")
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
         foreach(var row in records) {
-            await using var q=Command(c,@"UPDATE marking.print_jobs SET
+            await using var q=Command(c,$@"UPDATE marking.print_jobs SET
  synced_revision=CASE WHEN synced_revision>@version THEN synced_revision ELSE @version END,
- sent=CASE WHEN revision=@version AND stage=4 AND qr_code IS NOT NULL THEN CAST(1 AS bit) ELSE sent END
+ sent=CASE WHEN revision=@version AND stage=4 AND {StoredQr} IS NOT NULL THEN CAST(1 AS bit) ELSE sent END
  WHERE id=@id AND revision>=@version AND station_id=@station",tx);
             q.Parameters.AddWithValue("id",row.Job.Id);q.Parameters.AddWithValue("version",row.Version);q.Parameters.AddWithValue("station",row.StationId);
             if(await q.ExecuteNonQueryAsync(ct)!=1)throw new InvalidOperationException("Local synchronization acknowledgement no longer matches the job.");

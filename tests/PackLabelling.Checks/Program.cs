@@ -66,7 +66,9 @@ var cases=new (string,Func<Task>)[] {
     ("Logistics sources, independent captions and frozen retries",LogisticsCodeChecks.SourcesAndFreeze),
     ("Packaging MXL headers, rotated text, stale names and rotated Code128/EAN13 decode",PackagingMxlChecks.PreviewAndPrint),
     ("QR UTC epoch, ordered alphabet, online/offline modes and frozen retries",ArticleChecks.QrAlgorithm),
-    ("Windows driver printing ignores stale queue availability but requires a selected queue",DeviceAvailabilityChecks.WindowsDriverProbeDoesNotBlockPrint),
+    ("Applicator cycles require an online Windows queue while standalone printing can still spool",DeviceAvailabilityChecks.WindowsDriverRequiresOnlineQueueForApplicatorCycles),
+    ("Closing the last operator window blocks print dispatch until it is reopened",DeviceAvailabilityChecks.PrintingRequiresAnOpenOperatorInterface),
+    ("An offline printer blocks applicator commands without dropping the PLC link",ApplicatorCycleChecks.OfflinePrinterInterlock),
     ("Printer settings save independently of article layouts and profiles",ApplicationConfigurationChecks.PrinterSettingsWithoutTemplate),
     ("Service restart requires an administrator and idle equipment",ApplicationConfigurationChecks.RestartServiceRequiresIdle),
     ("Settings restart waits for prepared jobs and blocks new work",ApplicationConfigurationChecks.DeferredRestartPreservesActiveJob),
@@ -348,12 +350,13 @@ sealed class CountingPrinter : IPrinterTransport {
 sealed class FakePlc : IPlcTransport {
     public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();if(status.Area==1&&Second is not null)return Second.PublishPcStatusAsync(status with{Area=0},ct);_heartbeat=status.Heartbeat;return Task.CompletedTask;}
     private int _active;
-    public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations;
+    public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations,Announcements;
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest,Ready=true;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures,ApplyFailures;
     public bool FailBeforeApplyCommit,LoseApplyAcknowledgement;
+    public Action<PlcCommandCode>? OnBeforeCommit;
     public FakePlc? Second;
     private readonly HashSet<(uint Epoch,uint Request)> _completedRequests=[];
     private uint _announced;
@@ -387,8 +390,9 @@ sealed class FakePlc : IPlcTransport {
         if(c.ExpectedRunEpoch!=Epoch)throw new IOException("Injected epoch mismatch.");
         if(c.Code==PlcCommandCode.Apply&&FailBeforeApplyCommit)throw new IOException("Injected apply write failure before commit.");
         ct.ThrowIfCancellationRequested();
+        OnBeforeCommit?.Invoke(c.Code);
         beforeCommit?.Invoke();
-        if(c.Code==PlcCommandCode.AnnouncePrint){_announced=c.JobSequence;}
+        if(c.Code==PlcCommandCode.AnnouncePrint){Interlocked.Increment(ref Announcements);_announced=c.JobSequence;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);if(ApplyFailures>0){ApplyFailures--;_fault=true;_faultCode=ApplicatorFault.LabelLost;}else _applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Apply&&LoseApplyAcknowledgement)throw new IOException("Injected missing apply commit response.");
         if(c.Code==PlcCommandCode.Reset){_label=false;_announced=0;_fault=false;_faultCode=ApplicatorFault.None;}

@@ -102,7 +102,8 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
                                 } else await IoAsync(ct=>transport.WriteAsync(item.Command!,item.BeforeCommit,ct),transport,linked.Token);
                                 state.RequirePlc(LogicalId(item.Command?.Area??0),item.Permit.Generation,item.Permit.Frame.RunEpoch);
                                 item.Completion.TrySetResult();
-                            } catch(Exception ex) { item.Completion.TrySetException(ex); throw; }
+                            } catch(PrinterUnavailableException ex) { item.Completion.TrySetException(ex); }
+                              catch(Exception ex) { item.Completion.TrySetException(ex); throw; }
                             }
                         }
                         var remaining=TimeSpan.FromMilliseconds(options.PollMs)-state.Clock.GetElapsedTime(cycleStarted);
@@ -141,6 +142,7 @@ public sealed class PlcWorker(PlcOptions options, Func<IPlcTransport> factory, R
         using var abort=timeout.Token.Register(transport.Abort);
         var task=operation(timeout.Token);
         try { await task.WaitAsync(timeout.Token); }
+        catch(PrinterUnavailableException) {throw;}
         catch {
             transport.Abort();
             // Observe a late fault even if the third-party connect method ignores cancellation.

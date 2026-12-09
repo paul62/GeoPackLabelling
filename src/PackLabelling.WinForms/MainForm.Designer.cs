@@ -33,6 +33,7 @@ partial class MainForm
         _palletPreview = new LabelPreview();
         _markerRow = new Panel();
         _syncError = new Label();
+        _syncStatusText = new Label();
         _syncIndicator = new StatusIndicator();
         _clockDisplay = new Label();
         _exit = new RoundedButton();
@@ -268,9 +269,16 @@ partial class MainForm
         _syncError.AutoEllipsis = true;
         _syncError.TextAlign = ContentAlignment.MiddleLeft;
         _syncError.Visible = false;
-        _syncError.Location = new Point(254, 0);
-        _syncError.Size = new Size(1386, 40);
+        _syncError.Location = new Point(824, 0);
+        _syncError.Size = new Size(816, 40);
         _syncError.Name = "syncError";
+        _syncStatusText.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _syncStatusText.AutoEllipsis = true;
+        _syncStatusText.TextAlign = ContentAlignment.MiddleLeft;
+        _syncStatusText.Location = new Point(254, 0);
+        _syncStatusText.Size = new Size(558, 40);
+        _syncStatusText.Name = "syncStatusText";
+        _syncStatusText.Visible = false;
         _clockDisplay.Text = "";
         _clockDisplay.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _clockDisplay.ForeColor = Color.FromArgb(32, 44, 60);
@@ -281,8 +289,9 @@ partial class MainForm
         _clockDisplay.Location = new Point(1652, 0);
         _clockDisplay.Size = new Size(256, 40);
         _clockDisplay.Name = "clockDisplay";
-        _exit.Text = "ВЫХОД";
-        _exit.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _exit.Text = "×";
+        _exit.AccessibleName = "Выход";
+        _exit.Font = new Font("Segoe UI", 28F, FontStyle.Regular, GraphicsUnit.Pixel);
         _exit.ForeColor = Color.White;
         _exit.BackColor = Color.FromArgb(125, 31, 39);
         _exit.FlatAppearance.MouseOverBackColor = Color.FromArgb(103, 23, 31);
@@ -290,8 +299,8 @@ partial class MainForm
         _exit.FlatAppearance.BorderSize = 0;
         _exit.UseVisualStyleBackColor = false;
         _exit.Cursor = Cursors.Hand;
-        _exit.Location = new Point(1767, 8);
-        _exit.Size = new Size(144, 44);
+        _exit.Location = new Point(1863, 8);
+        _exit.Size = new Size(48, 44);
         _exit.Name = "exit";
         _grid.ReadOnly = true;
         _grid.VirtualMode = true;
@@ -712,6 +721,7 @@ partial class MainForm
         _status.Controls.Add(_localDatabaseIndicator);
         _status.Controls.Add(_remoteDatabaseIndicator);
         _status.Controls.Add(_syncError);
+        _status.Controls.Add(_syncStatusText);
         _status.Controls.Add(_clockDisplay);
         _status.Controls.Add(_syncIndicator);
         _tabSurface.Controls.Add(_articles);
@@ -785,6 +795,7 @@ partial class MainForm
     private LabelPreview _palletPreview;
     private Panel _markerRow;
     private Label _syncError;
+    private Label _syncStatusText;
     private StatusIndicator _syncIndicator;
     private Label _clockDisplay;
     private RoundedButton _exit;

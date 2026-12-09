@@ -24,6 +24,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
     private readonly ToolTip _databaseStatusTip=new();
     private DatabaseConnectionChecks? _databaseChecks;
     private bool _checkingDatabases,_databaseChecksFromClient,_reconciling;
+    private PrintedRollBatch? _batchToSend;
     private long _nextDatabaseCheck;
     private string[] _queues=[];
     private readonly string _serviceDirectory=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Service"));
@@ -45,6 +46,7 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             (_editSettings, new Rectangle(16, 550, 228, 56)),
             (_sqlEditor, new Rectangle(16, 550, 228, 56)),
             (_reconcileRolls, new Rectangle(16, 550, 228, 56)),
+            (_sendRolls, new Rectangle(604, 550, 228, 56)),
             (_settingsTabs, new Rectangle(16, 668, 1288, 54)),
             (_sectionTabs, new Rectangle(16, 614, 1288, 54)),
             (_fieldHost, new Rectangle(16, 56, 1288, 386)),
@@ -66,7 +68,8 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _sectionTabs.SelectedIndexChanged+=(_,_)=>PopulateRows();
         _save.Click+=async(_,_)=>await SaveAsync();_reload.Click+=async(_,_)=>await LoadAsync();
         _editSettings.Click+=(_,_)=>EditRequested?.Invoke();
-        _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync();
+        _reconcileRolls.Click+=async(_,_)=>await ReconcileRollsAsync(false);
+        _sendRolls.Click+=async(_,_)=>await ReconcileRollsAsync(true);
         _sqlEditor.Click+=(_,_)=>OpenSqlEditor();
         _add.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Add(row,_fixedKey.Visible?_fixedKey.Text:_key.Text);_key.Clear();PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
         _remove.Click+=(_,_)=>{try{if(Administrator&&_model is not null&&CommitFields()&&_selected is {} row){_model.Delete(row);PopulateRows();}}catch(Exception ex){Notice(ex.Message,true);}};
@@ -114,7 +117,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         return true;
     }
     public void Observe(bool online) {
-        if(_online!=online)_nextDatabaseCheck=0;
+        if(_online!=online) {
+            _nextDatabaseCheck=0;
+            if(!online)_batchToSend=null;
+        }
         _online=online;
         if(online&&_pendingServiceConfirmation is {} completed) {
             _pendingServiceConfirmation=null;
@@ -381,8 +387,10 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         string? section=_sectionTabs.SelectedTab?.Text;
         _sqlEditor.Visible=Administrator&&section is ("Локальная SQL-база" or "БД ERP");
         _sqlEditor.Enabled=!_busy&&_loaded is not null;
-        _reconcileRolls.Visible=Administrator&&section=="БД ERP";
+        _reconcileRolls.Visible=section=="БД ERP";
         _reconcileRolls.Enabled=_online&&!_busy&&!_reconciling;
+        _sendRolls.Visible=section=="БД ERP"&&_batchToSend is not null;
+        _sendRolls.Enabled=_reconcileRolls.Enabled;
     }
     private void RenderSynchronizationStatus() {
         if(!_synchronizationStatus.Visible)return;
@@ -406,17 +414,25 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             RefreshDatabaseStatus();
         } catch(Exception ex){Notice(ex.Message,true);}
     }
-    private async Task ReconcileRollsAsync() {
-        if(!Administrator||!_online||_reconciling)return;
-        using var picker=new PrintedRollBatchForm();
-        picker.Connect(_client,_stop);
-        if(picker.ShowDialog(this)!=DialogResult.OK||picker.SelectedBatch is not {} batch)return;
+    private async Task ReconcileRollsAsync(bool send) {
+        if(!_online||_busy||_reconciling)return;
+        var batch=_batchToSend;
+        if(!send) {
+            using var picker=new PrintedRollBatchForm();
+            picker.Connect(_client,_stop);
+            if(picker.ShowDialog(this)!=DialogResult.OK)return;
+            batch=picker.SelectedBatch;
+            _batchToSend=null;
+        }
+        if(batch is null)return;
         _reconciling=true;
         UpdateSectionActions();
-        Notice("Сверка партии…");
+        Notice(send?"Отправка этикеток…":"Сверка партии…");
         try {
-            var result=await _client.ReconcilePrintedRollsAsync(batch,_stop);
-            Notice($"Партия {batch.Number} · локально {result.Local} · в 1С {result.AlreadyRecorded} · добавлено {result.Added} · только в 1С {result.RemoteOnly} · без QR {result.WithoutQr} · конфликты {result.Conflicts}",
+            var result=await _client.ReconcilePrintedRollsAsync(batch,send,_stop);
+            _batchToSend=!send&&result.Missing>0?batch:null;
+            string action=send?$"Отправлено: {result.Added}":$"Не хватает в ERP: {result.Missing}";
+            Notice($"Партия {batch.Number} · {action} · В ERP: {result.AlreadyRecorded} · Только в ERP: {result.RemoteOnly} · Без QR: {result.WithoutQr} · Конфликты: {result.Conflicts}",
                 result.Conflicts>0);
         } catch(OperationCanceledException) when(_stop.IsCancellationRequested) { }
         catch(Exception ex) {
@@ -589,15 +605,16 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
         _responsiveLayout.SetBounds(_fixedKey, _key.Left,_key.Top,_key.Width,_key.Height);
         _responsiveLayout.SetBounds(_message,16,tabsTop-104,Math.Max(1,w-32),38);
         const int gap=8,buttonHeight=56;
-        int buttonWidth=Math.Clamp((w-32-5*gap)/6,1,228);
-        int bottomRow=tabsTop-64,step=buttonWidth+gap;
-        _responsiveLayout.SetBounds(_editSettings,16,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_sqlEditor,16,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_reconcileRolls,16+step,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_add,16+2*step,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_remove,16+3*step,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_reload,w-16-2*buttonWidth-gap,bottomRow,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_save,w-16-buttonWidth,bottomRow,buttonWidth,buttonHeight);
+        var actions=new[]{_editSettings,_sqlEditor,_reconcileRolls,_sendRolls,_add,_remove,_reload,_save}
+            .Where(button=>button.Visible).ToArray();
+        int gaps=Math.Max(0,actions.Length-1)*gap;
+        int buttonWidth=Math.Clamp((w-32-gaps)/Math.Max(1,actions.Length),1,228);
+        int bottomRow=tabsTop-64;
+        int x=w-16-actions.Length*buttonWidth-gaps;
+        foreach(var button in actions) {
+            _responsiveLayout.SetBounds(button,x,bottomRow,buttonWidth,buttonHeight);
+            x+=buttonWidth+gap;
+        }
     }
     internal void CheckOfflineSettings() {
         if(!Administrator||_online||!_activated||_model is null)throw new InvalidOperationException("Offline administrator settings did not initialize independently of SQL and the equipment service.");
@@ -634,9 +651,9 @@ internal sealed partial class AdministratorSettingsPanel:UserControl {
             throw new InvalidOperationException("Settings must display two fields per row.");
         PerformLayout();foreach(var c in Controls.Cast<Control>().Where(c=>c.Visible))if(!ClientRectangle.Contains(c.Bounds))throw new InvalidOperationException("Administrator settings controls are clipped.");
         foreach(var button in Controls.OfType<RoundedButton>().Where(b=>b.Visible))
-            if(button.Top!=_save.Top||button.Height!=_save.Height)
+            if(button.Top!=_reload.Top||button.Height!=_reload.Height)
                 throw new InvalidOperationException("Settings actions must share the same bottom row and height.");
-        if(_settingsTabs.ItemSize.Height<40||_settingsTabs.Top<=_save.Bottom||_sectionTabs.Top<=_save.Bottom||_save.Height<56)
+        if(_settingsTabs.ItemSize.Height<40||_settingsTabs.Top<=_reload.Bottom||_sectionTabs.Top<=_reload.Bottom||_reload.Height<56)
             throw new InvalidOperationException("Settings tabs must remain large and below the controls.");
     }
 }

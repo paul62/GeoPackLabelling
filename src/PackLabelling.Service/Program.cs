@@ -132,7 +132,7 @@ for(int i=0;i<args.Length;i++) {
     var markingSettings=new MarkingSettings(options.StationId,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"PackLabelling","State",options.StationId,"marking-mode.json"),
         Path.Combine(AppContext.BaseDirectory,"LocalConfig","marking-mode.json"));
-    var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save);
+    var state=new RuntimeState(options,marking:markingSettings.Load(),saveMarking:markingSettings.Save,requireOperatorInterface:true);
     if(options.BatchPolicy.Enabled)_=new BatchCoordinator(options,state);
     var equipmentSettings=new EquipmentSettingsManager(localRepository,options,state);
     if(settingsSchemaWarning is not null)state.Log("Настройки",settingsSchemaWarning,"Обновите схему");
@@ -150,7 +150,7 @@ for(int i=0;i<args.Length;i++) {
             "Tcp"=>new TcpPrinterTransport(m),
             "WindowsDriver"=>new WindowsGdiPrinterTransport(m),
             _=>throw new InvalidDataException("Unknown printer transport.")
-        },repository)).ToArray();
+        },repository,state)).ToArray();
     IRollRecoveryStore recoveryStore=localRepository;
     var markers=options.Markers.Select(m=>new MarkerWorker(m,options,state,repository,renderer,printers.Single(p=>p.Id==m.Id),bus,recoveryStore)).ToArray();
     var commands=new OperatorCommands(state,repository,markers,artifacts,options,equipmentSettings,localRepository,bus,recoveryStore,new WindowsPrinterCatalog(),new RegistryApplicationConfigurationStore(new WindowsRegistrySettings()),

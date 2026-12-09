@@ -129,7 +129,19 @@ public sealed class RuntimeState {
     }
     public void History(PrintHistoryRow[] rows){lock(_gate){_history=rows;_revision++;}}
     public void RollRecoveries(RollRecoveryView[] rows){lock(_gate){_rollRecoveries=rows;_revision++;}}
-    public RuntimeState(EquipmentOptions options,TimeProvider? clock=null,MarkingMode? marking=null,Action<MarkingMode>? saveMarking=null) {
+    private readonly bool _requireOperatorInterface;
+    private int _operatorInterfaces;
+    private const string OperatorInterfaceRequired="Откройте окно PackLabelling.";
+    private bool OperatorInterfaceAvailable=>!_requireOperatorInterface||_operatorInterfaces>0;
+    public void SetOperatorInterfaceConnected(bool connected) {lock(_gate){
+        _operatorInterfaces+=connected?1:-1;
+        _revision++;
+    }}
+    public void RequireOperatorInterface() {lock(_gate){
+        if(!OperatorInterfaceAvailable)throw new InvalidOperationException(OperatorInterfaceRequired);
+    }}
+    public RuntimeState(EquipmentOptions options,TimeProvider? clock=null,MarkingMode? marking=null,Action<MarkingMode>? saveMarking=null,bool requireOperatorInterface=false) {
+        _requireOperatorInterface=requireOperatorInterface;
         _marking=marking??new();_saveMarking=saveMarking;
         foreach(var marker in Enum.GetValues<MarkerId>())_automaticHolds[marker]=StartupHold;
         _options = options;
@@ -216,6 +228,7 @@ public sealed class RuntimeState {
     private string? AutomaticBlockReason(MarkerId marker,bool ignoreHold=false,bool ignoreBatch=false,bool leavingService=false) {
         var kind=KindFor(marker);
         if(!_marking.IsEnabled(marker))return "Маркировка отключена.";
+        if(!OperatorInterfaceAvailable)return OperatorInterfaceRequired;
         if(_changingArticle==_product.Code)return "Обновляется выбранный артикул.";
         if(ConfigurationBlocked)return "Перезапустите службу для применения настроек.";
         if(_serviceWrites>0&&!leavingService)return "Выполняется сервисная команда.";
@@ -244,21 +257,24 @@ public sealed class RuntimeState {
         }
         return PrinterBlockReason(marker);
     }
-    private string? PrinterBlockReason(MarkerId marker) {
+    private string? PrinterBlockReason(MarkerId marker,bool standalonePrint=false) {
         var configured=_options.Markers.FirstOrDefault(m=>m.Id==marker);
         if(_options.Simulation||configured is null)return null;
-        if(configured.Transport=="WindowsDriver")
-            return string.IsNullOrWhiteSpace(configured.WindowsPrinterName)?"Выберите очередь принтера.":null;
+        if(configured.Transport=="WindowsDriver") {
+            if(string.IsNullOrWhiteSpace(configured.WindowsPrinterName))return "Выберите очередь принтера.";
+            if(standalonePrint)return null;
+        }
         var printer=AvailabilityView(NetworkDeviceKind.Printer,marker.ToString());
         if(printer is {Status:DeviceProbeStatus.Reachable})return null;
         return "Принтер недоступен.";
     }
-    public void RequirePrinter(MarkerId marker) {
+    public void RequirePrinter(MarkerId marker,bool standalonePrint=false) {
         lock(_gate) {
-            if(PrinterBlockReason(marker) is {} reason)throw new IOException(reason);
+            if(PrinterBlockReason(marker,standalonePrint) is {} reason)throw new PrinterUnavailableException(reason);
         }
     }
     private bool AutomaticModeReady(UnitKind kind) {
+        if(!OperatorInterfaceAvailable)return false;
         var active=MarkersFor(kind).Where(marker=>_marking.IsEnabled(marker)&&
             _plcs.Values.Any(plc=>MarkerFor(plc.Role)==marker)).ToArray();
         return active.Length>0&&active.All(marker=>EquipmentBlockReason(marker) is null);
@@ -303,6 +319,7 @@ public sealed class RuntimeState {
         _configurationChanging=true;_revision++;return new ConfigurationLease(this);
     }}
     public IDisposable BeginPreviewPrint() {lock(_gate) {
+        RequireOperatorInterface();
         if(ConfigurationBlocked||SettingsRestartPending||AnyBusy||_markers.Values.Any(m=>m.CanApply))
             throw new InvalidOperationException("Дождитесь завершения маркировки.");
         _configurationChanging=true;_revision++;return new ConfigurationLease(this);
@@ -711,7 +728,7 @@ public sealed class RuntimeState {
         var alarm=_currentAlarms.GetValueOrDefault(marker.Id);
         return marker with {
             Applicator=applicator,
-            ManualCycleReady=!ApplicationRecoveryPending(marker.Id)&&_frames.GetValueOrDefault(id) is
+            ManualCycleReady=PrinterBlockReason(marker.Id) is null&&!ApplicationRecoveryPending(marker.Id)&&_frames.GetValueOrDefault(id) is
                 {Fault:false,Cycle:ApplicatorStep.Idle,Ready:true},
             ManualLabelReady=marker.ManualLabelReady&&marker.CanApply&&_frames.GetValueOrDefault(id) is
                 {Fault:false,LabelReady:true,LabelPresent:true,Cycle:ApplicatorStep.AwaitingApply},

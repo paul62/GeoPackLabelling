@@ -248,6 +248,7 @@ internal sealed partial class LayoutBindingsCard : UserControl {
         LayoutAudit.Check(_header);
         LayoutAudit.Check(_actions);
         if(_rotate.Size!=_print.Size||_rotate.Top!=_print.Top||_rotate.Bottom>_header.ClientSize.Height||
+            _actions.Controls.OfType<Button>().Any(button=>button.Size!=_save.Size)||
             TextRenderer.MeasureText(_editFields.Text,_editFields.Font).Width>_editFields.Width-8)
             throw new InvalidOperationException("Layout actions are clipped or different sizes.");
     }

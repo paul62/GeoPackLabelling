@@ -13,12 +13,14 @@ partial class ProductionPage
         _nextProducts = new RoundedButton();
         _batches = new BatchesPanel();
         _historyHeading = new Label();
+        _rollCount = new Label();
         _historyOpen = new RoundedButton();
         _historyGridColumn0 = new DataGridViewTextBoxColumn();
         _historyGridColumn1 = new DataGridViewTextBoxColumn();
         _historyGridColumn2 = new DataGridViewTextBoxColumn();
         _historyGridColumn3 = new DataGridViewCheckBoxColumn();
         _historyGridColumn4 = new DataGridViewCheckBoxColumn();
+        _qrColumn = new DataGridViewTextBoxColumn();
         ((System.ComponentModel.ISupportInitialize)_historyGrid).BeginInit();
         this.SuspendLayout();
         this.Size = new Size(1902, 888);
@@ -70,8 +72,14 @@ partial class ProductionPage
         _historyHeading.AutoEllipsis = true;
         _historyHeading.TextAlign = ContentAlignment.MiddleLeft;
         _historyHeading.Location = new Point(12, 372);
-        _historyHeading.Size = new Size(1482, 44);
+        _historyHeading.Size = new Size(1324, 44);
         _historyHeading.Name = "historyHeading";
+        _rollCount.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
+        _rollCount.ForeColor = Color.FromArgb(32, 44, 60);
+        _rollCount.TextAlign = ContentAlignment.MiddleRight;
+        _rollCount.Location = new Point(1344, 372);
+        _rollCount.Size = new Size(150, 44);
+        _rollCount.Name = "rollCount";
         _historyOpen.Text = "ПРОСМОТР";
         _historyOpen.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _historyOpen.ForeColor = Color.White;
@@ -95,9 +103,14 @@ partial class ProductionPage
         _historyGridColumn4.Name = "Synchronized";
         _historyGridColumn4.HeaderText = "Синхронизация";
         _historyGridColumn4.ThreeState = true;
-
-        _historyGrid.Columns.AddRange(new DataGridViewColumn[] { _historyGridColumn0, _historyGridColumn1, _historyGridColumn2, _historyGridColumn3, _historyGridColumn4 });
+        _qrColumn.Name = "QR";
+        _qrColumn.HeaderText = "QR";
+        _qrColumn.FillWeight = 175F;
+        _historyGridColumn3.FillWeight = 72F;
+        _historyGrid.Columns.AddRange(new DataGridViewColumn[] { _historyGridColumn0, _historyGridColumn1, _historyGridColumn2, _historyGridColumn3, _historyGridColumn4, _qrColumn });
+        _qrColumn.DisplayIndex = 3;
         this.Controls.Add(_historyHeading);
+        this.Controls.Add(_rollCount);
         this.Controls.Add(_historyGrid);
         this.Controls.Add(_historyOpen);
         this.Controls.Add(_previousProducts);
@@ -116,10 +129,12 @@ partial class ProductionPage
     private RoundedButton _nextProducts;
     private BatchesPanel _batches;
     private Label _historyHeading;
+    private Label _rollCount;
     private RoundedButton _historyOpen;
     private DataGridViewTextBoxColumn _historyGridColumn0;
     private DataGridViewTextBoxColumn _historyGridColumn1;
     private DataGridViewTextBoxColumn _historyGridColumn2;
     private DataGridViewCheckBoxColumn _historyGridColumn3;
     private DataGridViewCheckBoxColumn _historyGridColumn4;
+    private DataGridViewTextBoxColumn _qrColumn;
 }
