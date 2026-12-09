@@ -43,8 +43,11 @@ internal static class DesignerChecks
 
                 void CheckCorners() {
                     sample.DrawToBitmap(paint,sample.ClientRectangle);
-                    if(corners.Any(point=>paint.GetPixel(point.X,point.Y).ToArgb()!=parent.BackColor.ToArgb()))
-                        throw new InvalidOperationException($"Button has visible corner artifacts: {button.Text}");
+                    foreach(var point in corners) {
+                        var actual=paint.GetPixel(point.X,point.Y);
+                        if(actual.ToArgb()!=parent.BackColor.ToArgb())
+                            throw new InvalidOperationException($"Button corner differs from the background: {surface.Name}/{button.Text}, {point}, actual {actual.ToArgb():X8}, expected {parent.BackColor.ToArgb():X8}.");
+                    }
                 }
             }
             CheckButtonRendering(child);

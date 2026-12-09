@@ -52,15 +52,13 @@ internal sealed class RoundedButton : Button {
         if(_activityColor==color)return;
         _activityColor=color;Invalidate();
     }
-    public RoundedButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}
+    public RoundedButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.Opaque|ControlStyles.ResizeRedraw|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}
     protected override void OnEnabledChanged(EventArgs e){base.OnEnabledChanged(e);Invalidate();}
     protected override void OnMouseEnter(EventArgs e){_hover=true;Invalidate();base.OnMouseEnter(e);}
     protected override void OnMouseLeave(EventArgs e){_hover=false;Invalidate();base.OnMouseLeave(e);}
-    protected override void OnPaintBackground(PaintEventArgs e) {
-        using var background=new SolidBrush(Parent?.BackColor??Theme.Canvas);
-        e.Graphics.FillRectangle(background,ClientRectangle);
-    }
     protected override void OnPaint(PaintEventArgs e) {
+        e.Graphics.Clear(Parent?.BackColor??Theme.Canvas);
+        if(Width<3||Height<3)return;
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Theme.Outline(new(0,0,Width-1,Height-1));
         Color hover=FlatAppearance.MouseOverBackColor.IsEmpty?Theme.ButtonHover:FlatAppearance.MouseOverBackColor;
