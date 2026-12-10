@@ -2,7 +2,7 @@ using System.IO.Pipes;
 using System.Security.Principal;
 using PackLabelling.Contracts;
 namespace PackLabelling.WinForms;
-internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDisposable {
+internal sealed class EquipmentClient(string pipeName,bool formTest=false,bool readOnly=false) : IDisposable {
     private readonly FormDemoData? _formTest=formTest?new():null;
     public bool IsFormTest=>_formTest is not null;
     private readonly SemaphoreSlim _gate=new(1,1);
@@ -41,6 +41,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
     private Task<UiReply> SendIndependentAsync(CommandKind kind,int timeoutMs,CancellationToken ct)=>
         SendIndependentAsync(new UiRequest(Guid.NewGuid(),kind),timeoutMs,ct);
     private async Task<UiReply> SendIndependentAsync(UiRequest request,int timeoutMs,CancellationToken ct) {
+        RequireAllowed(request.Kind);
         if(_formTest is not null)return _formTest.Handle(request);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(timeoutMs);
@@ -73,6 +74,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
         PreviewReceived?.Invoke();return image;
     }
     public async Task<UiReply> SendAsync(UiRequest request,CancellationToken ct) {
+        RequireAllowed(request.Kind);
         if(_formTest is not null) {
             ct.ThrowIfCancellationRequested();var reply=_formTest.Handle(request);
             if(!_online){_online=true;ConnectionChanged?.Invoke(true);}
@@ -101,7 +103,12 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false) : IDi
             throw;
         } finally{_gate.Release();}
     }
-    public Task PollAsync(CancellationToken ct)=>_formTest is null
+    private void RequireAllowed(CommandKind kind) {
+        if(readOnly&&kind is not (CommandKind.Snapshot or CommandKind.Preview or CommandKind.ReadSelectedTemplatePreview))
+            throw new InvalidOperationException("Заставка доступна только для просмотра.");
+    }
+
+    public Task PollAsync(CancellationToken ct)=>!readOnly&&_formTest is null
         ?Task.WhenAll(PollSnapshotsAsync(ct),WatchOperatorInterfaceAsync(ct))
         :PollSnapshotsAsync(ct);
 

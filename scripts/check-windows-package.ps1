@@ -13,6 +13,18 @@ Get-ChildItem $PSScriptRoot -Filter '*.ps1' | ForEach-Object {
     if ($errors) { throw "PowerShell syntax error in $($_.Name): $errors" }
 }
 $service = $null; $ui = $null; $pipe = $null
+function Read-PipeBytes([int]$Count) {
+    $buffer = New-Object byte[] $Count
+    $offset = 0
+    while ($offset -lt $Count) {
+        $task = $pipe.ReadAsync($buffer,$offset,$Count-$offset)
+        if (!$task.Wait(10000)) { throw 'IPC read timed out.' }
+        $read = $task.Result
+        if ($read -eq 0) { throw 'IPC ended before complete reply.' }
+        $offset += $read
+    }
+    return ,$buffer
+}
 try {
     foreach ($name in @('Service', 'WinForms', 'LabelConvert')) {
         $folder = Join-Path $package $name
@@ -22,6 +34,11 @@ try {
         $runtime = Get-Content (Join-Path $folder "PackLabelling.$name.runtimeconfig.json") -Raw | ConvertFrom-Json
         if (!$runtime.runtimeOptions.includedFrameworks -or $runtime.runtimeOptions.framework -or $runtime.runtimeOptions.frameworks) { throw "$name requires a shared runtime" }
     }
+    $saver=Join-Path $package 'WinForms/PackLabelling.scr'
+    if((Get-FileHash -LiteralPath $saver).Hash -cne (Get-FileHash -LiteralPath (Join-Path $package 'WinForms/PackLabelling.WinForms.exe')).Hash) {
+        throw 'The Windows screen saver does not match the published app host.'
+    }
+    & (Join-Path $PSScriptRoot 'check-screensaver.ps1') -ScreenSaverPath $saver
     foreach($relative in @('Setup-Local-Database.cmd','Update-Local-Database.cmd','Install-Service.cmd','scripts/install-service.ps1','scripts/update-local-db.ps1','Start-PackLabelling.cmd','START-S7.md','PRINT-TEST.md','WINDOWS-PRINTER-SETUP.md','WINDOWS-STARTUP.md',
         'Configure-Label-Printers.cmd','Transfer-Print-Queues.cmd','LABEL-PRINTER-SETUP.md','Collect-Service-Diagnostics.cmd','SERVICE-DIAGNOSTICS.md','scripts/collect-service-diagnostics.ps1','scripts/setup-local-db.ps1','scripts/setup-sql-express.ps1','sql/009-mssql-local.sql','sql/010-local-equipment-settings.sql',
         'Service/appsettings.ConnectionCheck.S7.example.json','Service/appsettings.Production.example.json',
@@ -86,18 +103,6 @@ try {
     $bytes = [Text.Encoding]::UTF8.GetBytes((@{id=$id;kind='Snapshot'} | ConvertTo-Json -Compress))
     $prefix = [BitConverter]::GetBytes([int]$bytes.Length)
     $pipe.Write($prefix,0,4); $pipe.Write($bytes,0,$bytes.Length); $pipe.Flush()
-    function Read-PipeBytes([int]$Count) {
-        $buffer = New-Object byte[] $Count
-        $offset = 0
-        while ($offset -lt $Count) {
-            $task = $pipe.ReadAsync($buffer,$offset,$Count-$offset)
-            if (!$task.Wait(10000)) { throw 'IPC read timed out.' }
-            $read = $task.Result
-            if ($read -eq 0) { throw 'IPC ended before complete reply.' }
-            $offset += $read
-        }
-        return ,$buffer
-    }
     $length = [BitConverter]::ToInt32((Read-PipeBytes 4),0)
     if ($length -lt 1 -or $length -gt 8388608) { throw 'Invalid IPC frame.' }
     $reply = [Text.Encoding]::UTF8.GetString((Read-PipeBytes $length)) | ConvertFrom-Json

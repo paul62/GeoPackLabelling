@@ -1,0 +1,72 @@
+name: PackLabelling screen saver for v0.3.49
+on:
+  push:
+    branches: [release/screensaver-v0.3.49]
+permissions:
+  contents: read
+concurrency:
+  group: release-screensaver-v0.3.49
+  cancel-in-progress: true
+jobs:
+  release:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: screensaver-v0.3.49
+      ARCHIVE_NAME: PackLabelling-ScreenSaver-Windows-x64.zip
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Build the standalone Windows screen saver
+        run: |
+          $payload = Join-Path $env:RUNNER_TEMP 'PackLabelling-ScreenSaver'
+          dotnet publish src/PackLabelling.WinForms -c Release -r win-x64 --self-contained true -p:ScreenSaverOnly=true -p:PublishTrimmed=false -p:PublishSingleFile=false -o $payload
+          if ($LASTEXITCODE -ne 0) { throw 'Screen saver build failed.' }
+          Move-Item (Join-Path $payload 'PackLabelling.WinForms.exe') (Join-Path $payload 'PackLabelling.scr')
+          Get-ChildItem $payload -Recurse -Filter '*.pdb' -File | Remove-Item
+          python -B scripts/collect-licenses.py --output (Join-Path $payload 'ThirdPartyLicenses')
+          if ($LASTEXITCODE -ne 0) { throw 'Screen saver license inventory failed.' }
+          Copy-Item docs/screensaver-download.md (Join-Path $payload 'README.md')
+          Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $env:ARCHIVE_NAME
+          $hash = (Get-FileHash -LiteralPath $env:ARCHIVE_NAME -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$env:ARCHIVE_NAME.sha256" -Encoding ascii -Value "$hash  $env:ARCHIVE_NAME"
+      - name: Test the screen saver from the extracted ZIP
+        run: |
+          $extracted = Join-Path $env:RUNNER_TEMP 'ExtractedScreenSaver'
+          Expand-Archive -LiteralPath $env:ARCHIVE_NAME -DestinationPath $extracted
+          ./scripts/check-screensaver.ps1 -ScreenSaverPath (Join-Path $extracted 'PackLabelling.scr')
+      - name: Publish the verified screen saver as a separate download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Assert-CurrentCommit {
+            $head = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/$env:GITHUB_REF_NAME" --jq .object.sha
+            if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'The source branch changed before publication.' }
+          }
+          Assert-CurrentCommit
+          $existing = gh release view $env:RELEASE_TAG --json isDraft,targetCommitish 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $draft = $existing | ConvertFrom-Json
+            if (!$draft.isDraft -or $draft.targetCommitish -cne $env:GITHUB_SHA) {
+              throw 'The release already exists for a different source or has been published.'
+            }
+          } else {
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --draft --latest=false --title 'Заставка PackLabelling для v0.3.49' --notes-file docs/screensaver-download.md
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft.' }
+          }
+          gh release upload $env:RELEASE_TAG $env:ARCHIVE_NAME "$env:ARCHIVE_NAME.sha256" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload the screen saver.' }
+          gh release download $env:RELEASE_TAG --pattern $env:ARCHIVE_NAME --dir verified
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path verified $env:ARCHIVE_NAME)).Hash -cne (Get-FileHash $env:ARCHIVE_NAME).Hash) {
+            throw 'The downloaded ZIP does not match the tested ZIP.'
+          }
+          Assert-CurrentCommit
+          gh release edit $env:RELEASE_TAG --draft=false --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed.' }

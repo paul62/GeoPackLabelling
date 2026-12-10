@@ -26,7 +26,7 @@ internal sealed partial class MarkerControl : RoundedCard {
         _apply.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.PrintAndApply);};
         _reset.Click+=async(_,_)=>{if(Command is not null)await Command(_id,CommandKind.Reset);};
     }
-    public void SetView(MarkerView? v,bool manual,bool serviceOnline,PlcView? plc,bool markingEnabled,bool automatic,bool sending) {
+    public void SetView(MarkerView? v,bool manual,bool serviceOnline,PlcView? plc,bool markingEnabled,bool automatic,bool sending,bool readOnly=false) {
         var availability=serviceOnline?v?.Availability:null;
         string printer=!serviceOnline?"Нет связи":availability is null?v?.Printer??"Нет связи":
             availability.Method=="Очередь Windows"?
@@ -67,8 +67,9 @@ internal sealed partial class MarkerControl : RoundedCard {
         _notes.SetToolTip(_title,v?.Error??v?.Phase??"Нет связи со службой");
         _notes.SetToolTip(_applicator,v?.Error??applicator);
         bool busy=serviceOnline&&(automatic||v?.Busy==true);
-        _print.Enabled=!busy&&!sending;
-        _apply.Enabled=!busy&&markingEnabled&&manual&&plcRunning&&v?.CanApply!=true&&(v?.ManualCycleReady??(v?.Error is null));
+        _print.Enabled=!readOnly&&!busy&&!sending;
+        _apply.Enabled=!readOnly&&!busy&&markingEnabled&&manual&&plcRunning&&v?.CanApply!=true&&(v?.ManualCycleReady??(v?.Error is null));
+        _reset.Enabled=!readOnly;
         _automatic=serviceOnline&&automatic;
         _printActive=busy&&v?.Phase is "Подготовка" or "Печать" or "Ожидание этикетки" or "Повторная подготовка";
         _applyActive=busy&&v?.Phase is "Нанесение" or "Ход вперёд" or "Возврат";

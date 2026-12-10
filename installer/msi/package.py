@@ -30,7 +30,7 @@ def is_install_file(path):
     if top in {"Service", "WinForms"}:
         if suffix in {".dll", ".exe"}:
             return True
-        return path.as_posix() == "Service/appsettings.json" or path.name.endswith(
+        return path.as_posix() in {"Service/appsettings.json", "WinForms/PackLabelling.scr"} or path.name.endswith(
             (".runtimeconfig.json", ".deps.json")
         )
     if top == "Fonts":
@@ -86,7 +86,7 @@ def make_fragment(payload, output):
     if not fonts_installed:
         raise ValueError("No distributed label fonts in the Windows release")
     for required in ("Service/PackLabelling.Service.exe", "WinForms/PackLabelling.WinForms.exe",
-                     "Service/appsettings.json"):
+                     "WinForms/PackLabelling.scr", "Service/appsettings.json"):
         if not (payload / required).is_file():
             raise ValueError(f"Missing release payload file: {required}")
     ET.indent(root)

@@ -15,6 +15,7 @@ try {
         & dotnet publish "src/PackLabelling.$name" -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -p:PublishSingleFile=false -o (Join-Path $output $name)
         if ($LASTEXITCODE -ne 0) { throw "$name publish failed" }
     }
+    Copy-Item (Join-Path $output 'WinForms/PackLabelling.WinForms.exe') (Join-Path $output 'WinForms/PackLabelling.scr')
     & python -B scripts/collect-licenses.py --output (Join-Path $output 'ThirdPartyLicenses')
     if ($LASTEXITCODE -ne 0) { throw 'Unreviewed package licenses block this distribution.' }
     Copy-Item samples/mxl (Join-Path $output 'LabelConvert/Samples') -Recurse

@@ -264,6 +264,10 @@ try {
     $serviceExe = Join-Path $application 'Service/PackLabelling.Service.exe'
     $releaseExe = 'artifacts/Windows-x64/Service/PackLabelling.Service.exe'
     if ((Get-FileHash $serviceExe).Hash -cne (Get-FileHash $releaseExe).Hash) { throw 'Installed service differs from the published binary.' }
+    $saver=Join-Path $application 'WinForms/PackLabelling.scr'
+    if((Get-FileHash -LiteralPath $saver).Hash -cne (Get-FileHash -LiteralPath 'artifacts/Windows-x64/WinForms/PackLabelling.scr').Hash) {
+        throw 'Installed screen saver differs from the published binary.'
+    }
     $font = Get-ChildItem -LiteralPath (Join-Path $application 'Fonts') -Recurse -Filter '*.ttf' | Select-Object -First 1
     if (!$font -or !(Test-Path -LiteralPath (Join-Path "$env:windir\Fonts" $font.Name))) { throw 'Label fonts did not install.' }
     if (Get-ChildItem -LiteralPath $application -Recurse -File | Where-Object Extension -in '.ps1','.cmd','.bat','.md','.pdb','.sql','.scl','.mxl','.nuspec') {

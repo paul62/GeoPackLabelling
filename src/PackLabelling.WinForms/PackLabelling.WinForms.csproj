@@ -4,6 +4,7 @@
     <ApplicationIcon>PackLabelling.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(FormTestOnly)' == 'true'"><DefineConstants>$(DefineConstants);FORM_TEST_ONLY</DefineConstants></PropertyGroup>
+  <PropertyGroup Condition="'$(ScreenSaverOnly)' == 'true'"><DefineConstants>$(DefineConstants);SCREEN_SAVER_ONLY</DefineConstants></PropertyGroup>
   <ItemGroup><PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.12" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../PackLabelling.Contracts/PackLabelling.Contracts.csproj" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../PackLabelling.Labels/PackLabelling.Labels.csproj" /></ItemGroup>

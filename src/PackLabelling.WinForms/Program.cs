@@ -8,6 +8,16 @@ internal static class Program {
         Application.SetCompatibleTextRenderingDefault(false);
         Theme.Install();
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
+#if FORM_TEST_ONLY
+        const bool formTest=true; // This distribution cannot connect to an equipment service.
+#else
+        bool formTest=args.Contains("--form-demo",StringComparer.OrdinalIgnoreCase);
+#endif
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+#if SCREEN_SAVER_ONLY
+        ScreenSaver.TryRun(args,()=>ReadPipeName(args),formTest,standalone:true);
+#else
+        if(ScreenSaver.TryRun(args,()=>ReadPipeName(args),formTest))return;
 #if !FORM_TEST_ONLY
         if(args.Length==2&&args[0]==WindowsLabelFonts.InstallCommand) {
             WindowsLabelFonts.RunElevated(args[1]);
@@ -27,15 +37,7 @@ internal static class Program {
                 if(MessageBox.Show(ex.Message,"Настройка принтеров",MessageBoxButtons.RetryCancel,MessageBoxIcon.Error)!=DialogResult.Retry)return;
             }
         }
-        string pipe=PackLabelling.Infrastructure.WindowsRegistrySettings.ReadPipeName();
-        for(int i=0;i<args.Length;i++)if(args[i]=="--pipe"&&i+1<args.Length)pipe=args[++i];
-#if FORM_TEST_ONLY
-        const bool formTest=true; // This distribution cannot connect to an equipment service.
-#else
-        bool formTest=args.Contains("--form-demo",StringComparer.OrdinalIgnoreCase);
-#endif
-        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-        using var form=new MainForm(pipe,formTest,args.Contains("--open-settings",StringComparer.Ordinal),
+        using var form=new MainForm(ReadPipeName(args),formTest,args.Contains("--open-settings",StringComparer.Ordinal),
             args.Contains("--service-action",StringComparer.Ordinal),args.Contains("--start-service",StringComparer.Ordinal));
         int check=Array.IndexOf(args,"--check-layout");
         if(check>=0) {
@@ -73,6 +75,14 @@ internal static class Program {
             };
         }
         Application.Run(form);
+#endif
+    }
+
+    private static string ReadPipeName(string[] args)
+    {
+        string pipe=PackLabelling.Infrastructure.WindowsRegistrySettings.ReadPipeName();
+        for(int i=0;i<args.Length;i++)if(args[i]=="--pipe"&&i+1<args.Length)pipe=args[++i];
+        return pipe;
     }
 }
 
