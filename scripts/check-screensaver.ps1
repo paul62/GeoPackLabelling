@@ -41,3 +41,64 @@ try {
     foreach($server in $servers){$server.Dispose()}
     $pipe=$null
 }
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class PackLabellingPreviewHost
+{
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr CreateWindowExW(uint exStyle, string className, string title, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string className, string title);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyWindow(IntPtr handle);
+
+    public static IntPtr Open()
+    {
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-1)); // DPI_AWARENESS_CONTEXT_UNAWARE
+        if (previous == IntPtr.Zero)
+            return IntPtr.Zero;
+        try {
+            return CreateWindowExW(0, "STATIC", "Screen saver preview host", 0x80000000,
+                0, 0, 240, 150, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        } finally {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+}
+'@
+foreach($prefix in @('/p ','/p:')) {
+    $parent=[PackLabellingPreviewHost]::Open()
+    if($parent -eq [IntPtr]::Zero){throw 'Could not create the DPI-unaware preview host.'}
+    try {
+        $start=[Diagnostics.ProcessStartInfo]::new($saver,$prefix+$parent.ToInt64())
+        $start.UseShellExecute=$false
+        $ui=[Diagnostics.Process]::Start($start)
+        $deadline=[DateTime]::UtcNow.AddSeconds(12)
+        $child=[IntPtr]::Zero
+        do {
+            [Windows.Forms.Application]::DoEvents()
+            $child=[PackLabellingPreviewHost]::FindWindowExW($parent,[IntPtr]::Zero,'STATIC',$null)
+            if($child -ne [IntPtr]::Zero -or $ui.HasExited){break}
+            Start-Sleep -Milliseconds 50
+        } while([DateTime]::UtcNow -lt $deadline)
+        if($child -eq [IntPtr]::Zero -or $ui.HasExited){throw "The screen saver preview failed to attach with $prefix."}
+        if(![PackLabellingPreviewHost]::DestroyWindow($parent)){throw 'Could not close the preview host.'}
+        $parent=[IntPtr]::Zero
+        if(!$ui.WaitForExit(5000) -or $ui.ExitCode -ne 0){throw 'The screen saver preview did not exit after its host closed.'}
+    } finally {
+        if($parent -ne [IntPtr]::Zero){[void][PackLabellingPreviewHost]::DestroyWindow($parent)}
+        if($ui -and !$ui.HasExited){$ui.Kill();$ui.WaitForExit()}
+        $ui=$null
+    }
+}
+Write-Host 'PASS: screen saver preview opens in a DPI-unaware window owned by another process and exits when it closes.'

@@ -21,11 +21,8 @@ internal static class ScreenSaver
                 break;
             case "/p":
                 string? handle=parts.Length==2?parts[1]:args.ElementAtOrDefault(1);
-                if(nint.TryParse(handle,NumberStyles.None,CultureInfo.InvariantCulture,out nint parent)&&IsWindow(parent))
-                {
-                    using var preview=new PreviewWindow(parent);
-                    Application.Run(preview);
-                }
+                if(nint.TryParse(handle,NumberStyles.Integer,CultureInfo.InvariantCulture,out nint parent))
+                    RunPreview(parent);
                 break;
             case "/c":
                 MessageBox.Show("Подключение берётся из настроек PackLabelling.","PackLabelling",MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -84,45 +81,39 @@ internal static class ScreenSaver
         }
     }
 
-    private sealed class PreviewWindow:Form
+    private static void RunPreview(nint parent)
     {
-        private readonly nint _parent;
-        private readonly Timer _boundsTimer=new(){Interval=250};
+        nint parentDpi=GetWindowDpiAwarenessContext(parent);
+        if(parentDpi==0)return;
+        nint previousDpi=SetThreadDpiAwarenessContext(parentDpi);
+        if(previousDpi==0)return;
 
-        public PreviewWindow(nint parent)
-        {
-            _parent=parent;
-            TopLevel=false;
-            ShowInTaskbar=false;
-            FormBorderStyle=FormBorderStyle.None;
-            BackColor=Theme.Ink;
-            Controls.Add(new Label {
-                Text="PackLabelling", ForeColor=Color.White, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter
-            });
-            ResizeToParent();
-            _boundsTimer.Tick+=(_,_)=>{if(!ResizeToParent())Close();};
-            Shown+=(_,_)=>_boundsTimer.Start();
-        }
-
-        protected override CreateParams CreateParams {
-            get {
-                var parameters=base.CreateParams;
-                parameters.Parent=_parent;
-                return parameters;
-            }
-        }
-
-        private bool ResizeToParent()
-        {
-            if(!GetClientRect(_parent,out var rect))return false;
-            Bounds=Rectangle.FromLTRB(0,0,rect.Right,rect.Bottom);
-            return true;
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if(disposing)_boundsTimer.Dispose();
-            base.Dispose(disposing);
+        nint preview=0;
+        try {
+            if(!GetClientRect(parent,out var rect))return;
+            const uint child=0x40000000,visible=0x10000000,centerText=0x1,centerVertically=0x200;
+            // Create the native child in the target window from the start. WinForms reparenting can fail across DPI modes.
+            preview=CreateWindowExW(0,"STATIC","PackLabelling",child|visible|centerText|centerVertically,
+                0,0,rect.Right,rect.Bottom,parent,0,0,0);
+            if(preview==0)return;
+            using var context=new ApplicationContext();
+            using var timer=new Timer {Interval=250};
+            timer.Tick+=(_,_)=>{
+                if(!GetClientRect(parent,out var bounds)||!IsWindow(preview)) {
+                    context.ExitThread();
+                    return;
+                }
+                if(bounds.Right!=rect.Right||bounds.Bottom!=rect.Bottom) {
+                    const uint noZOrder=0x4,noActivate=0x10;
+                    SetWindowPos(preview,0,0,0,bounds.Right,bounds.Bottom,noZOrder|noActivate);
+                    rect=bounds;
+                }
+            };
+            timer.Start();
+            Application.Run(context);
+        } finally {
+            if(preview!=0)DestroyWindow(preview);
+            SetThreadDpiAwarenessContext(previousDpi);
         }
     }
 
@@ -136,4 +127,22 @@ internal static class ScreenSaver
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetClientRect(nint handle,out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindowDpiAwarenessContext(nint handle);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetThreadDpiAwarenessContext(nint context);
+
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    private static extern nint CreateWindowExW(uint extendedStyle,string className,string title,uint style,
+        int x,int y,int width,int height,nint parent,nint menu,nint instance,nint parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint handle,nint after,int x,int y,int width,int height,uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(nint handle);
 }
