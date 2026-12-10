@@ -1,0 +1,74 @@
+name: PackLabelling S7+ probe v0.1.0
+on:
+  push:
+    branches: [release/s7plus-probe-v0.1.0]
+permissions:
+  contents: read
+concurrency:
+  group: release-s7plus-probe-v0.1.0
+  cancel-in-progress: true
+jobs:
+  release:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: s7plus-probe-v0.1.0
+      ARCHIVE_NAME: PackLabelling-S7Plus-Probe-Windows-x64.zip
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build the standalone Windows probe
+        run: |
+          python -m pip install -r tools/S7PlusProbe/requirements-build.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+          python -m PyInstaller --noconfirm --clean --onedir --name PackLabelling-S7Plus-Probe --collect-data s7commplus --add-data 'plc/labeller-s7/s7-contract.json:.' tools/S7PlusProbe/probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'Probe build failed.' }
+          $payload = 'dist/PackLabelling-S7Plus-Probe'
+          Copy-Item tools/S7PlusProbe/README.md $payload
+          python -B tools/S7PlusProbe/collect_notices.py (Join-Path $payload 'ThirdPartyLicenses')
+          if ($LASTEXITCODE -ne 0) { throw 'License inventory failed.' }
+          Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $env:ARCHIVE_NAME
+          $hash = (Get-FileHash -LiteralPath $env:ARCHIVE_NAME -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$env:ARCHIVE_NAME.sha256" -Encoding ascii -Value "$hash  $env:ARCHIVE_NAME"
+      - name: Verify the Windows archive against an S7+ TLS emulator
+        run: |
+          $extracted = Join-Path $env:RUNNER_TEMP 'ExtractedProbe'
+          Expand-Archive -LiteralPath $env:ARCHIVE_NAME -DestinationPath $extracted
+          python -B tools/S7PlusProbe/check.py (Join-Path $extracted 'PackLabelling-S7Plus-Probe.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'S7+ TLS verification failed.' }
+      - name: Publish the verified archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Assert-CurrentCommit {
+            $head = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/$env:GITHUB_REF_NAME" --jq .object.sha
+            if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'The source branch changed before publication.' }
+          }
+          Assert-CurrentCommit
+          $existing = gh release view $env:RELEASE_TAG --json isDraft,targetCommitish 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $draft = $existing | ConvertFrom-Json
+            if (!$draft.isDraft -or $draft.targetCommitish -cne $env:GITHUB_SHA) {
+              throw 'The release already exists for a different source or has been published.'
+            }
+          } else {
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --draft --prerelease --latest=false --title 'PackLabelling S7+ — диагностика TLS v0.1.0' --notes-file tools/S7PlusProbe/README.md
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft.' }
+          }
+          gh release upload $env:RELEASE_TAG $env:ARCHIVE_NAME "$env:ARCHIVE_NAME.sha256" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload the probe.' }
+          gh release download $env:RELEASE_TAG --pattern $env:ARCHIVE_NAME --dir verified
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path verified $env:ARCHIVE_NAME)).Hash -cne (Get-FileHash $env:ARCHIVE_NAME).Hash) {
+            throw 'The downloaded ZIP does not match the tested ZIP.'
+          }
+          Assert-CurrentCommit
+          gh release edit $env:RELEASE_TAG --draft=false --prerelease --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Publication failed.' }
