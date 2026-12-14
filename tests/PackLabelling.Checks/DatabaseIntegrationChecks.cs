@@ -240,6 +240,14 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 var frozen=await local.GetOrCreateJobAsync("parallel",MarkerId.Roll,roll! with{LengthMetres=1},default);
                 Check(frozen.Unit.LengthMetres==850,"A frozen job changed with cached data.");
             }),
+            ("SQL allocates one cycle for an offer and verifies it after reconnect",async()=> {
+                const string key="RollLine/test/17/4";
+                var assigned=await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.AllocateWinderCycleAsync(key,"001132/100241",default)));
+                Check(assigned.Distinct().Count()==1,"Repeated offers allocated different numbers.");
+                Check(await local.AllocateWinderCycleAsync(key,"001132/100241",default,assigned[0])==assigned[0],"The allocation could not be verified.");
+                await Fails<InvalidOperationException>(()=>local.AllocateWinderCycleAsync(key,"001133/100241",default));
+                await Fails<InvalidOperationException>(()=>local.AllocateWinderCycleAsync(key,"001132/100241",default,assigned[0]+1));
+            }),
             ("Restart retains history and marks interrupted jobs",async()=> {
                 var ids=new List<Guid>();
                 await using(var first=new LocalSqlRepository(pg,"ci-station",48)) {

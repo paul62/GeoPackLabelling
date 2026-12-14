@@ -83,8 +83,9 @@ internal sealed class S7Protocol(PlcOptions options,
                     var status=S7NativeCodec.Decode("HMI_STS",statusBody);var diagnostics=S7NativeCodec.Decode("HMI_DIAG",diagBody);
                     if(status.Get<uint>("ContractVersion")==0||diagnostics.Get<uint>("InterfaceVersion")==0)
                         throw new InvalidDataException("Блок обмена ПЛК не инициализирован. Проверьте безусловный вызов FB и подключение FirstScan; режим RUN CPU сам по себе не инициализирует HMI_STS.");
-                    if(status.Get<uint>("ContractVersion")!=4||diagnostics.Get<uint>("InterfaceVersion")!=4)
-                        throw new InvalidDataException($"Версии блока ПЛК: STS={status.Get<uint>("ContractVersion")}, DIAG={diagnostics.Get<uint>("InterfaceVersion")}. Требуется S7-контракт версии 4 с эхо счётчика ПК.");
+                    uint version=status.Get<uint>("ContractVersion");
+                    if((version!=4&&!(options.Role==PlcRole.RollLine&&version==5))||diagnostics.Get<uint>("InterfaceVersion")!=version)
+                        throw new InvalidDataException($"Несовместимый S7-контракт ПЛК: STS={version}, DIAG={diagnostics.Get<uint>("InterfaceVersion")}.");
                     _=ToFrame(status);_lastStatus=status;
                     var command=S7NativeCodec.Shape("HMI_CMD");
                     _lastCommandBody=body.AsSpan(command.Offset,command.Size).ToArray();
@@ -108,6 +109,9 @@ internal sealed class S7Protocol(PlcOptions options,
             s.Get<bool>("ApplyRequest"),s.Get<uint>("ApplyRequestSequence"),s.Get<uint>("PrintPermitSequence"),cycle,
             (ApplicatorFault)s.Get<ushort>("FaultCode"),s.Get<bool>("HomePosition"),s.Get<bool>("PadContact"),s.Get<bool>("LowerPosition"),
             s.Get<bool>("PrintFinished"),s.Get<bool>("LabelPresent"),s.Get<uint>("ContractVersion"));
+        if(options.Role==PlcRole.RollLine&&frame.ContractVersion==5)
+            return frame with{WinderSession=s.Get<uint>("PrintPermitSequence"),
+                WinderOffer=s.Get<uint>("ActiveJobSequence"),WinderOfferActive=s.Get<bool>("MachinePermit")};
         if(options.Role==PlcRole.RollLine&&frame is {Request:true,ApplyRequest:true,ApplyRequestSequence:0})
             frame=frame with{ApplyRequestSequence=frame.RequestSequence};
         return IsLine?frame:frame with{ServiceModeActive=s.Get<bool>("ServiceModeActive"),
@@ -129,6 +133,8 @@ internal sealed class S7Protocol(PlcOptions options,
     public async Task WriteAsync(PlcCommand command,CancellationToken ct,Action? beforeCommit=null) {
         bool valid=IsLine?command.Code is PlcCommandCode.Complete or PlcCommandCode.Reject or PlcCommandCode.Prepared:
             command.Code is PlcCommandCode.AnnouncePrint or PlcCommandCode.Apply or PlcCommandCode.Reset;
+        if(command.Code==PlcCommandCode.AssignWinderCycle)
+            valid=options.Role==PlcRole.RollLine&&_lastStatus?.Get<uint>("ContractVersion")==5;
         if(!valid||command.JobSequence==0||command.ExpectedRunEpoch==0)
             throw new ArgumentException("Команда требует корректный код, номер задания и подтверждённую RUN-эпоху.");
         await _gate.WaitAsync(ct);

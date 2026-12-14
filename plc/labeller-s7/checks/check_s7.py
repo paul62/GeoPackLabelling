@@ -33,10 +33,26 @@ class Line(Scan):
         return self
 
 
+def assign(line, number):
+    line.set('HMI_CMD.RequestSequence',line.status.ActiveJobSequence)
+    line.command(7,job=number)
+    line.set('HMI_CMD.RequestSequence',number)
+    return line
+
+
 def started(source=LINE_FILES[0]):
     line=Line(source);line.set('FirstScan',True);line.scan()
+    line.set('FirstScan',False)
+    line.publish_pc().scan();line.publish_pc().scan()
+    if source==LINE_FILES[0]:
+        line.command(7,job=100)
+    line.set('LINE_IN.UnitNumber',17)
     line.set('LINE_IN.Request',True);line.set('LINE_IN.RequestSequence',9);line.set('HMI_CMD.RequestSequence',9)
-    line.set('FirstScan',False);line.pc_auto=True;line.wait(220);return line
+    line.scan()
+    if source==LINE_FILES[0]:assign(line,9)
+    line.pc_at=line.now
+    line.pc_auto=True
+    return line
 
 class Checks(unittest.TestCase):
     def test_each_line_commits_directly_to_the_standard_db(self):
@@ -122,29 +138,20 @@ class Checks(unittest.TestCase):
         self.assertFalse(p.status.Ready)
         self.assertTrue(started(LINE_FILES[1]).status.Ready)
 
-    def test_winder_allocates_one_sequence_for_each_request_of_the_same_roll(self):
+    def test_winder_requests_a_new_cycle_for_rewrapping_the_same_roll(self):
         p=started()
-        p.set('LINE_IN.Request',False)
-        p.scan()
-        p.set('LINE_IN.UnitNumber',17)
-        p.set('LINE_IN.RequestSequence',0)
-        p.set('LINE_IN.Request',True)
-        p.scan()
+        first_ticket=p.status.ActiveJobSequence
         first=p.status.RequestSequence
-        self.assertEqual(first,10)
         p.set('LINE_IN.ApplyRequest',True)
         self.assertEqual(p.scan().status.ApplyRequestSequence,first)
-        p.set('HMI_CMD.RequestSequence',first)
         self.assertTrue(p.command(4,job=first).get('CommandPulse'))
-        self.assertEqual(p.scan().status.RequestSequence,first)
-        p.set('FirstScan',True)
-        self.assertEqual(p.scan().status.RequestSequence,first)
-        p.set('FirstScan',False)
         p.set('LINE_IN.Request',False)
         p.set('LINE_IN.ApplyRequest',False)
         p.scan()
         p.set('LINE_IN.Request',True)
-        self.assertEqual(p.scan().status.RequestSequence,first+1)
+        self.assertEqual(p.scan().status.RequestSequence,0)
+        self.assertEqual(p.status.ActiveJobSequence,first_ticket+1)
+        self.assertEqual(assign(p,49).status.RequestSequence,49)
         self.assertEqual(p.status.UnitNumber,17)
 
     def test_pc_loss_raises_line_fault_and_hmi_disable_survives_reconnect(self):
@@ -181,8 +188,8 @@ class Checks(unittest.TestCase):
         self.assertIn('DATA_BLOCK "DB_LABELLER_S7"\n{ S7_Optimized_Access := \'FALSE\' }',source)
 
     def test_line_run_heartbeat_and_direct_db_update(self):
-        p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,4)
-        self.assertEqual(p.diag.InterfaceVersion,4)
+        p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,5)
+        self.assertEqual(p.diag.InterfaceVersion,5)
         revision=p.status.ReadRevision
         p.scan();self.assertEqual(p.status.ReadRevision,revision)
         p.pc_auto=False;p.publish_pc();p.scan();self.assertEqual(p.status.Heartbeat,p.get('HMI_CMD.PcHeartbeat'))
@@ -209,35 +216,35 @@ class Checks(unittest.TestCase):
                 p.scan()
                 self.assertEqual(p.get('Code'),0)
                 self.assertFalse(p.get('CommandPulse'))
+                if source==LINE_FILES[0]:assign(p,10)
                 p.set('HMI_CMD.RequestSequence',10)
                 p.command(4,job=10)
                 self.assertTrue(p.get('CommandPulse'))
                 self.assertEqual(p.get('Code'),4)
 
-    def test_winder_advances_the_cycle_when_the_roll_changes_with_held_requests(self):
+    def test_winder_requests_an_id_when_the_roll_changes_with_held_requests(self):
         p=started()
-        p.set('LastIssuedSequence',39)
         p.set('LINE_IN.UnitNumber',1131)
-        p.set('LINE_IN.RequestSequence',0)
         p.set('LINE_IN.ApplyRequest',True)
         p.scan()
-        self.assertEqual(p.status.RequestSequence,40)
-        self.assertEqual(p.status.ApplyRequestSequence,40)
-        p.set('HMI_CMD.RequestSequence',40)
-        p.command(4,job=40).scan()
+        self.assertEqual(p.status.RequestSequence,0)
+        self.assertEqual(p.status.ApplyRequestSequence,0)
+        old_ticket=p.status.ActiveJobSequence
+        assign(p,400)
+        p.command(4,job=400).scan()
         self.assertEqual(p.get('Code'),4)
-        self.assertEqual(p.get('JobSequence'),40)
+        self.assertEqual(p.get('JobSequence'),400)
         p.set('LINE_IN.UnitNumber',1132)
         p.scan()
-        self.assertEqual(p.status.RequestSequence,41)
-        self.assertEqual(p.status.ApplyRequestSequence,41)
+        self.assertEqual(p.status.ActiveJobSequence,old_ticket+1)
+        p.set('HMI_CMD.RequestSequence',old_ticket)
+        p.command(7,job=400)
+        self.assertEqual(p.status.RequestSequence,0)
         self.assertEqual(p.get('Code'),0)
-        p.command(4,job=40)
-        self.assertFalse(p.get('CommandPulse'))
-        p.set('HMI_CMD.RequestSequence',41)
-        p.command(4,job=41).scan()
+        assign(p,450)
+        self.assertEqual(p.status.ApplyRequestSequence,450)
+        p.command(4,job=450).scan()
         self.assertEqual(p.get('Code'),4)
-        self.assertEqual(p.get('JobSequence'),41)
         p.set('LINE_IN.Request',False)
         p.set('LINE_IN.ApplyRequest',False)
         self.assertEqual(p.scan().get('Code'),0)
@@ -256,7 +263,6 @@ class Checks(unittest.TestCase):
 
     def test_winder_does_not_confirm_a_new_roll_with_a_reused_explicit_sequence(self):
         p=started()
-        p.set('LINE_IN.UnitNumber',1131)
         p.set('LINE_IN.ApplyRequest',True)
         p.set('LINE_IN.ApplyRequestSequence',9)
         self.assertEqual(p.command(4,job=9).get('Code'),4)
@@ -269,6 +275,10 @@ class Checks(unittest.TestCase):
         p=Line()
         p.set('HMI_STS.Request',True)
         p.set('HMI_STS.ApplyRequest',True)
+        p.set('HMI_STS.ContractVersion',5)
+        p.set('HMI_STS.MachinePermit',True)
+        p.set('HMI_STS.PrintPermitSequence',100)
+        p.set('HMI_STS.ActiveJobSequence',12)
         p.set('HMI_STS.RequestSequence',40)
         p.set('HMI_STS.ApplyRequestSequence',40)
         p.set('HMI_STS.UnitNumber',1131)
@@ -278,7 +288,20 @@ class Checks(unittest.TestCase):
         p.scan().scan()
         self.assertEqual(p.status.RequestSequence,40)
         p.set('LINE_IN.UnitNumber',1132)
-        self.assertEqual(p.scan().status.RequestSequence,41)
+        self.assertEqual(p.scan().status.RequestSequence,0)
+        self.assertEqual(p.status.ActiveJobSequence,13)
+
+    def test_blank_exchange_waits_for_clean_inputs_and_ignores_a_stale_assignment(self):
+        p=Line();p.set('LINE_IN.Request',True);p.set('LINE_IN.UnitNumber',17)
+        p.scan();p.publish_pc().scan();p.publish_pc().scan()
+        p.command(7,job=200).scan()
+        self.assertTrue(p.status.ApplyPermit)
+        self.assertFalse(p.status.MachinePermit)
+        p.set('LINE_IN.Request',False);p.scan()
+        p.set('LINE_IN.Request',True);p.scan()
+        self.assertTrue(p.status.MachinePermit)
+        self.assertEqual(assign(p,300).status.RequestSequence,300)
+        self.assertEqual(assign(p,301).status.RequestSequence,300)
 
     def test_winder_accepts_a_later_manual_result_for_the_same_held_apply(self):
         p=started().command(5,job=9)

@@ -15,6 +15,9 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public bool? CpuErrorActive {get;init;}
     public bool? CpuRunActive {get;init;}
     public PlcFirmwareVersion? FirmwareVersion {get;init;}
+    public uint WinderSession {get;init;}
+    public uint WinderOffer {get;init;}
+    public bool WinderOfferActive {get;init;}
 }
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
 public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,byte Area=0);
@@ -56,6 +59,8 @@ public interface IProductionRepository {
     Task<PrintJob> GetOrCreateJobAsync(string key, MarkerId marker, UnitData unit, CancellationToken ct);
     Task SetJobStageAsync(Guid id, JobStage stage, string? error, CancellationToken ct);
     Task<uint> NextSequenceAsync(CancellationToken ct);
+    Task<uint> AllocateWinderCycleAsync(string offerKey,string unitIdentity,CancellationToken ct,uint expected=0)=>
+        throw new NotSupportedException("Хранилище номеров циклов намотчика не настроено.");
     Task RecoverAsync(CancellationToken ct);
     Task<bool> PingAsync(CancellationToken ct);
     Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct);

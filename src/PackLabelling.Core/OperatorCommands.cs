@@ -139,7 +139,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                         if(line is null)throw new InvalidOperationException("Нет канала линии.");
                         var current=state.RequirePlc(line.Id).Frame;
                         uint sequence=current.ApplyRequest?current.ApplyRequestSequence:current.RequestSequence;
-                        string currentKey=$"{line.Id}/{line.SequenceEpoch}/{sequence}";
+                        string currentKey=PlcAreas.RequestKey(line,current,sequence);
                         string number=LineWorker.RollIdentity(line,current);
                         if(pending.Marker==MarkerId.Roll&&current is {ApplyRequest:true,Fault:false,ApplyRequestSequence:>0,UnitNumber:>0}&&
                            currentKey!=key&&number!=pending.UnitNumber) {
@@ -418,7 +418,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             (line.Role!=PlcRole.RollLine||request.UnitIdentity==LineWorker.RollIdentity(line,frame));
     }
     private static string ApplicationRequestKey(PlcOptions line,PlcFrame frame)=>
-        $"{line.Id}/{line.SequenceEpoch}/{frame.ApplyRequestSequence}";
+        PlcAreas.RequestKey(line,frame,frame.ApplyRequestSequence);
     private static bool SameApplicationRequest(PlcFrame expected,PlcFrame current)=>
         current.ApplyRequest&&current.RunEpoch==expected.RunEpoch&&current.ApplyRequestSequence==expected.ApplyRequestSequence&&
         current.UnitNumber==expected.UnitNumber;

@@ -79,6 +79,7 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
     private readonly object _gate=new();
     private uint _sequence;
     private readonly Dictionary<string,RequestRecord> _requests=[];
+    private readonly Dictionary<string,(uint Sequence,string UnitIdentity)> _winderOffers=[];
     private readonly Dictionary<(string,MarkerId),PrintJob> _jobs=[];
     private readonly HashSet<Guid> _printed=[];
     public Task<ProductData> GetProductAsync(string code,CancellationToken ct) {
@@ -125,6 +126,16 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
     private void CompleteHeldRequest(PrintJob job) {
         if(job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey) is {} id&&_requests.TryGetValue(id,out var request))
             _requests[id]=request with{Stage=RequestStage.Completed};
+    }
+    public Task<uint> AllocateWinderCycleAsync(string offerKey,string unitIdentity,CancellationToken ct,uint expected=0) {
+        ct.ThrowIfCancellationRequested();
+        lock(_gate) {
+            if(!_winderOffers.TryGetValue(offerKey,out var offer)&&expected==0)
+                _winderOffers[offerKey]=offer=(++_sequence,unitIdentity);
+            if(offer.UnitIdentity!=unitIdentity||expected!=0&&offer.Sequence!=expected)
+                throw new InvalidOperationException("Номер цикла намотчика не подтверждён локальной базой.");
+            return Task.FromResult(offer.Sequence);
+        }
     }
     public Task<uint> NextSequenceAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(++_sequence);}
     public Task RecoverAsync(CancellationToken ct) {

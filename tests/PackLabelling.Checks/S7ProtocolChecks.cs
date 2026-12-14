@@ -41,6 +41,27 @@ internal static class S7ProtocolChecks {
         data.Set(data.Value("HMI_DIAG").With(("CpuErrorActive",false)));
         Check((await live.ReadAsync(default)).CpuErrorActive==false,"A known inactive LED became unknown.");
     }
+    public static async Task WinderAllocationTransport() {
+        var options=S7Checks.Options();
+        options.Role=PlcRole.RollLine;
+        var data=new S7Checks.Memory();
+        await using var plc=new S7Transport(options,data);
+        await plc.ConnectAsync(default);
+        var command=new PlcCommand(PlcCommandCode.AssignWinderCycle,49,12,7);
+        await Reject(()=>plc.WriteAsync(command,default));
+        Check(data.Writes.Count==0,"A number was sent to a legacy line.");
+        data.Set(data.Value("HMI_STS").With(("ContractVersion",5u),("PrintPermitSequence",38u),("ActiveJobSequence",12u),
+            ("MachinePermit",true),("RequestSequence",0u),("ApplyRequestSequence",0u)));
+        data.Set(data.Value("HMI_DIAG").With(("InterfaceVersion",5u)));
+        var frame=await plc.ReadAsync(default);
+        Check(frame is {ContractVersion:5,WinderSession:38,WinderOffer:12,WinderOfferActive:true}&&frame.RequestSequence==0,
+            "The winder's offer was not decoded from the version 5 frame.");
+        await plc.WriteAsync(command,default);
+        var assigned=data.Value("HMI_CMD");
+        Check(assigned.Get<byte>("CommandCode")==7&&assigned.Get<uint>("JobSequence")==49&&
+              assigned.Get<uint>("RequestSequence")==12&&data.Writes.Count==3,
+              "The native allocation command did not commit the number with its offer.");
+    }
     public static async Task SettingsGuardsAndFailures() {
         foreach(string fault in new[]{"busy","output","manual","epoch","revision","watchdog"}) {
             var data=new S7Checks.Memory();await using var plc=new S7Transport(S7Checks.Options(),data);await plc.ConnectAsync(default);

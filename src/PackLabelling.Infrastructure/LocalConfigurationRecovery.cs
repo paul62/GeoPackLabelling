@@ -83,7 +83,11 @@ SELECT IS_SRVROLEMEMBER('sysadmin') AS IsAdmin,IS_MEMBER('db_owner') AS IsOwner,
             requests.Parameters.AddWithValue("@prefix",prefix);requests.Parameters.AddWithValue("@second",second);
             if(await requests.ExecuteScalarAsync(ct) is string key) {
                 string begin=key.StartsWith(prefix,StringComparison.Ordinal)?prefix:second;int split=key.LastIndexOf('/');
-                if(split>begin.Length&&uint.TryParse(key[(split+1)..],out _))line.SequenceEpoch=key[begin.Length..split];
+                if(split>begin.Length&&uint.TryParse(key[(split+1)..],out _)) {
+                    string epoch=key[begin.Length..split];
+                    line.SequenceEpoch=line.Role==PlcRole.RollLine&&epoch.EndsWith("/pc",StringComparison.Ordinal)
+                        ?epoch[..^3]:epoch;
+                }
             }
         }
         registry.StageRecovery(settings);

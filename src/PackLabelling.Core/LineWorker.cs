@@ -12,10 +12,19 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
     private readonly HashSet<string> _reported=new();
     private (PlcFrame Request,long Since)? _applyPreparation;
     private (uint Sequence,uint Epoch,long Generation,long SentAt)? _rollCompletion;
+    private (string OfferKey,string Unit,uint Sequence)? _verifiedWinderCycle;
     protected override async Task ExecuteAsync(CancellationToken ct) {
         try {
             while(!ct.IsCancellationRequested) {
                 var frame=state.Frame(options.Id);
+                if(state.DatabaseAvailable&&Marker==MarkerId.Roll&&frame is {ContractVersion:5} numbered&&
+                   (numbered.WinderSession==0||(numbered.WinderOfferActive&&numbered.RequestSequence==0))) {
+                    try {await AssignWinderCycleAsync(numbered,ct);}
+                    catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
+                    catch(Exception ex) {state.ReportLineFailure(options.Id,0,ex.Message);}
+                    await Task.Delay(150,ct);
+                    continue;
+                }
                 var resume=Marker==MarkerId.Roll?state.RollResume:null;
                 if(resume is not null&&frame is not null&&!MatchesApply(resume,frame,resume.ApplyRequestSequence)){
                     state.ClearRollResume(resume);resume=null;
@@ -27,8 +36,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                 bool applyOnly=Marker==MarkerId.Roll&&frame is {Request:false,ApplyRequest:true,ApplyRequestSequence:>0,Fault:false};
                 if(state.DatabaseAvailable&&frame is not null&&(applyOnly||frame is {Request:true,RequestSequence:>0})) {
                     uint sequence=applyOnly?frame.ApplyRequestSequence:frame.RequestSequence;
-                    string key=$"{options.Id}/{options.SequenceEpoch}/{sequence}";
+                    string key=PlcAreas.RequestKey(options,frame,sequence);
                     try {
+                        if(Marker==MarkerId.Roll&&frame.ContractVersion==5)
+                            await VerifyWinderCycleAsync(frame,sequence,ct);
                         if(applyOnly)await SendCompletedApplicationAsync(key,frame,ct);
                         else await HandleRequestAsync(key,frame,ct,recovering,resume);
                     }
@@ -47,6 +58,43 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             }
         } catch(OperationCanceledException) when(ct.IsCancellationRequested){ }
     }
+    private async Task AssignWinderCycleAsync(PlcFrame offered,CancellationToken ct) {
+        if(offered.Fault)return;
+        var permit=state.RequirePlc(options.Id,expectedRunEpoch:offered.RunEpoch);
+        bool bootstrap=offered.WinderSession==0;
+        if(!bootstrap&&(!offered.WinderOfferActive||offered.WinderOffer==0||offered.UnitNumber==0))return;
+        uint sequence=bootstrap?await repository.NextSequenceAsync(ct):
+            await repository.AllocateWinderCycleAsync(
+                WinderOfferKey(offered),WinderUnit(offered),ct);
+        void Verify() {
+            var current=state.RequirePlc(options.Id,permit.Generation,offered.RunEpoch).Frame;
+            if(current.ContractVersion!=5||current.Fault||current.WinderSession!=offered.WinderSession||
+               !bootstrap&&(current.RequestSequence!=0||!current.WinderOfferActive||
+                   current.WinderOffer!=offered.WinderOffer||current.UnitNumber!=offered.UnitNumber||
+                   current.ProductCode.Trim()!=offered.ProductCode.Trim()))
+                throw new IOException("Запрос намотчика изменился до выдачи номера.");
+        }
+        await bus.WriteAsync(options.Id,new(PlcCommandCode.AssignWinderCycle,sequence,bootstrap?0:offered.WinderOffer),
+            ct,permit,beforeCommit:Verify);
+    }
+
+    private string WinderOfferKey(PlcFrame frame)=>
+        $"{options.Id}/{options.SequenceEpoch}/{frame.WinderSession}/{frame.WinderOffer}";
+    private string WinderUnit(PlcFrame frame)=>RollIdentity(options,frame)+"/"+frame.ProductCode.Trim();
+
+    private async Task VerifyWinderCycleAsync(PlcFrame frame,uint sequence,CancellationToken ct) {
+        if(!frame.WinderOfferActive||frame.WinderOffer==0||frame.WinderSession==0)
+            throw new InvalidDataException("Нет действующего запроса на номер цикла намотчика.");
+        var identity=(WinderOfferKey(frame),WinderUnit(frame),sequence);
+        if(_verifiedWinderCycle==identity)return;
+        try {
+            await repository.AllocateWinderCycleAsync(identity.Item1,identity.Item2,ct,expected:sequence);
+            _verifiedWinderCycle=identity;
+        } catch(InvalidOperationException ex) {
+            throw new ReferenceDataUnavailableException(ex.Message);
+        }
+    }
+
     private async Task SendCompletedApplicationAsync(string key,PlcFrame frame,CancellationToken ct) {
         var request=await repository.ReadRequestAsync(key,ct);
         if(request is not {Stage:RequestStage.Completed}) {

@@ -76,6 +76,7 @@ var cases=new (string,Func<Task>)[] {
     ("A timed-out request permits a separate manual cycle",ApplicatorCycleChecks.ManualAfterLineTimeout),
     ("Reset explicitly retries the rejected roll at the apply position",ApplicatorCycleChecks.ResetAfterLineTimeout),
     ("Completion reconnects without another print and cannot be reused for a different roll",ApplicatorCycleChecks.WinderCompletionIdentity),
+    ("SQL-issued winder cycles survive loss of the allocation response and held demand",ApplicatorCycleChecks.WinderPcAllocates),
     ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),
     ("Full settings editor preserves typed presets, queues, profiles and binding edits",ApplicationConfigurationChecks.TypedEditor),
     ("A held winder request supplies a missing application sequence",PcStatusChecks.WinderApplySequence),
@@ -100,6 +101,7 @@ var cases=new (string,Func<Task>)[] {
     ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
     ("S7 stable revisions are checked before decoding torn strings",S7ProtocolChecks.RevisionsAndTornStrings),
     ("S7 status contract and final service outputs are verified",S7ProtocolChecks.StatusContractAndServiceOutputs),
+    ("Cycle allocation commands are scoped to the version 5 winder exchange",S7ProtocolChecks.WinderAllocationTransport),
     ("S7 settings guards and failed phases never commit",S7ProtocolChecks.SettingsGuardsAndFailures),
     ("S7 invalid commands, cancellation and revision wrap are guarded",S7ProtocolChecks.CommandGuardsCancellationAndRollover),
     ("S7 manual outputs require service mode and legacy protocols are rejected",S7ProtocolChecks.ManualGuardsAndConfiguration),
@@ -358,6 +360,9 @@ sealed class FakePlc : IPlcTransport {
     private int _active;
     public int MaximumConcurrent,Reads,Applications,Completions,CompletionWrites,Rejections,Preparations,Announcements;
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest,Ready=true;
+    public uint ContractVersion=4,WinderSession,WinderOffer;
+    public bool WinderOfferActive;
+    public uint LastCycleAssignment;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures,ApplyFailures;
@@ -386,7 +391,9 @@ sealed class FakePlc : IPlcTransport {
         return new(OfferedSequence,Request,Ready,_label,_fault,UnitNumber,_printed,_applied,true,_heartbeat,Epoch,
             ProductCode:ProductCode,ApplyRequest:ApplyRequest,ApplyRequestSequence:ApplySequence,
             PrintPermitSequence:IssuePrintPermit?_announced:0,Cycle:_fault?ApplicatorStep.Fault:_label?ApplicatorStep.AwaitingApply:_announced!=0&&_announced!=_applied?ApplicatorStep.Printing:ApplicatorStep.Idle,
-            FaultCode:_faultCode,LabelPresent:_label);
+            FaultCode:_faultCode,LabelPresent:_label,ContractVersion:ContractVersion) {
+            WinderSession=WinderSession,WinderOffer=WinderOffer,WinderOfferActive=WinderOfferActive
+        };
     }
     public Task<PlcFrame> ReadAreaAsync(byte area,CancellationToken ct)=>area==0?ReadAsync(ct):Second is not null?Second.ReadAsync(ct):throw new ArgumentException("No second area.");
     public Task WriteAsync(PlcCommand c,CancellationToken ct)=>WriteAsync(c,null,ct);
@@ -398,6 +405,12 @@ sealed class FakePlc : IPlcTransport {
         ct.ThrowIfCancellationRequested();
         OnBeforeCommit?.Invoke(c.Code);
         beforeCommit?.Invoke();
+        if(c.Code==PlcCommandCode.AssignWinderCycle) {
+            if(c.RequestSequence==0&&WinderSession==0)WinderSession=c.JobSequence;
+            else if(WinderOfferActive&&WinderOffer==c.RequestSequence&&OfferedSequence==0)
+                OfferedSequence=ApplySequence=LastCycleAssignment=c.JobSequence;
+            return;
+        }
         if(c.Code==PlcCommandCode.AnnouncePrint){Interlocked.Increment(ref Announcements);_announced=c.JobSequence;}
         if(c.Code==PlcCommandCode.Apply){Interlocked.Increment(ref Applications);if(ApplyFailures>0){ApplyFailures--;_fault=true;_faultCode=ApplicatorFault.LabelLost;}else _applied=c.JobSequence;_label=false;}
         if(c.Code==PlcCommandCode.Apply&&LoseApplyAcknowledgement)throw new IOException("Injected missing apply commit response.");

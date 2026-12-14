@@ -227,7 +227,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         var permit=state.RequirePlc(line.Id);
         var frame=permit.Frame;
         var sequence=frame.ApplyRequest?frame.ApplyRequestSequence:frame.RequestSequence;
-        if(applicationRequest!=$"{line.Id}/{line.SequenceEpoch}/{sequence}"||frame.Fault||sequence==0||
+        if(applicationRequest!=PlcAreas.RequestKey(line,frame,sequence)||frame.Fault||sequence==0||
             (!frame.ApplyRequest&&(requireApply||!frame.Request))||
             (frame.Request&&frame.ApplyRequest&&frame.RequestSequence!=sequence)||
             frame.UnitNumber.ToString(line.NumberFormat,CultureInfo.InvariantCulture)!=job.Unit.Number||frame.ProductCode.Trim()!=job.Unit.Product.Code.Trim())

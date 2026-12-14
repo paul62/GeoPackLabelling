@@ -1,7 +1,7 @@
 // Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.9
+VERSION : 5.0
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -26,12 +26,15 @@ VERSION : 4.9
       Code : USInt;
       JobSequence : UDInt;
       RequestSequence : UDInt;
+      CycleSequence : UDInt; // The number allocated by the PC for the active roll.
    END_VAR
    VAR
-      LastIssuedSequence : UDInt; // RETAIN. Preserve across a PLC restart.
-      ActiveAutoSequence : UDInt; // RETAIN. Hold through the preparation/application handoff.
-      ActiveAutoUnitNumber : UDInt; // RETAIN together with ActiveAutoSequence.
-      PreparationSequence : UDInt;
+      OfferSession : UDInt; // PC-issued namespace. Restored from the exchange DB.
+      OfferTicket : UDInt; // Counts offers within this session, including completed offers.
+      OfferActive : Bool;
+      OfferUnit : UDInt;
+      OfferSource : UDInt; // Optional local operation counter for rewrapping the same roll.
+      NeedCleanInputs : Bool;
       LastRevision : UDInt; // Retain the instance DB to keep the command history.
       LastJob : UDInt;
       LastCode : USInt;
@@ -86,16 +89,21 @@ BEGIN
       #Started := TRUE;
       #Code := USINT#0;
       #ResultEpoch := UDINT#0;
-      IF #HMI_STS.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.RequestSequence; END_IF;
-      IF #HMI_STS.ApplyRequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.ApplyRequestSequence; END_IF;
-      IF (#ActiveAutoSequence = UDINT#0) AND (#LINE_IN.RequestSequence = UDINT#0) AND
-         (#LINE_IN.ApplyRequestSequence = UDINT#0) AND (#HMI_STS.UnitNumber <> UDINT#0) THEN
-         IF #HMI_STS.ApplyRequest THEN
-            #ActiveAutoSequence := #HMI_STS.ApplyRequestSequence;
-         ELSIF #HMI_STS.Request THEN
-            #ActiveAutoSequence := #HMI_STS.RequestSequence;
-         END_IF;
-         IF #ActiveAutoSequence <> UDINT#0 THEN #ActiveAutoUnitNumber := #HMI_STS.UnitNumber; END_IF;
+      #OfferSession := UDINT#0;
+      #OfferTicket := UDINT#0;
+      #OfferActive := FALSE;
+      #OfferUnit := UDINT#0;
+      #OfferSource := UDINT#0;
+      #CycleSequence := UDINT#0;
+      #NeedCleanInputs := TRUE;
+      IF (#HMI_STS.ContractVersion = UDINT#5) AND (#HMI_STS.PrintPermitSequence <> UDINT#0) THEN
+         #OfferSession := #HMI_STS.PrintPermitSequence;
+         #OfferTicket := #HMI_STS.ActiveJobSequence;
+         #OfferActive := #HMI_STS.MachinePermit AND (#OfferTicket <> UDINT#0);
+         #OfferUnit := #HMI_STS.UnitNumber;
+         #OfferSource := #HMI_STS.PrintedSequence;
+         #CycleSequence := #HMI_STS.RequestSequence;
+         #NeedCleanInputs := #HMI_STS.ApplyPermit;
       END_IF;
       IF #HMI_STS.RunEpoch > #EpochCounter THEN
          #EpochCounter := #HMI_STS.RunEpoch;
@@ -141,37 +149,39 @@ BEGIN
    #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
    #MarkingAvailable := #MarkingEnabled AND NOT #LINE_IN.Fault;
    #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
-   // Keep the sequence for the same roll through the handoff. A different roll can
-   // arrive with both request bits still high. Explicit sequence numbers take priority.
-   IF NOT #LINE_IN.Request AND NOT #LINE_IN.ApplyRequest AND
-      #HasAccepted AND (#LastJob = #ActiveAutoSequence) AND
-      ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
-      #ActiveAutoSequence := UDINT#0;
-      #ActiveAutoUnitNumber := UDINT#0;
-   END_IF;
-   IF #LINE_IN.RequestSequence > #LastIssuedSequence THEN
-      #LastIssuedSequence := #LINE_IN.RequestSequence;
-   END_IF;
-   IF #LINE_IN.ApplyRequestSequence > #LastIssuedSequence THEN
-      #LastIssuedSequence := #LINE_IN.ApplyRequestSequence;
-   END_IF;
-   IF (#ActiveAutoSequence <> UDINT#0) AND (#ActiveAutoUnitNumber = UDINT#0) THEN
-      #ActiveAutoUnitNumber := #HMI_STS.UnitNumber;
-   END_IF;
-   IF #Executing AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
-      ((#LINE_IN.Request AND (#LINE_IN.RequestSequence = UDINT#0)) OR
-       (#LINE_IN.ApplyRequest AND (#LINE_IN.ApplyRequestSequence = UDINT#0) AND (#LINE_IN.RequestSequence = UDINT#0))) AND
-      ((#ActiveAutoSequence = UDINT#0) OR
-       ((#LINE_IN.UnitNumber <> UDINT#0) AND (#LINE_IN.UnitNumber <> #ActiveAutoUnitNumber))) THEN
-      IF #LastIssuedSequence < UDINT#4294967295 THEN
-         #LastIssuedSequence := #LastIssuedSequence + UDINT#1;
-         #ActiveAutoSequence := #LastIssuedSequence;
-         #ActiveAutoUnitNumber := #LINE_IN.UnitNumber;
-      ELSE
-         #ActiveAutoSequence := UDINT#0;
+   IF NOT #LINE_IN.Request AND NOT #LINE_IN.ApplyRequest THEN
+      #NeedCleanInputs := FALSE;
+      IF #Executing AND #OfferActive AND #HasAccepted AND (#LastJob = #CycleSequence) AND
+         ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
+         #OfferActive := FALSE;
+         #CycleSequence := UDINT#0;
+         #Code := USINT#0;
+         #JobSequence := UDINT#0;
+         #RequestSequence := UDINT#0;
       END_IF;
    END_IF;
-   #NextStatus.ContractVersion := UDINT#4;
+   IF #Executing AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND NOT #NeedCleanInputs AND
+      (#OfferSession <> UDINT#0) AND (#LINE_IN.Request OR #LINE_IN.ApplyRequest) AND
+      (#LINE_IN.UnitNumber <> UDINT#0) AND
+      (NOT #OfferActive OR (#LINE_IN.UnitNumber <> #OfferUnit) OR
+       (#LINE_IN.Request AND (#LINE_IN.RequestSequence <> UDINT#0) AND (#LINE_IN.RequestSequence <> #OfferSource))) THEN
+      IF #OfferTicket < UDINT#4294967295 THEN
+         #OfferTicket := #OfferTicket + UDINT#1;
+         #OfferActive := TRUE;
+         #OfferUnit := #LINE_IN.UnitNumber;
+         #OfferSource := #LINE_IN.RequestSequence;
+      ELSE
+         #OfferSession := UDINT#0;
+         #OfferTicket := UDINT#0;
+         #OfferActive := FALSE;
+      END_IF;
+      #CycleSequence := UDINT#0;
+      #Code := USINT#0;
+      #JobSequence := UDINT#0;
+      #RequestSequence := UDINT#0;
+      #HasAccepted := FALSE;
+   END_IF;
+   #NextStatus.ContractVersion := UDINT#5;
    #NextStatus.ProgramRunning := #Executing;
    #NextStatus.Heartbeat := #HeartbeatCounter;
    #NextStatus.RunEpoch := #EpochCounter;
@@ -181,8 +191,8 @@ BEGIN
    #NextStatus.LowerPosition := FALSE;
    #NextStatus.PrintFinished := FALSE;
    #NextStatus.LabelPresent := FALSE;
-   #NextStatus.MachinePermit := FALSE;
-   #NextStatus.ApplyPermit := FALSE;
+   #NextStatus.MachinePermit := #OfferActive;
+   #NextStatus.ApplyPermit := #NeedCleanInputs;
    #NextStatus.PrinterReady := FALSE;
    #NextStatus.ServiceModeActive := FALSE;
    #NextStatus.BlowActive := FALSE;
@@ -190,23 +200,21 @@ BEGIN
    #NextStatus.ForwardActive := FALSE;
    #NextStatus.BackActive := FALSE;
    #NextStatus.ProductCode := #LINE_IN.ProductCode;
-   #NextStatus.Request := #LINE_IN.Request AND #LineMarkingEnabled;
-   #NextStatus.RequestSequence := #LINE_IN.RequestSequence;
-   IF #NextStatus.RequestSequence = UDINT#0 THEN #NextStatus.RequestSequence := #ActiveAutoSequence; END_IF;
-   IF #NextStatus.Request THEN #PreparationSequence := #NextStatus.RequestSequence; END_IF;
+   #NextStatus.Request := #LINE_IN.Request AND #LineMarkingEnabled AND (#LINE_IN.UnitNumber <> UDINT#0);
+   #NextStatus.RequestSequence := #CycleSequence;
    #NextStatus.UnitNumber := #LINE_IN.UnitNumber;
-   #NextStatus.FaultCode := #LINE_IN.FaultCode;
-   #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest AND #LineMarkingEnabled;
-   #NextStatus.ApplyRequestSequence := #LINE_IN.ApplyRequestSequence;
-   IF #LINE_IN.ApplyRequestSequence = UDINT#0 THEN
-      #NextStatus.ApplyRequestSequence := #NextStatus.RequestSequence;
+   IF #OfferActive THEN
+      #NextStatus.UnitNumber := #OfferUnit;
    END_IF;
-   #NextStatus.PrintedSequence := #LINE_IN.PrintedSequence;
+   #NextStatus.FaultCode := #LINE_IN.FaultCode;
+   #NextStatus.ApplyRequest := #LINE_IN.ApplyRequest AND #LineMarkingEnabled AND (#LINE_IN.UnitNumber <> UDINT#0);
+   #NextStatus.ApplyRequestSequence := #CycleSequence;
+   #NextStatus.PrintedSequence := #OfferSource;
    #NextStatus.AppliedSequence := #LINE_IN.AppliedSequence;
    #NextStatus.LabelReady := #LINE_IN.LabelReady;
-   #NextStatus.PrintPermitSequence := #LINE_IN.PrintPermitSequence;
+   #NextStatus.PrintPermitSequence := #OfferSession;
    #NextStatus.Busy := #LINE_IN.Busy;
-   #NextStatus.ActiveJobSequence := #LINE_IN.ActiveJobSequence;
+   #NextStatus.ActiveJobSequence := #OfferTicket;
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
    #NextStatus.Ready := #PcConnected AND NOT #LINE_IN.Fault;
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
@@ -221,15 +229,20 @@ BEGIN
       IF #Before = #After THEN
          #LastRevision := #After;
          #ExpectedToken := DWORD_TO_UDINT(UDINT_TO_DWORD(#Before) XOR DWORD#16#504C0004);
-         IF #Executing AND #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
-            (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND
-            ((#LINE_IN.Request AND (#IncomingJob = #NextStatus.RequestSequence)) OR
-              (#LINE_IN.ApplyRequest AND (#IncomingJob = #NextStatus.ApplyRequestSequence)) OR
-              ((#IncomingCode = USINT#6) AND NOT #LINE_IN.ApplyRequest AND (#IncomingJob = #PreparationSequence))) AND
-            (#IncomingRequest = #IncomingJob) AND (#IncomingJob <> UDINT#0) THEN
-            IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
-               #CommandRejected := TRUE;
-            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND (#LastCode = USINT#4) THEN
+         IF #PcConnected AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
+            (#IncomingJob <> UDINT#0) AND (#IncomingCode = USINT#7) THEN
+            IF (#IncomingRequest = UDINT#0) AND (#OfferSession = UDINT#0) THEN
+               #OfferSession := #IncomingJob;
+            ELSIF #OfferActive AND (#CycleSequence = UDINT#0) AND (#IncomingRequest = #OfferTicket) AND
+                  (#OfferSession <> UDINT#0) AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
+                  (#LINE_IN.UnitNumber = #OfferUnit) THEN
+               #CycleSequence := #IncomingJob;
+            END_IF;
+         ELSIF #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
+            (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND #OfferActive AND
+            (#IncomingJob = #CycleSequence) AND (#IncomingRequest = #CycleSequence) AND (#CycleSequence <> UDINT#0) AND
+            ((#LINE_IN.Request OR #LINE_IN.ApplyRequest) OR (#IncomingCode = USINT#6)) THEN
+            IF #HasAccepted AND (#IncomingJob = #LastJob) AND (#LastCode = USINT#4) THEN
                // An acknowledgement sent again after a CPU restart restores the level.
                IF (#IncomingCode = USINT#4) AND (#ResultEpoch <> #EpochCounter) AND
                   ((#CompletedUnitNumber = UDINT#0) OR (#CompletedUnitNumber = #NextStatus.UnitNumber)) THEN
@@ -261,8 +274,13 @@ BEGIN
       END_IF;
    END_IF;
 
+   // Publish a committed allocation with the same status revision as its offer.
+   #NextStatus.PrintPermitSequence := #OfferSession;
+   #NextStatus.RequestSequence := #CycleSequence;
+   #NextStatus.ApplyRequestSequence := #CycleSequence;
+
    // Complete belongs to the advertised operation. Keep it until the line moves on.
-   IF #HasAccepted AND (#LastCode = USINT#4) THEN
+   IF #OfferActive AND #HasAccepted AND (#LastCode = USINT#4) THEN
       IF #Executing AND (#ResultEpoch = #EpochCounter) AND (#CompletedUnitNumber = #NextStatus.UnitNumber) AND
          ((#NextStatus.ApplyRequest AND (#NextStatus.ApplyRequestSequence = #LastJob)) OR
           (NOT #NextStatus.ApplyRequest AND #NextStatus.Request AND (#NextStatus.RequestSequence = #LastJob))) THEN
@@ -321,7 +339,7 @@ BEGIN
       (#HMI_DIAG.PcMarkingEnabled <> #PcMarkingEnabled) OR
       #HMI_DIAG.PcAutomaticEnabled OR
       (#HMI_DIAG.PcCommunicationFault <> #PcCommunicationFault) OR
-      (#HMI_DIAG.InterfaceVersion <> UDINT#4) OR
+      (#HMI_DIAG.InterfaceVersion <> UDINT#5) OR
       (#HMI_DIAG.CpuErrorKnown <> #ErrorLedKnown) OR
       (#HMI_DIAG.CpuErrorActive <> #ErrorLedActive) OR
       (#HMI_DIAG.CpuRunKnown <> #RunLedKnown) OR
@@ -345,7 +363,7 @@ BEGIN
       #HMI_DIAG.ReadRevision := #Preparing;
       #HMI_STS := #NextStatus;
 
-      #HMI_DIAG.InterfaceVersion := UDINT#4;
+      #HMI_DIAG.InterfaceVersion := UDINT#5;
       #HMI_DIAG.CpuErrorKnown := #ErrorLedKnown;
       #HMI_DIAG.CpuErrorActive := #ErrorLedActive;
       #HMI_DIAG.CpuRunKnown := #RunLedKnown;

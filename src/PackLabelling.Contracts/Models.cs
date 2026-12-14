@@ -14,7 +14,7 @@ public sealed record DeviceAddress(NetworkDeviceKind Kind,string Id,string IpAdd
 public sealed record EquipmentConnectionSettings(int LineNumber,DeviceAddress[] Devices);
 public sealed record EquipmentSettingsView(long Revision,EquipmentConnectionSettings Values,int ActiveLineNumber,bool RestartRequired,bool CanSave,string? Message,DateTimeOffset? UpdatedUtc=null);
 public sealed record ConfigurationStateView(int LineNumber,bool Changing,bool RestartRequired,string? Error=null) {public bool Blocked=>Changing||RestartRequired;}
-public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Complete = 4, Reject = 5, Prepared = 6 }
+public enum PlcCommandCode : byte { AnnouncePrint = 1, Apply = 2, Reset = 3, Complete = 4, Reject = 5, Prepared = 6, AssignWinderCycle = 7 }
 public enum PlcExecutionState { NoConnection, AwaitingHeartbeat, Running, Stopped, HeartbeatLost, ProtocolError }
 
 public sealed record ProductData(string Code, string Name, string Batch, DateOnly BatchDate);

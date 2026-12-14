@@ -3,6 +3,11 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public static class PlcAreas {
+    public static string RequestKey(PlcOptions line,PlcFrame frame,uint sequence)=>
+        line.Role==PlcRole.RollLine&&frame.ContractVersion==5
+            ?$"{line.Id}/{line.SequenceEpoch}/pc/{sequence}"
+            :$"{line.Id}/{line.SequenceEpoch}/{sequence}";
+
     public static string SecondId(string physicalId)=>physicalId+"/side-2";
     public static bool HasSecond(PlcOptions plc)=>plc.Role==PlcRole.PalletLine&&plc.S7.PalletSide2DbNumber.HasValue;
     public static IEnumerable<PlcOptions> Expand(IEnumerable<PlcOptions> physical) {

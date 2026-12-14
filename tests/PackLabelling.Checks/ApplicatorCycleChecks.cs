@@ -288,6 +288,38 @@ internal static class ApplicatorCycleChecks {
             "The new sequence did not process both requests with the request bits still held.");
     }
 
+    public static async Task WinderPcAllocates() {
+        await using var f=new Fixture(includeLines:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        var settings=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine);
+        line.ContractVersion=5;
+        line.UnitNumber=1132;
+        line.OfferedSequence=line.ApplySequence=0;
+        line.WinderOffer=1;
+        line.WinderOfferActive=line.ApplyRequest=line.HoldLineRequests=true;
+        var historical=$"{settings.Id}/{settings.SequenceEpoch}/47";
+        await f.Repository.AcceptRequestAsync(historical,default,"001131");
+        await f.Repository.SetRequestStageAsync(historical,RequestStage.Completed,default);
+        int allocations=0;
+        line.OnBeforeCommit=code=>{
+            if(code==PlcCommandCode.AssignWinderCycle&&line.WinderSession!=0&&Interlocked.Increment(ref allocations)==1)
+                throw new IOException("Number assignment dropped.");
+        };
+        await f.Start();f.State.SetMarking(UnitKind.Pallet,false);f.State.SetDatabase(true);f.State.SetRunning(true);
+        await Eventually(()=>line.Completions==1);
+        uint first=line.LastCycleAssignment;
+        string offer=$"{settings.Id}/{settings.SequenceEpoch}/{line.WinderSession}/1";
+        Check(allocations>=2&&first==await f.Repository.AllocateWinderCycleAsync(offer,"001132/100241",default),
+            "An assignment retry did not reuse the number recorded in SQL.");
+        Check(f.Printers[MarkerId.Roll].Calls==1&&f.Repository.Jobs.Single().RequestKey==$"{settings.Id}/{settings.SequenceEpoch}/pc/{first}",
+            "A new roll used legacy history or printed more than once.");
+        line.OfferedSequence=line.ApplySequence=0;
+        line.WinderOffer=2;
+        await Eventually(()=>line.Completions==2);
+        Check(line.LastCycleAssignment!=first&&f.Printers[MarkerId.Roll].Calls==2,
+            "Rewrapping the same roll did not receive another number.");
+    }
+
     public static async Task ChangedUnit() {
         await using var f=new Fixture(includeLines:true);await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
         await Eventually(()=>f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).CanApply);

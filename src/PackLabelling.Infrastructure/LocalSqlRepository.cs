@@ -189,6 +189,21 @@ COMMIT;");
         if(await q.ExecuteNonQueryAsync(ct)==0&&stage!=JobStage.Applied)
             throw new InvalidOperationException("Print job is missing or already applied.");
     }
+    public async Task<uint> AllocateWinderCycleAsync(string offerKey,string unitIdentity,CancellationToken ct,uint expected=0) {
+        await using var connection=await OpenAsync(ct);
+        await using var tx=(SqlTransaction)await connection.BeginTransactionAsync(ct);
+        await using var command=Command(connection,@"IF @expected=0 AND NOT EXISTS(SELECT 1 FROM marking.winder_offers WITH(UPDLOCK,HOLDLOCK) WHERE offer_key=@key)
+ INSERT marking.winder_offers(offer_key,unit_identity,cycle_number) VALUES(@key,@unit,NEXT VALUE FOR marking.job_sequence);
+SELECT cycle_number FROM marking.winder_offers WHERE offer_key=@key AND unit_identity=@unit
+ AND (@expected=0 OR cycle_number=@expected);",tx);
+        command.Parameters.Add("@key",SqlDbType.NVarChar,250).Value=offerKey;
+        command.Parameters.Add("@unit",SqlDbType.NVarChar,129).Value=unitIdentity;
+        command.Parameters.Add("@expected",SqlDbType.BigInt).Value=(long)expected;
+        if(await command.ExecuteScalarAsync(ct) is not long sequence)
+            throw new InvalidOperationException("Номер цикла намотчика не подтверждён локальной базой.");
+        await tx.CommitAsync(ct);
+        return checked((uint)sequence);
+    }
     public async Task<uint> NextSequenceAsync(CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var q=Command(c,"SELECT NEXT VALUE FOR marking.job_sequence");

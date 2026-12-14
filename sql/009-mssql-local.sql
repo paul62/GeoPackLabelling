@@ -22,6 +22,11 @@ IF OBJECT_ID(N'marking.requests',N'U') IS NULL
 CREATE TABLE marking.requests(request_key nvarchar(200) COLLATE Latin1_General_100_BIN2 PRIMARY KEY,stage int NOT NULL CHECK(stage BETWEEN 0 AND 4),updated_utc datetime2(7) NOT NULL);
 IF OBJECT_ID(N'marking.job_sequence',N'SO') IS NULL
 EXEC(N'CREATE SEQUENCE marking.job_sequence AS bigint START WITH 1 INCREMENT BY 1 MINVALUE 1 MAXVALUE 4294967295 NO CYCLE NO CACHE');
+IF OBJECT_ID(N'marking.winder_offers',N'U') IS NULL
+CREATE TABLE marking.winder_offers(
+ offer_key nvarchar(250) COLLATE Latin1_General_100_BIN2 PRIMARY KEY,
+ unit_identity nvarchar(129) COLLATE Latin1_General_100_BIN2 NOT NULL,
+ cycle_number bigint NOT NULL UNIQUE CHECK(cycle_number BETWEEN 1 AND 4294967295));
 IF OBJECT_ID(N'marking.print_jobs',N'U') IS NULL
 CREATE TABLE marking.print_jobs(
  id uniqueidentifier PRIMARY KEY,station_id nvarchar(64) NOT NULL,request_key nvarchar(200) COLLATE Latin1_General_100_BIN2 NOT NULL,

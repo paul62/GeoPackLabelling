@@ -1,6 +1,6 @@
 {
-  "tag": "v0.3.49",
-  "title": "PackLabelling v0.3.49 — выгрузка QR и контроль печати",
+  "tag": "v0.3.50",
+  "title": "PackLabelling v0.3.50 — номера циклов намотчика и восстановление нанесения",
   "prerelease": false,
   "visualReview": false
 }

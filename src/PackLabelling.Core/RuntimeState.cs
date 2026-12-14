@@ -696,7 +696,8 @@ public sealed class RuntimeState {
         foreach(var line in _plcs.Values.Where(p=>p.Role is PlcRole.RollLine or PlcRole.PalletLine or PlcRole.PalletSide2Line)) {
             var marker=MarkerFor(line.Role);
             if(!_marking.IsEnabled(marker)||_lineFailures.ContainsKey(line.Id)||!_frames.TryGetValue(line.Id,out var request)||!request.Request)continue;
-            string? reason=request.RequestSequence==0?"Запрос без номера.":!ArticleProductionRepository.ValidEkn(request.ProductCode.Trim())?"Неверный EKN.":
+            if(request.RequestSequence==0&&request.ContractVersion==5&&(request.WinderSession==0||request.WinderOfferActive))continue;
+            string? reason=request.RequestSequence==0?(request.ContractVersion==5?"Снимите старые запросы намотчика.":"Запрос без номера."):!ArticleProductionRepository.ValidEkn(request.ProductCode.Trim())?"Неверный EKN.":
                 request.Fault?(request.FaultCode==ApplicatorFault.None?"Авария линии.":ApplicatorAlarms.Text(request.FaultCode)):
                 _database!=true||_batchChanges.ContainsKey(line.Id)?null:AutomaticBlockReason(marker);
             if(reason is not null)problems.Add(new(line.Id,DeviceAvailabilityText.Role(line.Role)+" · "+reason));

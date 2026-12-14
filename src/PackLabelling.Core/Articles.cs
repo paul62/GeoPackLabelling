@@ -272,6 +272,8 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct)=>jobs.GetOrCreateJobAsync(key,marker,unit,ct);
     public Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct)=>jobs.SetJobStageAsync(id,stage,error,ct);
     public Task<uint> NextSequenceAsync(CancellationToken ct)=>jobs.NextSequenceAsync(ct);
+    public Task<uint> AllocateWinderCycleAsync(string offerKey,string unitIdentity,CancellationToken ct,uint expected=0)=>
+        jobs.AllocateWinderCycleAsync(offerKey,unitIdentity,ct,expected);
     public Task RecoverAsync(CancellationToken ct)=>jobs.RecoverAsync(ct);
     public Task<bool> PingAsync(CancellationToken ct)=>jobs.PingAsync(ct);
     public Task<PrintHistoryRow[]> ReadHistoryAsync(CancellationToken ct)=>jobs.ReadHistoryAsync(ct);
