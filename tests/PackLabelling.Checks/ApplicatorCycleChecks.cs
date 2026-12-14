@@ -294,6 +294,7 @@ internal static class ApplicatorCycleChecks {
         var settings=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine);
         line.ContractVersion=5;
         line.UnitNumber=1132;
+        line.ProductCode="";
         line.OfferedSequence=line.ApplySequence=0;
         line.WinderOffer=1;
         line.WinderOfferActive=line.ApplyRequest=line.HoldLineRequests=true;
@@ -306,6 +307,10 @@ internal static class ApplicatorCycleChecks {
                 throw new IOException("Number assignment dropped.");
         };
         await f.Start();f.State.SetMarking(UnitKind.Pallet,false);f.State.SetDatabase(true);f.State.SetRunning(true);
+        await Eventually(()=>line.WinderSession!=0);
+        await Task.Delay(250);
+        Check(line.LastCycleAssignment==0&&allocations==0,"A roll without an EKN committed a cycle allocation.");
+        line.ProductCode="100241";
         await Eventually(()=>line.Completions==1);
         uint first=line.LastCycleAssignment;
         string offer=$"{settings.Id}/{settings.SequenceEpoch}/{line.WinderSession}/1";

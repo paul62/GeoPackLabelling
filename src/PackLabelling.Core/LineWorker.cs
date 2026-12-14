@@ -63,6 +63,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         var permit=state.RequirePlc(options.Id,expectedRunEpoch:offered.RunEpoch);
         bool bootstrap=offered.WinderSession==0;
         if(!bootstrap&&(!offered.WinderOfferActive||offered.WinderOffer==0||offered.UnitNumber==0))return;
+        if(!bootstrap&&state.MarkingEnabled(Marker)&&!ArticleProductionRepository.ValidEkn(offered.ProductCode.Trim())) {
+            state.ReportLineFailure(options.Id,0,"Неверный EKN намотчика.");
+            return;
+        }
         uint sequence=bootstrap?await repository.NextSequenceAsync(ct):
             await repository.AllocateWinderCycleAsync(
                 WinderOfferKey(offered),WinderUnit(offered),ct);
