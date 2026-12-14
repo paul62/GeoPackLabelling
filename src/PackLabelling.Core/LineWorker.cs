@@ -204,10 +204,13 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             if(ex is LabelPreparationTimeoutException)state.LogApplicatorWork(Marker,"Рулон",ex.Message,"Ошибка",showInMainJournal:false);
             if(!completed) {
                 state.ReportLineFailure(options.Id,frame.RequestSequence,ex.Message);
-                _marker.InvalidatePending("Цикл линии прерван: "+ex.Message);
+                bool awaitingDecision=_marker.InvalidatePending("Цикл линии прерван: "+ex.Message)||state.ApplicationRecoveryPending(Marker);
                 using var save=new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                try {await repository.SetRequestStageAsync(key,outcomeUnknown?RequestStage.Uncertain:RequestStage.Faulted,save.Token);}catch(Exception){state.SetDatabase(false);}
-                try {if(!outcomeUnknown)await SendRejectAsync(frame,permit,save.Token,recovering);}catch(Exception){ }
+                try {await repository.SetRequestStageAsync(key,outcomeUnknown||awaitingDecision?RequestStage.Uncertain:RequestStage.Faulted,save.Token);}catch(Exception){state.SetDatabase(false);}
+                try {
+                    if(!outcomeUnknown&&(!awaitingDecision||state.Frame(options.Id)?.ApplyRequest==true))
+                        await SendRejectAsync(frame,permit,save.Token,recovering);
+                }catch(Exception){ }
             }
             if(_reported.Add(key)||ex is LabelPreparationTimeoutException)
                 state.Log(options.Id,ex.Message,completed?"Ожидание подтверждения линии":outcomeUnknown?"Проверить результат":"Ошибка");

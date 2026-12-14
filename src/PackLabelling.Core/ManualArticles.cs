@@ -21,6 +21,11 @@ public static class ManualArticles {
     private const string ManualPalletMxl="__packlabelling_pallet_mxl";
     private const string TemplateSelectionKey="__packlabelling_article_templates";
     public const string LineRequestKey="__packlabelling_line_request";
+    public const string ApplicationCycleKey="__packlabelling_apply_cycle";
+
+    public static string? RecoveryLineRequest(UnitData unit,string originalRequestKey)=>
+        unit.LabelFields?.GetValueOrDefault(LineRequestKey)??
+        (originalRequestKey.StartsWith("manual/",StringComparison.Ordinal)?null:originalRequestKey);
     public static string FrozenProfile(MarkerId marker)=>"__packlabelling_profile_"+marker;
     public static string FrozenAutoMxl(MarkerId marker)=>"__packlabelling_auto_template_"+marker;
     public static string FrozenMxl(MarkerId marker)=>"__packlabelling_template_"+marker;

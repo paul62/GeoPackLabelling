@@ -306,14 +306,18 @@ internal static class ApplicatorCycleChecks {
         await Eventually(()=>line.Preparations==1);
         line.Request=false;
         line.UnitNumber=1886;line.ApplySequence=2;line.ApplyRequest=true;
-        await Eventually(()=>!f.State.LineBusy(UnitKind.Roll)&&f.Repository.Jobs.Single().Stage==JobStage.Failed);
+        await Eventually(()=>!f.State.LineBusy(UnitKind.Roll)&&f.Repository.Jobs.Single().Stage==JobStage.Uncertain);
         Check(app.Applications==0&&line.Completions==0,"The mismatched label was applied.");
         var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
         var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
         Check(reset.Accepted,"Reset was rejected: "+reset.Message);
+        Check(f.Printers[MarkerId.Roll].Calls==1&&f.State.RollResume is null,"Reset bypassed the operator decision.");
+        var pending=(await f.Repository.ReadRollRecoveriesAsync(default)).Single();
+        var retry=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.RetryApplication,JobId:pending.JobId),default);
+        Check(retry.Accepted,"Retry for the current roll was rejected: "+retry.Message);
         await Eventually(()=>line.Completions==1);
         Check(f.Repository.Jobs.Any(j=>j.Unit.Number=="001886"&&j.Stage==JobStage.Applied)&&app.Applications==1,
-            "Reset did not use the roll on the second position.");
+            "The retry did not print for the roll on the second position.");
         await Task.Delay(250);
         Check(f.Printers[MarkerId.Roll].Calls==2&&app.Applications==1,"A held request duplicated recovered printing.");
     }

@@ -346,7 +346,7 @@ partial class MainForm
         _rollRecoveryTitle.Location = new Point(12, 4);
         _rollRecoveryTitle.Size = new Size(1878, 24);
         _rollRecoveryTitle.Name = "rollRecoveryTitle";
-        _retryApplication.Text = "ПОВТОРИТЬ";
+        _retryApplication.Text = "ПОВТОРИТЬ ЦИКЛ";
         _retryApplication.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _retryApplication.ForeColor = Color.White;
         _retryApplication.BackColor = Color.FromArgb(32, 92, 164);
@@ -358,7 +358,7 @@ partial class MainForm
         _retryApplication.Location = new Point(12, 64);
         _retryApplication.Size = new Size(933, 56);
         _retryApplication.Name = "retryApplication";
-        _manualApplied.Text = "ДА";
+        _manualApplied.Text = "НАКЛЕЕНО ВРУЧНУЮ";
         _manualApplied.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _manualApplied.ForeColor = Color.White;
         _manualApplied.BackColor = Color.FromArgb(32, 92, 164);

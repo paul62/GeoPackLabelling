@@ -46,16 +46,15 @@ internal static class ApplicationRecoveryChecks {
             f.State.SetMarking(UnitKind.Pallet,false);
             f.State.SetDatabase(true);
             f.State.SetRunning(true);
-            var expected=commitSent?JobStage.Uncertain:JobStage.Failed;
             using var timeout=new CancellationTokenSource(6000);
-            while(f.Repository.Jobs.SingleOrDefault()?.Stage!=expected||f.State.LineBusy(UnitKind.Roll))
+            while(f.Repository.Jobs.SingleOrDefault()?.Stage!=JobStage.Uncertain||f.State.LineBusy(UnitKind.Roll))
                 await Task.Delay(20,timeout.Token);
             var recoveries=await f.Repository.ReadRollRecoveriesAsync(default);
             var lineOptions=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine);
             var request=await f.Repository.AcceptRequestAsync($"{lineOptions.Id}/{lineOptions.SequenceEpoch}/1",default);
             Check(plc.Applications==(commitSent?1:0)&&line.Completions==0,"A failed write confirmed or repeated the application.");
-            Check(recoveries.Length==(commitSent?1:0),"The operator was asked about an unsent application, or a lost response went unnoticed.");
-            Check(request.Stage==(commitSent?RequestStage.Uncertain:RequestStage.Faulted),"The line did not retain the correct result.");
+            Check(recoveries.Length==1,"The printed label was lost when the apply command failed.");
+            Check(request.Stage==RequestStage.Uncertain,"The line did not retain the operator decision.");
             Check(line.Rejections==(commitSent?0:1),"The line received the wrong failure response.");
             if(commitSent) {
                 while(f.State.Frame(MarkerId.Roll.ToString()) is null)
@@ -68,6 +67,66 @@ internal static class ApplicationRecoveryChecks {
             }
         }
     }
+    private static async Task WaitFor(Func<bool> ready) {
+        using var timeout=new CancellationTokenSource(6000);
+        while(!ready())await Task.Delay(20,timeout.Token);
+    }
+
+    public static async Task ManualAfterUnconfirmedPrint() {
+        await using var f=new Fixture(includeLines:true,recoveries:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        var app=f.Plcs[MarkerId.Roll];
+        f.Settings.ApplyTimeoutMs=1500;
+        app.ConfirmPrint=false;
+        line.ApplyRequest=true;
+        await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+        await WaitFor(()=>f.State.Snapshot().RollRecoveries?.Length==1&&!f.State.LineBusy(UnitKind.Roll));
+        var pending=f.State.Snapshot().RollRecoveries!.Single();
+        Check(line.Completions==0&&app.Applications==0&&f.Printers[MarkerId.Roll].Calls==1,
+            "An unconfirmed print was treated as applied or printed again.");
+        app.ClearLabel();
+        await WaitFor(()=>f.State.Frame(MarkerId.Roll.ToString())?.Cycle==ApplicatorStep.Idle);
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
+        var confirmed=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.ConfirmManualRollApplied,JobId:pending.JobId),default);
+        Check(confirmed.Accepted,confirmed.Message);
+        await WaitFor(()=>line.Completions==1);
+        Check(f.Repository.Jobs.Single().Stage==JobStage.Applied&&app.Applications==0&&f.Printers[MarkerId.Roll].Calls==1,
+            "Manual application did not finish the original request without a reprint.");
+    }
+
+    public static async Task RetryBeforeApplyRequest() {
+        await using var f=new Fixture(includeLines:true,recoveries:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        var app=f.Plcs[MarkerId.Roll];
+        await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+        await WaitFor(()=>line.Preparations==1);
+        app.ClearLabel();
+        await WaitFor(()=>f.State.Snapshot().RollRecoveries?.Length==1&&!f.State.LineBusy(UnitKind.Roll));
+        var pending=f.State.Snapshot().RollRecoveries!.Single();
+        Check(line.Request&&!line.ApplyRequest&&app.Applications==0&&f.Printers[MarkerId.Roll].Calls==1,
+            "Losing the prepared label abandoned the preparation request or retried automatically.");
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
+        var retry=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.RetryApplication,JobId:pending.JobId),default);
+        Check(retry.Accepted,retry.Message);
+        await WaitFor(()=>line.Preparations==2);
+        Check(app.Applications==0&&f.Printers[MarkerId.Roll].Calls==2,"A retry skipped the line apply request.");
+        line.ApplyRequest=true;
+        await WaitFor(()=>line.Completions==1);
+        Check(app.Applications==1&&f.Repository.Jobs.Count(job=>job.Stage==JobStage.Applied)==1,
+            "Retry did not complete the original request.");
+    }
+
+    public static async Task StandalonePrintDoesNotPrompt() {
+        await using var f=new Fixture(recoveries:true);
+        f.Printers[MarkerId.Roll].Fail=true;
+        await f.Start();
+        try {await f.Markers[MarkerId.Roll].PrintWithoutApplicatorAsync("manual/print-only",f.Roll,default);}
+        catch(PrintDeliveryException) { }
+        await f.Repository.RecoverAsync(default);
+        Check(f.Printers[MarkerId.Roll].Calls==1&&(await f.Repository.ReadRollRecoveriesAsync(default)).Length==0,
+            "Standalone printing created an application recovery.");
+    }
+
     public static async Task PalletSides() {
         foreach(var id in new[]{MarkerId.PalletSide1,MarkerId.PalletSide2}) {
             await using var f=new Fixture(recoveries:true);f.Plcs[id].ApplyFailures=1;await f.Start();

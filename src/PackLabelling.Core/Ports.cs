@@ -63,6 +63,7 @@ public interface IProductionRepository {
 public interface IRollRecoveryStore {
     Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct);
     Task ConfirmManualRollAppliedAsync(Guid jobId,CancellationToken ct);
+    Task DiscardUnappliedRollAsync(Guid jobId,CancellationToken ct);
     Task<PrintJob> CreateApplicationRetryAsync(Guid failedJobId,CancellationToken ct)=>throw new NotSupportedException("Хранилище повторов не настроено.");
 }
 public interface IPrintRenderer {

@@ -651,7 +651,10 @@ internal sealed partial class MainForm : Form {
         UpdateJournalVisibility();
         if(pending is not null) {
             _rollRecoveryTitle.Text=DisplayNames.Marker(pending.Marker)+" · ОШИБКА ЦИКЛА";
+            bool differentRoll=pending.Marker==MarkerId.Roll&&s?.RollAtApplicator is uint actualRoll&&
+                uint.TryParse(pending.UnitNumber,out uint savedRoll)&&actualRoll!=savedRoll;
             _rollRecoveryMessage.Text=$"Изделие № {pending.UnitNumber}. Этикетка наклеена?";
+            _retryApplication.Text=differentRoll?"ПОВТОРИТЬ ДЛЯ ТЕКУЩЕГО РУЛОНА":"ПОВТОРИТЬ ЦИКЛ";
             _recoveryHints.SetToolTip(_rollRecoveryMessage,$"Попыток: {pending.Attempts} · QR: {pending.QrCode}");
 
             _manualApplied.Enabled=!_screenSaver&&_online&&!_sending&&s?.DatabaseConnected==true&&s.Configuration?.Blocked!=true&&

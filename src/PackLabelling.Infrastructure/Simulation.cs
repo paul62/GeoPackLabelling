@@ -114,6 +114,8 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
         lock(_gate) {
             var key=_jobs.Single(p=>p.Value.Id==id).Key;
             var job=_jobs[key];
+            if(job.Stage==JobStage.Uncertain&&stage is JobStage.Sending or JobStage.Sent or JobStage.Failed)
+                return Task.CompletedTask;
             if(stage==JobStage.Printed)_printed.Add(id);
             _jobs[key]=job with{Stage=stage};
             if(stage==JobStage.Applied)CompleteHeldRequest(job);
@@ -129,18 +131,44 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
         ct.ThrowIfCancellationRequested();lock(_gate){
             foreach(var k in _jobs.Where(p=>p.Value.Stage is JobStage.Sending or JobStage.Sent or JobStage.Printed).Select(p=>p.Key).ToArray())_jobs[k]=_jobs[k] with{Stage=JobStage.Uncertain};
             foreach(var request in _requests.Values.Where(r=>r.Stage==RequestStage.Running).ToArray()) {
-                bool couldHaveApplied=request.UnitIdentity is null||_jobs.Values.Any(job=>job.Marker==MarkerId.Roll&&_printed.Contains(job.Id)&&
+                bool couldHaveApplied=request.UnitIdentity is null||_jobs.Values.Any(job=>job.Marker==MarkerId.Roll&&job.Stage==JobStage.Uncertain&&HasRecoveryEvidence(job)&&
                     (job.RequestKey==request.Key||job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey)==request.Key));
                 _requests[request.Key]=request with{Stage=couldHaveApplied?RequestStage.Uncertain:RequestStage.Faulted};
             }
         }return Task.CompletedTask;
     }
+    private bool HasRecoveryEvidence(PrintJob job)=>_printed.Contains(job.Id)||
+        (job.RetryRoot is {} root&&_printed.Contains(root))||job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.ApplicationCycleKey)=="1";
+
     public Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct) {
-        lock(_gate)return Task.FromResult(_jobs.Values.GroupBy(j=>j.RetryRoot??j.Id).Where(g=>!g.Any(j=>j.Stage==JobStage.Applied)&&g.Any(j=>_printed.Contains(j.Id)))
-            .Select(g=>g.MaxBy(j=>j.Sequence)!).Where(j=>j.Stage==JobStage.Uncertain).Select(j=>new RollRecoveryView(j.Id,j.Unit.Number,j.Unit.Product.Code,j.Unit.LabelFields?.GetValueOrDefault("УникКод"),null,j.CreatedUtc,j.Marker,j.ApplicationAttempt)).ToArray());
+        lock(_gate)return Task.FromResult(_jobs.Values.GroupBy(j=>j.RetryRoot??j.Id).Where(g=>!g.Any(j=>j.Stage==JobStage.Applied)&&g.Any(HasRecoveryEvidence))
+            .Select(g=>g.MaxBy(j=>j.Sequence)!).Where(j=>j.Stage==JobStage.Uncertain).Select(j=>new RollRecoveryView(j.Id,j.Unit.Number,j.Unit.Product.Code,j.Unit.LabelFields?.GetValueOrDefault("УникКод"),null,j.CreatedUtc,j.Marker,j.ApplicationAttempt,
+                ManualArticles.RecoveryLineRequest(j.Unit,j.OriginalRequestKey??j.RequestKey))).ToArray());
     }
     public Task ConfirmManualRollAppliedAsync(Guid id,CancellationToken ct) {
-        lock(_gate){var key=_jobs.Single(p=>p.Value.Id==id).Key;var job=_jobs[key];if(job.Stage!=JobStage.Uncertain)throw new InvalidOperationException("Not pending.");_jobs[key]=job with{Stage=JobStage.Applied};CompleteHeldRequest(job);}return Task.CompletedTask;
+        lock(_gate) {
+            var key=_jobs.Single(p=>p.Value.Id==id).Key;
+            var job=_jobs[key];
+            if(job.Stage!=JobStage.Uncertain||!HasRecoveryEvidence(job)||
+               _jobs.Values.Any(j=>(j.RetryRoot??j.Id)==(job.RetryRoot??job.Id)&&(j.Stage==JobStage.Applied||j.Sequence>job.Sequence)))
+                throw new InvalidOperationException("Not pending.");
+            _jobs[key]=job with{Stage=JobStage.Applied};CompleteHeldRequest(job);
+        }return Task.CompletedTask;
+    }
+    public Task DiscardUnappliedRollAsync(Guid id,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
+        lock(_gate) {
+            var key=_jobs.Single(p=>p.Value.Id==id).Key;
+            var job=_jobs[key];
+            if(job.Marker!=MarkerId.Roll||job.Stage!=JobStage.Uncertain||!HasRecoveryEvidence(job)||
+               _jobs.Values.Any(j=>(j.RetryRoot??j.Id)==(job.RetryRoot??job.Id)&&(j.Stage==JobStage.Applied||j.Sequence>job.Sequence)))
+                throw new InvalidOperationException("Not pending.");
+            _jobs[key]=job with{Stage=JobStage.Failed};
+            if(ManualArticles.RecoveryLineRequest(job.Unit,job.OriginalRequestKey??job.RequestKey) is {} lineKey&&
+               _requests.TryGetValue(lineKey,out var request)&&request.Stage is RequestStage.Running or RequestStage.Uncertain)
+                _requests[lineKey]=request with{Stage=RequestStage.Faulted};
+        }
+        return Task.CompletedTask;
     }
     public Task<PrintJob> CreateApplicationRetryAsync(Guid id,CancellationToken ct) {
         lock(_gate){var prior=_jobs.Values.Single(j=>j.Id==id);var root=prior.RetryRoot??prior.Id;

@@ -291,7 +291,7 @@ public sealed class RuntimeState {
         if(_automaticHolds.GetValueOrDefault(marker)==RecoveryHold){_automaticHolds.Remove(marker);_revision++;}
     }}
     public void HoldAutomatic(MarkerId marker,string reason) {lock(_gate){
-        if(_automaticHolds.TryGetValue(marker,out var previous)&&previous==reason)return;
+        if(_automaticHolds.TryGetValue(marker,out var previous)&&(previous==reason||previous==RecoveryHold))return;
         _automaticHolds[marker]=reason;_revision++;
     }}
     private bool Enabled(UnitKind kind)=>MarkersFor(kind).Any(_marking.IsEnabled);
