@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using PackLabelling.Contracts;
@@ -213,8 +214,12 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         if(line is null)return;
         var frame=state.RequirePlc(line.Id).Frame;
         string original=job.OriginalRequestKey??job.RequestKey;
-        if(!original.StartsWith("manual/",StringComparison.Ordinal)&&original!=$"{line.Id}/{line.SequenceEpoch}/{frame.RequestSequence}")throw new IOException("Изменился запрос линии. Повтор прежнего задания запрещён.");
-        if(!frame.Request||!frame.ApplyRequest||frame.ApplyRequestSequence!=frame.RequestSequence||frame.UnitNumber.ToString(line.NumberFormat)!=job.Unit.Number||frame.ProductCode.Trim()!=job.Unit.Product.Code.Trim())
+        var applicationRequest=job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey)??original;
+        var sequence=Id==MarkerId.Roll?frame.ApplyRequestSequence:frame.RequestSequence;
+        if(!applicationRequest.StartsWith("manual/",StringComparison.Ordinal)&&applicationRequest!=$"{line.Id}/{line.SequenceEpoch}/{sequence}")
+            throw new IOException("Изменился запрос линии. Повтор прежнего задания запрещён.");
+        if(!frame.ApplyRequest||sequence==0||Id!=MarkerId.Roll&&(!frame.Request||frame.ApplyRequestSequence!=sequence)||
+            frame.UnitNumber.ToString(line.NumberFormat,CultureInfo.InvariantCulture)!=job.Unit.Number||frame.ProductCode.Trim()!=job.Unit.Product.Code.Trim())
             throw new IOException("Линия изменила запрос или изделие. Повтор запрещён.");
     }
     private async Task<PreparedLabel> PrepareRetryAsync(PrintJob job,PlcPermit permit,CancellationToken ct) {
@@ -249,6 +254,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await bus.WriteAsync(options.ApplicatorPlcId,new(PlcCommandCode.Apply,job.Sequence),ct,label.Permit,beforeCommit:()=>{
                 // Cancellation can finish the caller before a queued write reaches the transport.
                 state.RequirePrinter(Id);
+                verifyApply?.Invoke();
                 if(Interlocked.CompareExchange(ref commit,committing,pending)!=pending)
                     throw new OperationCanceledException(ct);
             });

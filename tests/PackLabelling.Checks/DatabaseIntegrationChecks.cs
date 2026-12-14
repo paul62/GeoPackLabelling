@@ -230,9 +230,11 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 Check(local.GetReferenceDemand().ProductCodes.Contains("expired"),"Missing data was not queued for refresh.");
             }),
             ("Local jobs and requests deduplicate concurrently",async()=> {
-                await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.AcceptRequestAsync("parallel",default)));
+                await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.AcceptRequestAsync("parallel",default,"034827")));
                 var starts=await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.TryStartRequestAsync("parallel",default)));
                 Check(starts.Count(v=>v)==1,"Local request started twice.");
+                var existing=await local.AcceptRequestAsync("parallel",default,"034828");
+                Check(existing.UnitIdentity=="034827"&&existing.Stage==RequestStage.Running,"The original roll binding was overwritten.");
                 var jobs=await Task.WhenAll(Enumerable.Range(0,20).Select(_=>local.GetOrCreateJobAsync("parallel",MarkerId.Roll,roll!,default)));
                 Check(jobs.Select(j=>j.Id).Distinct().Count()==1,"Local print job duplicated.");
                 var frozen=await local.GetOrCreateJobAsync("parallel",MarkerId.Roll,roll! with{LengthMetres=1},default);

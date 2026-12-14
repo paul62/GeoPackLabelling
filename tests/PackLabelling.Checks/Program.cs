@@ -73,7 +73,9 @@ var cases=new (string,Func<Task>)[] {
     ("Service restart requires an administrator and idle equipment",ApplicationConfigurationChecks.RestartServiceRequiresIdle),
     ("Settings restart waits for prepared jobs and blocks new work",ApplicationConfigurationChecks.DeferredRestartPreservesActiveJob),
     ("Print-only works without an applicator and publishes the fresh QR",ApplicatorCycleChecks.ManualPrintAndApply),
-    ("A timed-out request permits a separate manual cycle and cannot be revived by reset",ApplicatorCycleChecks.ManualAfterLineTimeout),
+    ("A timed-out request permits a separate manual cycle",ApplicatorCycleChecks.ManualAfterLineTimeout),
+    ("Reset explicitly retries the rejected roll at the apply position",ApplicatorCycleChecks.ResetAfterLineTimeout),
+    ("Completion reconnects without another print and cannot be reused for a different roll",ApplicatorCycleChecks.WinderCompletionIdentity),
     ("Remote SQL required fields and appended extras preserve quoting and reject overrides",ApplicationConfigurationChecks.SqlParameters),
     ("Full settings editor preserves typed presets, queues, profiles and binding edits",ApplicationConfigurationChecks.TypedEditor),
     ("A held winder request supplies a missing application sequence",PcStatusChecks.WinderApplySequence),
@@ -241,7 +243,8 @@ static async Task AutomaticMarkingSwitches() {
     Check(f.Repository.Jobs.Length==1&&f.Repository.Jobs.Single().Marker==MarkerId.Roll,"Disabled pallet created automatic print jobs.");
     Check(f.LinePlcs[UnitKind.Pallet].Completions>0&&f.LinePlcs[UnitKind.Pallet].Rejections==0,"Disabled pallet was not acknowledged as an intentional skip.");
     await Eventually(()=>f.State.Snapshot().Marking is {RollCanChange:true,PalletCanChange:true}&&f.LinePlcs[UnitKind.Pallet].Second!.Completions>0);
-    f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=2;f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);f.State.SetRunning(true);
+    f.State.SetMarking(UnitKind.Roll,false);f.LinePlcs[UnitKind.Roll].OfferedSequence=f.LinePlcs[UnitKind.Roll].ApplySequence=2;
+    f.LinePlcs[UnitKind.Roll].Request=true;f.State.SetMarking(UnitKind.Pallet,true);f.State.SetRunning(true);
     // The old pallet was deliberately skipped. Enabling marking must never print it.
     var pallet=f.LinePlcs[UnitKind.Pallet];pallet.OfferedSequence=2;pallet.UnitNumber=1285;pallet.ApplySequence=2;pallet.Request=true;
     pallet.Second!.OfferedSequence=12;pallet.Second.UnitNumber=1285;pallet.Second.ApplySequence=12;pallet.Second.Request=true;
@@ -350,12 +353,12 @@ sealed class CountingPrinter : IPrinterTransport {
 sealed class FakePlc : IPlcTransport {
     public Task PublishPcStatusAsync(PcPlcStatus status,CancellationToken ct){ct.ThrowIfCancellationRequested();if(status.Area==1&&Second is not null)return Second.PublishPcStatusAsync(status with{Area=0},ct);_heartbeat=status.Heartbeat;return Task.CompletedTask;}
     private int _active;
-    public int MaximumConcurrent,Reads,Applications,Completions,Rejections,Preparations,Announcements;
+    public int MaximumConcurrent,Reads,Applications,Completions,CompletionWrites,Rejections,Preparations,Announcements;
     public uint OfferedSequence,UnitNumber,ApplySequence=1;public bool Request,ApplyRequest,Ready=true;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures,ApplyFailures;
-    public bool FailBeforeApplyCommit,LoseApplyAcknowledgement;
+    public bool FailBeforeApplyCommit,LoseApplyAcknowledgement,HoldLineRequests;
     public Action<PlcCommandCode>? OnBeforeCommit;
     public FakePlc? Second;
     private readonly HashSet<(uint Epoch,uint Request)> _completedRequests=[];
@@ -400,8 +403,12 @@ sealed class FakePlc : IPlcTransport {
         // The line exchange FB accepts terminal results only for the current request and
         // never turns a repeated acknowledgement into another completed item.
         if(c.Code==PlcCommandCode.Complete&&(c.RequestSequence==OfferedSequence||ApplyRequest&&c.RequestSequence==ApplySequence)) {
-            if(!Request&&c.RequestSequence==ApplySequence)ApplyRequest=false;
-            Request=false;if(_completedRequests.Add((Epoch,c.RequestSequence)))Interlocked.Increment(ref Completions);
+            Interlocked.Increment(ref CompletionWrites);
+            if(!HoldLineRequests) {
+                if(!Request&&c.RequestSequence==ApplySequence)ApplyRequest=false;
+                Request=false;
+            }
+            if(_completedRequests.Add((Epoch,c.RequestSequence)))Interlocked.Increment(ref Completions);
         }
         if(c.Code==PlcCommandCode.Reject){Interlocked.Increment(ref Rejections);Request=false;}
     }

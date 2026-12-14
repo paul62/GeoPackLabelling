@@ -43,6 +43,22 @@ IF COL_LENGTH(N'marking.print_jobs',N'retry_root') IS NULL
  ALTER TABLE marking.print_jobs ADD retry_root uniqueidentifier NULL;
 IF COL_LENGTH(N'marking.print_jobs',N'application_attempt') IS NULL
  ALTER TABLE marking.print_jobs ADD application_attempt int NOT NULL CONSTRAINT DF_application_attempt DEFAULT(1);
+IF COL_LENGTH(N'marking.requests',N'unit_identity') IS NULL
+BEGIN
+ ALTER TABLE marking.requests ADD unit_identity nvarchar(64) NULL;
+ EXEC(N';WITH JobIdentities AS (
+     SELECT COALESCE(JSON_VALUE(unit_json,N''$.labelFields.__packlabelling_line_request'') COLLATE Latin1_General_100_BIN2,
+         LEFT(request_key,COALESCE(NULLIF(CHARINDEX(N''/reset/'',request_key),0)-1,LEN(request_key)))) AS line_key,
+         JSON_VALUE(unit_json,N''$.number'') AS unit_identity,
+         job_sequence
+     FROM marking.print_jobs WHERE marker=0
+ ), FirstIdentity AS (
+     SELECT line_key,unit_identity,ROW_NUMBER() OVER(PARTITION BY line_key ORDER BY job_sequence) AS ordinal
+     FROM JobIdentities WHERE LEN(unit_identity) BETWEEN 1 AND 64
+ )
+ UPDATE r SET unit_identity=j.unit_identity
+ FROM marking.requests r JOIN FirstIdentity j ON j.line_key=r.request_key AND j.ordinal=1;');
+END;
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_application_attempt')
  EXEC(N'CREATE UNIQUE INDEX ix_application_attempt ON marking.print_jobs(retry_root,application_attempt) WHERE retry_root IS NOT NULL');
 IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'marking.print_jobs') AND name=N'ix_print_jobs_pending')

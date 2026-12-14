@@ -19,7 +19,7 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
 public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint RequestSequence = 0, uint ExpectedRunEpoch=0,byte Area=0);
 public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,byte Area=0);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
-public sealed record RequestRecord(string Key, RequestStage Stage);
+public sealed record RequestRecord(string Key, RequestStage Stage, string? UnitIdentity=null);
 public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1,string? OriginalRequestKey=null);
 public sealed record PrintPayload(PrintJob Job,byte[] Bytes,WindowsMediaFormat? WindowsMedia=null);
 
@@ -50,7 +50,7 @@ public interface IProductionRepository {
     Task<ProductData> GetProductAsync(string code, CancellationToken ct);
     Task<UnitData> GetUnitAsync(UnitKind kind, string number, CancellationToken ct);
     Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct);
-    Task<RequestRecord> AcceptRequestAsync(string key, CancellationToken ct);
+    Task<RequestRecord> AcceptRequestAsync(string key, CancellationToken ct, string? unitIdentity=null);
     Task<bool> TryStartRequestAsync(string key, CancellationToken ct);
     Task SetRequestStageAsync(string key, RequestStage stage, CancellationToken ct);
     Task<PrintJob> GetOrCreateJobAsync(string key, MarkerId marker, UnitData unit, CancellationToken ct);

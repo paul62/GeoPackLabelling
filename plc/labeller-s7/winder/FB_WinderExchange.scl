@@ -1,7 +1,7 @@
 // Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 4.8
+VERSION : 4.9
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -30,11 +30,13 @@ VERSION : 4.8
    VAR
       LastIssuedSequence : UDInt; // RETAIN. Preserve across a PLC restart.
       ActiveAutoSequence : UDInt; // RETAIN. Hold through the preparation/application handoff.
+      ActiveAutoUnitNumber : UDInt; // RETAIN together with ActiveAutoSequence.
       PreparationSequence : UDInt;
       LastRevision : UDInt; // Retain the instance DB to keep the command history.
       LastJob : UDInt;
       LastCode : USInt;
       LastRequest : UDInt;
+      CompletedUnitNumber : UDInt; // RETAIN together with LastJob and LastCode.
       HasAccepted : Bool;
       EpochCounter : UDInt;
       Started : Bool; // Reinitialization clears this flag; FirstScan handles CPU restarts.
@@ -44,6 +46,7 @@ VERSION : 4.8
       PcQualification : USInt;
       PcMarkingMode : Bool;
       PcTimer : TON_TIME;
+      ResultEpoch : UDInt;
    END_VAR
    VAR_TEMP
       CpuRunLed : Int;
@@ -82,6 +85,18 @@ BEGIN
    IF #Initializing THEN
       #Started := TRUE;
       #Code := USINT#0;
+      #ResultEpoch := UDINT#0;
+      IF #HMI_STS.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.RequestSequence; END_IF;
+      IF #HMI_STS.ApplyRequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.ApplyRequestSequence; END_IF;
+      IF (#ActiveAutoSequence = UDINT#0) AND (#LINE_IN.RequestSequence = UDINT#0) AND
+         (#LINE_IN.ApplyRequestSequence = UDINT#0) AND (#HMI_STS.UnitNumber <> UDINT#0) THEN
+         IF #HMI_STS.ApplyRequest THEN
+            #ActiveAutoSequence := #HMI_STS.ApplyRequestSequence;
+         ELSIF #HMI_STS.Request THEN
+            #ActiveAutoSequence := #HMI_STS.RequestSequence;
+         END_IF;
+         IF #ActiveAutoSequence <> UDINT#0 THEN #ActiveAutoUnitNumber := #HMI_STS.UnitNumber; END_IF;
+      END_IF;
       IF #HMI_STS.RunEpoch > #EpochCounter THEN
          #EpochCounter := #HMI_STS.RunEpoch;
       END_IF;
@@ -126,12 +141,13 @@ BEGIN
    #MarkingEnabled := #LineMarkingEnabled AND #PcMarkingEnabled;
    #MarkingAvailable := #MarkingEnabled AND NOT #LINE_IN.Fault;
    #PcCommunicationFault := #LineMarkingEnabled AND NOT #PcConnected;
-   // Keep an automatic sequence across the handoff from preparation to application.
-   // A new preparation request or an application-only request can also provide a sequence explicitly.
+   // Keep the sequence for the same roll through the handoff. A different roll can
+   // arrive with both request bits still high. Explicit sequence numbers take priority.
    IF NOT #LINE_IN.Request AND NOT #LINE_IN.ApplyRequest AND
       #HasAccepted AND (#LastJob = #ActiveAutoSequence) AND
       ((#LastCode = USINT#4) OR (#LastCode = USINT#5)) THEN
       #ActiveAutoSequence := UDINT#0;
+      #ActiveAutoUnitNumber := UDINT#0;
    END_IF;
    IF #LINE_IN.RequestSequence > #LastIssuedSequence THEN
       #LastIssuedSequence := #LINE_IN.RequestSequence;
@@ -139,14 +155,20 @@ BEGIN
    IF #LINE_IN.ApplyRequestSequence > #LastIssuedSequence THEN
       #LastIssuedSequence := #LINE_IN.ApplyRequestSequence;
    END_IF;
+   IF (#ActiveAutoSequence <> UDINT#0) AND (#ActiveAutoUnitNumber = UDINT#0) THEN
+      #ActiveAutoUnitNumber := #HMI_STS.UnitNumber;
+   END_IF;
    IF #Executing AND #LineMarkingEnabled AND NOT #LINE_IN.Fault AND
       ((#LINE_IN.Request AND (#LINE_IN.RequestSequence = UDINT#0)) OR
        (#LINE_IN.ApplyRequest AND (#LINE_IN.ApplyRequestSequence = UDINT#0) AND (#LINE_IN.RequestSequence = UDINT#0))) AND
-      (#ActiveAutoSequence = UDINT#0) THEN
-      IF #HMI_STS.RequestSequence > #LastIssuedSequence THEN #LastIssuedSequence := #HMI_STS.RequestSequence; END_IF;
+      ((#ActiveAutoSequence = UDINT#0) OR
+       ((#LINE_IN.UnitNumber <> UDINT#0) AND (#LINE_IN.UnitNumber <> #ActiveAutoUnitNumber))) THEN
       IF #LastIssuedSequence < UDINT#4294967295 THEN
          #LastIssuedSequence := #LastIssuedSequence + UDINT#1;
          #ActiveAutoSequence := #LastIssuedSequence;
+         #ActiveAutoUnitNumber := #LINE_IN.UnitNumber;
+      ELSE
+         #ActiveAutoSequence := UDINT#0;
       END_IF;
    END_IF;
    #NextStatus.ContractVersion := UDINT#4;
@@ -188,11 +210,6 @@ BEGIN
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
    #NextStatus.Ready := #PcConnected AND NOT #LINE_IN.Fault;
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
-   // Complete is an acknowledgement pulse while a request is active.
-   IF (#Code = USINT#4) AND (#LINE_IN.Request OR #LINE_IN.ApplyRequest) THEN
-      #Code := USINT#0;
-   END_IF;
-
    #Before := #HMI_CMD.CommandRevision;
    IF #Executing AND ((#Before MOD UDINT#2) = UDINT#0) AND (#Before <> #LastRevision) THEN
       #IncomingJob := #HMI_CMD.JobSequence;
@@ -212,11 +229,19 @@ BEGIN
             (#IncomingRequest = #IncomingJob) AND (#IncomingJob <> UDINT#0) THEN
             IF #HasAccepted AND (#IncomingJob < #LastJob) THEN
                #CommandRejected := TRUE;
+            ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND (#LastCode = USINT#4) THEN
+               // An acknowledgement sent again after a CPU restart restores the level.
+               IF (#IncomingCode = USINT#4) AND (#ResultEpoch <> #EpochCounter) AND
+                  ((#CompletedUnitNumber = UDINT#0) OR (#CompletedUnitNumber = #NextStatus.UnitNumber)) THEN
+                  #CompletedUnitNumber := #NextStatus.UnitNumber;
+                  #ResultEpoch := #EpochCounter;
+                  #CommandPulse := TRUE;
+               END_IF;
             ELSIF #HasAccepted AND (#IncomingJob = #LastJob) AND
-               ((#LastCode = USINT#4) OR ((#LastCode = USINT#5) AND NOT
+               ((#LastCode = USINT#5) AND NOT
                   (#LINE_IN.ApplyRequest AND ((#IncomingCode = USINT#6) OR
-                     ((#IncomingCode = USINT#4) AND (#IncomingJob = #NextStatus.ApplyRequestSequence)))))) THEN
-               #CommandPulse := FALSE; // A completed cycle cannot be reopened.
+                     ((#IncomingCode = USINT#4) AND (#IncomingJob = #NextStatus.ApplyRequestSequence))))) THEN
+               #CommandPulse := FALSE; // A rejected cycle requires recovery at the apply position.
             ELSIF NOT (#HasAccepted AND (#LastJob = #IncomingJob) AND
                     (#LastCode = #IncomingCode) AND (#LastRequest = #IncomingRequest)) THEN
                #Code := #IncomingCode;
@@ -227,10 +252,27 @@ BEGIN
                #LastJob := #IncomingJob;
                #LastCode := #IncomingCode;
                #LastRequest := #IncomingRequest;
+               #ResultEpoch := #EpochCounter;
+               IF #IncomingCode = USINT#4 THEN #CompletedUnitNumber := #NextStatus.UnitNumber; END_IF;
             END_IF;
          ELSE
             #CommandRejected := TRUE;
          END_IF;
+      END_IF;
+   END_IF;
+
+   // Complete belongs to the advertised operation. Keep it until the line moves on.
+   IF #HasAccepted AND (#LastCode = USINT#4) THEN
+      IF #Executing AND (#ResultEpoch = #EpochCounter) AND (#CompletedUnitNumber = #NextStatus.UnitNumber) AND
+         ((#NextStatus.ApplyRequest AND (#NextStatus.ApplyRequestSequence = #LastJob)) OR
+          (NOT #NextStatus.ApplyRequest AND #NextStatus.Request AND (#NextStatus.RequestSequence = #LastJob))) THEN
+         #Code := USINT#4;
+         #JobSequence := #LastJob;
+         #RequestSequence := #LastRequest;
+      ELSIF #Code = USINT#4 THEN
+         #Code := USINT#0;
+         #JobSequence := UDINT#0;
+         #RequestSequence := UDINT#0;
       END_IF;
    END_IF;
 

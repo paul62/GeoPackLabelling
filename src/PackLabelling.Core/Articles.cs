@@ -266,7 +266,7 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     private static bool QrEnabled(string? value)=>value is "1" || string.Equals(value,"true",StringComparison.OrdinalIgnoreCase);
     public Task<UnitData?> ReadFrozenPalletAsync(string number,string productCode,CancellationToken ct)=>jobs.ReadFrozenPalletAsync(number,productCode,ct);
     public Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct)=>jobs.ReadRequestAsync(key,ct);
-    public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct)=>jobs.AcceptRequestAsync(key,ct);
+    public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct,string? unitIdentity=null)=>jobs.AcceptRequestAsync(key,ct,unitIdentity);
     public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>jobs.TryStartRequestAsync(key,ct);
     public Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct)=>jobs.SetRequestStageAsync(key,stage,ct);
     public Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct)=>jobs.GetOrCreateJobAsync(key,marker,unit,ct);

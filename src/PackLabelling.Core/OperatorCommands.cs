@@ -137,7 +137,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     var line=snapshot.Plcs.SingleOrDefault(p=>p.Role==role)??throw new InvalidOperationException("Нет канала линии.");
                     var current=state.RequirePlc(line.Id).Frame;
                     string numberFormat=PlcAreas.Expand(options!.Plcs).Single(p=>p.Id==line.Id).NumberFormat;
-                    if(!current.Request||current.ProductCode.Trim()!=pending.ProductCode.Trim()||
+                    if((pending.Marker==MarkerId.Roll?!current.ApplyRequest:!current.Request)||current.ProductCode.Trim()!=pending.ProductCode.Trim()||
                         current.UnitNumber.ToString(numberFormat,System.Globalization.CultureInfo.InvariantCulture)!=pending.UnitNumber)
                         throw new InvalidOperationException("Линия больше не подтверждает это изделие.");
                     if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id))throw new InvalidOperationException("Маркиратор занят.");
@@ -301,17 +301,18 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                     var before=state.RequirePlc(marker.ApplicatorPlcId).Frame;
                     if(!before.Fault&&before.Cycle is not (ApplicatorStep.Idle or ApplicatorStep.AwaitingApply))
                         throw new InvalidOperationException("Аппликатор завершает движение.");
-                    bool recovering=id==MarkerId.Roll&&(snapshot.Markers.Single(m=>m.Id==id).Error is not null||
-                        !state.AutomaticEnabled(id)||before.Fault);
                     if(!_markers[id].TryQueue(MarkerAction.Reset,"reset/"+r.Id,null,out var reset))throw new InvalidOperationException("Маркиратор занят.");
                     await reset.WaitAsync(ct);
-                    if(recovering&&!state.ApplicationRecoveryPending(id)){
+                    if(id==MarkerId.Roll&&state.MarkingEnabled(id)&&!state.ApplicationRecoveryPending(id)){
                         var line=options.Plcs.SingleOrDefault(p=>p.Role==PlcRole.RollLine);
                         if(snapshot.DatabaseConnected&&line is not null&&
-                            state.Frame(line.Id) is {ApplyRequest:true,ApplyRequestSequence:>0,UnitNumber:>0,Fault:false} apply&&
-                            !await IsRejectedApplicationRequestAsync(line,apply,ct)) {
-                            state.ClearLineFailure(line.Id);
-                            state.ResumeRollAtApply(apply);
+                            state.Frame(line.Id) is {ApplyRequest:true,ApplyRequestSequence:>0,UnitNumber:>0,Fault:false} apply) {
+                            var request=await repository.ReadRequestAsync(ApplicationRequestKey(line,apply),ct);
+                            if(request is null||request.Stage==RequestStage.Queued||
+                                (request.Stage==RequestStage.Faulted&&request.UnitIdentity==LineWorker.RollIdentity(line,apply))) {
+                                state.ClearLineFailure(line.Id);
+                                state.ResumeRollAtApply(apply);
+                            }
                         }
                     }
                     return new(r.Id,true,"Сброс выполнен.",state.Snapshot());
@@ -388,7 +389,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
     }
     private async Task<bool> IsRejectedApplicationRequestAsync(PlcOptions line,PlcFrame frame,CancellationToken ct) {
         if(frame.ApplyRequestSequence==0)return false;
-        return await repository.ReadRequestAsync(ApplicationRequestKey(line,frame),ct) is {Stage:RequestStage.Faulted};
+        return await repository.ReadRequestAsync(ApplicationRequestKey(line,frame),ct) is {Stage:RequestStage.Faulted} request&&
+            (line.Role!=PlcRole.RollLine||request.UnitIdentity==LineWorker.RollIdentity(line,frame));
     }
     private static string ApplicationRequestKey(PlcOptions line,PlcFrame frame)=>
         $"{line.Id}/{line.SequenceEpoch}/{frame.ApplyRequestSequence}";

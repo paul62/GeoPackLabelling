@@ -221,12 +221,10 @@ internal static class ApplicatorCycleChecks {
         line.ApplySequence=1;
         await Eventually(()=>f.State.Frame(lineId)?.ApplyRequestSequence==1);
 
-        var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
-        Check(reset.Accepted,reset.Message);
         app.IssuePrintPermit=true;
         line.ProductCode="654321";
         await Task.Delay(250);
-        Check(!f.State.LineBusy(UnitKind.Roll)&&f.Printers[MarkerId.Roll].Calls==0,"Reset revived a rejected request.");
+        Check(!f.State.LineBusy(UnitKind.Roll)&&f.Printers[MarkerId.Roll].Calls==0,"The held apply bit revived a rejected request.");
         Check(f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).ManualCycleReady==true,"An idle applicator was unavailable for manual operation.");
         Check(f.State.Snapshot().RollAtApplicator==34827,"The manual form has no roll number from the held request.");
         Check(!(await PrintAndApply("1112")).Accepted,"Another roll was allowed to finish the held request.");
@@ -236,6 +234,58 @@ internal static class ApplicatorCycleChecks {
         Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1&&
             f.Repository.Jobs.Single(j=>j.Stage==JobStage.Applied).Unit.Product.Code=="100241",
             "Manual application did not complete the matching line request with the selected article.");
+    }
+
+    public static async Task ResetAfterLineTimeout() {
+        await using var f=new Fixture(includeLines:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        var app=f.Plcs[MarkerId.Roll];
+        line.ApplyRequest=true;
+        app.IssuePrintPermit=false;
+        f.Settings.ApplyTimeoutMs=250;
+        await f.Start();
+        f.State.SetMarking(UnitKind.Pallet,false);
+        f.State.SetDatabase(true);
+        f.State.SetRunning(true);
+        await Eventually(()=>line.Rejections>0&&!f.State.LineBusy(UnitKind.Roll));
+        app.ClearLabel();
+        await Eventually(()=>f.State.Frame(MarkerId.Roll.ToString())?.Cycle==ApplicatorStep.Idle);
+        app.IssuePrintPermit=true;
+        await Task.Delay(150);
+        Check(f.Printers[MarkerId.Roll].Calls==0,"A rejected request printed before operator reset.");
+        var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings);
+        var reset=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.Reset,MarkerId.Roll),default);
+        Check(reset.Accepted,reset.Message);
+        await Eventually(()=>line.Completions==1);
+        Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1,"Reset did not finish the held request exactly once.");
+    }
+
+    public static async Task WinderCompletionIdentity() {
+        await using var f=new Fixture(includeLines:true);
+        var line=f.LinePlcs[UnitKind.Roll];
+        line.UnitNumber=1131;
+        line.OfferedSequence=line.ApplySequence=40;
+        line.ApplyRequest=line.HoldLineRequests=true;
+        int failures=0;
+        line.OnBeforeCommit=code=>{
+            if(code==PlcCommandCode.Complete&&Interlocked.Increment(ref failures)==1)throw new IOException("Completion connection interrupted.");
+        };
+        await f.Start();
+        f.State.SetMarking(UnitKind.Pallet,false);
+        f.State.SetDatabase(true);
+        f.State.SetRunning(true);
+        await Eventually(()=>line.Completions==1);
+        Check(failures>=2&&f.Printers[MarkerId.Roll].Calls==1&&f.Plcs[MarkerId.Roll].Applications==1,
+            "The completion retry printed again or applied twice.");
+        line.UnitNumber=1132;
+        await Eventually(()=>f.State.Frame("RollLine")?.UnitNumber==1132);
+        int writes=line.CompletionWrites;
+        await Task.Delay(1200);
+        Check(line.CompletionWrites==writes&&f.Printers[MarkerId.Roll].Calls==1,"The old completion was sent for a different roll.");
+        line.OfferedSequence=line.ApplySequence=41;
+        await Eventually(()=>line.Completions==2);
+        Check(f.Printers[MarkerId.Roll].Calls==2&&f.Plcs[MarkerId.Roll].Applications==2,
+            "The new sequence did not process both requests with the request bits still held.");
     }
 
     public static async Task ChangedUnit() {

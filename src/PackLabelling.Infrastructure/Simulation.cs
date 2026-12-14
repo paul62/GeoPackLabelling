@@ -93,8 +93,14 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
     public Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();lock(_gate)return Task.FromResult(_requests.GetValueOrDefault(key));
     }
-    public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct) {
-        ct.ThrowIfCancellationRequested();lock(_gate){if(!_requests.TryGetValue(key,out var r))_requests[key]=r=new(key,RequestStage.Queued);return Task.FromResult(r);}
+    public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct,string? unitIdentity=null) {
+        ct.ThrowIfCancellationRequested();
+        lock(_gate) {
+            if(!_requests.TryGetValue(key,out var request))_requests[key]=request=new(key,RequestStage.Queued,unitIdentity);
+            if(unitIdentity is not null&&request is {Stage:RequestStage.Queued,UnitIdentity:null})
+                _requests[key]=request=request with{UnitIdentity=unitIdentity};
+            return Task.FromResult(request);
+        }
     }
     public Task<bool> TryStartRequestAsync(string key,CancellationToken ct) {
         ct.ThrowIfCancellationRequested();lock(_gate){var r=_requests[key];if(r.Stage!=RequestStage.Queued)return Task.FromResult(false);_requests[key]=r with{Stage=RequestStage.Running};return Task.FromResult(true);}
@@ -122,7 +128,11 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
     public Task RecoverAsync(CancellationToken ct) {
         ct.ThrowIfCancellationRequested();lock(_gate){
             foreach(var k in _jobs.Where(p=>p.Value.Stage is JobStage.Sending or JobStage.Sent or JobStage.Printed).Select(p=>p.Key).ToArray())_jobs[k]=_jobs[k] with{Stage=JobStage.Uncertain};
-            foreach(var k in _requests.Where(p=>p.Value.Stage==RequestStage.Running).Select(p=>p.Key).ToArray())_requests[k]=_requests[k] with{Stage=RequestStage.Uncertain};
+            foreach(var request in _requests.Values.Where(r=>r.Stage==RequestStage.Running).ToArray()) {
+                bool couldHaveApplied=request.UnitIdentity is null||_jobs.Values.Any(job=>job.Marker==MarkerId.Roll&&_printed.Contains(job.Id)&&
+                    (job.RequestKey==request.Key||job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey)==request.Key));
+                _requests[request.Key]=request with{Stage=couldHaveApplied?RequestStage.Uncertain:RequestStage.Faulted};
+            }
         }return Task.CompletedTask;
     }
     public Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct) {

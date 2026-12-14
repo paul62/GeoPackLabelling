@@ -51,6 +51,7 @@ WHEN OBJECT_ID(N'marking.station_settings',N'U') IS NULL THEN N'marking.station_
 WHEN OBJECT_ID(N'marking.print_jobs',N'U') IS NULL THEN N'marking.print_jobs'
 WHEN OBJECT_ID(N'marking.reserve_print_qr',N'P') IS NULL THEN N'marking.reserve_print_qr'
 WHEN OBJECT_ID(N'marking.requests',N'U') IS NULL THEN N'marking.requests'
+WHEN COL_LENGTH(N'marking.requests',N'unit_identity') IS NULL THEN N'marking.requests.unit_identity'
 WHEN OBJECT_ID(N'marking.product_cache',N'U') IS NULL THEN N'marking.product_cache'
 WHEN OBJECT_ID(N'marking.unit_cache',N'U') IS NULL THEN N'marking.unit_cache'
 WHEN OBJECT_ID(N'marking.print_artifacts',N'U') IS NULL THEN N'marking.print_artifacts'
@@ -80,7 +81,7 @@ OBJECT_ID(N'marking.station_settings',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.equipment_settings',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.product_cache',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.unit_cache',N'U') IS NOT NULL AND
-OBJECT_ID(N'marking.requests',N'U') IS NOT NULL AND
+COL_LENGTH(N'marking.requests',N'unit_identity') IS NOT NULL AND
 OBJECT_ID(N'marking.print_jobs',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.print_artifacts',N'U') IS NOT NULL AND
 OBJECT_ID(N'marking.batches',N'U') IS NOT NULL AND

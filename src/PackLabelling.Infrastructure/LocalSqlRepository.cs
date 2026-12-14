@@ -92,21 +92,31 @@ SELECT station_id FROM marking.station_settings WHERE id=1 AND schema_version=1;
 
     public async Task<RequestRecord?> ReadRequestAsync(string key,CancellationToken ct) {
         await using var connection=await OpenAsync(ct);
-        await using var query=Command(connection,"SELECT stage FROM marking.requests WHERE request_key=@key");
+        await using var query=Command(connection,"SELECT stage,unit_identity FROM marking.requests WHERE request_key=@key");
         query.Parameters.AddWithValue("key",key);
-        return await query.ExecuteScalarAsync(ct) is int stage?new(key,(RequestStage)stage):null;
+        await using var reader=await query.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct)?ReadRequest(key,reader):null;
     }
-    public async Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct) {
+    public async Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct,string? unitIdentity=null) {
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
-        await using(var insert=Command(c,"INSERT INTO marking.requests(request_key,stage,updated_utc) SELECT @key,0,SYSUTCDATETIME() WHERE NOT EXISTS(SELECT 1 FROM marking.requests WITH(UPDLOCK,HOLDLOCK) WHERE request_key=@key)",tx)) {
-            insert.Parameters.AddWithValue("key",key);await insert.ExecuteNonQueryAsync(ct);
+        await using(var insert=Command(c,@"IF NOT EXISTS(SELECT 1 FROM marking.requests WITH(UPDLOCK,HOLDLOCK) WHERE request_key=@key)
+ INSERT INTO marking.requests(request_key,stage,updated_utc,unit_identity) VALUES (@key,0,SYSUTCDATETIME(),@unit);
+ELSE IF @unit IS NOT NULL
+ UPDATE marking.requests SET unit_identity=@unit WHERE request_key=@key AND stage=0 AND unit_identity IS NULL;",tx)) {
+            insert.Parameters.AddWithValue("key",key);
+            insert.Parameters.Add("unit",SqlDbType.NVarChar,64).Value=(object?)unitIdentity??DBNull.Value;
+            await insert.ExecuteNonQueryAsync(ct);
         }
-        await using var q=Command(c,"SELECT stage FROM marking.requests WHERE request_key=@key",tx);
+        await using var q=Command(c,"SELECT stage,unit_identity FROM marking.requests WHERE request_key=@key",tx);
         q.Parameters.AddWithValue("key",key);
-        var stage=(RequestStage)Convert.ToInt32(await q.ExecuteScalarAsync(ct));
-        await tx.CommitAsync(ct);return new(key,stage);
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        if(!await reader.ReadAsync(ct))throw new InvalidDataException("Запрос линии не сохранён.");
+        var request=ReadRequest(key,reader);
+        await reader.DisposeAsync();await tx.CommitAsync(ct);return request;
     }
+    private static RequestRecord ReadRequest(string key,SqlDataReader reader)=>
+        new(key,(RequestStage)reader.GetInt32(0),reader.IsDBNull(1)?null:reader.GetString(1));
     public async Task<bool> TryStartRequestAsync(string key,CancellationToken ct) {
         await using var c=await OpenAsync(ct);
         await using var q=Command(c,"UPDATE marking.requests SET stage=1,updated_utc=SYSUTCDATETIME() WHERE request_key=@key AND stage=0");
@@ -185,7 +195,11 @@ COMMIT;");
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(ct);
         await using var q=Command(c,@"UPDATE marking.print_jobs SET stage=6,error='Interrupted service session; check physical result',updated_utc=SYSUTCDATETIME(),revision=revision+1 WHERE stage IN(1,2,3) OR (stage=0 AND retry_root IS NOT NULL);
-UPDATE marking.requests SET stage=4,updated_utc=SYSUTCDATETIME() WHERE stage=1;",tx);
+UPDATE r SET stage=CASE WHEN r.unit_identity IS NOT NULL AND NOT EXISTS (
+ SELECT 1 FROM marking.print_jobs p WHERE p.marker=0 AND p.printed_utc IS NOT NULL AND
+ (p.request_key=r.request_key OR JSON_VALUE(p.unit_json,N'$.labelFields.__packlabelling_line_request') COLLATE Latin1_General_100_BIN2=r.request_key)
+) THEN 3 ELSE 4 END,updated_utc=SYSUTCDATETIME()
+FROM marking.requests r WHERE r.stage=1;",tx);
         await q.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
     }
     public async Task<bool> PingAsync(CancellationToken ct) {
