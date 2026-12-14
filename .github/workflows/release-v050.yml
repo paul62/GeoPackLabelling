@@ -64,11 +64,11 @@ jobs:
           PACKLABELLING_TEST_MSSQL_CONNECTION: Server=localhost,1433;Database=packlabelling_tests;User Id=sa;Password=CI_database_only_2026!;Encrypt=True;TrustServerCertificate=True;Connect Timeout=2
 
   release:
-    needs: databases
     if: github.repository == 'paul62/PackLabelling-CSharp'
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
+      actions: read
       contents: write
     env:
       RELEASE_TAG: v0.3.50
@@ -140,6 +140,21 @@ jobs:
           Get-ChildItem (Join-Path $env:ProgramData 'PackLabelling/Logs') -Filter 'service-*.log' -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending | Select-Object -First 3 |
             ForEach-Object {Get-Content -LiteralPath $_.FullName -Tail 35}
+      - name: Require successful SQL and SCL checks before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $path="repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT/jobs"
+          do {
+            $result=gh api $path --jq '.jobs[] | select(.name == "databases") | {status, conclusion}'
+            if ($LASTEXITCODE -ne 0) {throw 'Failed to read the database check status.'}
+            $check=$result | ConvertFrom-Json
+            if ($check.status -eq 'completed') {
+              if ($check.conclusion -ne 'success') {throw "SQL and SCL checks failed: $($check.conclusion)."}
+              break
+            }
+            Start-Sleep -Seconds 10
+          } while ($true)
       - name: Publish verified Windows and source archives with the MSI
         env:
           GH_TOKEN: ${{ github.token }}

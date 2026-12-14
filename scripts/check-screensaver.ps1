@@ -68,7 +68,8 @@ public static class PackLabellingPreviewHost
     public static bool ContainsPreview(IntPtr parent, uint expectedProcess)
     {
         IntPtr child = GetWindow(parent, 5); // GW_CHILD
-        return child != IntPtr.Zero && GetWindowThreadProcessId(child, out uint process) != 0 && process == expectedProcess;
+        uint process;
+        return child != IntPtr.Zero && GetWindowThreadProcessId(child, out process) != 0 && process == expectedProcess;
     }
 
     public static IntPtr Open()
