@@ -104,12 +104,12 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
 '@ $fixture)
     function Add-PrintFixture([string]$Roll,[int]$Batch,[int]$Marker,[int]$Stage,[bool]$Qr,[bool]$Acknowledged) {
         $qrCode=$Roll.PadRight(27,'Q')
-        $fields=@{ProductEKN='040041';ProductCode='ARTICLE';QREnabled=([int]$Qr).ToString()}
+        $fields=@{ProductEKN='040041';ProductCode='ARTICLE';QREnabled=([int]$Qr).ToString();ProduceDate='2026-12-07'}
         if($Qr){$fields['УникКод']=$qrCode}
         $unit=@{kind=$(if($Marker -eq 0){'Roll'}else{'Pallet'});number=$Roll;lengthMetres=100;rollCount=1;labelFields=$fields;
             product=@{code='040041';name='CI Article';batch=$Batch.ToString();batchDate='2026-12-07'}}
         $json=($unit | ConvertTo-Json -Compress -Depth 8).Replace("'","''")
-        $printed=if($Stage -ge 3){'SYSUTCDATETIME()'}else{'NULL'}
+        $printed=if($Stage -ge 3){'DATEADD(minute,-1,SYSUTCDATETIME())'}else{'NULL'}
         $applied=if($Stage -eq 4){'SYSUTCDATETIME()'}else{'NULL'}
         [void](Sql-Value "INSERT marking.print_jobs(id,station_id,request_key,marker,unit_json,job_sequence,stage,revision,synced_revision,sent,created_utc,updated_utc,printed_utc,applied_utc) VALUES (NEWID(),N'msi-ci-01',N'fixture/$Roll',$Marker,N'$json',NEXT VALUE FOR marking.job_sequence,$Stage,1,$([int]$Acknowledged),$([int]$Acknowledged),SYSUTCDATETIME(),SYSUTCDATETIME(),$printed,$applied);")
         return $qrCode
@@ -125,6 +125,7 @@ GRANT SELECT ON dbo.BF_LabelData TO [NT AUTHORITY\SYSTEM];
     $server=if($SqlInstance -eq 'MSSQLSERVER'){'.'}else{'.\'+$SqlInstance}
     $configuration.ConnectionString="Server=$server;Database=$fixture;Integrated Security=true;Encrypt=true;TrustServerCertificate=true"
     $configuration.ErpArticles.Enabled=$true
+    $configuration | Add-Member -NotePropertyName BatchPolicy -NotePropertyValue @{TimeZoneId='Russian Standard Time'} -Force
     Set-Content -LiteralPath $ConfigPath -Value ($configuration | ConvertTo-Json -Depth 40)
     try {
         Restart-Service 'PackLabelling.Equipment'
@@ -147,7 +148,7 @@ CREATE TABLE dbo.BF_PrintedLabels
 (
  ProductCode varchar(12) NOT NULL, ProductEKN varchar(8) NOT NULL, QREnabled bit NOT NULL,
  QRCode varchar(27) NOT NULL PRIMARY KEY, BatchNumber int NOT NULL,
- BatchDate varchar(10) NOT NULL, ProduceDate date NOT NULL, RollNumber varchar(16) NOT NULL, Registered bit NOT NULL
+ BatchDate varchar(10) NOT NULL, ProduceDate datetime2(3) NOT NULL, RollNumber varchar(16) NOT NULL, Registered bit NOT NULL
 );
 '@ $fixture)
         [void](Sql-Value "INSERT dbo.BF_PrintedLabels VALUES('OLDART','040041',1,'$onlyRemote',71,'07.12.2026','2026-12-07','000091',0),('OLDART','040041',1,'$existing',71,'07.12.2026','2026-12-07','OLD-NUMBER',0); GRANT SELECT, INSERT ON dbo.BF_PrintedLabels TO [NT AUTHORITY\SYSTEM];" $fixture)
@@ -163,6 +164,17 @@ CREATE TABLE dbo.BF_PrintedLabels
         if($sent -ne 2 -or $confirmed -ne 2 -or $snapshot.databases.pendingRecords -ne 0){
             $databaseStatus=(Invoke-EquipmentRequest @{kind='Snapshot'}).snapshot.databases | ConvertTo-Json -Compress
             throw "Automatic export did not verify both sets of QR labels. Database status: $databaseStatus"
+        }
+        function Assert-ProduceDate([string]$Roll,[string]$Qr) {
+            $expected=Sql-Value "SELECT CONVERT(varchar(23),CONVERT(datetime2(3),DATEADD(hour,3,applied_utc)),121) FROM marking.print_jobs WHERE request_key=N'fixture/$Roll'"
+            $actual=Sql-Value "SELECT CONVERT(varchar(23),ProduceDate,121) FROM dbo.BF_PrintedLabels WHERE QRCode='$Qr'" $fixture
+            if(!$expected -or $actual -cne $expected) {
+                throw "ProduceDate for roll $Roll must match local application time. Expected $expected, found $actual."
+            }
+        }
+        Assert-ProduceDate '000001' $auto
+        if((Sql-Value "SELECT CONVERT(varchar(23),ProduceDate,121) FROM dbo.BF_PrintedLabels WHERE QRCode='$existing'" $fixture) -cne '2026-12-07 00:00:00.000') {
+            throw 'The previously synchronized label was changed.'
         }
         # This historical record arrives after the automatic audit completed its current pass.
         $manual=Add-PrintFixture '000008' 71 0 4 $true $true
@@ -183,6 +195,7 @@ CREATE TABLE dbo.BF_PrintedLabels
             $again.added -ne 0 -or $again.alreadyRecorded -ne 3){
             throw 'The separate send did not repair the missing QR idempotently or publish its result.'
         }
+        Assert-ProduceDate '000008' $manual
         $products=Invoke-EquipmentRequest @{kind='ListBatchProducts';batchId=[long]$batchId;pageSize=1}
         if($products.batchRollCount -ne 4 -or $products.batchProducts[0].qr -cne $manual -or
             !$products.batchProducts[0].synchronized){
@@ -407,7 +420,7 @@ ROLLBACK;
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions', 'duplicate batch registration returns the existing row')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'local application time in ProduceDate', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions', 'duplicate batch registration returns the existing row')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {

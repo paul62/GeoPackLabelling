@@ -6,8 +6,8 @@ using PackLabelling.Core;
 
 namespace PackLabelling.Infrastructure;
 
-internal sealed record PrintedRollLabel(PrintedRollBatch Batch,string ProductCode,string Roll,string Qr,DateOnly ProduceDate) {
-    internal static PrintedRollLabel? From(ReplicatedPrintJob row) {
+internal sealed record PrintedRollLabel(PrintedRollBatch Batch,string ProductCode,string Roll,string Qr,DateTime ProduceDate) {
+    internal static PrintedRollLabel? From(ReplicatedPrintJob row,TimeZoneInfo productionZone) {
         var unit=row.Job.Unit;
         var fields=unit.LabelFields;
         if(row.Job.Stage!=JobStage.Applied||row.Job.Marker!=MarkerId.Roll||unit.Kind!=UnitKind.Roll||row.PrintedUtc is not {} printed||
@@ -19,8 +19,16 @@ internal sealed record PrintedRollLabel(PrintedRollBatch Batch,string ProductCod
             unit.Product.BatchDate==DateOnly.MinValue)
             throw new InvalidDataException("У напечатанного рулона "+unit.Number+" отсутствует партия.");
         string code=fields.GetValueOrDefault("ProductCode")?.Trim() is {Length:>0} saved?saved:unit.Product.Code;
-        var produced=DateOnly.TryParseExact(fields.GetValueOrDefault("ProduceDate"),"yyyy-MM-dd",
-            CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)&&date!=DateOnly.MinValue?date:DateOnly.FromDateTime(printed.LocalDateTime);
+        DateTime produced;
+        if(row.AppliedUtc is {} applied) {
+            produced=TimeZoneInfo.ConvertTime(applied,productionZone).DateTime;
+        } else {
+            // Older completed jobs sometimes have no application timestamp.
+            var date=DateOnly.TryParseExact(fields.GetValueOrDefault("ProduceDate"),"yyyy-MM-dd",
+                CultureInfo.InvariantCulture,DateTimeStyles.None,out var savedDate)&&savedDate!=DateOnly.MinValue
+                ?savedDate:DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(printed,productionZone).DateTime);
+            produced=date.ToDateTime(TimeOnly.MinValue);
+        }
         return new(new(ekn,number,unit.Product.BatchDate),code,unit.Number,qr,produced);
     }
 }
@@ -69,7 +77,7 @@ internal sealed class PrintedRollStore(string connectionString,string tableName)
             BindBatch(insert,label.Batch);
             insert.Parameters.Add("@code",SqlDbType.NVarChar,128).Value=label.ProductCode;
             insert.Parameters.Add("@qr",SqlDbType.NVarChar,QrRules.Length).Value=label.Qr;
-            insert.Parameters.Add("@produced",SqlDbType.Date).Value=label.ProduceDate.ToDateTime(TimeOnly.MinValue);
+            insert.Parameters.Add("@produced",SqlDbType.DateTime2).Value=label.ProduceDate;
             insert.Parameters.Add("@roll",SqlDbType.NVarChar,64).Value=label.Roll;
             await insert.ExecuteNonQueryAsync(ct);
         }

@@ -8,6 +8,7 @@ namespace PackLabelling.Infrastructure;
 public sealed class PrintedRollSync(LocalSqlRepository local,ErpArticleSource erp,EquipmentOptions options,RuntimeState state)
     : BackgroundService {
     private readonly PrintedRollStore _remote=new(options.ConnectionString,options.PrintedRollsTable);
+    private readonly TimeZoneInfo _productionZone=options.BatchPolicy.Zone();
     private readonly SemaphoreSlim _sync=new(1,1);
     private Guid? _after;
     private Guid? _auditAfter;
@@ -107,7 +108,7 @@ public sealed class PrintedRollSync(LocalSqlRepository local,ErpArticleSource er
             var rows=await local.ReadPrintedRollBatchAsync(batch,ct);
             await using var connection=await _remote.OpenAsync(ct);
             var remote=await _remote.ReadBatchAsync(connection,batch,ct);
-            var labels=rows.Select(row=>(Row:row,Label:PrintedRollLabel.From(row))).Where(entry=>entry.Label is not null).ToArray();
+            var labels=rows.Select(row=>(Row:row,Label:PrintedRollLabel.From(row,_productionZone))).Where(entry=>entry.Label is not null).ToArray();
             withoutQr=rows.Length-labels.Length;
             var candidates=labels.Select(entry=>entry.Label!.Qr).ToHashSet(StringComparer.Ordinal);
             if(send) {
@@ -142,7 +143,7 @@ public sealed class PrintedRollSync(LocalSqlRepository local,ErpArticleSource er
     }
 
     private async Task<PrintedRollWrite> SynchronizeAsync(SqlConnection connection,ReplicatedPrintJob row,bool acknowledged,CancellationToken ct,PrintedRollLabel? label=null) {
-        label??=PrintedRollLabel.From(row);
+        label??=PrintedRollLabel.From(row,_productionZone);
         if(label is null)return PrintedRollWrite.Conflict;
         var result=await _remote.WriteAsync(connection,label,ct);
         if(result==PrintedRollWrite.Conflict)return result;

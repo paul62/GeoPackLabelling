@@ -1,10 +1,11 @@
 ﻿# Portable DB/PLC connection bench. Called only after Windows and SQL CI jobs pass.
+param([switch]$MsiOnly)
 $ErrorActionPreference='Stop'
 $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42','release/v0.3.43','release/v0.3.44','release/v0.3.45','release/v0.3.46','release/v0.3.47','release/v0.3.48','release/v0.3.49','release/v0.3.50')){throw 'Unexpected release source branch.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42','release/v0.3.43','release/v0.3.44','release/v0.3.45','release/v0.3.46','release/v0.3.47','release/v0.3.48','release/v0.3.49','release/v0.3.50','release/v0.3.51')){throw 'Unexpected release source branch.'}
 if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
@@ -38,11 +39,6 @@ foreach($required in @('Start-PackLabelling.cmd','WINDOWS-STARTUP.md','START-S7.
     'plc/labeller-s7/winder/FB_WinderExchange.scl','plc/labeller-s7/palletizer/FB_PalletizerExchange.scl','plc/labeller-s7/s7-contract.json')) {
     if(!(Test-Path (Join-Path $package $required))){throw ('Missing release component: '+$required)}
 }
-Compress-Archive -Path (Join-Path $package '*') -DestinationPath $name -CompressionLevel Optimal
-$archive=(Resolve-Path $name).Path
-$hash=$name+'.sha256'
-[IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
-$receipt='release-build.json'
 $installerAssets=@()
 if($env:PACKLABELLING_MSI_PATH) {
     $msi=(Resolve-Path -LiteralPath $env:PACKLABELLING_MSI_PATH).Path
@@ -56,6 +52,36 @@ if($env:PACKLABELLING_MSI_PATH) {
     $installerAssets=@($msi,$msiChecksum,($msi+'.test.json'))
 }
 if($tag -in @('v0.3.40','v0.3.41','v0.3.42','v0.3.43','v0.3.44','v0.3.45','v0.3.46','v0.3.47','v0.3.48','v0.3.49','v0.3.50') -and !$installerAssets.Count){throw 'This release requires the tested MSI.'}
+function Ensure-ReleaseDraft {
+    $existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
+    if($LASTEXITCODE -eq 0) {
+        $release=$existing | ConvertFrom-Json
+        if(!$release.isDraft -or $release.targetCommitish -cne $source){throw 'Refusing to replace a published/different release.'}
+    } else {
+        & gh release create $tag --repo $repo --target $source --draft --title $spec.title --notes-file ('docs/release-'+$tag+'.md')
+        if($LASTEXITCODE -ne 0){throw 'Draft creation failed.'}
+    }
+}
+if($MsiOnly) {
+    if(!$installerAssets.Count){throw 'The MSI-only release requires the tested MSI.'}
+    Ensure-ReleaseDraft
+    & gh release upload $tag $msi $msiChecksum --repo $repo --clobber
+    if($LASTEXITCODE -ne 0){throw 'MSI upload failed; draft preserved.'}
+    $verify=Join-Path (Get-Location) 'verify-msi-release'
+    & gh release download $tag --repo $repo --pattern (Split-Path -Leaf $msi) --dir $verify
+    if($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $verify (Split-Path -Leaf $msi))).Hash.ToLowerInvariant() -cne $msiHash) {
+        throw 'Downloaded MSI checksum differs.'
+    }
+    Assert-CurrentSource
+    & gh release edit $tag --repo $repo --draft=false --prerelease=false --latest=true
+    if($LASTEXITCODE -ne 0){throw 'Publication failed; draft preserved.'}
+    return
+}
+Compress-Archive -Path (Join-Path $package '*') -DestinationPath $name -CompressionLevel Optimal
+$archive=(Resolve-Path $name).Path
+$hash=$name+'.sha256'
+[IO.File]::WriteAllText((Join-Path (Get-Location) $hash),((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$name+"`n"),[Text.UTF8Encoding]::new($false))
+$receipt='release-build.json'
 & python -B scripts/package-visual-studio-source.py --commit $source --output artifacts/Source --build
 if($LASTEXITCODE -ne 0){throw 'Visual Studio source archive verification failed.'}
 $sourceShort=$source.Substring(0,12)
@@ -80,14 +106,7 @@ if($installerAssets.Count -gt 0) {
 }
 [ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=($installerAssets.Count -gt 0);SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='WindowsDriver';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
-$existing=& gh release view $tag --repo $repo --json isDraft,targetCommitish 2>$null
-if($LASTEXITCODE -eq 0) {
-    $release=$existing | ConvertFrom-Json
-    if(!$release.isDraft -or $release.targetCommitish -cne $source){throw 'Refusing to replace a published/different release.'}
-} else {
-    & gh release create $tag --repo $repo --target $source --draft --title $spec.title --notes-file ('docs/release-'+$tag+'.md')
-    if($LASTEXITCODE -ne 0){throw 'Draft creation failed.'}
-}
+Ensure-ReleaseDraft
 $editorShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-bindings-form.png'
 $fieldsShot=Join-Path (Get-Location) 'artifacts/Labels/mxl-custom-fields.png'
 if(!(Test-Path $editorShot) -or !(Test-Path $fieldsShot)){throw 'Actual Windows editor screenshots are missing.'}
