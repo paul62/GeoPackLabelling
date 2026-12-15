@@ -34,13 +34,7 @@ internal static class ScreenSaver
     private static void RunFullScreen(string pipe,bool formTest)
     {
         Screen screen=Screen.FromPoint(Cursor.Position);
-        using var form=new MainForm(pipe,formTest,screenSaver:true)
-        {
-            MinimumSize=Size.Empty,
-            Bounds=screen.Bounds,
-            ShowInTaskbar=false,
-            TopMost=true
-        };
+        using var form=new ScreenSaverForm(pipe,formTest) { Bounds=screen.Bounds };
         var covers=Screen.AllScreens.Where(other=>other.DeviceName!=screen.DeviceName)
             .Select(other=>new Form
             {

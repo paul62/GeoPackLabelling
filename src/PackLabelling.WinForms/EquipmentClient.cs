@@ -62,6 +62,16 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false,bool r
             if(_online){_online=false;ConnectionChanged?.Invoke(false);}
         } finally {_gate.Release();}
     }
+    internal async Task<LabelPreviewImage?> ReadScreenSaverPreviewAsync(MarkerId marker,string productCode,Guid? jobId,CancellationToken ct) {
+        var request=jobId is {} job
+            ?new UiRequest(Guid.NewGuid(),CommandKind.Preview,JobId:job)
+            :new UiRequest(Guid.NewGuid(),CommandKind.ReadSelectedTemplatePreview,marker,productCode);
+        // Keep snapshot polling responsive while a label is rendered.
+        var reply=await SendIndependentAsync(request,10000,ct);
+        return reply.Accepted&&reply.Preview is {Png:not null} image&&image.Info.Marker==marker
+            &&image.Info.ProductCode==productCode&&(jobId is null||image.Info.JobId==jobId)?image:null;
+    }
+
     public async Task<LabelPreviewImage> GetPreviewAsync(Guid id,CancellationToken ct) {
         if(_images.TryGetValue(id,out var cached))return cached;
         var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Preview,JobId:id),ct);
@@ -146,7 +156,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false,bool r
             while(!ct.IsCancellationRequested) {
                 try {
                     var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
-                    foreach(var preview in reply.Snapshot.Previews??[])if(!_images.ContainsKey(preview.JobId))await GetPreviewAsync(preview.JobId,ct);
+                    foreach(var preview in readOnly?[]:reply.Snapshot.Previews??[])if(!_images.ContainsKey(preview.JobId))await GetPreviewAsync(preview.JobId,ct);
                     await Task.Delay(250,ct);
                 } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
             }
@@ -156,7 +166,7 @@ internal sealed class EquipmentClient(string pipeName,bool formTest=false,bool r
         while(!ct.IsCancellationRequested) {
             try {
                 var reply=await SendAsync(new(Guid.NewGuid(),CommandKind.Snapshot),ct);
-                foreach(var preview in reply.Snapshot.Previews??[]) {
+                foreach(var preview in readOnly?[]:reply.Snapshot.Previews??[]) {
                     if(_images.ContainsKey(preview.JobId) || (_retry.TryGetValue(preview.JobId,out var at) && at>DateTimeOffset.UtcNow))continue;
                     try{await GetPreviewAsync(preview.JobId,ct);_retry.Remove(preview.JobId);}
                     catch(Exception) when(!ct.IsCancellationRequested){_retry[preview.JobId]=DateTimeOffset.UtcNow.AddSeconds(5);}

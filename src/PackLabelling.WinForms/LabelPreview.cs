@@ -8,7 +8,7 @@ internal sealed class LabelPreview : Control {
     private Bitmap? _image;
     private string _message="Нет изображения";
     private long _generation;
-    public LabelPreview(){DoubleBuffered=true;BackColor=Color.White;}
+    public LabelPreview(){DoubleBuffered=true;BackColor=Color.White;ForeColor=Theme.Muted;}
     [Browsable(false),DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool AutoRotateToFit {get;set;}
     private int _viewTurns;
@@ -49,7 +49,7 @@ internal sealed class LabelPreview : Control {
         var area=new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2));
         if(_image is null) {
             using var font=Theme.Font(16);
-            TextRenderer.DrawText(g,_message,font,area,Theme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
+            TextRenderer.DrawText(g,_message,font,area,ForeColor,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
             return;
         }
         double normal=Math.Min((double)area.Width/_image.Width,(double)area.Height/_image.Height);
