@@ -1,11 +1,11 @@
-name: PackLabelling screen saver v0.3.49.1
+name: PackLabelling screen saver v0.3.50
 on:
   push:
-    branches: [release/screensaver-v0.3.49.1]
+    branches: [release/screensaver-v0.3.50]
 permissions:
   contents: read
 concurrency:
-  group: release-screensaver-v0.3.49.1
+  group: release-screensaver-v0.3.50
   cancel-in-progress: true
 jobs:
   release:
@@ -15,7 +15,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: screensaver-v0.3.49.1
+      RELEASE_TAG: screensaver-v0.3.50
       ARCHIVE_NAME: PackLabelling-ScreenSaver-Windows-x64.zip
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -58,7 +58,7 @@ jobs:
               throw 'The release already exists for a different source or has been published.'
             }
           } else {
-            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --draft --latest=false --title 'Заставка PackLabelling v0.3.49.1' --notes-file docs/screensaver-download.md
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --draft --latest=false --title 'Заставка PackLabelling v0.3.50' --notes-file docs/screensaver-download.md
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft.' }
           }
           gh release upload $env:RELEASE_TAG $env:ARCHIVE_NAME "$env:ARCHIVE_NAME.sha256" --clobber
