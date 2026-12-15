@@ -1,0 +1,30 @@
+name: PackLabelling v0.3.51 MSI ZIP
+on:
+  push:
+    branches: [release/zip-v0.3.51]
+permissions:
+  contents: write
+jobs:
+  archive:
+    if: github.repository == 'paul62/PackLabelling-CSharp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INSTALLER: PackLabelling-v0.3.51-Setup-x64.msi
+      ARCHIVE: PackLabelling-v0.3.51-Setup-x64.zip
+      MSI_SHA256: 12c4e75ec29b11315f67c21fa03bacdde88a807f055dc0d00ae27b6509df5a76
+    steps:
+      - name: Package the published installer
+        run: |
+          gh release download v0.3.51 --repo "$GITHUB_REPOSITORY" --pattern "$INSTALLER"
+          printf '%s  %s\n' "$MSI_SHA256" "$INSTALLER" | sha256sum --check
+          zip -q "$ARCHIVE" "$INSTALLER"
+          unzip -t "$ARCHIVE"
+          test "$(unzip -p "$ARCHIVE" "$INSTALLER" | sha256sum | cut -d ' ' -f 1)" = "$MSI_SHA256"
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+      - name: Publish and verify the archive
+        run: |
+          gh release upload v0.3.51 "$ARCHIVE" "$ARCHIVE.sha256" --repo "$GITHUB_REPOSITORY"
+          gh release download v0.3.51 --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --dir verified
+          (cd verified && sha256sum --check "../$ARCHIVE.sha256")
