@@ -65,7 +65,7 @@ function Sql-Value($Statement, $Database='PackLabelling') {
     } finally { $connection.Dispose() }
 }
 
-function Invoke-EquipmentRequest([hashtable]$Payload) {
+function Invoke-EquipmentRequest([hashtable]$Payload,[switch]$ExpectRejected) {
     $requestId = [guid]::NewGuid().ToString()
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.','PackLabelling.Equipment',[IO.Pipes.PipeDirection]::InOut,
         [IO.Pipes.PipeOptions]::Asynchronous,[Security.Principal.TokenImpersonationLevel]::Identification)
@@ -85,7 +85,7 @@ function Invoke-EquipmentRequest([hashtable]$Payload) {
         $bytes = [byte[]]::new($length)
         $pipe.ReadExactlyAsync($bytes,0,$length,$timeout.Token).AsTask().GetAwaiter().GetResult()
         $reply=[Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
-        if (!$reply.accepted -or $reply.id -ne $requestId) { throw "Database check failed: $($reply.message)" }
+        if ($reply.id -ne $requestId -or $reply.accepted -ne (-not $ExpectRejected)) { throw "Database check failed: $($reply.message)" }
         return $reply
     } finally { $timeout.Dispose(); $pipe.Dispose() }
 }
@@ -398,11 +398,18 @@ ROLLBACK;
     if ($deletion -ne 1) { throw 'The upgraded database cannot delete an empty batch with service permissions.' }
     [void](Sql-Value "INSERT dbo.LabelData(ProductCode,ProductEKN,ProductCategory,cached_utc) VALUES(N'040087',N'040087',N'CI Article',SYSUTCDATETIME());")
     $batchRequest = @{kind='AddLocalBatch';productEkn='040087';batchNumber='90123';batchDate='2026-12-07'}
-    $created = (Invoke-EquipmentRequest $batchRequest).registeredBatch
-    $existing = (Invoke-EquipmentRequest $batchRequest).registeredBatch
-    if (!$created.created -or $existing.created -or !$created.id -or $created.id -ne $existing.id -or
-        (Sql-Value "SELECT COUNT(*) FROM marking.batches WHERE product_ekn=N'040087' AND batch_number=90123") -ne 1) {
-        throw 'Registering the same batch did not return the existing row.'
+    foreach ($attempt in 1..2) {
+        $rejected = Invoke-EquipmentRequest $batchRequest -ExpectRejected
+        if ($rejected.message -notlike '*Выбрать из 1С*' -or
+            (Sql-Value "SELECT COUNT(*) FROM marking.batches WHERE product_ekn=N'040087' AND batch_number=90123") -ne 0) {
+            throw 'Legacy batch creation must be rejected without writing any rows.'
+        }
+    }
+    $savedId = Sql-Value "INSERT marking.batches(product_ekn,product_code,batch_number,batch_date,recorded_utc) OUTPUT inserted.id VALUES(N'040087',N'040087',90123,'2026-12-07',SYSUTCDATETIME());"
+    foreach ($attempt in 1..2) {
+        $rows = (Invoke-EquipmentRequest @{kind='ListLocalBatches';offset=0;pageSize=100;batchId=$savedId}).batches.rows
+        $matchesById = @($rows | Where-Object { $_.productEkn -eq '040087' -and $_.batchNumber -eq 90123 })
+        if ($matchesById.Count -ne 1 -or $matchesById[0].id -ne $savedId) { throw 'Saved batch missing or duplicated.' }
     }
     $activeSettings = Get-ItemPropertyValue -Path $configurationKey -Name Active
     if ([Convert]::ToBase64String($activeSettings) -cne [Convert]::ToBase64String($protectedSettings)) {
@@ -420,7 +427,7 @@ ROLLBACK;
             'database setup and limited service role without SQL restart', 'automatic Windows service startup and SQL dependency',
             'published application bytes', 'runtime-only payload and fonts', 'running and stopped service repair',
             'native restart without PowerShell', 'independent local schema diagnostics and rejected remote login',
-            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'local application time in ProduceDate', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions', 'duplicate batch registration returns the existing row')
+            'uninstall retains SQL, configuration and shared templates', 'redacted settings in the registry', 'automatic QR roll export and batch reconciliation without remote marking', 'local application time in ProduceDate', 'upgrade from the previous MSI with an older local schema and protected settings', 'restored empty batch deletion with service permissions', 'legacy batch creation rejected and saved batch identity preserved')
     }
     $report | ConvertTo-Json | Set-Content -LiteralPath "$Msi.test.json"
 } finally {
