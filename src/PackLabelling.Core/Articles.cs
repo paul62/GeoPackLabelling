@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using PackLabelling.Contracts;
 
 namespace PackLabelling.Core;
@@ -45,7 +44,6 @@ public sealed class ErpArticleOptions {
     public bool Enabled {get;set;}
     public string TableName {get;set;}="dbo.BF_LabelData";
     public string RollTemplateColumn {get;set;}="LabelTemplate";
-    public string QrPattern {get;set;}="";
     public OfflineQrOptions OfflineQr {get;set;}=new();
     public Dictionary<string,string> UnitBindings {get;set;}=[];
     public Dictionary<string,ArticleTemplate> Templates {get;set;}=[];
@@ -75,17 +73,6 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             throw new InvalidOperationException("Удалённая БД не настроена.");
         var article=await current.ReadCurrentArticleAsync(ct);
         return article?.Product(requireBatch:false);
-    }
-    public async Task<BatchRegistration> AddLocalBatchAsync(string ekn,int number,DateOnly date,CancellationToken ct) {
-        RequireEkn(ekn);
-        if(number<1||date==DateOnly.MinValue)throw new ArgumentException("Укажите номер и дату партии.");
-        if(local is not ILocalBatchCatalog batches)throw new InvalidOperationException("Таблица партий недоступна.");
-        try {
-            return await batches.AddBatchAsync(ekn,number,date,null,ct);
-        } catch(KeyNotFoundException) when(options.ErpArticles.Enabled) {
-            var article=await remote.ReadArticleAsync(ekn,ct)??throw new KeyNotFoundException("Артикул с EKN "+ekn+" не найден.");
-            return await batches.AddBatchAsync(ekn,number,date,article,ct);
-        }
     }
     // Batch changes always query ERP. Reading a candidate never changes the selected article.
     public async Task<ArticleRecord> ReadRemoteArticleAsync(string code,CancellationToken ct) {
@@ -126,19 +113,17 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
             return (previous is null?article:article with{LocalFields=previous.LocalFields},false);
         } catch(ErpUnavailableException) {
             var article=await local.ReadArticleAsync(code,ct)??throw new ReferenceDataUnavailableException("Нет локального артикула "+code+".");
-            RequireFresh(article);_=article.Product(requireBatch:!state.Batches.AllowOfflineEntry);return (article,true);
+            RequireFresh(article);_=article.Product(requireBatch:true);return (article,true);
         }
     }
     public async Task<ArticleRecord> ConfirmBatchAsync(BatchProductCandidate candidate,ArticleRecord original,string? number,DateOnly? date,CancellationToken ct) {
         var batches=state.Batches??throw new InvalidOperationException("Контроль смены партии не настроен.");
-        bool edited=number is not null||date is not null;
-        if(edited&&(!candidate.Offline||!batches.AllowOfflineEntry))throw new InvalidOperationException("Ручной ввод партии разрешён только в автономном режиме настройкой администратора.");
-        if(edited&&(number is null||date is null))throw new ArgumentException("Укажите номер и дату партии вместе.");
-        var product=edited?BatchCoordinator.WithBatch(original,number!,date!.Value).Product():
-            candidate.Product.BatchDate==DateOnly.MinValue?original.Product():candidate.Product;
+        if(number is not null||date is not null)
+            throw new InvalidOperationException("Ручной ввод партии запрещён. Скопируйте партию из 1С.");
+        var product=candidate.Product;
         var stamp=batches.CreateConfirmation(candidate.Request,original,product,candidate.Offline);
         if(local is not IArticleBatchStore store)throw new InvalidOperationException("Локальная база не поддерживает сохранение подтверждённой партии.");
-        var cached=await store.SaveBatchConfirmationAsync(original,stamp,ct,replaceSource:!candidate.Offline);batches.RequireCurrent(candidate.Request);
+        var cached=await store.SaveBatchConfirmationAsync(original,stamp,ct,replaceSource:!candidate.Offline,existingBatchOnly:candidate.Offline);batches.RequireCurrent(candidate.Request);
         return BatchCoordinator.WithBatch(cached,product.Batch,product.BatchDate);
     }
     public async Task<ArticleRecord> SelectManualBatchAsync(string ekn,int number,DateOnly date,bool fromErp,CancellationToken ct) {
@@ -241,18 +226,12 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
         Bind("НормативныйДокумент","Standart");Bind("РазмерРулона","RollDimensions");Bind("Масса1квм","Mass1sqm");
         Bind("EAN13",kind==UnitKind.Roll?"EANCodeSingle":"EANCodeGroup");
         fields.Remove("УникКод");fields["UnitNumber"]=number;fields["UnitKind"]=kind.ToString();
-        string pattern=options.ErpArticles.QrPattern;
-        bool qrEnabled=QrEnabled(article.Value("QREnabled"));
-        var databases=state.Snapshot().Databases;
-        if(qrEnabled && (_offline||state.Batches is not null&&(databases?.ArticleSourceConnected??databases?.RemoteConnected)!=true)) {
-            fields["УникКод"]=OfflineQrCode.Generate(article.Value("QRSiteAddress"),article.Value("QRManufacturer"),(timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
-        } else if(qrEnabled && !string.IsNullOrWhiteSpace(pattern)) {
-            fields["УникКод"]=Regex.Replace(pattern,@"\{([A-Za-z0-9_]+)\}",m=>m.Groups[1].Value switch {
-                "UnitNumber"=>number,"UnitKind"=>kind.ToString(),
-                var key=>article.Value(key)??throw new InvalidDataException("Не заполнено поле QR: "+key)
-            });
+        if(QrEnabled(article.Value("QREnabled"))) {
+            string qr=OfflineQrCode.Generate(article.Value("QRSiteAddress"),article.Value("QRManufacturer"),
+                (timeProvider??TimeProvider.System).GetUtcNow(),options.ErpArticles.OfflineQr);
+            QrRules.Validate(qr);
+            fields["УникКод"]=qr;
         }
-        if(qrEnabled&&fields.TryGetValue("УникКод",out var generatedQr))QrRules.Validate(generatedQr);
         QrRules.BindVariablePart(fields);
         decimal length=0;int count=0;
         foreach(var binding in options.ErpArticles.UnitBindings) {
@@ -269,7 +248,12 @@ public sealed class ArticleProductionRepository(IProductionRepository jobs,IArti
     public Task<RequestRecord> AcceptRequestAsync(string key,CancellationToken ct,string? unitIdentity=null)=>jobs.AcceptRequestAsync(key,ct,unitIdentity);
     public Task<bool> TryStartRequestAsync(string key,CancellationToken ct)=>jobs.TryStartRequestAsync(key,ct);
     public Task SetRequestStageAsync(string key,RequestStage stage,CancellationToken ct)=>jobs.SetRequestStageAsync(key,stage,ct);
-    public Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct)=>jobs.GetOrCreateJobAsync(key,marker,unit,ct);
+    public Task<PrintJob> GetOrCreateJobAsync(string key,MarkerId marker,UnitData unit,CancellationToken ct) {
+        if(unit.Product.BatchDate==DateOnly.MinValue||
+            !int.TryParse(unit.Product.Batch,NumberStyles.None,CultureInfo.InvariantCulture,out int number)||number<1)
+            throw new InvalidOperationException("Перед печатью выберите партию, скопированную из 1С.");
+        return jobs.GetOrCreateJobAsync(key,marker,unit,ct);
+    }
     public Task SetJobStageAsync(Guid id,JobStage stage,string? error,CancellationToken ct)=>jobs.SetJobStageAsync(id,stage,error,ct);
     public Task<uint> NextSequenceAsync(CancellationToken ct)=>jobs.NextSequenceAsync(ct);
     public Task<uint> AllocateWinderCycleAsync(string offerKey,string unitIdentity,CancellationToken ct,uint expected=0)=>

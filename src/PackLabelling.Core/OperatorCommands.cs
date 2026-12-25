@@ -20,7 +20,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
         if(request.Kind==CommandKind.ListBatchProducts)return ListBatchProductsAsync(request,ct);
         if(request.Kind==CommandKind.ListLocalBatches)return ListBatchesAsync(request,ct);
         if(request.Kind==CommandKind.ReadCurrentErpBatch)return ReadCurrentErpBatchAsync(request,ct);
-        if(request.Kind==CommandKind.AddLocalBatch)return AddLocalBatchAsync(request,ct);
+        if(request.Kind==CommandKind.AddLocalBatch)return Task.FromResult(new UiReply(request.Id,false,"Используйте «Выбрать из 1С».",state.Snapshot()));
         if(request.Kind==CommandKind.ReadPlcTrace)
             return Task.FromResult(new UiReply(request.Id,true,"",state.Snapshot(),
                 PlcTrace:state.PlcTrace.Read(request.PlcId,request.TraceSession,request.TraceAfter)));
@@ -67,15 +67,6 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
             if(repository is not ArticleProductionRepository articles)throw new InvalidOperationException("Удалённая БД не настроена.");
             var product=await articles.ReadCurrentErpBatchAsync(ct);
             return new(request.Id,true,"",state.Snapshot(),CurrentErpBatch:product);
-        } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
-    }
-    private async Task<UiReply> AddLocalBatchAsync(UiRequest request,CancellationToken ct) {
-        try {
-            if(repository is not ArticleProductionRepository articles)throw new InvalidOperationException("Таблица партий недоступна.");
-            if(!int.TryParse(request.BatchNumber,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int number)||
-                request.BatchDate is not {} date)throw new ArgumentException("Укажите номер и дату партии.");
-            var registration=await articles.AddLocalBatchAsync(request.ProductEkn?.Trim()??"",number,date,ct);
-            return new(request.Id,true,registration.Created?"Партия добавлена.":"Партия уже существует.",state.Snapshot(),RegisteredBatch:registration);
         } catch(Exception ex) when(ex is not OperationCanceledException){return new(request.Id,false,ex.Message,state.Snapshot());}
     }
     private async Task<UiReply> ReadWindowsPrintersAsync(UiRequest request,CancellationToken ct) {
@@ -258,9 +249,8 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 var article=found.Article;
                 state.RequireBatchProduct(change,permit.Generation,permit.Frame.RunEpoch);
                 var displayed=found.Offline&&state.Batches is {} batches?batches.ApplyStoredManualBatch(article):article;
-                bool canEdit=found.Offline&&state.Batches?.AllowOfflineEntry==true;
-                var product=displayed.Product(requireBatch:!canEdit);
-                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,product,found.Offline,product.BatchDate==DateOnly.MinValue||state.Batches?.RequiresNewBatch(article)==true,canEdit);
+                var product=displayed.Product();
+                var candidate=new BatchProductCandidate(Guid.NewGuid(),change,product,found.Offline,product.BatchDate==DateOnly.MinValue||state.Batches?.RequiresNewBatch(article)==true,false);
                 foreach(var key in _batchCandidates.Where(x=>x.Value.Candidate.Request.LineId==change.LineId || state.Clock.GetElapsedTime(x.Value.At)>TimeSpan.FromMinutes(2)).Select(x=>x.Key).ToArray())_batchCandidates.Remove(key);
                 if(_batchCandidates.Count>=8)_batchCandidates.Clear();
                 _batchCandidates[candidate.Token]=(candidate,article,permit,state.Clock.GetTimestamp(),r.CurrentErpBatchOnly&&!found.Offline);

@@ -769,10 +769,7 @@ internal sealed partial class MainForm : Form {
                 return;
             }
             var product=candidate.Product;
-            string? number=null;DateOnly? date=null;
-            if(candidate is {Offline:true,CanEditBatch:true}) {
-                if(!ReadLocalBatch(candidate,out number,out date))return;
-            } else {
+            {
                 string question=candidate.Offline?"Выбрать локальную партию?":"Выбрать текущую партию?";
                 string message=$"{mismatch}{question}{Environment.NewLine}{Environment.NewLine}EKN {product.Code} · партия {product.Batch} · {product.BatchDate:dd.MM.yyyy}";
                 if(MessageBox.Show(this,message,"Смена партии",MessageBoxButtons.YesNo,
@@ -780,7 +777,7 @@ internal sealed partial class MainForm : Form {
             }
             if(!_online||!HasBatchRequest(request))return;
             var confirmation=await _client.SendAsync(new(Guid.NewGuid(),CommandKind.ConfirmBatchProduct,
-                BatchChange:request,SelectionToken:candidate.Token,BatchNumber:number,BatchDate:date),_stop.Token);
+                BatchChange:request,SelectionToken:candidate.Token),_stop.Token);
             if(IsDisposed)return;
             ObserveSnapshot(confirmation.Snapshot);
             if(!confirmation.Accepted) {
@@ -798,13 +795,6 @@ internal sealed partial class MainForm : Form {
             _batchChecking=false;
             if(!IsDisposed&&!Disposing&&!_stop.IsCancellationRequested)Render();
         }
-    }
-    private bool ReadLocalBatch(BatchProductCandidate candidate,out string? number,out DateOnly? date) {
-        using var dialog = new LocalBatchForm(candidate.Product);
-        bool selected = dialog.ShowDialog(this) == DialogResult.OK;
-        number = selected ? dialog.BatchNumber : null;
-        date = selected ? dialog.BatchDate : null;
-        return selected;
     }
     private void UpdateEknAlert(UiSnapshot? snapshot) {
         var mismatch=_online?snapshot?.BatchChanges?.FirstOrDefault(x=>x.Kind==UnitKind.Roll&&

@@ -37,7 +37,7 @@ public static class OfflineQrCode {
     }
     public static string Generate(string? site,string? manufacturer,DateTimeOffset utc,OfflineQrOptions options) {
         options.Validate(requireConfigured:true);
-        if(string.IsNullOrWhiteSpace(site)||string.IsNullOrWhiteSpace(manufacturer))throw new InvalidDataException("Для автономного QR заполните QRSiteAddress и QRManufacturer (код завода и линии).");
+        if(string.IsNullOrWhiteSpace(site)||string.IsNullOrWhiteSpace(manufacturer))throw new InvalidDataException("Для QR заполните QRSiteAddress и QRManufacturer (код завода и линии).");
         string unique=Unique(utc,options);
         var random=new char[RandomLength(site,manufacturer,options)];
         for(int i=0;i<random.Length;i++)random[i]=options.QRAlphabet[RandomNumberGenerator.GetInt32(options.QRAlphabet.Length)];

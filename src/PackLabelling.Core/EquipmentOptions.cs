@@ -54,7 +54,7 @@ public sealed class EquipmentOptions {
         foreach(var p in Plcs)DeviceAvailabilityOptions.ValidateOverride(p.AvailabilityMode);
         foreach(var m in Markers)DeviceAvailabilityOptions.ValidateOverride(m.AvailabilityMode);
         if(PrepareAckTimeoutMs is <100 or >30000 || ApplyRequestTimeoutMs is <100 or >3600000)throw new ArgumentException("Некорректные тайм-ауты подготовки/запроса нанесения.");
-        if(ErpArticles.QrPattern.Length>2048 || ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
+        if(ErpArticles.UnitBindings.Count>2 || ErpArticles.Templates.Count>1000)
             throw new ArgumentException("Настройки артикулов 1С слишком велики.");
         if(Plcs.Count>16)throw new ArgumentException("At most 16 PLC connections supported.");
         if(string.IsNullOrWhiteSpace(PipeName)||PipeName.Length>100||PipeName.Contains('\\'))throw new ArgumentException("Invalid pipe name.");

@@ -179,8 +179,8 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 var article=ArticleChecks.Example("BA0001");
                 var activeBefore=(await local.ReadActiveArticleAsync(default))?.Product();
                 var date=new DateOnly(2026,11,23);
-                await local.AddBatchAsync(article.Code,837,date,article,default);
-                await local.AddBatchAsync(article.Code,837,date,null,default);
+                await local.AddBatchAsync(article.Code,837,date,BatchCoordinator.WithBatch(article,"837",date),default);
+                await local.AddBatchAsync(article.Code,837,date,BatchCoordinator.WithBatch(article,"837",date),default);
                 var rows=(await local.ListBatchesAsync(0,200,default)).Rows;
                 Check(rows.Single(r=>r.ProductEkn==article.Code) is {BatchNumber:837,Active:false} saved&&saved.BatchDate==date,
                     "Registering the batch duplicated or activated the record.");
@@ -210,10 +210,10 @@ WHERE COL_LENGTH(N'dbo.LabelData',N'BatchNumber') IS NULL AND COL_LENGTH(N'dbo.L
                 var article=ArticleChecks.Example("DEL001");
                 var date=new DateOnly(2026,10,16);
                 await local.StoreArticleAsync(article,default);
-                var created=await local.AddBatchAsync(article.Code,43,date,null,default);
-                var repeated=await local.AddBatchAsync(article.Code,43,date,null,default);
+                var created=await local.AddBatchAsync(article.Code,43,date,BatchCoordinator.WithBatch(article,"43",date),default);
+                var repeated=await local.AddBatchAsync(article.Code,43,date,BatchCoordinator.WithBatch(article,"43",date),default);
                 Check(created.Created&&!repeated.Created&&repeated.Id==created.Id,"An identical batch did not return its existing identity.");
-                await local.AddBatchAsync(article.Code,44,date,null,default);
+                await local.AddBatchAsync(article.Code,44,date,BatchCoordinator.WithBatch(article,"44",date),default);
                 var batches=(await local.ListBatchesAsync(0,200,default)).Rows.Where(row=>row.ProductEkn==article.Code).ToArray();
                 var empty=batches.Single(row=>row.BatchNumber==43);
                 var used=batches.Single(row=>row.BatchNumber==44);
@@ -508,7 +508,7 @@ VALUES('00001234','001234',42,'2026-10-16',N'ТЕСТ',N'МАРКА',N'ТИП','
             }
             var record=(await erp.ReadArticleAsync("001234",default))!;
             Check(record.Code=="001234"&&record.Value("ProductMark")=="МАРКА"&&record.Value("ProductMaterialEN")=="Unicode ✓"&&record.Value("StandartNotify") is null,"ERP padding, Unicode or NULL values changed.");
-            var settings=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4},QrPattern="{ProductCode}{QRSiteAddress}{QRManufacturer}ABCDE"}};
+            var settings=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4}}};
             var state=new RuntimeState(settings);var repository=new ArticleProductionRepository(local,local,erp,settings,state);
             await repository.GetProductAsync(record.Code,default);
             var unit=await repository.GetUnitAsync(UnitKind.Roll,"000007",default);

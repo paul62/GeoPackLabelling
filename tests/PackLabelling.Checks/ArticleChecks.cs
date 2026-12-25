@@ -12,7 +12,7 @@ internal static class ArticleChecks {
     }.ToImmutableSortedDictionary(StringComparer.Ordinal),ImmutableSortedDictionary.Create<string,string>(StringComparer.Ordinal),DateTimeOffset.UtcNow);
     public static async Task RefreshAndOffline() {
         var source=new Source();var local=new Store();var state=new RuntimeState(new());
-        var options=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4},QrPattern="{ProductCode}{QRSiteAddress}{QRManufacturer}ABCDE"}};
+        var options=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=new(){QRRandomLength=4}}};
         var jobs=new SimulationRepository();var repository=new ArticleProductionRepository(jobs,local,source,options,state);
         await repository.GetProductAsync("001234",default);
         Check(local.Current!.Code=="001234"&&!state.Snapshot().Article!.Offline,"Online selection was not cached.");
@@ -36,6 +36,8 @@ internal static class ArticleChecks {
         try{await repository.GetProductAsync("001234",default);}catch(ReferenceDataUnavailableException){failed=true;}Check(failed,"Expired article was accepted offline.");
     }
     public static async Task QrAlgorithm() {
+        var legacy=System.Text.Json.JsonSerializer.Deserialize<ErpArticleOptions>("""{"qrPattern":"obsolete","enabled":true}""",WireJson.Options);
+        Check(legacy?.Enabled==true&&!System.Text.Json.JsonSerializer.Serialize(legacy,WireJson.Options).Contains("obsolete"),"Legacy QR setting was retained or broke settings.");
         var time=new DateTimeOffset(2020,2,25,12,23,15,TimeSpan.Zero).AddMilliseconds(693);
         var settings=new OfflineQrOptions{QRRandomLength=12};
         Check(OfflineQrCode.Unique(time,settings)=="fa1VITz","The published UTC/base62 vector differs.");
@@ -56,12 +58,12 @@ internal static class ArticleChecks {
         Reject(()=>OfflineQrCode.Generate("","A1",time,settings));
         settings.QRRandomLength=0;Check(OfflineQrCode.Generate("x","A1",time,settings).Length==27,"Legacy random length affected generation.");Reject(()=>OfflineQrCode.Generate(new string('x',20),"A1",time,settings));
         var source=new Source();source.Current=source.Current with{Fields=source.Current.Fields.SetItem("PalletNotify",new string('X',13))};var store=new Store();var jobs=new SimulationRepository();
-        var options=new EquipmentOptions{ErpArticles=new(){Enabled=true,QrPattern="{QRSiteAddress}{QRManufacturer}{PalletNotify}",OfflineQr=settings}};
+        var options=new EquipmentOptions{ErpArticles=new(){Enabled=true,OfflineQr=settings}};
         var repository=new ArticleProductionRepository(jobs,store,source,options,new RuntimeState(new()),new FixedTime(time));
         await repository.GetProductAsync("001234",default);
         var online=await repository.GetUnitAsync(UnitKind.Roll,"1",default);
         foreach(int size in new[]{26,28}){Reject(()=>QrRules.Validate(new string('X',size)));}QrRules.Validate(new string('X',27));
-        Check(online.LabelFields!["УникКод"]=="test.invalid00"+new string('X',13),"Online QR added an unconfigured separator or required UnitNumber.");
+        Check(online.LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal)&&online.LabelFields["УникКод"].Length==27,"Online QR must use the shared timestamp generator.");
         source.Offline=true;await repository.GetProductAsync("001234",default);
         var offline=await repository.GetUnitAsync(UnitKind.Roll,"2",default);
         Check(offline.LabelFields!["УникКод"].StartsWith("test.invalid00fa1VITz",StringComparison.Ordinal),"Offline ERP selection did not use timestamp QR.");

@@ -44,7 +44,7 @@ internal static class BatchPolicyChecks {
         f.Remote.Offline=true;
         f.Require();
         var offline=await f.Lookup(currentErpOnly:true);
-        Check(offline.Accepted&&offline.BatchProduct is {Offline:true,CanEditBatch:true},
+        Check(offline.Accepted&&offline.BatchProduct is {Offline:true,CanEditBatch:false},
             "An unreachable ERP did not offer the locally stored article.");
     }
     public static async Task ManualSelectionWithoutLine() {
@@ -107,15 +107,21 @@ internal static class BatchPolicyChecks {
     }
     public static async Task OfflineAndStaleConfirmation() {
         var f=new Context();await f.ConfirmRemote();f.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));f.Require();f.Remote.Offline=true;
-        var found=await f.Lookup();Check(found.Accepted&&found.BatchProduct is {Offline:true,CanEditBatch:true,NewBatchRequired:true},"An unavailable ERP did not offer the cached exact product explicitly.");
+        var found=await f.Lookup();Check(found.Accepted&&found.BatchProduct is {Offline:true,CanEditBatch:false,NewBatchRequired:true},"An unavailable ERP did not offer the cached exact product explicitly.");
         var before=f.State.Snapshot().Product;var invalid=await f.Confirm(found.BatchProduct!,"42",before.BatchDate);
         Check(!invalid.Accepted&&f.State.Snapshot().Product==before,"Offline confirmation silently reused the old shift batch.");
         var done=await f.Confirm(found.BatchProduct!,"44",new DateOnly(2026,11,10));
-        Check(done.Accepted&&done.Snapshot.Product.Batch=="44"&&done.Snapshot.Article?.Offline==true,"Manual offline batch did not resume explicitly.");
+        Check(!done.Accepted&&f.State.Snapshot().Product==before,"IPC created an offline batch.");
+        Check(!f.Store.Registered.Any(x=>x.Number==44),"Rejected batch persisted.");
+        f.Remote.Offline=false;
+        f.Remote.Article=BatchCoordinator.WithBatch(f.Remote.Article,"44",new(2026,11,10));
+        var current=await f.Lookup();
+        Check((await f.Confirm(current.BatchProduct!)).Accepted,"Could not import the replacement ERP batch.");
+        f.Remote.Offline=true;
         var unit=await f.Repository.GetUnitAsync(UnitKind.Roll,"000003",default);
-        Check(unit.LabelFields!["BatchNumber"]=="44"&&unit.LabelFields["УникКод"].Length==27&&unit.LabelFields.Keys.All(k=>!k.StartsWith("__packlabelling_",StringComparison.Ordinal)),"Offline batch/QR fields leaked metadata or used the old batch.");
+        Check(unit.LabelFields!["BatchNumber"]=="44"&&unit.LabelFields["УникКод"].Length==27&&unit.LabelFields.Keys.All(k=>!k.StartsWith("__packlabelling_",StringComparison.Ordinal)),"Copied batch/QR fields are invalid.");
         var restart=new Context(f.Store,f.Clock);await restart.Repository.TryRestoreConfirmedProductAsync("001234",default);
-        Check(restart.State.Snapshot().Product.Batch=="44"&&restart.State.AutomaticEnabled(UnitKind.Roll),"The manually entered batch did not survive restart: "+restart.State.Snapshot().Marking?.RollMessage+"; "+restart.State.Snapshot().Product.Batch);
+        Check(restart.State.Snapshot().Product.Batch=="44"&&restart.State.AutomaticEnabled(UnitKind.Roll),"Copied batch did not survive restart.");
         f.MoveTo(new(2026,11,10,19,59,0,TimeSpan.Zero));f.Require();var pending=await f.Lookup();
         f.Clock.Utc=f.Clock.Utc.AddMinutes(1);f.Feed();
         Check(!(await f.Confirm(pending.BatchProduct!,"45",new(2026,11,10))).Accepted,"A token from the prior shift was accepted at 20:00.");
@@ -181,7 +187,7 @@ internal static class BatchPolicyChecks {
         var restored=new Context(f.Store,f.Clock);await restored.Repository.TryRestoreConfirmedProductAsync("001234",default);
         Check(restored.State.Snapshot().Product.Code==""&&restored.Remote.Reads==0,"A previously used inactive product bypassed explicit selection after restart.");
         var blocked=new Context();await blocked.ConfirmRemote();blocked.MoveTo(new(2026,11,10,8,0,0,TimeSpan.Zero));
-        blocked.Options.BatchPolicy.AllowOfflineBatchEntry=false;blocked.Remote.Offline=true;blocked.Require();
+        blocked.Remote.Offline=true;blocked.Require();
         var candidate=(await blocked.Lookup()).BatchProduct!;
         Check(candidate.Offline&&!candidate.CanEditBatch,"Administrator prohibition did not reach the operator form.");
         Check(!(await blocked.Confirm(candidate,"99",new(2026,11,10))).Accepted,"A raw IPC request bypassed the disabled offline batch entry option.");
@@ -240,7 +246,29 @@ internal static class BatchPolicyChecks {
         public DateTimeOffset Utc=new(2026,11,10,7,59,0,TimeSpan.Zero);private long _ticks;
         public override DateTimeOffset GetUtcNow()=>Utc;public override long TimestampFrequency=>TimeSpan.TicksPerSecond;public override long GetTimestamp()=>Interlocked.Increment(ref _ticks);
     }
-    private sealed class Store:IArticleStore,IArticleBatchStore {
+    public static async Task CopyOnly() {
+        var f=new Context();
+        var date=new DateOnly(2026,10,16);
+        Task<UiReply> Copy(string n)=>f.Commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.AddLocalBatch,
+            ProductEkn:"001234",BatchNumber:n,BatchDate:date),default);
+        Check(!(await Copy("43")).Accepted&&f.Store.Registered.Count==0,"IPC invented a new batch.");
+        Check(!(await Copy("42")).Accepted&&f.Store.Registered.Count==0,"Legacy copy command accepted.");
+        f.Remote.Offline=true;
+        Check(!(await Copy("42")).Accepted,"Copy without ERP succeeded.");
+        var product=f.Remote.Article.Product() with{Batch=""};
+        try {
+            await f.Repository.GetOrCreateJobAsync("no-batch",MarkerId.Roll,new UnitData(UnitKind.Roll,"1",product,1,1),default);
+        } catch(InvalidOperationException ex) when(ex.Message.Contains("выберите партию")) {return;}
+        throw new Exception("Job without a batch was accepted.");
+    }
+    private sealed class Store:IArticleStore,IArticleBatchStore,ILocalBatchCatalog {
+        public Task<(PrintHistoryRow[] Rows,long RollCount)> ListBatchProductsAsync(long id,int offset,int pageSize,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<BatchTablePage> ListBatchesAsync(int offset,int pageSize,CancellationToken ct,long? focusId=null)=>throw new NotSupportedException();
+        public Task<bool> DeleteEmptyBatchAsync(long id,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<BatchRegistration> AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? source,CancellationToken ct) {
+            Check(source?.Ekn==ekn&&source.Batch()==(number,date),"Expected the original ERP row.");
+            return Task.FromResult(new BatchRegistration(1,Registered.Add((ekn,number,date))));
+        }
         public ArticleRecord? Current;
         public readonly HashSet<(string Ekn,int Number,DateOnly Date)> Registered=[];
         public Task<ArticleRecord?> ReadActiveArticleAsync(CancellationToken ct)=>Task.FromResult(Current?.LocalFields.GetValueOrDefault(BatchCoordinator.ActiveKey)=="1"?Current:null);

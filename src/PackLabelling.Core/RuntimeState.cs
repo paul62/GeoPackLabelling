@@ -416,8 +416,19 @@ public sealed class RuntimeState {
         }}
     }
     public bool Running {get{lock(_gate){ExpirePlcs();return AutomaticBlockReason(UnitKind.Roll) is null||AutomaticBlockReason(UnitKind.Pallet) is null;}}}
+    private long _databaseFailures;
+    internal long DatabaseFailures {get{lock(_gate)return _databaseFailures;}}
+    internal bool ConfirmDatabase(long beforeProbe) {
+        lock(_gate) {
+            // A failed job write during this probe takes precedence over its stale success.
+            if(beforeProbe!=_databaseFailures)return false;
+            SetDatabase(true);
+            return true;
+        }
+    }
     public void SetDatabase(bool value,string? error=null) {
         lock(_gate) {
+            if(!value)_databaseFailures++;
             error=value?null:error??_databaseError;
             if(_database==value&&_databaseError==error)return;
             if(_database==true&&!value)

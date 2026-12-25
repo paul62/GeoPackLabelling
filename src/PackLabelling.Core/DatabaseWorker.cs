@@ -6,43 +6,55 @@ public sealed class DatabaseWorker(IProductionRepository repository,RuntimeState
     protected override async Task ExecuteAsync(CancellationToken ct) {
         bool recovered=false,initialSelected=false;
         string? missingProduct=null;
-        var connection=new System.Data.Common.DbConnectionStringBuilder{ConnectionString=options.LocalSqlConnectionString};
-        string? password=Convert.ToString(connection.ContainsKey("Password")?connection["Password"]:
-            connection.ContainsKey("Pwd")?connection["Pwd"]:null);
+        var monitor=new LocalSqlMonitor(state,options);
+        bool unavailable=false;
         try {
             while(!ct.IsCancellationRequested) {
                 try {
-                    using var check=CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    check.CancelAfter(5000);
-                    if(!recovered) {await repository.RecoverAsync(check.Token);recovered=true;}
-                    bool connected=await repository.PingAsync(check.Token);
-                    if(connected) {
-                        if(!initialSelected) {
+                    long beforeProbe=state.DatabaseFailures;
+                    if(!recovered) {
+                        await monitor.Run("RecoverAsync",repository.RecoverAsync,ct);
+                        recovered=true;
+                    }
+                    await monitor.Run("PingAsync",async token=>{
+                        if(!await repository.PingAsync(token))throw new IOException("База не готова.");
+                    },ct);
+                    if(recovery is not null)
+                        await monitor.Run("ReadRollRecoveriesAsync",async token=>
+                            state.RollRecoveries(await recovery.ReadRollRecoveriesAsync(token)),ct);
+                    if(!initialSelected)
+                        await monitor.Run("InitialProduct",async token=>{
                             if(!options.Simulation&&state.Batches is not null&&repository is ArticleProductionRepository articles) {
-                                await articles.TryRestoreConfirmedProductAsync(null,check.Token);
+                                await articles.TryRestoreConfirmedProductAsync(null,token);
                                 initialSelected=true;
                             } else if(!string.IsNullOrWhiteSpace(state.Snapshot().Product.Code)&&!options.Simulation)initialSelected=true;
                             else if(!string.IsNullOrWhiteSpace(options.InitialProductCode))try {
-                                state.SetProduct(await repository.GetProductAsync(options.InitialProductCode,check.Token));
+                                state.SetProduct(await repository.GetProductAsync(options.InitialProductCode,token));
                                 if(options.Simulation) {
-                                    state.SetUnit(await repository.GetUnitAsync(Contracts.UnitKind.Roll,"034827",check.Token));
-                                    state.SetUnit(await repository.GetUnitAsync(Contracts.UnitKind.Pallet,"001284",check.Token));
+                                    state.SetUnit(await repository.GetUnitAsync(Contracts.UnitKind.Roll,"034827",token));
+                                    state.SetUnit(await repository.GetUnitAsync(Contracts.UnitKind.Pallet,"001284",token));
                                 }
                                 initialSelected=true;
                             } catch(ReferenceDataUnavailableException ex) {
                                 if(missingProduct!=ex.Message){state.Log("Артикул",ex.Message,"Выберите артикул");missingProduct=ex.Message;}
                             }
-                        }
-                        state.History(await repository.ReadHistoryAsync(check.Token));
-                        if(recovery is not null)state.RollRecoveries(await recovery.ReadRollRecoveriesAsync(check.Token));
+                        },ct);
+                    if(!state.ConfirmDatabase(beforeProbe)) {
+                        unavailable=true;
+                        await Task.Delay(2000,ct);
+                        continue;
                     }
-                    state.SetDatabase(connected);
+                    if(unavailable)state.Log("SQL Server Express","Связь восстановлена. Проверьте задания перед сбросом.","На связи");
+                    unavailable=false;
+                    // History is display-only. Retain the last snapshot on failure.
+                    try {
+                        await monitor.Run("ReadHistoryAsync",async token=>
+                            state.History(await repository.ReadHistoryAsync(token)),ct);
+                    } catch(IOException) when(!ct.IsCancellationRequested) { }
                 } catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
-                  catch(OperationCanceledException){state.SetDatabase(false,"Истекло время проверки локальной базы.");}
                   catch(Exception ex) {
-                    string error=string.IsNullOrEmpty(password)?ex.Message:ex.Message.Replace(password,"[скрыто]",StringComparison.Ordinal);
-                    if(state.Snapshot().DatabaseConnected || !recovered)state.Log("SQL Server Express",error,"Не готова");
-                    state.SetDatabase(false,error);
+                    unavailable=true;
+                    state.SetDatabase(false,ex.Message);
                 }
                 await Task.Delay(2000,ct);
             }

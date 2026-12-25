@@ -11,7 +11,6 @@ partial class BatchesPanel
         _previous = new RoundedButton();
         _next = new RoundedButton();
         _refresh = new RoundedButton();
-        _add = new RoundedButton();
         _delete = new RoundedButton();
         _checkBatch = new RoundedButton();
         _chooseErp = new RoundedButton();
@@ -68,18 +67,6 @@ partial class BatchesPanel
         _refresh.Location = new Point(968, 598);
         _refresh.Size = new Size(132, 44);
         _refresh.Name = "refresh";
-        _add.Text = "ДОБАВИТЬ ПАРТИЮ";
-        _add.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
-        _add.ForeColor = Color.White;
-        _add.BackColor = Color.FromArgb(32, 92, 164);
-        _add.FlatStyle = FlatStyle.Flat;
-        _add.Height = 56;
-        _add.Cursor = Cursors.Hand;
-        _add.UseVisualStyleBackColor = false;
-        _add.FlatAppearance.BorderSize = 0;
-        _add.Location = new Point(632, 598);
-        _add.Size = new Size(188, 44);
-        _add.Name = "add";
         _delete.Text = "УДАЛИТЬ";
         _delete.Font = new Font("Segoe UI", 18F, FontStyle.Regular, GraphicsUnit.Pixel);
         _delete.ForeColor = Color.White;
@@ -201,7 +188,6 @@ partial class BatchesPanel
         this.Controls.Add(_next);
         this.Controls.Add(_status);
         this.Controls.Add(_refresh);
-        this.Controls.Add(_add);
         this.Controls.Add(_delete);
         this.Controls.Add(_chooseLocal);
 
@@ -215,7 +201,6 @@ partial class BatchesPanel
     private RoundedButton _previous;
     private RoundedButton _next;
     private RoundedButton _refresh;
-    private RoundedButton _add;
     private RoundedButton _delete;
     private RoundedButton _checkBatch;
     private RoundedButton _chooseErp;

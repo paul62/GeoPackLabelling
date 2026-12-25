@@ -42,6 +42,8 @@ ORDER BY recorded_utc DESC,id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONL
         return new(total,offset,rows.ToArray());
     }
     public async Task<BatchRegistration> AddBatchAsync(string ekn,int number,DateOnly date,ArticleRecord? articleToImport,CancellationToken ct) {
+        if(articleToImport is null||articleToImport.Ekn!=ekn||articleToImport.Batch()!=(number,date)||number<1)
+            throw new InvalidOperationException("Партия должна совпадать с данными 1С.");
         await using var c=await OpenAsync(ct);
         await using var tx=(SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await LockArticleCatalogAsync(c,tx,ct);

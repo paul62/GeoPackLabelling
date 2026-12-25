@@ -4,6 +4,8 @@ using PackLabelling.Core;
 using PackLabelling.Infrastructure;
 
 var cases=new (string,Func<Task>)[] {
+    ("Standalone batch copying is disabled and printing requires a batch",BatchPolicyChecks.CopyOnly),
+    ("Local SQL reconnects without replay and history failure does not disable marking",SqlOutageChecks.Run),
     ("Custom ERP substitutions combine constants and dependencies without mutating fields and reject missing/cyclic input",SubstitutionFieldChecks.ConstantsDependenciesAndMissingFields),
     ("Physical CPU RUN/STOP stays independent from the FB link and stale/unknown modes never become STOP",PlcCpuChecks.IndependentCpuMode),
     ("CPU transitions retain their answer code without poll spam and protocol errors remain independent",PlcCpuChecks.TransitionsAndProtocolFailure),
@@ -52,7 +54,7 @@ var cases=new (string,Func<Task>)[] {
     ("A restored batch starts print then apply when both line requests are already active",BatchPolicyChecks.StartWhenBothRequestsAsserted),
     ("Manual ERP and local batch selection works without a PLC request",BatchPolicyChecks.ManualSelectionWithoutLine),
     ("Only an active line request permits batch confirmation",BatchPolicyChecks.ConfirmationRequiresActiveLineRequest),
-    ("Offline batch entry is explicit and stale shift confirmations are rejected",BatchPolicyChecks.OfflineAndStaleConfirmation),
+    ("Offline batch entry is blocked and stale shift confirmations are rejected",BatchPolicyChecks.OfflineAndStaleConfirmation),
     ("Disabled markers acknowledge durable skips without printing or pneumatic motion",BatchPolicyChecks.DisabledRequestCompletesWithoutHardware),
     ("Arial Narrow uses the original face or explains installation without substitution",MxlRegressionChecks.OriginalNarrowOrInstallationMessage),
     ("Network and S7 failures are distinct and ping never grants command permits",DeviceAvailabilityChecks.ClassificationAndPermits),

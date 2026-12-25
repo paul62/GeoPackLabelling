@@ -9,7 +9,7 @@ public sealed class BatchPolicyOptions {
     public string DayStart {get;set;}="08:00";
     public string NightStart {get;set;}="20:00";
     public string TimeZoneId {get;set;}="Local";
-    public bool AllowOfflineBatchEntry {get;set;}=true;
+
     public void Validate() {
         if(!TimeOnly.TryParseExact(DayStart,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)||
            !TimeOnly.TryParseExact(NightStart,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var night)||day>=night)
@@ -43,7 +43,7 @@ public sealed class BatchCoordinator {
     private BatchConfirmation? _latest;
     public BatchCoordinator(EquipmentOptions options,RuntimeState state){_options=options;_state=state;if(options.BatchPolicy.Enabled)state.UseBatchCoordinator(this);}
     public ShiftIdentity Current=>_options.BatchPolicy.Shift(_state.Clock.GetUtcNow());
-    public bool AllowOfflineEntry=>_options.BatchPolicy.AllowOfflineBatchEntry;
+
     public BatchConfirmation? Read(ArticleRecord article) {
         if(!article.LocalFields.TryGetValue(MetadataKey,out string? json))return null;
         var value=JsonSerializer.Deserialize<BatchConfirmation>(json,WireJson.Options)??throw new InvalidDataException("Повреждено подтверждение партии в локальной базе.");

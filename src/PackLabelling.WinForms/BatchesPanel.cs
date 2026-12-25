@@ -28,7 +28,6 @@ internal sealed partial class BatchesPanel : UserControl {
         _previous.Click+=async(_,_)=>await LoadAsync(Math.Max(0,_offset-PageSize));
         _next.Click+=async(_,_)=>await LoadAsync(_offset+PageSize);
         _refresh.Click+=async(_,_)=>await Task.WhenAll(RefreshAsync(),RefreshErpAsync());
-        _add.Click+=async(_,_)=>await AddBatchAsync();
         _delete.Click+=async(_,_)=>await DeleteBatchAsync();
         _checkBatch.Click+=async(_,_)=>{if(BatchCheckRequested is {} check)await check();};
         _chooseErp.Click+=async(_,_)=>await SelectAsync(CurrentErpRow,true);
@@ -51,7 +50,6 @@ internal sealed partial class BatchesPanel : UserControl {
             (_next, new Rectangle(140, 598, 132, 44)),
             (_status, new Rectangle(280, 598, 204, 44)),
             (_chooseLocal, new Rectangle(492, 598, 132, 44)),
-            (_add, new Rectangle(632, 598, 188, 44)),
             (_delete, new Rectangle(828, 598, 132, 44)),
             (_refresh, new Rectangle(968, 598, 132, 44)));
         PerformLayout();
@@ -61,11 +59,11 @@ internal sealed partial class BatchesPanel : UserControl {
         base.OnLayout(e); if (!_responsiveLayout.IsReady) return;
         const int gap=8,buttonHeight=44;
         const int erpHeight=78;
-        int buttonWidth=Math.Clamp((ClientSize.Width-6*gap-56)/7,1,156);
+        int buttonWidth=Math.Clamp((ClientSize.Width-5*gap)/6,1,156);
         int footerTop=ClientSize.Height-buttonHeight-gap;
         int refreshLeft=ClientSize.Width-buttonWidth;
-        int deleteLeft=refreshLeft-buttonWidth-gap,addWidth=buttonWidth+56,addLeft=deleteLeft-addWidth-gap;
-        int chooseLeft=addLeft-buttonWidth-gap,nextLeft=chooseLeft-buttonWidth-gap,previousLeft=nextLeft-buttonWidth-gap;
+        int deleteLeft=refreshLeft-buttonWidth-gap;
+        int chooseLeft=deleteLeft-buttonWidth-gap,nextLeft=chooseLeft-buttonWidth-gap,previousLeft=nextLeft-buttonWidth-gap;
         _responsiveLayout.SetBounds(_erp, 0,0,ClientSize.Width,erpHeight);
         int checkLeft=ClientSize.Width-284;
         int chooseErpLeft=(_batchActionVisible?checkLeft-gap:ClientSize.Width-12)-192;
@@ -79,7 +77,6 @@ internal sealed partial class BatchesPanel : UserControl {
         _responsiveLayout.SetBounds(_next, nextLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_status, 0,footerTop,Math.Max(1,previousLeft-gap),buttonHeight);
         _responsiveLayout.SetBounds(_chooseLocal,chooseLeft,footerTop,buttonWidth,buttonHeight);
-        _responsiveLayout.SetBounds(_add, addLeft,footerTop,addWidth,buttonHeight);
         _responsiveLayout.SetBounds(_delete, deleteLeft,footerTop,buttonWidth,buttonHeight);
         _responsiveLayout.SetBounds(_refresh, refreshLeft,footerTop,buttonWidth,buttonHeight);
     }
@@ -133,16 +130,6 @@ internal sealed partial class BatchesPanel : UserControl {
         } finally {_readingErp=false;if(!IsDisposed)UpdateSelectionActions();}
     }
 
-    private async Task AddBatchAsync() {
-        string? selectedEkn = Convert.ToString(_grid.CurrentRow?.Cells[0].Value);
-        using var form = new AddBatchForm(_client, _stop, _currentErpBatch, selectedEkn);
-        if(form.ShowDialog(this)!=DialogResult.OK)return;
-        await LoadAsync(0,form.Registration?.Id);
-        if(form.Registration is {Created:false}) {
-            _status.ForeColor=Theme.Ink;
-            _status.Text="Партия уже существует.";
-        }
-    }
     private async Task DeleteBatchAsync() {
         if(!_delete.Enabled||SelectedLocalRow is not {Id:>0} row)return;
         string message=$"Удалить партию {row.BatchNumber} от {row.BatchDate:dd.MM.yyyy}?\nEKN {row.ProductEkn??row.ProductCode}";
@@ -196,8 +183,8 @@ internal sealed partial class BatchesPanel : UserControl {
         LayoutAudit.Check(this);
         LayoutAudit.Check(_erp);
         if(!_erpTimer.Enabled||_erpTimer.Interval!=10000||_currentErpBatch is null||
-            !_erpBatch.Text.Contains(_currentErpBatch.Code,StringComparison.Ordinal)||!_add.Visible)
-            throw new InvalidOperationException("The current ERP batch or its registration button is missing.");
+            !_erpBatch.Text.Contains(_currentErpBatch.Code,StringComparison.Ordinal)||!_chooseErp.Visible||!_chooseLocal.Visible)
+            throw new InvalidOperationException("The current ERP batch or selection buttons is missing.");
         if(_grid.ColumnHeadersHeight<TextRenderer.MeasureText("Номер партии",_grid.Font).Height+8)
             throw new InvalidOperationException("Batch table headers are clipped.");
         await LoadAsync(0);
@@ -206,14 +193,6 @@ internal sealed partial class BatchesPanel : UserControl {
         await LoadAsync(200);
         if(_grid.Rows.Count!=35||_next.Enabled||!_previous.Enabled)
             throw new InvalidOperationException("The batch list did not page the complete catalog.");
-        using var local=new ComboBox();
-        await AddBatchForm.LoadArticlesAsync(local,_client,_stop,null,"000235");
-        if(local.Items.Count!=235||local.SelectedItem is not ArticleChoice {Ekn:"000235"})
-            throw new InvalidOperationException("A local article on the last page must be selectable without 1C.");
-        using var imported=new ComboBox();
-        await AddBatchForm.LoadArticlesAsync(imported,_client,_stop,new("ABC999","Новый артикул","1",DateOnly.MinValue),"000235");
-        if(imported.Items.Count!=236||imported.SelectedItem is not ArticleChoice {Ekn:"ABC999",Source:PreviewArticleSource.ErpCurrent})
-            throw new InvalidOperationException("The current 1C article must be available before its first local batch.");
     }
     protected override void Dispose(bool disposing){if(disposing)_erpTimer.Dispose();base.Dispose(disposing);}
 }
