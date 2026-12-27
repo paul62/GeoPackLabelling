@@ -224,7 +224,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             var current=state.RequirePlc(line.Id,permit.Generation,previous.RunEpoch).Frame;
             if(current is not {ContractVersion:6,Request:true,ApplyRequest:true,Fault:false,WinderOfferActive:true}||
                current.WinderSession!=previous.WinderSession||current.UnitNumber!=previous.UnitNumber||
-               current.ProductCode.Trim()!=previous.ProductCode.Trim()||current.PrintedSequence!=previous.PrintedSequence||
+               current.ProductCode.Trim()!=previous.ProductCode.Trim()||
                current.ApplyRequestSequence!=current.RequestSequence)
                 throw new IOException("Запрос или рулон на намотчике изменился. Повтор остановлен.");
             return current;
@@ -240,8 +240,6 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
                 timeout.Token.ThrowIfCancellationRequested();
                 var current=ReadCurrent();
                 if(current.WinderOffer==nextOffer&&current.RequestSequence>0&&current.RequestSequence!=previous.RequestSequence) {
-                    await repository.AllocateWinderCycleAsync(PlcAreas.WinderOfferKey(line,current),
-                        PlcAreas.WinderUnit(line,current),timeout.Token,expected:current.RequestSequence);
                     string key=PlcAreas.RequestKey(line,current,current.RequestSequence);
                     await repository.AcceptRequestAsync(key,timeout.Token,LineWorker.RollIdentity(line,current));
                     return key;

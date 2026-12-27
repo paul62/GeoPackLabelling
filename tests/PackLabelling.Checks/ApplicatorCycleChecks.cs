@@ -172,36 +172,40 @@ internal static class ApplicatorCycleChecks {
                 "Printer loss committed a blocked PLC command, acknowledged success or interrupted the PLC link.");
         }
     }
-    public static async Task EarlyApplyTimeout() {
-        foreach(bool printing in new[]{false,true}) {
+    public static async Task EarlyApplyWaitsForPrint() {
+        foreach(bool waitForLabel in new[]{false,true}) {
             await using var f=new Fixture(includeLines:true);
-            var line=f.LinePlcs[UnitKind.Roll];var app=f.Plcs[MarkerId.Roll];
-            line.Ready=false;line.ApplyRequest=!printing;app.IssuePrintPermit=printing;app.ConfirmPrint=false;
-            f.Settings.ApplyTimeoutMs=900;f.Settings.PrintedTimeoutMs=5000;f.Settings.PrepareAckTimeoutMs=5000;
+            var line=f.LinePlcs[UnitKind.Roll];
+            var app=f.Plcs[MarkerId.Roll];
+            line.ApplyRequest=true;
+            app.IssuePrintPermit=waitForLabel;
+            app.ConfirmPrint=!waitForLabel;
+            f.Settings.ApplyTimeoutMs=350;
+            f.Settings.PrintedTimeoutMs=4000;
+            f.Settings.PrepareAckTimeoutMs=4000;
             await f.Start();f.State.SetMarking(UnitKind.Pallet,false);f.State.SetDatabase(true);
             f.State.ResetCycleHold(MarkerId.Roll);
-            if(printing) {
-                await Eventually(()=>f.Printers[MarkerId.Roll].Calls==1);
-                line.ApplyRequest=true;
-            }
-            await Eventually(()=>line.Rejections==1);
-            Check(line.Completions==0&&line.Preparations==0&&app.Applications==0,"A timed-out request moved the applicator or got a success acknowledgement.");
-            await Eventually(()=>f.State.Snapshot().Journal.Any(e=>e.Message.Contains("нет готовой этикетки для нанесения",StringComparison.Ordinal)));
-            Check(f.Printers[MarkerId.Roll].Calls==(printing?1:0),$"Unexpected number of print jobs after timeout ({printing} ready, {f.Printers[MarkerId.Roll].Calls} calls).");
-            if(printing)Check(f.Repository.Jobs.Single().Stage==JobStage.Uncertain,"A possibly printed label was lost from recovery.");
-            app.ConfirmPrint=true;app.CompletePrint();
-            await Task.Delay(150);
-            Check(line.Rejections==1&&app.Applications==0,"A late label revived a rejected line request.");
+            await Eventually(()=>waitForLabel?f.Printers[MarkerId.Roll].Calls==1:app.Announcements==1);
+            await Task.Delay(500);
+            Check(line.Rejections==0&&line.Completions==0&&app.Applications==0,
+                "The apply signal rejected or moved the applicator before the label was ready.");
+            if(waitForLabel) {
+                app.ConfirmPrint=true;
+                app.CompletePrint();
+            } else app.IssuePrintPermit=true;
+            await Eventually(()=>line.Completions==1);
+            Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1&&line.Rejections==0,
+                "The held apply request did not print and apply exactly once after the label became ready.");
         }
     }
+
     public static async Task ManualAfterLineTimeout() {
         await using var f=new Fixture(includeLines:true);
         var line=f.LinePlcs[UnitKind.Roll];
         var app=f.Plcs[MarkerId.Roll];
         line.ApplyRequest=true;
         app.IssuePrintPermit=false;
-        f.Settings.ApplyTimeoutMs=250;
-        f.Settings.PrepareAckTimeoutMs=5000;
+        f.Settings.PrepareAckTimeoutMs=250;
         await f.Start();
         f.State.SetProduct(await f.Repository.GetProductAsync("100241",default));
         f.State.SetMarking(UnitKind.Pallet,false);
@@ -242,7 +246,7 @@ internal static class ApplicatorCycleChecks {
         var app=f.Plcs[MarkerId.Roll];
         line.ApplyRequest=true;
         app.IssuePrintPermit=false;
-        f.Settings.ApplyTimeoutMs=250;
+        f.Settings.PrepareAckTimeoutMs=250;
         await f.Start();
         f.State.SetMarking(UnitKind.Pallet,false);
         f.State.SetDatabase(true);

@@ -141,7 +141,7 @@ var cases=new (string,Func<Task>)[] {
     ("Applicator nominal preparation/contact/return sequence",ApplicatorCycleChecks.Nominal),
     ("Applicator sensor faults and timeouts never confirm success",ApplicatorCycleChecks.Alarms),
     ("A line product mismatch asks for a batch change before printing",ApplicatorCycleChecks.ProductMismatch),
-    ("An early winder apply request rejects if the current label never becomes ready",ApplicatorCycleChecks.EarlyApplyTimeout),
+    ("An early winder apply request waits for the current label",ApplicatorCycleChecks.EarlyApplyWaitsForPrint),
     ("An accepted disable finishes the current cycle and bypasses the next request",CheckboxControlChecks.DisableAfterAdmittedCycle),
     ("Prepared labels wait for a separate matching apply request",ApplicatorCycleChecks.SeparateApplyRequest),
     ("A changed line identity invalidates prepared labels",ApplicatorCycleChecks.ChangedUnit),
