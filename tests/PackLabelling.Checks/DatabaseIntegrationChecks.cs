@@ -700,6 +700,32 @@ END",c)) {
             }),
 
         }).ToArray();
+        cases=cases.Concat(new (string,Func<Task>)[]{("A reissued roll retry confirms only the new request in SQL",async()=> {
+            const string previous="roll-line/test-reissue/pc/40", next="roll-line/test-reissue/pc/41", qr="SAME-CODE-ROLL-REISSUE";
+            var product=new ProductData("100241","Test","B",new(2026,11,6));
+            var fields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>()
+                .Add("УникКод",qr).Add(ManualArticles.LineRequestKey,previous);
+            var unit=new UnitData(UnitKind.Roll,"003809",product,0,0){LabelFields=fields};
+            await local.AcceptRequestAsync(previous,default,unit.Number);
+            await local.SetRequestStageAsync(previous,RequestStage.Uncertain,default);
+            var first=await local.GetOrCreateJobAsync(previous,MarkerId.Roll,unit,default);
+            await local.SetJobStageAsync(first.Id,JobStage.Printed,null,default);
+            await local.SetJobStageAsync(first.Id,JobStage.Uncertain,"known failed apply",default);
+            const string wrongRoll="roll-line/test-reissue/pc/42";
+            await local.AcceptRequestAsync(wrongRoll,default,"003810");
+            await Fails<InvalidOperationException>(()=>local.CreateApplicationRetryAsync(first.Id,default,wrongRoll));
+            await local.AcceptRequestAsync(next,default,unit.Number);
+            var retry=await local.CreateApplicationRetryAsync(first.Id,default,next);
+            Check((await local.ReadRequestAsync(next,default))?.Stage==RequestStage.Running&&
+                retry.Unit.LabelFields!["УникКод"]==qr,"The retry lost its QR or did not claim the new request.");
+            await local.SetJobStageAsync(retry.Id,JobStage.Printed,null,default);
+            await local.SetJobStageAsync(retry.Id,JobStage.Uncertain,"second failed apply",default);
+            var pending=(await local.ReadRollRecoveriesAsync(default)).Single(r=>r.JobId==retry.Id);
+            Check(pending.LineRequestKey==next&&pending.QrCode==qr,"Recovery lost its new line request or frozen QR.");
+            await local.ConfirmManualRollAppliedAsync(retry.Id,default);
+            Check((await local.ReadRequestAsync(next,default))?.Stage==RequestStage.Completed&&
+                (await local.ReadRequestAsync(previous,default))?.Stage==RequestStage.Uncertain,"Manual confirmation targeted the wrong request.");
+        })}).ToArray();
         cases=cases.Concat(new (string,Func<Task>)[]{("Logistics code and independent caption survive SQL restart and repeat",async()=> {
             var unit=LogisticsCode.Bind(LogisticsCodeChecks.Unit(),LogisticsCodeChecks.Options());
             var saved=await local.GetOrCreateJobAsync("logistics-durable",MarkerId.PalletSide1,unit,default);

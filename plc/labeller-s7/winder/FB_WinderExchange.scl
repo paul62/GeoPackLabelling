@@ -1,7 +1,7 @@
 // Call once in OB1 with all HMI parameters bound to the standard exchange DB.
 FUNCTION_BLOCK "FB_WinderExchange"
 { S7_Optimized_Access := 'FALSE' }
-VERSION : 5.0
+VERSION : 6.0
    VAR_INPUT
       LINE_IN : "UDT_LINE_INPUTS"; // Business data from the line program.
       LineMarkingEnabled : Bool := TRUE; // Local line HMI owns this bit; NEVER assign it from PC mode.
@@ -96,7 +96,8 @@ BEGIN
       #OfferSource := UDINT#0;
       #CycleSequence := UDINT#0;
       #NeedCleanInputs := TRUE;
-      IF (#HMI_STS.ContractVersion = UDINT#5) AND (#HMI_STS.PrintPermitSequence <> UDINT#0) THEN
+      IF ((#HMI_STS.ContractVersion = UDINT#5) OR (#HMI_STS.ContractVersion = UDINT#6)) AND
+         (#HMI_STS.PrintPermitSequence <> UDINT#0) THEN
          #OfferSession := #HMI_STS.PrintPermitSequence;
          #OfferTicket := #HMI_STS.ActiveJobSequence;
          #OfferActive := #HMI_STS.MachinePermit AND (#OfferTicket <> UDINT#0);
@@ -181,7 +182,7 @@ BEGIN
       #RequestSequence := UDINT#0;
       #HasAccepted := FALSE;
    END_IF;
-   #NextStatus.ContractVersion := UDINT#5;
+   #NextStatus.ContractVersion := UDINT#6;
    #NextStatus.ProgramRunning := #Executing;
    #NextStatus.Heartbeat := #HeartbeatCounter;
    #NextStatus.RunEpoch := #EpochCounter;
@@ -214,7 +215,6 @@ BEGIN
    #NextStatus.LabelReady := #LINE_IN.LabelReady;
    #NextStatus.PrintPermitSequence := #OfferSession;
    #NextStatus.Busy := #LINE_IN.Busy;
-   #NextStatus.ActiveJobSequence := #OfferTicket;
    #NextStatus.Fault := #LINE_IN.Fault OR #PcCommunicationFault;
    #NextStatus.Ready := #PcConnected AND NOT #LINE_IN.Fault;
    IF #PcCommunicationFault AND NOT #LINE_IN.Fault THEN #NextStatus.FaultCode := UINT#16; END_IF;
@@ -238,6 +238,19 @@ BEGIN
                   (#LINE_IN.UnitNumber = #OfferUnit) THEN
                #CycleSequence := #IncomingJob;
             END_IF;
+         ELSIF #MarkingAvailable AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
+            (#IncomingCode = USINT#8) AND #OfferActive AND (#OfferSession <> UDINT#0) AND
+            (#IncomingJob = #CycleSequence) AND (#CycleSequence <> UDINT#0) AND
+            (#IncomingRequest = #OfferTicket) AND (#OfferTicket < UDINT#4294967295) AND
+            #LINE_IN.Request AND #LINE_IN.ApplyRequest AND (#LINE_IN.UnitNumber = #OfferUnit) AND
+            NOT (#HasAccepted AND (#LastJob = #CycleSequence) AND (#LastCode = USINT#4)) THEN
+            // Advertise the same roll again. The PC must allocate a fresh number before the cycle can run.
+            #OfferTicket := #OfferTicket + UDINT#1;
+            #CycleSequence := UDINT#0;
+            #Code := USINT#0;
+            #JobSequence := UDINT#0;
+            #RequestSequence := UDINT#0;
+            #HasAccepted := FALSE;
          ELSIF #PcConnected AND #LineMarkingEnabled AND (#IncomingEpoch = #EpochCounter) AND (#IncomingToken = #ExpectedToken) AND
             (#IncomingCode >= USINT#4) AND (#IncomingCode <= USINT#6) AND #OfferActive AND
             (#IncomingJob = #CycleSequence) AND (#IncomingRequest = #CycleSequence) AND (#CycleSequence <> UDINT#0) AND
@@ -275,6 +288,7 @@ BEGIN
    END_IF;
 
    // Publish a committed allocation with the same status revision as its offer.
+   #NextStatus.ActiveJobSequence := #OfferTicket;
    #NextStatus.PrintPermitSequence := #OfferSession;
    #NextStatus.RequestSequence := #CycleSequence;
    #NextStatus.ApplyRequestSequence := #CycleSequence;
@@ -339,7 +353,7 @@ BEGIN
       (#HMI_DIAG.PcMarkingEnabled <> #PcMarkingEnabled) OR
       #HMI_DIAG.PcAutomaticEnabled OR
       (#HMI_DIAG.PcCommunicationFault <> #PcCommunicationFault) OR
-      (#HMI_DIAG.InterfaceVersion <> UDINT#5) OR
+      (#HMI_DIAG.InterfaceVersion <> UDINT#6) OR
       (#HMI_DIAG.CpuErrorKnown <> #ErrorLedKnown) OR
       (#HMI_DIAG.CpuErrorActive <> #ErrorLedActive) OR
       (#HMI_DIAG.CpuRunKnown <> #RunLedKnown) OR
@@ -363,7 +377,7 @@ BEGIN
       #HMI_DIAG.ReadRevision := #Preparing;
       #HMI_STS := #NextStatus;
 
-      #HMI_DIAG.InterfaceVersion := UDINT#5;
+      #HMI_DIAG.InterfaceVersion := UDINT#6;
       #HMI_DIAG.CpuErrorKnown := #ErrorLedKnown;
       #HMI_DIAG.CpuErrorActive := #ErrorLedActive;
       #HMI_DIAG.CpuRunKnown := #RunLedKnown;

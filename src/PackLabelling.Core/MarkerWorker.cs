@@ -7,7 +7,7 @@ using PackLabelling.Contracts;
 namespace PackLabelling.Core;
 
 public enum MarkerAction { PrintOnly, PrintAndApply, ApplyLast, Reset, RetryApplication }
-public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null,CancellationToken PreparationToken=default,bool LineOwned=false,Action? VerifyApply=null);
+public sealed record MarkerWork(MarkerAction Action,string RequestKey,UnitData? Unit,PlcPermit Permit,TaskCompletionSource Completion,Guid? FailedJob=null,CancellationToken PreparationToken=default,bool LineOwned=false,Action? VerifyApply=null,PlcPermit? WinderRetry=null);
 
 public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings,RuntimeState state,
     IProductionRepository repository,IPrintRenderer renderer,PrintWorker printer,PlcBus bus,IRollRecoveryStore? recovery=null) : BackgroundService {
@@ -39,7 +39,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
         } finally {state.Marker(Id,v=>v with{Busy=false});}
     }
-    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default,Action? verifyApply=null) {
+    public bool TryQueue(MarkerAction action,string requestKey,UnitData? unit,out Task completion,bool lineOwned=false,Guid? failedJob=null,CancellationToken preparationToken=default,Action? verifyApply=null,PlcPermit? winderRetry=null) {
         var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         completion=result.Task;
         if(action is not (MarkerAction.Reset or MarkerAction.ApplyLast))state.RequireOperatorInterface();
@@ -48,7 +48,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
         var permit=state.RequirePlc(options.ApplicatorPlcId);
         if(Interlocked.CompareExchange(ref _reserved,1,0)!=0) return false;
         if(!state.TryReserveMarker(Id,lineOwned,requiresMarking:action!=MarkerAction.Reset,continuePrepared:action==MarkerAction.ApplyLast)){Interlocked.Exchange(ref _reserved,0);return false;}
-        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob,preparationToken,lineOwned,verifyApply)))return true;
+        if(_queue.Writer.TryWrite(new(action,requestKey,unit,permit,result,failedJob,preparationToken,lineOwned,verifyApply,winderRetry)))return true;
         Interlocked.Exchange(ref _reserved,0);
         state.Marker(Id,v=>v with {Busy=false});
         return false;
@@ -130,7 +130,8 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             if(recovery is null||work.FailedJob is null)throw new InvalidOperationException("Нет сохранённого задания повтора.");
             state.RequirePrinter(Id);
             await ResetForApplicationRetryAsync(permit,ct);
-            var retry=await recovery.CreateApplicationRetryAsync(work.FailedJob.Value,ct);
+            string? lineRequestKey=work.WinderRetry is {} winder?await ReofferWinderCycleAsync(winder,ct):null;
+            var retry=await recovery.CreateApplicationRetryAsync(work.FailedJob.Value,ct,lineRequestKey);
             var prepared=await PrepareRetryAsync(retry,permit,ct);
             try {
                 await WaitForRetryApplyAsync(retry,ct);
@@ -213,6 +214,48 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             await Task.Delay(50,timeout.Token);
         }
     }
+    private async Task<string> ReofferWinderCycleAsync(PlcPermit permit,CancellationToken ct) {
+        var line=settings.Plcs.Single(p=>p.Role==PlcRole.RollLine);
+        var previous=permit.Frame;
+        uint nextOffer=checked(previous.WinderOffer+1);
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(settings.PrepareAckTimeoutMs);
+        PlcFrame ReadCurrent() {
+            var current=state.RequirePlc(line.Id,permit.Generation,previous.RunEpoch).Frame;
+            if(current is not {ContractVersion:6,Request:true,ApplyRequest:true,Fault:false,WinderOfferActive:true}||
+               current.WinderSession!=previous.WinderSession||current.UnitNumber!=previous.UnitNumber||
+               current.ProductCode.Trim()!=previous.ProductCode.Trim()||current.PrintedSequence!=previous.PrintedSequence||
+               current.ApplyRequestSequence!=current.RequestSequence)
+                throw new IOException("Запрос или рулон на намотчике изменился. Повтор остановлен.");
+            return current;
+        }
+        try {
+            await bus.WriteAsync(line.Id,new(PlcCommandCode.ReofferWinderCycle,previous.RequestSequence,previous.WinderOffer),
+                timeout.Token,permit,beforeCommit:()=>{
+                    var current=ReadCurrent();
+                    if(current.WinderOffer!=previous.WinderOffer||current.RequestSequence!=previous.RequestSequence)
+                        throw new IOException("Номер запроса намотчика уже изменился.");
+                });
+            while(true) {
+                timeout.Token.ThrowIfCancellationRequested();
+                var current=ReadCurrent();
+                if(current.WinderOffer==nextOffer&&current.RequestSequence>0&&current.RequestSequence!=previous.RequestSequence) {
+                    await repository.AllocateWinderCycleAsync(PlcAreas.WinderOfferKey(line,current),
+                        PlcAreas.WinderUnit(line,current),timeout.Token,expected:current.RequestSequence);
+                    string key=PlcAreas.RequestKey(line,current,current.RequestSequence);
+                    await repository.AcceptRequestAsync(key,timeout.Token,LineWorker.RollIdentity(line,current));
+                    return key;
+                }
+                if(!(current.WinderOffer==previous.WinderOffer&&current.RequestSequence==previous.RequestSequence||
+                     current.WinderOffer==nextOffer&&current.RequestSequence==0))
+                    throw new IOException("Намотчик выдал другой запрос. Повтор остановлен.");
+                await Task.Delay(50,timeout.Token);
+            }
+        } catch(OperationCanceledException) when(!ct.IsCancellationRequested) {
+            throw new TimeoutException("Намотчик не подтвердил новый номер запроса. Повтор остановлен.");
+        }
+    }
+
     private (PlcOptions Line,PlcPermit Permit)? RequireRetryUnit(PrintJob job,bool requireApply=false) {
         var role=Id==MarkerId.Roll?PlcRole.RollLine:Id==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
         var line=PlcAreas.Expand(settings.Plcs).SingleOrDefault(p=>p.Role==role);
@@ -260,6 +303,7 @@ public sealed class MarkerWorker(MarkerOptions options,EquipmentOptions settings
             state.RequirePrinter(Id);
             Phase("Повторная подготовка","Подготовка");
             var bytes=await _preparation.PrepareAsync(job,permit,ct);
+            RequireRetryUnit(job);
             state.RequirePrinter(Id);
             await printer.SendAsync(state.PrintPayloadFor(job,bytes),ct);
             await _preparation.WaitForLabelAsync(job,permit,ct);

@@ -188,8 +188,8 @@ class Checks(unittest.TestCase):
         self.assertIn('DATA_BLOCK "DB_LABELLER_S7"\n{ S7_Optimized_Access := \'FALSE\' }',source)
 
     def test_line_run_heartbeat_and_direct_db_update(self):
-        p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,5)
-        self.assertEqual(p.diag.InterfaceVersion,5)
+        p=started();self.assertTrue(p.status.ProgramRunning);self.assertEqual(p.status.ContractVersion,6)
+        self.assertEqual(p.diag.InterfaceVersion,6)
         revision=p.status.ReadRevision
         p.scan();self.assertEqual(p.status.ReadRevision,revision)
         p.pc_auto=False;p.publish_pc();p.scan();self.assertEqual(p.status.Heartbeat,p.get('HMI_CMD.PcHeartbeat'))
@@ -248,6 +248,41 @@ class Checks(unittest.TestCase):
         p.set('LINE_IN.Request',False)
         p.set('LINE_IN.ApplyRequest',False)
         self.assertEqual(p.scan().get('Code'),0)
+
+    def test_winder_reoffers_same_roll_only_for_active_uncompleted_cycle(self):
+        p=started()
+        ticket=p.status.ActiveJobSequence
+        p.set('HMI_CMD.RequestSequence',ticket)
+        self.assertTrue(p.command(8,job=9).get('CommandRejected'))
+        p.set('LINE_IN.ApplyRequest',True)
+        p.set('HMI_CMD.RequestSequence',ticket+1)
+        self.assertTrue(p.command(8,job=9).get('CommandRejected'))
+        p.set('HMI_CMD.RequestSequence',ticket)
+        self.assertTrue(p.command(8,job=8).get('CommandRejected'))
+        p.set('HMI_CMD.RequestSequence',9)
+        p.command(5,job=9)
+        p.set('HMI_CMD.RequestSequence',ticket)
+        p.command(8,job=9)
+        self.assertTrue(p.status.Request and p.status.ApplyRequest)
+        self.assertEqual(p.status.UnitNumber,17)
+        self.assertEqual(p.status.ActiveJobSequence,ticket+1)
+        self.assertEqual(p.status.RequestSequence,0)
+        self.assertEqual(p.status.ApplyRequestSequence,0)
+        self.assertEqual(p.get('Code'),0)
+        self.assertFalse(p.get('CommandPulse'))
+        p.command(8,job=9)
+        self.assertEqual(p.status.ActiveJobSequence,ticket+1)
+        assign(p,11)
+        self.assertEqual(p.status.RequestSequence,11)
+        self.assertEqual(p.status.ApplyRequestSequence,11)
+        p.set('HMI_CMD.RequestSequence',9)
+        self.assertFalse(p.command(4,job=9).get('CommandPulse'))
+        p.set('HMI_CMD.RequestSequence',11)
+        self.assertTrue(p.command(4,job=11).get('CommandPulse'))
+        p.set('HMI_CMD.RequestSequence',ticket+1)
+        self.assertTrue(p.command(8,job=11).get('CommandRejected'))
+        self.assertEqual(p.status.RequestSequence,11)
+        self.assertEqual(p.get('Code'),4)
 
     def test_winder_restores_completion_in_the_new_epoch_after_pc_resends_it(self):
         p=started().command(4,job=9)

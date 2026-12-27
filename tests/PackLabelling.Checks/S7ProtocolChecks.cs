@@ -61,6 +61,18 @@ internal static class S7ProtocolChecks {
         Check(assigned.Get<byte>("CommandCode")==7&&assigned.Get<uint>("JobSequence")==49&&
               assigned.Get<uint>("RequestSequence")==12&&data.Writes.Count==3,
               "The native allocation command did not commit the number with its offer.");
+        var retry=new PlcCommand(PlcCommandCode.ReofferWinderCycle,49,12,7);
+        await Reject(()=>plc.WriteAsync(retry,default));
+        Check(data.Writes.Count==3,"A reoffer command reached a version 5 winder.");
+        data.Set(data.Value("HMI_STS").With(("ContractVersion",6u),("RequestSequence",49u),("ApplyRequestSequence",49u)));
+        data.Set(data.Value("HMI_DIAG").With(("InterfaceVersion",6u)));
+        Check((await plc.ReadAsync(default)) is {ContractVersion:6,WinderOffer:12,RequestSequence:49,ApplyRequestSequence:49},
+            "The existing offer could not be decoded from the version 6 winder.");
+        await plc.WriteAsync(retry,default);
+        var reoffer=data.Value("HMI_CMD");
+        Check(reoffer.Get<byte>("CommandCode")==8&&reoffer.Get<uint>("JobSequence")==49&&
+              reoffer.Get<uint>("RequestSequence")==12&&data.Writes.Count==6,
+              "The native reoffer command did not carry the existing cycle and offer.");
     }
     public static async Task SettingsGuardsAndFailures() {
         foreach(string fault in new[]{"busy","output","manual","epoch","revision","watchdog"}) {

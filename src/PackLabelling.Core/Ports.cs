@@ -15,6 +15,7 @@ public sealed record PlcFrame(uint RequestSequence, bool Request, bool Ready, bo
     public bool? CpuErrorActive {get;init;}
     public bool? CpuRunActive {get;init;}
     public PlcFirmwareVersion? FirmwareVersion {get;init;}
+    public bool UsesAllocatedWinderCycle=>ContractVersion is 5 or 6;
     public uint WinderSession {get;init;}
     public uint WinderOffer {get;init;}
     public bool WinderOfferActive {get;init;}
@@ -23,7 +24,9 @@ public sealed record PlcCommand(PlcCommandCode Code, uint JobSequence, uint Requ
 public sealed record PcPlcStatus(uint Heartbeat,uint RunEpoch,bool MarkingEnabled,byte Area=0);
 public sealed record PlcPermit(PlcFrame Frame,long Generation);
 public sealed record RequestRecord(string Key, RequestStage Stage, string? UnitIdentity=null);
-public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1,string? OriginalRequestKey=null);
+public sealed record PrintJob(Guid Id, string RequestKey, MarkerId Marker, UnitData Unit, uint Sequence, JobStage Stage,DateTimeOffset CreatedUtc=default,Guid? RetryRoot=null,int ApplicationAttempt=1,string? OriginalRequestKey=null) {
+    public UnitData? RetrySourceUnit {get;init;}
+}
 public sealed record PrintPayload(PrintJob Job,byte[] Bytes,WindowsMediaFormat? WindowsMedia=null);
 
 public interface IPlcTransport : IAsyncDisposable {
@@ -69,7 +72,7 @@ public interface IRollRecoveryStore {
     Task<RollRecoveryView[]> ReadRollRecoveriesAsync(CancellationToken ct);
     Task ConfirmManualRollAppliedAsync(Guid jobId,CancellationToken ct);
     Task DiscardUnappliedRollAsync(Guid jobId,CancellationToken ct);
-    Task<PrintJob> CreateApplicationRetryAsync(Guid failedJobId,CancellationToken ct)=>throw new NotSupportedException("Хранилище повторов не настроено.");
+    Task<PrintJob> CreateApplicationRetryAsync(Guid failedJobId,CancellationToken ct,string? lineRequestKey=null)=>throw new NotSupportedException("Хранилище повторов не настроено.");
 }
 public interface IPrintRenderer {
     Task<byte[]> RenderAsync(PrintJob job, CancellationToken ct);

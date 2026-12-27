@@ -54,7 +54,12 @@ public sealed class ArchivedPrintRenderer(IPreparedPrintRenderer renderer,IPrint
         if(artifact is null) {
             if(job.RetryRoot is {} root) {
                 var original=await store.ReadArtifactAsync(root,ct)??throw new InvalidDataException("Нет исходного отпечатка для повтора.");original.Validate();
-                if(original.Info.UnitSha256!=LabelIdentity.UnitHash(job.Unit)||original.Info.Marker!=job.Marker)throw new InvalidDataException("Данные повтора отличаются от исходных.");
+                var source=job.RetrySourceUnit??job.Unit;
+                var rebound=job.Unit.LabelFields?.GetValueOrDefault(ManualArticles.LineRequestKey) is {} key
+                    ?ManualArticles.WithLineRequest(source,key):source;
+                if(original.Info.Marker!=job.Marker||original.Info.UnitSha256!=LabelIdentity.UnitHash(source)||
+                    LabelIdentity.UnitHash(rebound)!=LabelIdentity.UnitHash(job.Unit))
+                    throw new InvalidDataException("Данные повтора отличаются от исходных.");
                 artifact=PrintArtifact.Create(job,new(original.Prn,original.Png,original.Info.Width,original.Info.Height,original.Info.Dpi,original.Info.Rotation,original.Info.Language,original.Info.Warnings,original.Info.BlowAfterSensorMs,original.Info.WindowsMedia));
             } else artifact=PrintArtifact.Create(job,await renderer.PrepareAsync(job,ct));
             await store.SaveArtifactAsync(artifact,ct);

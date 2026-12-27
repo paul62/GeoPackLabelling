@@ -116,6 +116,73 @@ internal static class ApplicationRecoveryChecks {
             "Retry did not complete the original request.");
     }
 
+    public static async Task RetryHeldWinderRequest() {
+        foreach(bool rollChanges in new[]{false,true}) {
+            var source=new FixedPrintSource();
+            var artifacts=new MemoryPrintArtifactStore();
+            await using var f=new Fixture(state=>new ArchivedPrintRenderer(source,artifacts,state),includeLines:true,recoveries:true);
+            var app=f.Plcs[MarkerId.Roll];
+            var line=f.LinePlcs[UnitKind.Roll];
+            var lineOptions=f.Settings.Plcs.Single(p=>p.Role==PlcRole.RollLine);
+            line.ContractVersion=6;
+            line.HoldLineRequests=true;
+            line.WinderSession=100;
+            line.WinderOffer=1;
+            line.Request=false;
+            line.OfferedSequence=line.ApplySequence=0;
+            f.Settings.PrepareAckTimeoutMs=2500;
+            app.ApplyFailures=1;
+            await f.Start();f.State.SetDatabase(true);f.State.SetMarking(UnitKind.Pallet,false);f.State.SetRunning(true);
+            const string qr="UNCHANGED-QR000000000000000";
+            var unit=f.Roll with{LabelFields=System.Collections.Immutable.ImmutableSortedDictionary.Create<string,string>().Add("УникКод",qr)};
+            Check(f.Markers[MarkerId.Roll].TryQueue(MarkerAction.PrintAndApply,"manual/failed-roll",unit,out var first),"Initial job was not queued.");
+            await RequireRecovery(first);
+            var pending=(await f.Repository.ReadRollRecoveriesAsync(default)).Single();
+            line.Request=line.ApplyRequest=line.WinderOfferActive=true;
+            await WaitFor(()=>f.State.Frame(lineOptions.Id) is {Request:true,ApplyRequest:true,RequestSequence:>0});
+            uint oldSequence=line.OfferedSequence;
+            string oldKey=PlcAreas.RequestKey(lineOptions,f.State.Frame(lineOptions.Id)!,oldSequence);
+            if(rollChanges)line.OnWinderReoffer=()=>line.UnitNumber++;
+            var commands=new OperatorCommands(f.State,f.Repository,f.Markers.Values,options:f.Settings,rollRecovery:f.Repository);
+            var reply=await commands.ExecuteAsync(new(Guid.NewGuid(),CommandKind.RetryApplication,JobId:pending.JobId),default);
+            Check(reply.Accepted,reply.Message);
+            await WaitFor(()=>line.WinderOffer==2&&!f.State.Snapshot().Markers.Single(m=>m.Id==MarkerId.Roll).Busy);
+            if(rollChanges) {
+                Check(f.Printers[MarkerId.Roll].Calls==1&&app.Applications==1&&line.Completions==0,
+                    "The saved label was printed or applied for a different roll.");
+                Check((await f.Repository.ReadRollRecoveriesAsync(default)).Single().JobId==pending.JobId,
+                    "The original recovery was lost when the roll changed.");
+                continue;
+            }
+            await WaitFor(()=>line.Completions==1);
+            uint sequence=line.OfferedSequence;
+            var retry=f.Repository.Jobs.Single(j=>j.ApplicationAttempt==2);
+            string key=PlcAreas.RequestKey(lineOptions,f.State.Frame(lineOptions.Id)!,sequence);
+            Check(sequence!=0&&sequence!=oldSequence&&line.ApplySequence==sequence&&line.Request&&line.ApplyRequest,
+                "The retry did not get a fresh request while both signals stayed active.");
+            Check(retry.Stage==JobStage.Applied&&retry.Unit.Number==unit.Number&&retry.Unit.LabelFields!["УникКод"]==qr&&
+                retry.Unit.LabelFields[ManualArticles.LineRequestKey]==key&&retry.RetryRoot==pending.JobId,
+                "The retry lost its original roll, QR or link to the new request.");
+            Check((await f.Repository.ReadRequestAsync(key,default))?.Stage==RequestStage.Completed&&
+                (await f.Repository.ReadRequestAsync(oldKey,default))?.Stage!=RequestStage.Completed,
+                "The line completion was not bound to the new request.");
+            var original=await artifacts.ReadArtifactAsync(pending.JobId,default);
+            var reprint=await artifacts.ReadArtifactAsync(retry.Id,default);
+            Check(source.Calls==1&&original is not null&&reprint is not null&&original.Prn.SequenceEqual(reprint.Prn),
+                "The retry rendered a new label instead of printing the archived bytes.");
+            Check(f.Printers[MarkerId.Roll].Calls==2&&app.Applications==2,"The retry printed or applied more than once.");
+        }
+    }
+
+    private sealed class FixedPrintSource : IPreparedPrintRenderer {
+        public int Calls {get;private set;}
+        public Task<byte[]> RenderAsync(PrintJob job,CancellationToken ct)=>throw new InvalidOperationException();
+        public Task<PreparedPrint> PrepareAsync(PrintJob job,CancellationToken ct) {
+            Calls++;
+            return Task.FromResult(new PreparedPrint([1,2,3]));
+        }
+    }
+
     public static async Task StandalonePrintDoesNotPrompt() {
         await using var f=new Fixture(recoveries:true);
         f.Printers[MarkerId.Roll].Fail=true;

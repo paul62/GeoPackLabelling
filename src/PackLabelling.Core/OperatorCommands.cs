@@ -126,7 +126,18 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                 if(r.Kind==CommandKind.RetryApplication) {
                     var role=pending.Marker==MarkerId.Roll?PlcRole.RollLine:pending.Marker==MarkerId.PalletSide1?PlcRole.PalletLine:PlcRole.PalletSide2Line;
                     var line=options is null?null:PlcAreas.Expand(options.Plcs).SingleOrDefault(p=>p.Role==role);
-                    if(pending.LineRequestKey is {} key) {
+                    PlcPermit? winderRetry=null;
+                    if(line is not null&&pending.Marker==MarkerId.Roll&&
+                       state.Frame(line.Id) is {ContractVersion:6,Request:true,ApplyRequest:true} roll&&
+                       LineWorker.RollIdentity(line,roll)==pending.UnitNumber&&roll.ProductCode.Trim()==pending.ProductCode.Trim()) {
+                        var active=state.RequirePlc(line.Id,expectedRunEpoch:roll.RunEpoch);
+                        if(active.Frame is not {ContractVersion:6,Request:true,ApplyRequest:true,Fault:false,
+                           WinderOfferActive:true,WinderSession:>0,WinderOffer:>0 and <uint.MaxValue,RequestSequence:>0}||
+                           !SameApplicationRequest(roll,active.Frame)||active.Frame.ProductCode.Trim()!=pending.ProductCode.Trim()||
+                           active.Frame.RequestSequence!=active.Frame.ApplyRequestSequence)
+                            throw new InvalidOperationException("Намотчик не подтвердил текущий запрос этого рулона.");
+                        winderRetry=active;
+                    } else if(pending.LineRequestKey is {} key) {
                         if(line is null)throw new InvalidOperationException("Нет канала линии.");
                         var current=state.RequirePlc(line.Id).Frame;
                         uint sequence=current.ApplyRequest?current.ApplyRequestSequence:current.RequestSequence;
@@ -156,7 +167,7 @@ public sealed class OperatorCommands(RuntimeState state,IProductionRepository re
                             throw new InvalidOperationException("Линия больше не подтверждает это изделие.");
                     } else if(line is not null&&state.Frame(line.Id) is ({Request:true} or {ApplyRequest:true}))
                         throw new InvalidOperationException("Линия уже запрашивает маркировку.");
-                    if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id))throw new InvalidOperationException("Маркиратор занят.");
+                    if(!_markers[pending.Marker].TryQueue(MarkerAction.RetryApplication,"retry/"+r.Id,null,out var task,failedJob:id,winderRetry:winderRetry))throw new InvalidOperationException("Маркиратор занят.");
                     _=task.ContinueWith(t=>{_=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
                 } else {
                     if(!_markers[pending.Marker].TryQueue(MarkerAction.Reset,"manual-confirm/"+r.Id,null,out var reset))

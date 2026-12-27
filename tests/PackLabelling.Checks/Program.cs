@@ -97,13 +97,14 @@ var cases=new (string,Func<Task>)[] {
     ("A printed label remains available whether the apply command failed or its response was lost",ApplicationRecoveryChecks.ApplyDelivery),
     ("An unconfirmed print can be applied manually to the original request",ApplicationRecoveryChecks.ManualAfterUnconfirmedPrint),
     ("A retry prepares a new copy and waits for the apply request",ApplicationRecoveryChecks.RetryBeforeApplyRequest),
+    ("A held winder request gets a fresh cycle with the saved QR",ApplicationRecoveryChecks.RetryHeldWinderRequest),
     ("Standalone printing does not create an application recovery",ApplicationRecoveryChecks.StandalonePrintDoesNotPrompt),
     ("Application retry preparation requires PLC permission and confirmation and never repeats uncertain delivery",ApplicationRecoveryChecks.RetryPreparationFailures),
     ("Both pallet applicators use independent retry counters",ApplicationRecoveryChecks.PalletSides),
     ("One S7 connection keeps pallet DB areas isolated",S7Checks.SecondAreaIsolation),
     ("S7 stable revisions are checked before decoding torn strings",S7ProtocolChecks.RevisionsAndTornStrings),
     ("S7 status contract and final service outputs are verified",S7ProtocolChecks.StatusContractAndServiceOutputs),
-    ("Cycle allocation commands are scoped to the version 5 winder exchange",S7ProtocolChecks.WinderAllocationTransport),
+    ("Winder allocation and reoffer commands require their supported contract versions",S7ProtocolChecks.WinderAllocationTransport),
     ("S7 settings guards and failed phases never commit",S7ProtocolChecks.SettingsGuardsAndFailures),
     ("S7 invalid commands, cancellation and revision wrap are guarded",S7ProtocolChecks.CommandGuardsCancellationAndRollover),
     ("S7 manual outputs require service mode and legacy protocols are rejected",S7ProtocolChecks.ManualGuardsAndConfiguration),
@@ -365,6 +366,7 @@ sealed class FakePlc : IPlcTransport {
     public uint ContractVersion=4,WinderSession,WinderOffer;
     public bool WinderOfferActive;
     public uint LastCycleAssignment;
+    public Action? OnWinderReoffer;
     public string ProductCode="100241";
     public bool IssuePrintPermit=true;
     public int NoLabelFailures,ApplyFailures;
@@ -411,6 +413,15 @@ sealed class FakePlc : IPlcTransport {
             if(c.RequestSequence==0&&WinderSession==0)WinderSession=c.JobSequence;
             else if(WinderOfferActive&&WinderOffer==c.RequestSequence&&OfferedSequence==0)
                 OfferedSequence=ApplySequence=LastCycleAssignment=c.JobSequence;
+            return;
+        }
+        if(c.Code==PlcCommandCode.ReofferWinderCycle) {
+            if(ContractVersion==6&&Request&&ApplyRequest&&WinderOfferActive&&WinderOffer==c.RequestSequence&&
+               OfferedSequence==c.JobSequence&&!_completedRequests.Contains((Epoch,c.JobSequence))) {
+                WinderOffer++;
+                OfferedSequence=ApplySequence=0;
+                OnWinderReoffer?.Invoke();
+            }
             return;
         }
         if(c.Code==PlcCommandCode.AnnouncePrint){Interlocked.Increment(ref Announcements);_announced=c.JobSequence;}

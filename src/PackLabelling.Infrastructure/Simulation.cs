@@ -181,11 +181,23 @@ public sealed class SimulationRepository : IProductionRepository,IRollRecoverySt
         }
         return Task.CompletedTask;
     }
-    public Task<PrintJob> CreateApplicationRetryAsync(Guid id,CancellationToken ct) {
+    public Task<PrintJob> CreateApplicationRetryAsync(Guid id,CancellationToken ct,string? lineRequestKey=null) {
         lock(_gate){var prior=_jobs.Values.Single(j=>j.Id==id);var root=prior.RetryRoot??prior.Id;
             if(prior.Stage!=JobStage.Uncertain||_jobs.Values.Any(j=>(j.RetryRoot??j.Id)==root&&(j.Stage==JobStage.Applied||j.ApplicationAttempt>prior.ApplicationAttempt)))throw new InvalidOperationException("Already retried or applied.");
             string key="retry/"+root.ToString("N")+"/"+(prior.ApplicationAttempt+1);
-            var job=new PrintJob(Guid.NewGuid(),key,prior.Marker,prior.Unit,++_sequence,JobStage.Queued,DateTimeOffset.UtcNow,root,prior.ApplicationAttempt+1,prior.OriginalRequestKey??prior.RequestKey);_jobs[(key,job.Marker)]=job;return Task.FromResult(job);
+            var unit=prior.Unit;
+            if(lineRequestKey is not null) {
+                if(!_requests.TryGetValue(lineRequestKey,out var request)||request.Stage!=RequestStage.Queued||request.UnitIdentity!=unit.Number)
+                    throw new InvalidOperationException("Новый запрос намотчика уже обработан или относится к другому рулону.");
+                unit=ManualArticles.WithLineRequest(unit,lineRequestKey);
+                _requests[lineRequestKey]=request with{Stage=RequestStage.Running};
+            }
+            var job=new PrintJob(Guid.NewGuid(),key,prior.Marker,unit,++_sequence,JobStage.Queued,
+                DateTimeOffset.UtcNow,root,prior.ApplicationAttempt+1,prior.OriginalRequestKey??prior.RequestKey) {
+                RetrySourceUnit=_jobs.Values.Single(j=>j.Id==root).Unit
+            };
+            _jobs[(key,job.Marker)]=job;
+            return Task.FromResult(job);
         }
     }
     public Task<bool> PingAsync(CancellationToken ct){ct.ThrowIfCancellationRequested();return Task.FromResult(true);}

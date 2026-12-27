@@ -17,7 +17,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         try {
             while(!ct.IsCancellationRequested) {
                 var frame=state.Frame(options.Id);
-                if(state.DatabaseAvailable&&Marker==MarkerId.Roll&&frame is {ContractVersion:5} numbered&&
+                if(state.DatabaseAvailable&&Marker==MarkerId.Roll&&frame is {UsesAllocatedWinderCycle:true} numbered&&
                    (numbered.WinderSession==0||(numbered.WinderOfferActive&&numbered.RequestSequence==0))) {
                     try {await AssignWinderCycleAsync(numbered,ct);}
                     catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}
@@ -38,7 +38,7 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
                     uint sequence=applyOnly?frame.ApplyRequestSequence:frame.RequestSequence;
                     string key=PlcAreas.RequestKey(options,frame,sequence);
                     try {
-                        if(Marker==MarkerId.Roll&&frame.ContractVersion==5)
+                        if(Marker==MarkerId.Roll&&frame.UsesAllocatedWinderCycle)
                             await VerifyWinderCycleAsync(frame,sequence,ct);
                         if(applyOnly)await SendCompletedApplicationAsync(key,frame,ct);
                         else await HandleRequestAsync(key,frame,ct,recovering,resume);
@@ -69,10 +69,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
         }
         uint sequence=bootstrap?await repository.NextSequenceAsync(ct):
             await repository.AllocateWinderCycleAsync(
-                WinderOfferKey(offered),WinderUnit(offered),ct);
+                PlcAreas.WinderOfferKey(options,offered),PlcAreas.WinderUnit(options,offered),ct);
         void Verify() {
             var current=state.RequirePlc(options.Id,permit.Generation,offered.RunEpoch).Frame;
-            if(current.ContractVersion!=5||current.Fault||current.WinderSession!=offered.WinderSession||
+            if(current.ContractVersion!=offered.ContractVersion||current.Fault||current.WinderSession!=offered.WinderSession||
                !bootstrap&&(current.RequestSequence!=0||!current.WinderOfferActive||
                    current.WinderOffer!=offered.WinderOffer||current.UnitNumber!=offered.UnitNumber||
                    current.ProductCode.Trim()!=offered.ProductCode.Trim()))
@@ -82,14 +82,10 @@ public sealed class LineWorker(PlcOptions options,EquipmentOptions settings,Runt
             ct,permit,beforeCommit:Verify);
     }
 
-    private string WinderOfferKey(PlcFrame frame)=>
-        $"{options.Id}/{options.SequenceEpoch}/{frame.WinderSession}/{frame.WinderOffer}";
-    private string WinderUnit(PlcFrame frame)=>RollIdentity(options,frame)+"/"+frame.ProductCode.Trim();
-
     private async Task VerifyWinderCycleAsync(PlcFrame frame,uint sequence,CancellationToken ct) {
         if(!frame.WinderOfferActive||frame.WinderOffer==0||frame.WinderSession==0)
             throw new InvalidDataException("Нет действующего запроса на номер цикла намотчика.");
-        var identity=(WinderOfferKey(frame),WinderUnit(frame),sequence);
+        var identity=(PlcAreas.WinderOfferKey(options,frame),PlcAreas.WinderUnit(options,frame),sequence);
         if(_verifiedWinderCycle==identity)return;
         try {
             await repository.AllocateWinderCycleAsync(identity.Item1,identity.Item2,ct,expected:sequence);

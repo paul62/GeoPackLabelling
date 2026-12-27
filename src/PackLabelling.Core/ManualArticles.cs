@@ -23,6 +23,9 @@ public static class ManualArticles {
     public const string LineRequestKey="__packlabelling_line_request";
     public const string ApplicationCycleKey="__packlabelling_apply_cycle";
 
+    public static UnitData WithLineRequest(UnitData unit,string key)=>
+        unit with{LabelFields=(unit.LabelFields??ImmutableSortedDictionary<string,string>.Empty).SetItem(LineRequestKey,key)};
+
     public static string? RecoveryLineRequest(UnitData unit,string originalRequestKey)=>
         unit.LabelFields?.GetValueOrDefault(LineRequestKey)??
         (originalRequestKey.StartsWith("manual/",StringComparison.Ordinal)?null:originalRequestKey);

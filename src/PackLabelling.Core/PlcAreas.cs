@@ -4,9 +4,14 @@ namespace PackLabelling.Core;
 
 public static class PlcAreas {
     public static string RequestKey(PlcOptions line,PlcFrame frame,uint sequence)=>
-        line.Role==PlcRole.RollLine&&frame.ContractVersion==5
+        line.Role==PlcRole.RollLine&&frame.UsesAllocatedWinderCycle
             ?$"{line.Id}/{line.SequenceEpoch}/pc/{sequence}"
             :$"{line.Id}/{line.SequenceEpoch}/{sequence}";
+
+    public static string WinderOfferKey(PlcOptions line,PlcFrame frame)=>
+        $"{line.Id}/{line.SequenceEpoch}/{frame.WinderSession}/{frame.WinderOffer}";
+    public static string WinderUnit(PlcOptions line,PlcFrame frame)=>
+        LineWorker.RollIdentity(line,frame)+"/"+frame.ProductCode.Trim();
 
     public static string SecondId(string physicalId)=>physicalId+"/side-2";
     public static bool HasSecond(PlcOptions plc)=>plc.Role==PlcRole.PalletLine&&plc.S7.PalletSide2DbNumber.HasValue;
