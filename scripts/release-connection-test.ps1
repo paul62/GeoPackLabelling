@@ -1,12 +1,12 @@
 ﻿# Portable DB/PLC connection bench. Called only after Windows and SQL CI jobs pass.
-param([switch]$MsiOnly)
+param([switch]$MsiOnly,[switch]$MsiAndPlc)
 $ErrorActionPreference='Stop'
 $repo=$env:GITHUB_REPOSITORY
 $source=$env:PACKLABELLING_SOURCE_SHA
 $sourceBranch=$env:PACKLABELLING_SOURCE_BRANCH
 if(!$sourceBranch){$sourceBranch='feature/no-cost-s7'}
-if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42','release/v0.3.43','release/v0.3.44','release/v0.3.45','release/v0.3.46','release/v0.3.47','release/v0.3.48','release/v0.3.49','release/v0.3.50','release/v0.3.51','release/v0.3.52')){throw 'Unexpected release source branch.'}
-if($repo -cne 'paul62/PackLabelling-CSharp' -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
+if($sourceBranch -cnotin @('feature/no-cost-s7','feature/pc-watchdog-operator-tools','feature/admin-settings-registry','release/v0.3.21','release/v0.3.22','release/v0.3.23','release/v0.3.24','release/v0.3.25','release/v0.3.26','release/v0.3.27','release/v0.3.28','release/v0.3.29','release/v0.3.30','release/v0.3.31','release/v0.3.32','release/v0.3.33','release/v0.3.34','release/v0.3.35','release/v0.3.36','release/v0.3.37','release/v0.3.38','release/v0.3.39','release/v0.3.40','release/v0.3.41','release/v0.3.42','release/v0.3.43','release/v0.3.44','release/v0.3.45','release/v0.3.46','release/v0.3.47','release/v0.3.48','release/v0.3.49','release/v0.3.50','release/v0.3.51','release/v0.3.52','release/v0.3.53')){throw 'Unexpected release source branch.'}
+if($repo -cnotin @('paul62/PackLabelling-CSharp','paul62/GeoPackLabelling') -or !$env:GH_TOKEN -or $source -cnotmatch '^[0-9a-f]{40}$'){throw 'Expected authorized connection-bench Actions context.'}
 $actual=& git rev-parse HEAD
 if($LASTEXITCODE -ne 0 -or $actual -cne $source){throw 'Checkout does not match the source commit.'}
 & git diff --exit-code -- src scripts sql docs plc .github/workflows
@@ -62,15 +62,43 @@ function Ensure-ReleaseDraft {
         if($LASTEXITCODE -ne 0){throw 'Draft creation failed.'}
     }
 }
-if($MsiOnly) {
-    if(!$installerAssets.Count){throw 'The MSI-only release requires the tested MSI.'}
+function New-SclArchive {
+    & python -B plc/labeller-s7/build_package.py --archive artifacts/PLC | Out-Host
+    if($LASTEXITCODE -ne 0){throw 'SCL archive creation failed.'}
+    $sclArchives=@(Get-ChildItem artifacts/PLC -File -Filter 'PackLabelling-PLC-S7-v*-SCL.zip')
+    if($sclArchives.Count -ne 1){throw 'Expected one versioned SCL archive.'}
+    return $sclArchives[0]
+}
+function New-MsiAndPlcArchive($sclArchive) {
+    $sclVersion=[regex]::Match($sclArchive.Name,'v[0-9]+[.][0-9]+').Value
+    if(!$sclVersion){throw 'Missing PLC archive version.'}
+    $name='PackLabelling-'+$tag+'-MSI-and-PLC-S7-'+$sclVersion+'.zip'
+    Compress-Archive -LiteralPath @($msi,$sclArchive.FullName) -DestinationPath $name -CompressionLevel NoCompression
+    return (Resolve-Path -LiteralPath $name).Path
+}
+if($MsiOnly -or $MsiAndPlc) {
+    if(!$installerAssets.Count){throw 'The release requires the tested MSI.'}
+    $assets=@($msi,$msiChecksum)
+    $expectedHashes=@{(Split-Path -Leaf $msi)=$msiHash}
+    if($MsiAndPlc) {
+        $sclArchive=New-SclArchive
+        $bundle=New-MsiAndPlcArchive $sclArchive
+        $bundleName=Split-Path -Leaf $bundle
+        $bundleHash=(Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
+        $bundleChecksum=$bundle+'.sha256'
+        Set-Content -LiteralPath $bundleChecksum -Encoding ascii -Value ($bundleHash+'  '+$bundleName)
+        $assets+=@($bundle,$bundleChecksum)
+        $expectedHashes[$bundleName]=$bundleHash
+    }
     Ensure-ReleaseDraft
-    & gh release upload $tag $msi $msiChecksum --repo $repo --clobber
-    if($LASTEXITCODE -ne 0){throw 'MSI upload failed; draft preserved.'}
+    & gh release upload $tag @assets --repo $repo --clobber
+    if($LASTEXITCODE -ne 0){throw 'Asset upload failed; draft preserved.'}
     $verify=Join-Path (Get-Location) 'verify-msi-release'
-    & gh release download $tag --repo $repo --pattern (Split-Path -Leaf $msi) --dir $verify
-    if($LASTEXITCODE -ne 0 -or (Get-FileHash (Join-Path $verify (Split-Path -Leaf $msi))).Hash.ToLowerInvariant() -cne $msiHash) {
-        throw 'Downloaded MSI checksum differs.'
+    foreach($asset in $expectedHashes.Keys) {
+        & gh release download $tag --repo $repo --pattern $asset --dir $verify
+        if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath (Join-Path $verify $asset)).Hash.ToLowerInvariant() -cne $expectedHashes[$asset]) {
+            throw "Downloaded checksum differs: $asset."
+        }
     }
     Assert-CurrentSource
     & gh release edit $tag --repo $repo --draft=false --prerelease=false --latest=true
@@ -91,18 +119,11 @@ $sourceArchive=Join-Path (Get-Location) $sourceName
 Copy-Item -LiteralPath $sourceOriginal -Destination $sourceArchive
 $sourceHash=$sourceName+'.sha256'
 [IO.File]::WriteAllText((Join-Path (Get-Location) $sourceHash),((Get-FileHash $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$sourceName+"`n"),[Text.UTF8Encoding]::new($false))
-& python -B plc/labeller-s7/build_package.py --archive artifacts/PLC
-if($LASTEXITCODE -ne 0){throw 'SCL archive creation failed.'}
-$sclArchives=@(Get-ChildItem artifacts/PLC -File -Filter 'PackLabelling-PLC-S7-v*-SCL.zip')
-if($sclArchives.Count -ne 1){throw 'Expected one versioned SCL archive.'}
-$sclArchive=$sclArchives[0]
+$sclArchive=New-SclArchive
 if($installerAssets.Count -gt 0) {
-    $sclVersion=[regex]::Match($sclArchive.Name,'v[0-9]+[.][0-9]+').Value
-    if(!$sclVersion){throw 'Missing PLC archive version.'}
-    $bundle='PackLabelling-'+$tag+'-MSI-and-PLC-S7-'+$sclVersion+'.zip'
-    Compress-Archive -LiteralPath @($msi,$sclArchive.FullName) -DestinationPath $bundle -CompressionLevel NoCompression
+    $bundle=New-MsiAndPlcArchive $sclArchive
     $bundleHash=(Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
-    $installerAssets+=@((Resolve-Path $bundle).Path)
+    $installerAssets+=@($bundle)
 }
 [ordered]@{Commit=$source;Workflow=$env:GITHUB_RUN_ID;SelfContained=$true;Installer=($installerAssets.Count -gt 0);SqlMedia=$false;DefaultSimulation=$false;RealSqlOnly=$true;TestLauncher=$false;DefaultPlcProtocol='S7';DefaultPrinterTransport='WindowsDriver';ConnectionModeReadOnly=$true;StandalonePrintTest=$true;LicenseInventory=$true;OpenSourceOnly=$false;FreeClosedSqlSni=$true;PlcFirmwareSources=@('4.4','4.5','4.6');PlcClientModes=@('S7');TiaCompiled=$false;PhysicalHardwareTested=$false} |
     ConvertTo-Json | Set-Content $receipt -Encoding utf8
